@@ -13,6 +13,7 @@ import type { Template, TripGoal } from '../../content/encounters/schema.ts';
 import { parentsOf, veinAt } from '../../content/map/index.ts';
 import { MISSION_GOALS } from '../../content/organizations.ts';
 import { addStanding } from '../resolver/opinion.ts';
+import { castTakings, takenWords } from '../castSeen.ts';
 import { NOTICE_BOARDS, PLACE_KIND_INFO } from '../../content/map/places.ts';
 import {
   addBalance,
@@ -234,8 +235,12 @@ export function takePosting(s: GameState, map: RegionMap, board: MapPlace, id: s
   if (life.postings.some((p) => p.id === id)) return { ok: false, reason: 'You hold it already.' };
   if (life.postings.filter((p) => !p.done).length >= MAX_TAKEN)
     return { ok: false, reason: `You can hold ${MAX_TAKEN} postings at once.` };
-  const p = postingsAt(s, map, board).find((x) => x.id === id);
+  const posted = postingsAt(s, map, board);
+  const p = posted.find((x) => x.id === id);
   if (!p) return { ok: false, reason: 'It is gone from the board.' };
+  // Someone of the cast took it first (N3): struck through until the month turns.
+  const struck = takenWords(s, castTakings(s, posted).get(id));
+  if (struck) return { ok: false, reason: `It is struck through: ${struck}.` };
   if (p.power && !isMember(s.world, s.player.id, p.power))
     return { ok: false, reason: `The mission hall posts for ${theName(p.power)}'s own.` };
   return {

@@ -5,6 +5,7 @@
 // its routine, the ways of going, the stance and the course card with what's ahead) or Card, the
 // card the road brought, which shows only while one waits or is opened and opens itself then (P3.7).
 // What the road brings also shows as round seals on the map.
+import { gatheringTitle, gatheringWhere, heardOf } from '../core/gatherings.ts';
 import { following } from '../core/journal.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BRANCHES } from '../content/hours.ts';
@@ -897,6 +898,21 @@ function MapView({
   const questAt = f?.place
     ? { at: [f.place.x, f.place.y] as Pt, title: f.quest.title, text: f.text }
     : null;
+  // The gatherings you pinned (N3): a seal at their place, like a followed quest, nothing owed.
+  const pinned = heardOf(game)
+    .filter((g) => g.pinned)
+    .flatMap((g) => {
+      const p = map.places.find((x) => x.id === g.place);
+      return p
+        ? [
+            {
+              id: g.id,
+              at: [p.x, p.y] as Pt,
+              title: `${gatheringTitle(game, g)}, ${gatheringWhere(g)}`,
+            },
+          ]
+        : [];
+    });
 
   return (
     <div className="map-screen">
@@ -945,6 +961,20 @@ function MapView({
               </span>
             );
           })()}
+        {pinned.map((g) => {
+          const [x, y] = toScreen(v, size.W, size.H, g.at);
+          if (x < -40 || y < -40 || x > size.W + 40 || y > size.H + 40) return null;
+          return (
+            <span
+              key={g.id}
+              className="map-enc is-quest"
+              style={{ left: x, top: y }}
+              title={g.title}
+            >
+              <span className="hanzi">闻</span>
+            </span>
+          );
+        })}
         <div className="map-float map-zoom">
           <button
             type="button"

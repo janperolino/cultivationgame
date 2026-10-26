@@ -142,6 +142,23 @@ export type Output = string | string[];
 const MADE_UP = madeUpManuals(150);
 if (import.meta.env.DEV) registerManuals(MADE_UP.manuals);
 
+import {
+  listRank,
+  listRows,
+  nameOfPlace,
+  presentHere,
+  rankLists,
+  rankWords,
+  realmWords,
+} from '../../core/castSeen.ts';
+import { holderIn } from '../../core/families.ts';
+import { remember } from '../../core/resolver/opinion.ts';
+import { HOME_MAP_REGION } from '../../content/map/index.ts';
+import { SEASON_DAYS } from '../../content/cast.ts';
+
+/** A kept person's name for a console line. */
+const g0Name = (s: GameState, id: string) => s.world.kept[id]?.name ?? id;
+
 interface Command {
   usage: string;
   help: string;
@@ -361,6 +378,149 @@ export const COMMANDS: Record<string, Command> = {
         },
         `At ${p.name}.`,
       );
+    },
+  },
+  cast: {
+    usage: 'cast [place id]',
+    help: 'Lists the cast here now (N3): named or read, their realm, the door they sit at, passing through.',
+    run([id], store) {
+      const s = needGame(store);
+      const at = id ?? s.map?.inside ?? null;
+      if (!at) return 'Stand inside a place, or give one.';
+      const here = presentHere(s, at);
+      if (!here.length) return `Nobody of the cast is at ${nameOfPlace(at)} this season.`;
+      return here.map(
+        (p) =>
+          `${p.id}: ${p.label}${p.named ? '' : ' (read)'} · ${realmWords(p.realm)} · ${p.door}${p.passing ? ' · passing' : ''}${p.rank ? ` · ${rankWords(p.rank)}` : ''}`,
+      );
+    },
+  },
+  castat: {
+    usage: 'castat <cast id> [place id]',
+    help: 'Moves a cast member to a place this season (N3), your place by default: Here now shows them there.',
+    run([who, id], store) {
+      const s = needGame(store);
+      const at = id ?? s.map?.inside ?? null;
+      if (!who || !s.world.kept[who]?.region) return 'Give a cast member’s id (see `cast`).';
+      if (!at) return 'Stand inside a place, or give one.';
+      return apply(
+        store,
+        (g) => ({
+          ...g,
+          world: { ...g.world, kept: { ...g.world.kept, [who]: { ...g.world.kept[who]!, at } } },
+        }),
+        `${g0Name(s, who)} is at ${nameOfPlace(at)} this season.`,
+      );
+    },
+  },
+  meetcast: {
+    usage: 'meetcast <cast id>',
+    help: 'They have met you (N3): an evening spent with you, so their name shows on Here now.',
+    run([who], store) {
+      const s = needGame(store);
+      if (!who || !s.world.kept[who]) return 'Give a kept id (see `cast`).';
+      return apply(
+        store,
+        (g) => ({
+          ...g,
+          world: remember(
+            g.world,
+            { holder: who, about: g.player.id, row: 'company', known: [who, g.player.id] },
+            g.calendar.day,
+          ),
+        }),
+        `${g0Name(s, who)} has met you.`,
+      );
+    },
+  },
+  lists: {
+    usage: 'lists',
+    help: 'Posts the region’s Hidden Dragon and Earth lists now (N3), as a season’s turn would.',
+    run(_, store) {
+      const s = needGame(store);
+      const region = s.map?.region ?? HOME_MAP_REGION;
+      const out = apply(
+        store,
+        (g) => {
+          const lists = { ...g.world.lists };
+          delete lists[region];
+          const fresh = { ...g, world: { ...g.world, lists } };
+          return rankLists(fresh, region, Math.floor(g.calendar.day / SEASON_DAYS));
+        },
+        'Posted.',
+      );
+      const g = store.game ?? s;
+      const you = listRank(g, g.player.id);
+      return [
+        typeof out === 'string' ? out : 'Posted.',
+        `Hidden Dragon: ${listRows(g, region, 'hidden')
+          .slice(0, 5)
+          .map((r) => `${r.n} ${r.label}`)
+          .join(', ')}`,
+        `Earth: ${listRows(g, region, 'earth')
+          .slice(0, 5)
+          .map((r) => `${r.n} ${r.label}`)
+          .join(', ')}`,
+        you ? `You: ${rankWords(you)}` : 'You aren’t on a list yet.',
+      ];
+    },
+  },
+  gather: {
+    usage: 'gather <duel|wed|funeral> [days] [id] [id]',
+    help: 'Announces a gathering at your place in that many days (N3), heard now: two of the cast here by default, the strongest first.',
+    run([kind, d, a, b], store) {
+      const s = needGame(store);
+      const at = s.map?.inside;
+      if (!at) return 'Stand inside a place first.';
+      if (kind !== 'duel' && kind !== 'wed' && kind !== 'funeral')
+        return 'Give duel, wed or funeral.';
+      const here = presentHere(s, at).map((p) => p.id);
+      const who = [a ?? here[0], b ?? here[1]].filter((x): x is string => !!x);
+      if (who.length < (kind === 'funeral' ? 1 : 2))
+        return 'Not enough of the cast here (see `cast`, `castat`).';
+      const days = Number(d ?? 0);
+      return apply(
+        store,
+        (g) => {
+          const season = Math.floor(g.calendar.day / SEASON_DAYS);
+          const id = `${kind}:${who[0]}:dev${Math.floor(g.calendar.day)}`;
+          const day = Math.floor(g.calendar.day) + days + 10 / 24;
+          const ga = {
+            id,
+            kind,
+            who: kind === 'funeral' ? [who[0]!] : who.slice(0, 2),
+            place: at,
+            region: g.map?.region ?? HOME_MAP_REGION,
+            day,
+            heard: g.calendar.day,
+            announced: true,
+          } as const;
+          void season;
+          return {
+            ...g,
+            world: {
+              ...g.world,
+              gatherings: [...(g.world.gatherings ?? []), { ...ga, who: [...ga.who] }],
+            },
+          };
+        },
+        `Announced: ${kind} of ${who.join(' and ')} at ${nameOfPlace(at)} in ${days} days.`,
+      );
+    },
+  },
+  family: {
+    usage: 'family <keeper id> [years]',
+    help: 'Who of a mortal keeper’s family holds the door now and in that many years (N3).',
+    run([id, y], store) {
+      const s = needGame(store);
+      if (!id) return 'Give a keeper id, keeper:<shop> or keeper:<place>:<door>.';
+      const year = Math.floor(s.calendar.day / DAYS_PER_YEAR);
+      const out: string[] = [];
+      for (const dy of [0, Number(y ?? 30), Number(y ?? 30) * 2]) {
+        const h = holderIn(id, year + dy);
+        out.push(`in ${dy} years: generation ${h.gen}, ${year + dy - h.born} years old`);
+      }
+      return out;
     },
   },
   in: {

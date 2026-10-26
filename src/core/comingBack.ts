@@ -13,6 +13,7 @@ import { capitalize, countWord, spanWords, timesWord } from '../content/words.ts
 import { renderEvent, whoFor } from './chronicle.ts';
 import { barFill, majorCheck, type LadderId } from './cultivation.ts';
 import { firstsWaitingLines } from './firsts.ts';
+import { passedLines } from './families.ts';
 import {
   burnedGradesWords,
   fuelRanOut,
@@ -199,6 +200,9 @@ export function comingBackStory(before: GameState, after: GameState): ComingBack
       lines.push(`And ${rest === 1 ? 'one thing more' : `${rest} things more`} on the road.`);
     sections.unshift({ heading: 'On the road', lines });
   }
+  // The people you knew who passed while you were away, one line each (N3).
+  const passed = passedLines(after, before.calendar.day, after.calendar.day);
+  if (passed.length) sections.push({ heading: 'Those you knew who passed', lines: passed });
 
   const highlights: string[] = [];
   for (const kind of HIGHLIGHT_ORDER) {

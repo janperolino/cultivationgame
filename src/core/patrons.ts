@@ -7,12 +7,14 @@ import { KEEPER_SURNAMES } from '../content/shops.ts';
 import { realm, stageName } from '../content/realms.ts';
 import { knownPeople } from './people.ts';
 import { Rng } from './rng.ts';
+import { presentHere, realmWords } from './castSeen.ts';
+import { isOrganization, theName } from './orgs/identity.ts';
 import type { GameState } from './state.ts';
 
 export interface Patron {
   id: string;
   name: string;
-  kind: PatronKind | 'teller' | 'known';
+  kind: PatronKind | 'teller' | 'known' | 'cast';
   /** Why they're here, in a few words. */
   line: string;
 }
@@ -44,6 +46,18 @@ export function passersAt(placeId: string, day: number): Patron[] {
     });
   }
   return out;
+}
+
+/** The cast at a place's teahouse today (N3), people you know first: named, or read. */
+export function castAtTeahouse(s: GameState, placeId: string): Patron[] {
+  return presentHere(s, placeId, 'teahouse').map((p) => ({
+    id: p.id,
+    name: p.named ? p.label : p.read.charAt(0).toUpperCase() + p.read.slice(1),
+    kind: 'cast' as const,
+    line: p.named
+      ? `${realmWords(p.realm)}${p.power && isOrganization(p.power) ? ` · ${theName(p.power)}` : ''}`
+      : realmWords(p.realm),
+  }));
 }
 
 /** The people you know whose home is a place: kept people the world says live there. */

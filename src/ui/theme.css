@@ -8485,6 +8485,7 @@ p.map-above {
 }
 
 .place-screen {
+  --street-w: 340px;
   position: relative;
   flex: 1;
   min-height: 0;
@@ -8561,7 +8562,8 @@ p.map-above {
 
 .place-banner {
   position: relative;
-  z-index: 1;
+  /* Over the layout under it, so Here now's cards open down across it (N3). */
+  z-index: 2;
   flex: none;
   height: 430px;
   box-sizing: border-box;
@@ -8787,7 +8789,8 @@ p.map-above {
   font-size: calc(13.5px * var(--text-scale));
 }
 
-/* Under the banner: the strips, then the layout, filling what is left. */
+/* Under the banner: the strips, then the layout, filling what is left; Around you's column keeps
+   the right (N3). */
 .place-under {
   position: relative;
   z-index: 1;
@@ -8796,7 +8799,7 @@ p.map-above {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 0 44px 20px 48px;
+  padding: 0 calc(44px + var(--street-w) + 16px) 20px 48px;
 }
 
 .place-gate {
@@ -9395,7 +9398,8 @@ p.map-above {
 .place-room-mid {
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-rows: auto;
   gap: 12px;
 }
 
@@ -13582,32 +13586,6 @@ p.map-above {
   margin-left: auto;
 }
 
-/* Around you 周遭 (P3.9b): the place's pulse over the banner's painted side, static lines that
-   fade with age, clear of the doors and the preview's buttons. */
-.place-around {
-  position: absolute;
-  right: 24px;
-  top: 44px;
-  width: 360px;
-  max-height: 230px;
-  overflow: hidden;
-  display: grid;
-  gap: 8px;
-  padding: 12px 14px;
-  z-index: 3;
-  pointer-events: auto;
-}
-
-.place-around-line p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.place-around-line.is-card p:first-child {
-  color: var(--accent);
-}
-
 .place-around-acts {
   display: flex;
   flex-wrap: wrap;
@@ -14285,4 +14263,461 @@ p.map-above {
 .goin-until-btn:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* ── Seeing the cast (N3; docs/mockups/cast-seen-study.html) ─────────────────────────────── */
+
+/* Around you as the street's own column: the same slot on every place screen, under the banner,
+   ruled like a street log with its own spine. Still paint only: no blur, nothing looping. */
+.place-street {
+  position: absolute;
+  z-index: 3;
+  right: 44px;
+  top: 430px;
+  bottom: 20px;
+  width: var(--street-w);
+  box-sizing: border-box;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid color-mix(in srgb, var(--gilt) 22%, transparent);
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 33px, rgb(214 171 76 / 0.045) 33px 34px),
+    linear-gradient(180deg, #120f0b 0%, #0b0a08 100%);
+  padding: 0 16px 14px 48px;
+}
+
+.place-screen.is-hall .place-street {
+  top: 470px;
+}
+
+.place-screen.is-village .place-street,
+.place-screen.is-site .place-street {
+  top: 56px;
+  bottom: 24px;
+}
+
+.place-screen.is-village .place-strip,
+.place-screen.is-site .place-strip {
+  right: calc(44px + var(--street-w) + 16px);
+}
+
+.place-street-spine {
+  position: absolute;
+  left: 10px;
+  top: 14px;
+  bottom: 14px;
+  width: 24px;
+  border-right: 1px solid rgb(214 171 76 / 0.14);
+  writing-mode: vertical-rl;
+  font-family: var(--font-brush);
+  color: var(--accent);
+  font-size: 21px;
+  letter-spacing: 0.3em;
+}
+
+.place-street-head {
+  flex: none;
+  padding: 14px 0 10px;
+  display: grid;
+  gap: 2px;
+  border-bottom: 1px solid var(--line-faint);
+}
+
+.place-street-head > strong {
+  font-family: var(--font-display);
+  font-size: calc(21px * var(--text-scale));
+  font-weight: 600;
+}
+
+.place-street-head > small {
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.place-street-lines {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 11px;
+}
+
+.place-street-line {
+  flex: none;
+  position: relative;
+}
+
+.place-street-line p {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: calc(17px * var(--text-scale));
+  line-height: 1.35;
+  color: #ddd6c6;
+}
+
+.place-street-line.is-card > p:first-of-type {
+  color: var(--accent);
+}
+
+.place-street-hour {
+  position: absolute;
+  left: -20px;
+  top: 3px;
+  font-family: var(--font-brush);
+  font-size: 13px;
+  color: rgb(214 171 76 / 0.55);
+}
+
+.street-gathering {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-edge);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  display: grid;
+  gap: 6px;
+}
+
+.street-gathering-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.street-gathering-head .hanzi {
+  font-family: var(--font-brush);
+  color: var(--accent);
+  font-size: 24px;
+}
+
+.street-gathering-head strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: calc(17px * var(--text-scale));
+}
+
+.street-gathering-head small {
+  font-size: calc(12.5px * var(--text-scale));
+  color: var(--muted);
+}
+
+.street-gathering p {
+  margin: 0;
+  font-size: calc(12.5px * var(--text-scale));
+  color: #d9d3c4;
+  line-height: 1.45;
+}
+
+.street-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Here now 此刻: seals along the banner's foot, a card on hover, everyone on "+N more". */
+.here-now {
+  position: absolute;
+  z-index: 4;
+  left: 48px;
+  bottom: 26px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.place-here-whole {
+  position: absolute;
+  z-index: 4;
+  left: 48px;
+  bottom: 200px;
+}
+
+.place-here-whole .here-now {
+  position: relative;
+  left: 0;
+  bottom: 0;
+}
+
+.here-now-label {
+  font-size: calc(11.5px * var(--text-scale));
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  line-height: 1.3;
+  margin-right: 4px;
+}
+
+.here-now-label .hanzi {
+  display: block;
+  font-family: var(--font-brush);
+  color: var(--accent);
+  font-size: 18px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.here-seal {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--gilt-soft);
+  background: rgb(0 0 0 / 0.55);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.here-seal.is-small {
+  width: 34px;
+  height: 34px;
+  cursor: inherit;
+}
+
+.here-seal-glyph {
+  font-family: var(--font-brush);
+  font-size: 28px;
+}
+
+.here-seal.is-small .here-seal-glyph {
+  font-size: 18px;
+}
+
+.here-seal.is-warm {
+  color: var(--sun-warm);
+  border-color: color-mix(in srgb, var(--sun-warm) 50%, transparent);
+}
+
+.here-seal.is-cold {
+  color: #8fb3d9;
+  border-color: color-mix(in srgb, #8fb3d9 45%, transparent);
+}
+
+.here-seal.is-face {
+  border-style: dashed;
+  color: #a9adb3;
+}
+
+.here-seal.is-face .here-seal-glyph {
+  font-size: 20px;
+}
+
+.here-seal-rank {
+  position: absolute;
+  right: -6px;
+  top: -7px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #111;
+  background: var(--gilt);
+  border-radius: 8px;
+  padding: 1px 5px;
+}
+
+.here-seal-name {
+  position: absolute;
+  left: 50%;
+  top: 56px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: calc(11px * var(--text-scale));
+  color: #c8c4ba;
+  text-shadow: 0 1px 4px #000;
+}
+
+.here-card {
+  display: none;
+  position: absolute;
+  background: rgb(8 9 12 / 0.97);
+  z-index: 8;
+  left: 0;
+  top: 72px;
+  width: 360px;
+  padding: 14px 16px;
+  text-align: left;
+  cursor: default;
+  gap: 5px;
+}
+
+.here-seal:hover .here-card,
+.here-seal:focus-visible .here-card {
+  display: grid;
+}
+
+.here-card strong {
+  font-family: var(--font-display);
+  font-size: calc(21px * var(--text-scale));
+  font-weight: 600;
+}
+
+.here-card-facts,
+.here-card-hint {
+  font-size: calc(12.5px * var(--text-scale));
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.here-card-doing {
+  font-size: calc(13.5px * var(--text-scale));
+  font-style: italic;
+  color: #d9d5ca;
+  line-height: 1.5;
+}
+
+.here-card-hint {
+  border-top: 1px solid var(--line-faint);
+  padding-top: 6px;
+}
+
+.here-more {
+  height: 52px;
+  padding: 0 14px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.45);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.here-more.is-open {
+  color: var(--accent);
+  border-color: var(--accent-edge);
+}
+
+.here-all {
+  position: absolute;
+  background: rgb(8 9 12 / 0.97);
+  z-index: 8;
+  left: 0;
+  top: 72px;
+  width: 520px;
+  max-height: 560px;
+  overflow: hidden;
+  padding: 14px 16px;
+  display: grid;
+  gap: 2px;
+}
+
+.here-all-row {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 5px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line-faint);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.here-all-row small {
+  display: block;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+}
+
+/* The board's lists and its struck postings; a shop's emptied lot. */
+.place-row.is-struck .place-row-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--warn-edge);
+  color: var(--muted);
+}
+
+.place-struck-by {
+  font-size: calc(12.5px * var(--text-scale));
+  color: var(--warn);
+}
+
+.place-row.is-gone {
+  color: var(--muted);
+}
+
+.place-trace {
+  font-style: italic;
+  color: var(--sun-warm);
+}
+
+.place-list {
+  display: grid;
+  gap: 0 22px;
+}
+
+.place-list.is-hidden {
+  grid-template-columns: 1fr 1fr;
+}
+
+.place-list-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) minmax(0, 0.9fr) 86px;
+  gap: 8px;
+  align-items: center;
+  height: 15px;
+  padding: 0 4px;
+  font-size: calc(12px * var(--text-scale));
+}
+
+.place-list-n,
+.place-list-power,
+.place-list-realm {
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.place-list-n {
+  text-align: right;
+}
+
+.place-list-row.is-known .place-list-name {
+  color: var(--sun-warm);
+}
+
+.place-list-row.is-you {
+  background: var(--accent-soft);
+  outline: 1px solid var(--accent-edge);
+}
+
+.place-list-row.is-you .place-list-name {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.place-room-word {
+  padding: 12px 16px;
+}
+
+.place-room-word p {
+  margin: 6px 0 0;
+  font-size: calc(14px * var(--text-scale));
+  line-height: 1.5;
+  color: #ddd8cc;
+}
+
+.place-room-patron.is-cast .place-room-face {
+  color: var(--sun-warm);
+  border-color: color-mix(in srgb, var(--sun-warm) 45%, transparent);
+}
+
+.person-season b {
+  color: var(--sun-warm);
+  font-weight: 500;
+}
+
+.place-screen.is-site .place-here-whole {
+  left: 610px;
+}
+
+/* A power's head is taller (its crest): its lore keeps to two lines so Here now fits under it. */
+.place-head.is-power .place-lore {
+  -webkit-line-clamp: 2;
 }

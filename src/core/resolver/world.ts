@@ -236,6 +236,33 @@ export const VoiceSchema = z.object({
 });
 export type Voice = z.infer<typeof VoiceSchema>;
 
+/**
+ * A cast member's act that happens before others (N3; design § Being there when it happens): a
+ * duel, a dao companions' oath, a funeral, with its seeded day and place. Announced ones are heard
+ * ahead; every one is settled on its day whether you came or not.
+ */
+export const GatheringSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['duel', 'wed', 'funeral']),
+  /** Its people: the one who acts first, then the other (the foe, the companion). */
+  who: z.array(z.string()),
+  place: z.string(),
+  region: z.string(),
+  day: z.number(),
+  /** The day word of it reaches its region, for one announced. */
+  heard: z.number(),
+  announced: z.boolean(),
+  /** A duel to the death, between sworn enemies. */
+  sworn: z.boolean().optional(),
+  /** Pinned on the map, like a followed quest: nothing owed. */
+  pinned: z.boolean().optional(),
+  /** You watched it. */
+  watched: z.boolean().optional(),
+  /** Settled: the winner of a duel, and the engine's lines. */
+  done: z.object({ won: z.string().optional(), lines: z.array(z.string()) }).optional(),
+});
+export type Gathering = z.infer<typeof GatheringSchema>;
+
 export const WorldSchema = z.object({
   heat: z.record(z.string(), Heat),
   deeds: z.array(DeedSchema),
@@ -330,6 +357,43 @@ export const WorldSchema = z.object({
    * in it; the Border Wilds with the world.
    */
   cast: z.record(z.string(), z.number().int()).optional(),
+  /**
+   * Seeing the cast (N3; design § The regional cast, Six ways you see them): each region's Hidden
+   * Dragon and Earth lists as its season turned, by region (ids, strongest first, yours among them).
+   */
+  lists: z
+    .record(
+      z.string(),
+      z.object({
+        season: z.number().int(),
+        hidden: z.array(z.string()),
+        earth: z.array(z.string()),
+      }),
+    )
+    .optional(),
+  /** The cast's gatherings, announced or not, until a season after their day (N3). */
+  gatherings: z.array(GatheringSchema).optional(),
+  /** The last cast buy at each shop, read on its emptied lot for a season (N3), by shop id. */
+  traces: z
+    .record(z.string(), z.object({ who: z.string(), item: z.string(), day: z.number() }))
+    .optional(),
+  /**
+   * The mortals you knew whose door passed to an heir, and the cast you knew who died (N3), for the
+   * coming-back card and their pages: kept three years.
+   */
+  passed: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        day: z.number(),
+        /** The place, the heir's id and name, for a keeper's door. */
+        place: z.string().optional(),
+        heir: z.string().optional(),
+        how: z.string().optional(),
+      }),
+    )
+    .optional(),
   /** The next deed's, lasting state's and memory's id. */
   next: z.number().int().min(1),
 });

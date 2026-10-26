@@ -37,6 +37,8 @@ import { bannerArt, doorArt } from './placeArt.ts';
 import { goInAt } from './goin.ts';
 import { setStreet } from './street.ts';
 import { AroundYou } from './AroundYou.tsx';
+import { HereNow } from './HereNow.tsx';
+import { kindOfPiece } from '../core/castSeen.ts';
 import {
   doorsOf,
   gapTouches,
@@ -251,7 +253,12 @@ export function PlaceScreen({ game, map, place, onMap, shut = false }: Props) {
     <div className={`place-screen is-${whole ? layout : view === 'place' ? 'grid' : 'hall'}`}>
       <Painting url={bannerArt(artAt)} whole={whole} place={place} />
       {whole ? (
-        under
+        <>
+          {under}
+          <div className="place-here-whole">
+            <HereNow game={game} place={place.id} />
+          </div>
+        </>
       ) : (
         <>
           <section className={`place-banner${view === 'hall' ? ' is-tall' : ''}`}>
@@ -286,6 +293,14 @@ export function PlaceScreen({ game, map, place, onMap, shut = false }: Props) {
             <span className="place-purse">
               <b>{Math.floor(game.player.silver).toLocaleString('en')}</b> taels
             </span>
+            {/* Here now (N3): the teahouse's own room seats them, so the row steps aside there. */}
+            {!shut && inRoom?.room !== 'teahouse' && (
+              <HereNow
+                game={game}
+                place={place.id}
+                door={inRoom ? kindOfPiece(inRoom.art) : null}
+              />
+            )}
           </section>
           <div className="place-under">
             {view === 'inside' ? (

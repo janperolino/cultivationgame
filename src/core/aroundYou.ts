@@ -3,7 +3,8 @@
 // the same street: the hour's own sounds, the kept who live there going about, what your deeds
 // stirred, and the crowd's faces at their small business; one in four a small place card, played by
 // its choices (capability against the people in it, never dice) or gone into with a key. The cast's
-// lines plug in here at N3, from the same "present here" list the crowd fills.
+// lines come from the same "present here" list the crowd fills (N3), with the gatherings and the
+// place's word.
 import {
   AROUND_CARDS,
   CARD_EVERY,
@@ -11,6 +12,8 @@ import {
   HOUR_LINES,
   type AroundCard,
 } from '../content/aroundYou.ts';
+import { aroundCastLine, castWord } from './castSeen.ts';
+import { gatheringsToday, gatheringTitle, gatheringWhere, heardOf } from './gatherings.ts';
 import { SHORT_WOUND } from '../content/encounters/pace.ts';
 import { PLACE_AIR } from '../content/placeAir.ts';
 import { branchOf, facesAt, placeFacts } from './crowd.ts';
@@ -45,12 +48,29 @@ export function aroundLine(s: GameState, placeId: string, n: number): AroundLine
   const h = branchOf(day);
   const hour = HOUR_LINES.filter((l) => l.branch === h && (!l.needs || (crowd[l.needs] ?? 0) > 0));
   if (hour.length && rng.chance(0.3)) return { text: rng.pick(hour).line, card: null };
-  // What your deeds stirred: the word going round.
-  const word = wordOfPlace(s, placeId);
+  // A gathering here today, or one heard of in the region (N3).
+  const today = gatheringsToday(s, placeId, day);
+  if (today.length && rng.chance(0.4)) {
+    const g = rng.pick(today);
+    return {
+      text: g.done
+        ? `People are still talking about it: ${gatheringTitle(s, g)}.`
+        : `A crowd is gathering ${gatheringWhere(g).replace(/ at .*$/, '')}: ${gatheringTitle(s, g)}, today.`,
+      card: null,
+    };
+  }
+  // The cast here now, at their act's small parts (N3).
+  if (rng.chance(0.35)) {
+    const line = aroundCastLine(s, placeId, n);
+    if (line) return { text: line, card: null };
+  }
+  // What your deeds stirred and what the place's own cast did this season: the word going round.
+  const heard = heardOf(s, day).map((g) => `${gatheringTitle(s, g)}, ${gatheringWhere(g)}`);
+  const word = [...wordOfPlace(s, placeId), ...castWord(s, placeId, day), ...heard];
   if (word.length && rng.chance(0.3)) {
     return { text: `People are talking: ${rng.pick(word)}.`, card: null };
   }
-  // The kept who live here, going about; the regional cast fills Around you from N3.
+  // The kept who live here, going about.
   const kept = Object.entries(s.world.kept).filter(
     ([id, k]) => k.home === placeId && !k.region && s.world.people[id] !== 'dead',
   );
