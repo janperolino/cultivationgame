@@ -13,7 +13,12 @@ import { keeperName, shop as shopById, SHOP_KIND_INFO } from '../content/shops.t
 import { capitalize } from '../content/words.ts';
 import { rumorToday } from '../core/map/place.ts';
 import type { MapPlace, RegionMap } from '../core/map/region.ts';
-import { knownHere, passersAt, type Patron } from '../core/patrons.ts';
+import { castAtTeahouse, knownHere, passersAt, type Patron } from '../core/patrons.ts';
+import { castWord, listRows } from '../core/castSeen.ts';
+import { LISTS, type ListId } from '../content/castSeen.ts';
+import { stageName } from '../content/realms.ts';
+import { isOrganization, organization } from '../core/orgs/identity.ts';
+import { gatheringTitle, gatheringWhere, heardOf } from '../core/gatherings.ts';
 import { repairCost } from '../core/shops.ts';
 import { shopPurse } from '../core/markets.ts';
 import type { GameState } from '../core/state.ts';
@@ -342,6 +347,9 @@ function TradingRoom(p: RoomProps) {
 /** The clerk on the left with what the office stands for, the postings or posts beside. */
 function BoardRoom(p: RoomProps) {
   const shopId = p.door.market?.shops[0];
+  // A board posts the region's lists beside its postings (N3); a bounty office only buys.
+  const [tab, setTab] = useState<'postings' | ListId>('postings');
+  const lists = !shopId;
   return (
     <div className="place-room-body is-board">
       <div className="place-room-side">
@@ -367,16 +375,87 @@ function BoardRoom(p: RoomProps) {
         </div>
       </div>
       <section className="place-counter panel">
-        <Counter
-          game={p.game}
-          map={p.map}
-          place={p.place}
-          door={p.door.id}
-          act={p.act}
-          say={p.say}
-        />
+        {lists && (
+          <div className="place-tabs" role="tablist" aria-label="The board">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'postings'}
+              onClick={() => setTab('postings')}
+            >
+              Postings
+            </button>
+            {(['hidden', 'earth'] as const).map((l) => (
+              <button
+                key={l}
+                type="button"
+                role="tab"
+                aria-selected={tab === l}
+                onClick={() => setTab(l)}
+              >
+                {LISTS[l].name.replace(' list', '')} <span className="hanzi">{LISTS[l].hanzi}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {tab === 'postings' ? (
+          <Counter
+            game={p.game}
+            map={p.map}
+            place={p.place}
+            door={p.door.id}
+            act={p.act}
+            say={p.say}
+          />
+        ) : (
+          <ListBoard game={p.game} region={p.map.id} list={tab} />
+        )}
       </section>
     </div>
+  );
+}
+
+/**
+ * The region's lists (design § The lists): the Hidden Dragon list's fifty in two columns and the
+ * Earth list's thirty, by the sheet's strength as the season turned. Every name is named, since a
+ * list is renown reaching you; yours is lit once you rank.
+ */
+function ListBoard({ game, region, list }: { game: GameState; region: string; list: ListId }) {
+  const rows = listRows(game, region, list);
+  const half = list === 'hidden' ? Math.ceil(rows.length / 2) : rows.length;
+  const cols = list === 'hidden' ? [rows.slice(0, half), rows.slice(half)] : [rows];
+  return (
+    <>
+      <p className="place-sub">
+        {list === 'hidden'
+          ? 'The region’s fifty strongest at Qi Condensation, by the sheet’s strength, copied out as the season turned.'
+          : 'The region’s thirty strongest at Foundation, by the sheet’s strength, copied out as the season turned.'}
+      </p>
+      {rows.length === 0 && <p className="muted">Nothing is posted until the season turns.</p>}
+      <div className={`place-list is-${list}`}>
+        {cols.map((col, i) => (
+          <div key={i} className="place-list-col">
+            {col.map((r) => (
+              <div
+                key={r.id}
+                className={`place-list-row${r.you ? ' is-you' : ''}${r.named && !r.you ? ' is-known' : ''}`}
+              >
+                <span className="place-list-n">{r.n}</span>
+                <span className="place-list-name">{r.you ? `${r.label} (you)` : r.label}</span>
+                <span className="place-list-power">
+                  {r.power && isOrganization(r.power)
+                    ? organization(r.power).name
+                    : r.you
+                      ? ''
+                      : 'no house'}
+                </span>
+                <span className="place-list-realm">{stageName(r.realm.realm, r.realm.stage)}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -399,11 +478,18 @@ function TeahouseRoom(p: RoomProps) {
         },
       ]
     : [];
+  // The cast sitting here first (N3), then the teller, the people you know, the day's passers.
   const patrons = [
+    ...castAtTeahouse(p.game, p.place.id),
     ...teller,
     ...knownHere(p.game, p.place.id),
     ...passersAt(p.place.id, p.game.calendar.day),
   ];
+  // Word of the place (N3): what its own cast did, and the gatherings heard of.
+  const word = [
+    ...castWord(p.game, p.place.id),
+    ...heardOf(p.game).map((g) => `${gatheringTitle(p.game, g)}, ${gatheringWhere(g)}`),
+  ].slice(0, 4);
   const isBed = p.door.id === 'bed';
   return (
     <div className="place-room-body is-teahouse">
@@ -421,6 +507,16 @@ function TeahouseRoom(p: RoomProps) {
       </aside>
       <section className="place-room-mid">
         <Scene door={p.door} art={p.art} />
+        {word.length > 0 && (
+          <div className="place-room-word panel">
+            <div className="map-label">
+              Word of the place <span className="hanzi">闻</span>
+            </div>
+            {word.map((w) => (
+              <p key={w}>“{w.charAt(0).toUpperCase() + w.slice(1)}.”</p>
+            ))}
+          </div>
+        )}
         {/* Going in's introduction, at any teahouse (P3.9b). */}
         {p.door.art === 'teahouse' && (
           <QuestOffers game={p.game} kind="teahouse" place={p.place.id} />

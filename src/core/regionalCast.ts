@@ -50,6 +50,9 @@ import { recordDeed, type RealmStage, type World } from './resolver/world.ts';
 import { hashSeed, Rng } from './rng.ts';
 import type { GameState } from './state.ts';
 import { giveTo, heldOf, purseOf } from './who.ts';
+import { announceSeason, scheduleGathering, settleDue } from './gatherings.ts';
+import { rankLists } from './castSeen.ts';
+import { familiesTurn, notePassed } from './families.ts';
 
 const YEAR = DAYS_PER_YEAR;
 
@@ -437,7 +440,7 @@ function seedFeuds(w: World, region: string): World {
 
 // ── The season ───────────────────────────────────────────────────────────────────────────────
 
-function setKept(w: World, id: string, change: Partial<Kept>): World {
+export function setKept(w: World, id: string, change: Partial<Kept>): World {
   const k = w.kept[id];
   return k ? { ...w, kept: { ...w.kept, [id]: { ...k, ...change } } } : w;
 }
@@ -468,7 +471,7 @@ function climb(s: GameState, id: string, day: number): GameState {
   return state;
 }
 
-function die(
+export function die(
   s: GameState,
   id: string,
   how: 'age' | 'hunt' | 'duel',
@@ -690,7 +693,7 @@ export function chooseAct(s: GameState, id: string, season: number, day: number)
 }
 
 /** A cast member as a fighter at their realm: their kit from their seed. */
-function fighter(w: World, id: string) {
+export function fighter(w: World, id: string) {
   const k = w.kept[id]!;
   // Their own id, so two of the cast never share one in a fight however their seeds fall.
   return { ...npcFrom(k.template!, k.seed!, k.realm!.realm, k.realm!.stage).combatant, id };
@@ -701,7 +704,7 @@ function take(r: RealmStage): number {
   return ACTS.huntTake * realmScale(r.realm);
 }
 
-function deed(
+export function deed(
   s: GameState,
   kind: 'join' | 'hunt' | 'trade' | 'duel' | 'wed' | 'birth' | 'journey',
   id: string,
@@ -733,6 +736,7 @@ export function doAct(
   act: CastAct,
   season: number,
   day: number,
+  gather = false,
 ): GameState {
   let state = { ...s, world: setKept(s.world, id, { at: act.place }) };
   const k = state.world.kept[id]!;
@@ -781,21 +785,17 @@ export function doAct(
       const sworn = tiesOf(state.world, id).some(
         (t) => t.other === foe && t.kind === 'sworn-enemy',
       );
-      const edge = fightEdge(fighter(state.world, id), [fighter(state.world, foe)]);
-      const won = edge.verdict !== 'short';
-      const [winner, loser] = won ? [id, foe] : [foe, id];
-      state = deed(state, 'duel', id, act.place, day, foe);
-      if (sworn) return die(state, loser, 'duel', act.place, day, winner);
-      let w = remember(state.world, { holder: loser, about: winner, row: 'beat-me-duel' }, day);
-      w = setKept(w, loser, { hurt: season + 1 });
-      state = { ...state, world: w };
-      break;
+      // In the region you stand in a duel is a gathering, fought on its seeded day (N3).
+      if (gather)
+        return scheduleGathering(state, 'duel', [id, foe], act.place, k.region!, season, sworn);
+      return settleDuel(state, id, foe, act.place, day, sworn).state;
     }
     case 'family': {
       const mate = act.target!;
       if (!act.child) {
-        state = { ...state, world: addTie(state.world, { a: mate, b: id, kind: 'dao-companion' }) };
-        state = deed(state, 'wed', id, act.place, day, mate);
+        if (gather)
+          return scheduleGathering(state, 'wed', [id, mate], act.place, k.region!, season);
+        state = settleWed(state, id, mate, act.place, day);
         break;
       }
       state = bear(state, id, day);
@@ -809,6 +809,52 @@ export function doAct(
       break;
   }
   return state;
+}
+
+/**
+ * A duel settled on the combat verdict: the loser of a sworn enmity dies, any other is beaten and
+ * hurt through the next season. Its deed is done on the day it is fought.
+ */
+export function settleDuel(
+  s: GameState,
+  id: string,
+  foe: string,
+  place: string,
+  day: number,
+  sworn: boolean,
+): { state: GameState; won: string } {
+  const w0 = s.world;
+  if (
+    w0.people[id] === 'dead' ||
+    w0.people[foe] === 'dead' ||
+    !w0.kept[id]?.realm ||
+    !w0.kept[foe]?.realm
+  )
+    return { state: s, won: '' };
+  const edge = fightEdge(fighter(w0, id), [fighter(w0, foe)]);
+  const won = edge.verdict !== 'short';
+  const [winner, loser] = won ? [id, foe] : [foe, id];
+  let state = deed(s, 'duel', id, place, day, foe);
+  if (sworn) return { state: die(state, loser, 'duel', place, day, winner), won: winner };
+  let w = remember(state.world, { holder: loser, about: winner, row: 'beat-me-duel' }, day);
+  w = setKept(w, loser, { hurt: seasonIndex(day) + 1 });
+  state = { ...state, world: w };
+  return { state, won: winner };
+}
+
+/** Two of the cast take the dao companions' oath: the tie, and its deed. */
+export function settleWed(
+  s: GameState,
+  id: string,
+  mate: string,
+  place: string,
+  day: number,
+): GameState {
+  // Either gone from the cast since it was set (dead, or dropped at the year's turn): no oath.
+  if (!s.world.kept[id] || !s.world.kept[mate]) return s;
+  if (s.world.people[id] === 'dead' || s.world.people[mate] === 'dead') return s;
+  const state = { ...s, world: addTie(s.world, { a: mate, b: id, kind: 'dao-companion' }) };
+  return deed(state, 'wed', id, place, day, mate);
 }
 
 const rosterBeasts = (r: RealmId) => {
@@ -925,15 +971,20 @@ function liveSeason(
 ): GameState {
   const k = s.world.kept[id]!;
   if (!k.realm) return s;
-  if (ageAt(k, day) >= lifespanEdge(id, k.realm.realm))
-    return die(s, id, 'age', k.home ?? k.region!, day);
+  if (ageAt(k, day) >= lifespanEdge(id, k.realm.realm)) {
+    const dead = die(s, id, 'age', k.home ?? k.region!, day);
+    // A death in the region you stand in is laid to rest before others: a funeral (N3).
+    return summary
+      ? dead
+      : scheduleGathering(dead, 'funeral', [id], k.home ?? k.region!, k.region!, season);
+  }
   let state = comeOfAge(s, id, day);
   state = climb(state, id, day);
   if ((k.hurt ?? -1) >= season) {
     return { ...state, world: setKept(state.world, id, { at: k.home ?? undefined }) };
   }
   const act = chooseAct(state, id, season, day);
-  state = doAct(state, id, act, season, day);
+  state = doAct(state, id, act, season, day, !summary);
   if (summary && state.world.people[id] !== 'dead')
     state = {
       ...state,
@@ -956,6 +1007,8 @@ export function castSeason(
     state = liveSeason(state, id, season, day, summary);
   }
   if (season % 4 === 0) state = yearTurn(state, region, day);
+  // The season's gatherings: the most notable announced, the rest heard only after (N3).
+  if (!summary) state = announceSeason(state, region, season);
   return state;
 }
 
@@ -1236,6 +1289,10 @@ export function castDay(s: GameState, from: number): GameState {
     if (state.world.cast?.[region] === undefined) state = seedRegion(state, region);
   }
   const now = seasonIndex(day);
+  // The gatherings whose day has ended are settled, whether you came or not (N3); a region with
+  // no lists posted yet (a save from before them) posts them now rather than at the season's turn.
+  state = settleDue(state, day);
+  if (!state.world.lists?.[here]) state = rankLists(state, here, now);
   if (seasonIndex(from) === now && Object.values(state.world.cast ?? {}).every((x) => x >= now))
     return state;
   // The purses go looking for their pills as the season turns (N1's rule, read a season at a time),
@@ -1244,10 +1301,18 @@ export function castDay(s: GameState, from: number): GameState {
   state = promoteMade(state, here);
   for (const [region, last] of Object.entries(state.world.cast ?? {})) {
     for (let season = last + 1; season <= now; season++) {
-      if (region === here) state = castSeason(state, region, season);
-      else if (season % 4 === 0) state = castSeason(state, region, season, true);
+      if (region === here) {
+        // A catch-up settles each season's gatherings before the next season lives (N3).
+        if (season > last + 1) state = settleDue(state, Math.min(day, season * SEASON_DAYS));
+        state = castSeason(state, region, season);
+      } else if (season % 4 === 0) state = castSeason(state, region, season, true);
     }
     state = { ...state, world: { ...state.world, cast: { ...state.world.cast, [region]: now } } };
   }
+  // Seeing the cast (N3): the region's lists posted as the season turns, the mortal keepers'
+  // doors passed on, and the people you knew who died noted for the coming-back card.
+  state = rankLists(state, here, now);
+  state = familiesTurn(state, day);
+  state = notePassed(state, from, day);
   return state;
 }

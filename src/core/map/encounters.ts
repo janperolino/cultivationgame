@@ -79,6 +79,12 @@ import {
 } from '../purse.ts';
 import { nameOf, personSlots } from '../people.ts';
 import { hashSeed, Rng } from '../rng.ts';
+import { companionOf, metDay, placeOfHome } from '../castSeen.ts';
+import { keptNpc } from '../kept.ts';
+import { ROAD_LI } from '../../content/castSeen.ts';
+
+/** Someone of the cast met on the road isn't drawn again for this many days. */
+const ROAD_RECENT_DAYS = 30;
 import {
   actorFromCultivator,
   actorFromNpc,
@@ -155,6 +161,18 @@ export function roleActors(
   const at = bandRealm(Math.max(0, enc.band + (role.band ?? 0)), rng);
   const who = role.who;
   const idOf = (i: number) => `${enc.id}:${role.id}:${i + 1}`;
+  // The cast on this road this season are its first cultivators (N3): themselves, by their ids.
+  if (enc.cast?.length && 'roster' in who && role === firstCultivatorRole(enc)) {
+    return enc.cast.flatMap((id) => {
+      const n = keptNpc(s.world, id);
+      if (!n) return [];
+      const npc: Npc = { ...n, combatant: { ...n.combatant, id, side: THEM } };
+      npcs[id] = npc;
+      return [
+        actorFromNpc(npc, { name: s.world.kept[id]!.name, nature: s.world.kept[id]!.nature }),
+      ];
+    });
+  }
   if ('roster' in who) {
     const t = rosterTemplate(who.roster);
     if (t.kind === 'beast') {
@@ -203,6 +221,50 @@ export function roleActors(
   const npc = generateCultivator(t, at.realm, at.stage, rng, { id: idOf(0), side: THEM });
   npcs[idOf(0)] = npc;
   return [actorFromNpc(npc, { name: person ? nameOf(s, person) : role.name })];
+}
+
+/** An encounter's first role of roster cultivators: the one the cast on the road stands in for. */
+function firstCultivatorRole(enc: Encounter): Role | undefined {
+  return encounterTemplate(enc.template).roles.find(
+    (r) => 'roster' in r.who && rosterTemplate(r.who.roster).kind === 'cultivator',
+  );
+}
+
+/**
+ * The cast on the road at a point this season (design § Six ways you see them, The road): away from
+ * home, the point within reach of their way from home to where their act took them, not met lately;
+ * the nearest, with their companion if they travel together. They are going about their own lives.
+ */
+export function castOnRoad(s: GameState, map: RegionMap, p: Pt): string[] {
+  const w = s.world;
+  const day = s.calendar.day;
+  const at = (id: string | null | undefined) =>
+    id ? map.places.find((x) => x.id === id) : undefined;
+  const off = (a: Pt, b: Pt) => {
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len)) : 0;
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+  };
+  const near = Object.entries(w.kept)
+    .filter(([id, k]) => {
+      if (k.region !== map.id || !k.realm || w.people[id] === 'dead' || !k.at) return false;
+      if (placeOfHome(k.region, k.at) === placeOfHome(k.region, k.home)) return false;
+      const met = metDay(s, id);
+      return met === null || day - met > ROAD_RECENT_DAYS;
+    })
+    .map(([id, k]) => {
+      const from = at(placeOfHome(k.region, k.home));
+      const to = at(placeOfHome(k.region, k.at));
+      if (!from || !to) return null;
+      return { id, d: off([from.x, from.y], [to.x, to.y]) };
+    })
+    .filter((x): x is { id: string; d: number } => !!x && x.d <= ROAD_LI)
+    .sort((a, b) => a.d - b.d || (a.id < b.id ? -1 : 1));
+  const first = near[0]?.id;
+  if (!first) return [];
+  const mate = companionOf(w, first);
+  return mate && w.kept[mate]?.at === w.kept[first]!.at ? [first, mate] : [first];
 }
 
 /** Who a plot's role is: the first who holds a grudge, or the first of your origin's people. */
@@ -1285,6 +1347,14 @@ export function arrive(
   const d = draw(s, map, ahead.at, hour, yourBand, rng);
   if (!d) return s;
   const id = `e${Math.floor(s.calendar.day)}-${rng.int(0, 1e9)}`;
+  // A meeting with a cultivator on the road is the cast travelling it first, never a hostile one.
+  const cast =
+    d.template.kind === 'cultivator' &&
+    !d.template.hostile &&
+    !d.power &&
+    firstCultivatorRole({ template: d.template.id } as Encounter)
+      ? castOnRoad(s, map, ahead.at)
+      : [];
   const enc: Encounter = {
     id,
     template: d.template.id,
@@ -1298,6 +1368,7 @@ export function arrive(
     day: s.calendar.day,
     where: whereWords(map, ahead.at),
     ...(d.power ? { power: d.power } : {}),
+    ...(cast.length ? { cast } : {}),
   };
   const closed = CLOSED_TERRAINS.includes(terrainAt(map, life.at));
   const m = meet(s, enc);

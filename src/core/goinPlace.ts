@@ -8,6 +8,8 @@
 // morning, a fight loud enough is heard across the whole place, a body goes where you put it. When
 // the scene ends everyone you spent it with keeps an evening with you, and a frame where something
 // happened stays on its door.
+import { presentHere } from './castSeen.ts';
+import { gatheringsToday } from './gatherings.ts';
 import { BODY_FOUND, NEW_FACE, PLACE_LI } from '../content/goin.ts';
 import { HOSTILE_FACE } from '../content/crowd.ts';
 import { DOOR_KINDS, doorKindOf, RUMOR_TAELS, type DoorKindId } from '../content/doorKinds.ts';
@@ -143,7 +145,13 @@ export function keptActor(s: GameState, id: string): Actor | null {
   const k = s.world.kept[id];
   if (!k) return null;
   const npc = keptNpc(s.world, id);
-  if (npc) return actorFromNpc(npc, { name: k.name, nature: k.nature, side: `kept:${id}` });
+  // Their own id, never their template's: two of the cast never share one, and what they remember
+  // of the scene lands on them.
+  if (npc)
+    return actorFromNpc(
+      { ...npc, combatant: { ...npc.combatant, id } },
+      { name: k.name, nature: k.nature, side: `kept:${id}` },
+    );
   return plainActor({
     id,
     name: k.name,
@@ -229,17 +237,28 @@ function lecturerActor(power: string): Actor {
   });
 }
 
-/** The people at a frame now (the cast plugs in here at N3, ahead of the faces). */
+/** The people at a frame now: the cast first (N3), then the keeper, the kept, the owner, the elder. */
 function presentAt(s: GameState, placeId: string, f: Frame, day: number): Actor[] {
   const facts = placeFacts(placeId);
   const out: Actor[] = [];
   const keeper = opensAt(f, day) ? keeperOf(placeId, f, facts) : null;
   if (keeper) out.push(keeper);
+  // The regional cast here this season (N3), first: at the door their act took them to, or in the
+  // streets on business when the place seats nobody of their realm; a gathering's people on its day.
+  const gathered = new Set(gatheringsToday(s, placeId, day).flatMap((g) => g.who));
+  for (const p of presentHere(s, placeId, null, day)) {
+    const here =
+      f.kind === 'street'
+        ? p.passing || p.door === 'market' || gathered.has(p.id)
+        : f.kind === p.door && !gathered.has(p.id);
+    if (!here) continue;
+    const a = keptActor(s, p.id);
+    if (a) out.push(a);
+  }
   // The kept whose home is the place stand in its streets.
   if (f.kind === 'street') {
     for (const id of Object.keys(s.world.kept)) {
       const k = s.world.kept[id]!;
-      // The regional cast stands in a place's streets from N3.
       if (k.home !== placeId || k.region || s.world.people[id] === 'dead') continue;
       const rng = new Rng(hashSeed(`about/${id}/${Math.floor(day)}/${branchOf(day)}`));
       if (!rng.chance(0.5)) continue;

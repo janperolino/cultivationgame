@@ -193,6 +193,8 @@ export const KeptSchema = z.object({
   made: z.number().optional(),
   /** The birth years of their children still too young to test: a seed each until 12. */
   children: z.array(z.number().int()).optional(),
+  /** A mortal keeper's family (N3): the generation that holds the door now, the first being 1. */
+  gen: z.number().int().min(1).optional(),
   died: z
     .object({
       day: z.number(),

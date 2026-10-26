@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Seeing the Cast</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Inter:wght@400;500;600&family=Ma+Shan+Zheng&display=swap" rel="stylesheet" />
+<style>
+  /* N3 study: how seeing the cast changes today's screens. Built on the live Pacified Fort screen
+     (measured on the stage at 1920x1080, its real art); gilt-dashed outlines mark what is new. */
+  :root {
+    --void: #040507; --text: #e9e5da; --muted: #8d949d; --accent: #d6ab4c; --gilt: #d9b46a;
+    --panel: rgb(7 8 11 / 0.84); --panel-solid: rgb(8 9 12 / 0.94); --line-faint: color-mix(in srgb, var(--gilt) 16%, transparent);
+    --line: color-mix(in srgb, var(--gilt) 34%, transparent); --edge-strong: rgb(255 255 255 / 0.14);
+    --warn: #e08a6a; --ok: #7fca8c; --cold: #8fb3d9; --warm: #e2b46a;
+    --font-display: 'Cormorant Garamond', Georgia, serif; --font-brush: 'Ma Shan Zheng', KaiTi, serif;
+    --font-ui: Inter, system-ui, 'Segoe UI', sans-serif;
+    --art: '../../src/ui/art/places/pacified-fort';
+  }
+  body { margin: 0; background: var(--void); color: var(--text); font-family: var(--font-ui); font-size: 14px; }
+  .note { max-width: 1240px; margin: 26px auto 8px; padding: 0 16px; color: var(--muted); line-height: 1.5; }
+  .note h1 { font-family: var(--font-display); color: var(--text); font-weight: 600; font-size: 30px; margin: 0 0 4px; }
+  .note b { color: var(--text); font-weight: 600; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+  .bar button { font: 500 14px var(--font-ui); color: var(--muted); background: none; border: 1px solid var(--edge-strong); border-radius: 3px; padding: 7px 14px; cursor: pointer; }
+  .bar button.on { color: var(--accent); border-color: var(--line); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .why { max-width: 1240px; margin: 4px auto 0; padding: 0 16px; color: #c5c1b7; font-size: 14px; line-height: 1.55; min-height: 66px; }
+  .why b { color: var(--accent); font-weight: 500; }
+  .why .later { color: var(--muted); display: block; margin-top: 4px; font-size: 13px; }
+  .frame { width: 100%; overflow: hidden; margin: 10px 0 34px; }
+  .stage { width: 1920px; height: 1080px; transform-origin: 0 0; position: relative; overflow: hidden;
+    background: #05070b url('../../src/ui/art/common/sky.webp') center / cover; }
+  .view { display: none; } .view.on { display: block; }
+
+  /* what N3 adds: a dashed gilt outline and a numbered tag */
+  .new { outline: 1.5px dashed color-mix(in srgb, var(--accent) 75%, transparent); outline-offset: 5px; }
+  .tag { position: absolute; z-index: 30; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #111; font: 600 14px var(--font-ui); display: grid; place-items: center; box-shadow: 0 2px 10px #000; }
+
+  /* shell */
+  .rail { position: absolute; left: 0; top: 0; bottom: 0; width: 72px; border-right: 1px solid var(--line-faint); background: rgb(5 6 8 / 0.92); z-index: 5; }
+  .rail i { display: block; width: 24px; height: 24px; margin: 22px auto; border: 1px solid var(--line-faint); border-radius: 5px; }
+  .rail i.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  .hud { position: absolute; top: 22px; right: 48px; z-index: 6; display: flex; gap: 26px; align-items: baseline; font-size: 14px; text-shadow: 0 1px 6px #000; }
+  .hud .season { font-family: var(--font-display); font-size: 20px; }
+  .hud b { color: var(--gilt); font-weight: 500; }
+
+  /* the banner */
+  .banner { position: absolute; left: 72px; top: 0; width: 1848px; height: 430px; overflow: hidden; }
+  .banner .pic { position: absolute; inset: 0; background: url('../../src/ui/art/places/pacified-fort/banner.webp') right center / cover; }
+  .banner .shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(4 5 7 / .96) 0%, rgb(4 5 7 / .85) 28%, rgb(4 5 7 / .2) 55%, transparent 70%), linear-gradient(0deg, rgb(4 5 7 / .95) 0%, transparent 30%); }
+  .crumb { position: absolute; left: 48px; top: 56px; display: flex; gap: 10px; font-size: 13px; color: var(--muted); align-items: center; }
+  .crumb .back { color: var(--text); border: 1px solid var(--edge-strong); border-radius: 3px; padding: 3px 10px; background: rgb(0 0 0 / .35); }
+  .head { position: absolute; left: 48px; top: 100px; width: 680px; }
+  .nmrow { display: flex; align-items: center; gap: 16px; }
+  .pseal { width: 54px; height: 54px; border: 1px solid var(--line); border-radius: 4px; display: grid; place-items: center; font-family: var(--font-brush); font-size: 30px; color: var(--accent); background: rgb(0 0 0 / .4); }
+  .nm { font-family: var(--font-display); font-size: 40px; font-weight: 600; line-height: 1.05; }
+  .nm .hz { font-family: var(--font-brush); color: var(--accent); font-size: 30px; margin-left: 10px; font-weight: 400; }
+  .py { color: var(--muted); font-size: 13px; }
+  .line { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+  .lore { margin: 8px 0 0; line-height: 1.5; font-size: 14px; color: #d4d0c6; }
+  .gapline { margin-top: 8px; font-size: 13px; color: var(--warn); }
+  .purse { position: absolute; right: 44px; bottom: 12px; color: var(--muted); font-size: 12.5px; }
+
+  /* Here now: seals along the banner's foot */
+  .herenow { position: absolute; left: 120px; top: 334px; display: flex; align-items: center; gap: 10px; z-index: 6; }
+  .herenow .lab { font-size: 11.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-right: 6px; line-height: 1.3; }
+  .herenow .lab .hz { display: block; font-family: var(--font-brush); color: var(--accent); font-size: 18px; letter-spacing: 0; text-transform: none; }
+  .ps { position: relative; width: 52px; height: 52px; border-radius: 4px; border: 1px solid var(--line); display: grid; place-items: center; font-family: var(--font-brush); font-size: 28px; background: rgb(0 0 0 / .55); color: var(--text); cursor: default; }
+  .ps.warm { color: var(--warm); border-color: color-mix(in srgb, var(--warm) 50%, transparent); }
+  .ps.cold { color: var(--cold); border-color: color-mix(in srgb, var(--cold) 45%, transparent); }
+  .ps.face { color: var(--muted); border-style: dashed; font-family: var(--font-ui); font-size: 11px; text-align: center; line-height: 1.15; }
+  .ps.face b { display: block; font-family: var(--font-brush); font-size: 20px; font-weight: 400; color: #a9adb3; }
+  .ps .rk { position: absolute; right: -6px; top: -7px; font: 600 10px var(--font-ui); color: #111; background: var(--gilt); border-radius: 8px; padding: 1px 5px; }
+  .ps.sel { box-shadow: 0 0 0 2px var(--accent); }
+  .ps-name { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); white-space: nowrap; font-size: 11.5px; color: #c8c4ba; text-shadow: 0 1px 4px #000; }
+  .more { height: 52px; padding: 0 14px; border: 1px solid var(--edge-strong); border-radius: 4px; display: grid; place-items: center; color: var(--muted); font-size: 13px; background: rgb(0 0 0 / .45); }
+  .more.sel { color: var(--accent); border-color: var(--line); }
+
+  /* hover card and the everyone panel */
+  .card { position: absolute; z-index: 20; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 4px; padding: 16px 18px; box-shadow: 0 24px 50px -20px #000; box-sizing: border-box; }
+  .card h3 { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 600; }
+  .card h3 small { font-family: var(--font-ui); font-size: 12.5px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+  .card .k { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  .card .k b { color: var(--text); font-weight: 500; }
+  .card .doing { margin-top: 10px; font-size: 14px; line-height: 1.5; color: #d9d5ca; font-style: italic; }
+  .card .hint { margin-top: 12px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line-faint); padding-top: 8px; }
+  .everyone .er { display: grid; grid-template-columns: 40px 1fr auto; gap: 12px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line-faint); }
+  .everyone .er .ps { width: 36px; height: 36px; font-size: 19px; }
+  .everyone .er .ps.face b { font-size: 15px; }
+  .everyone .er .t { font-size: 14px; } .everyone .er .t small { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+  .everyone .er .r { font-size: 12px; color: var(--muted); text-align: right; }
+
+  /* Around you */
+  .around { position: absolute; right: 24px; top: 44px; width: 360px; padding: 12px 14px; z-index: 6; background: var(--panel); border: 1px solid var(--line-faint); border-radius: 4px; box-sizing: border-box; display: grid; gap: 9px; }
+  .label { font-size: 11.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .label .hz { font-family: var(--font-brush); color: var(--accent); letter-spacing: 0; font-size: 15px; margin-left: 4px; }
+  .around p { margin: 0; font-size: 13.5px; line-height: 1.45; }
+  .around .cast b { color: var(--warm); font-weight: 500; }
+  .around .word { color: #c9c3b3; }
+  .chip { display: inline-block; font-size: 12px; border: 1px solid var(--line); color: var(--accent); border-radius: 3px; padding: 2px 9px; margin: 4px 6px 0 0; }
+
+  /* under the banner */
+  .gate { position: absolute; left: 120px; top: 430px; width: 1400px; height: 44px; display: flex; align-items: center; gap: 14px; padding: 0 16px; box-sizing: border-box; border: 1px solid var(--line-faint); border-radius: 4px; background: var(--panel); font-size: 13.5px; z-index: 4; }
+  .gate .k { font-family: var(--font-brush); color: var(--accent); font-size: 18px; }
+  .grouptabs { position: absolute; left: 120px; top: 492px; display: flex; gap: 26px; font-size: 14px; z-index: 4; }
+  .grouptabs span { color: var(--muted); padding-bottom: 7px; } .grouptabs span.cur { color: var(--text); border-bottom: 2px solid var(--accent); }
+  .grouptabs em { font-style: normal; font-family: var(--font-brush); color: var(--accent); margin-right: 5px; }
+  .door { position: absolute; width: 330px; height: 170px; border: 1px solid var(--line-faint); border-radius: 4px; overflow: hidden; background: var(--panel-solid); z-index: 4; }
+  .door.cur { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .door .im { position: absolute; inset: 0 0 52px 0; background-size: cover; background-position: center; }
+  .door .lab { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; padding: 0 14px; display: flex; gap: 12px; align-items: center; background: rgb(6 7 10 / .97); }
+  .door .lab .s { font-family: var(--font-brush); color: var(--accent); font-size: 22px; width: 24px; text-align: center; }
+  .door .lab .t { font-family: var(--font-display); font-size: 19px; font-weight: 600; line-height: 1.05; }
+  .door .lab .t small { display: block; font-family: var(--font-ui); font-weight: 400; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+  .door .flag { position: absolute; right: 10px; top: 10px; font-size: 11.5px; color: #111; background: var(--accent); border-radius: 3px; padding: 2px 8px; font-weight: 600; }
+  .door.gathering .im { background: radial-gradient(ellipse at 50% 70%, rgb(214 171 76 / .22), transparent 60%), repeating-linear-gradient(135deg, rgb(255 255 255 / .025) 0 10px, transparent 10px 20px), #0b0e13; }
+  .door.gathering .im::after { content: '斗'; position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-brush); font-size: 74px; color: rgb(214 171 76 / .3); }
+  .prev { position: absolute; left: 1150px; top: 492px; width: 370px; height: 564px; z-index: 4; background: var(--panel-solid); border: 1px solid var(--line-faint); border-radius: 4px; padding: 20px 22px; box-sizing: border-box; }
+  .ph { display: flex; align-items: center; gap: 12px; }
+  .ph .s { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 3px; display: grid; place-items: center; font-family: var(--font-brush); color: var(--accent); font-size: 24px; }
+  .ph h2 { font-family: var(--font-display); font-weight: 600; font-size: 25px; margin: 0; }
+  .ph h2 .hz { font-family: var(--font-brush); color: var(--accent); font-size: 18px; margin-left: 6px; font-weight: 400; }
+  .ph .c { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+  .sub { color: #cfcbc1; font-size: 14px; line-height: 1.55; margin: 14px 0 0; }
+  .btn { display: inline-block; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 5px 13px; border-radius: 3px; font-size: 13px; white-space: nowrap; }
+  .btn.quiet { color: var(--muted); border-color: var(--edge-strong); background: none; }
+  .muted { color: var(--muted); }
+  .side { display: grid; gap: 8px; margin-top: 14px; } .side .vs { display: none; }
+  .side .who { flex: 1; border: 1px solid var(--line-faint); border-radius: 4px; padding: 12px 14px; }
+  .side .who h4 { margin: 0; font-family: var(--font-display); font-size: 21px; font-weight: 600; }
+  .side .who .k { font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.5; }
+  .vs { align-self: center; font-family: var(--font-brush); color: var(--accent); font-size: 26px; }
+  .told { margin-top: 16px; border-left: 2px solid var(--line); padding: 2px 0 2px 14px; display: grid; gap: 8px; }
+  .told p { margin: 0; font-size: 14px; line-height: 1.55; color: #ddd8cc; }
+  .gain { margin-top: 14px; font-size: 13px; color: var(--ok); }
+
+  /* a room under the banner */
+  .roombar { position: absolute; left: 120px; top: 488px; width: 1400px; height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 12px; box-sizing: border-box; border: 1px solid var(--line-faint); border-radius: 4px; background: var(--panel); z-index: 4; }
+  .roombar .back { font-size: 12.5px; border: 1px solid var(--edge-strong); border-radius: 3px; padding: 4px 10px; }
+  .roombar .s { font-family: var(--font-brush); color: var(--accent); font-size: 20px; width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 3px; display: grid; place-items: center; }
+  .roombar .t { font-family: var(--font-display); font-size: 21px; font-weight: 600; }
+  .roombar .t .hz { font-family: var(--font-brush); color: var(--accent); font-size: 15px; margin-left: 4px; font-weight: 400; }
+  .roombar .m { color: var(--muted); font-size: 12.5px; }
+  .rside { position: absolute; left: 120px; top: 548px; width: 460px; z-index: 4; }
+  .rpic { height: 340px; border: 1px solid var(--line-faint); border-radius: 4px; background-size: cover; background-position: center; position: relative; overflow: hidden; }
+  .rpic .who { position: absolute; left: 0; right: 0; bottom: 0; padding: 30px 16px 12px; background: linear-gradient(0deg, rgb(6 7 10 / .97) 55%, transparent); font-family: var(--font-display); font-size: 22px; font-weight: 600; }
+  .rpic .who small { display: block; font-family: var(--font-ui); font-size: 12px; color: var(--muted); font-weight: 400; }
+  .rdress { margin-top: 10px; border: 1px solid var(--line-faint); border-radius: 4px; background: var(--panel-solid); padding: 14px 16px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .counter { position: absolute; left: 596px; top: 548px; width: 924px; height: 508px; z-index: 4; background: var(--panel-solid); border: 1px solid var(--line-faint); border-radius: 4px; padding: 18px 22px; box-sizing: border-box; }
+  .ctabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line-faint); font-size: 14px; margin-bottom: 12px; }
+  .ctabs span { color: var(--muted); padding-bottom: 7px; } .ctabs span.cur { color: var(--text); border-bottom: 2px solid var(--accent); }
+  .ctabs em { font-style: normal; font-family: var(--font-brush); color: var(--accent); margin-left: 5px; }
+  .post { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line-faint); }
+  .post b { font-weight: 600; font-size: 14px; } .post small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .post.struck b, .post.struck small:first-of-type { text-decoration: line-through; text-decoration-color: rgb(224 138 106 / .8); color: var(--muted); }
+  .post .taken { color: var(--warn); font-size: 12.5px; text-decoration: none; }
+  .shoprow { display: grid; grid-template-columns: 16px 1fr auto auto auto auto; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line-faint); font-size: 13.5px; }
+  .shoprow small { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+  .shoprow .dot { width: 7px; height: 7px; border-radius: 50%; background: #ece8de; }
+  .shoprow .dot.g { background: var(--ok); } .shoprow .dot.b { background: #7fa8e0; }
+  .shoprow.gone { color: var(--muted); }
+  .shoprow .trace { color: var(--warm); font-style: italic; }
+
+  /* the lists */
+  .lists { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+  .lr { display: grid; grid-template-columns: 24px 22px 1fr 120px 64px; gap: 8px; align-items: center; height: 15.5px; font-size: 12.5px; padding: 0 4px; }
+  .lr .n { color: var(--muted); text-align: right; }
+  .lr .sl { width: 18px; height: 14px; border: 1px solid var(--line-faint); border-radius: 2px; font-family: var(--font-brush); font-size: 11px; display: grid; place-items: center; color: #b9b5aa; }
+  .lr .pw, .lr .rl { color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .lr.met .nm2 { color: var(--warm); }
+  .lr.face .nm2 { color: #a9adb3; font-style: italic; }
+  .lr.you { background: color-mix(in srgb, var(--accent) 16%, transparent); outline: 1px solid var(--line); }
+  .lr.you .nm2 { color: var(--accent); font-weight: 600; }
+  .lhead { font-size: 13px; color: var(--muted); margin: 0 0 10px; line-height: 1.5; }
+
+  /* teahouse */
+  .tea-l { position: absolute; left: 120px; top: 548px; width: 340px; height: 508px; z-index: 4; background: var(--panel-solid); border: 1px solid var(--line-faint); border-radius: 4px; padding: 14px 16px; box-sizing: border-box; }
+  .tr { display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: center; padding: 7px 0; }
+  .tr .ps { width: 32px; height: 32px; font-size: 17px; }
+  .tr .ps.face b { font-size: 14px; }
+  .tr .t { font-size: 14px; font-family: var(--font-display); font-weight: 600; font-size: 17px; } .tr .t small { display: block; font-family: var(--font-ui); font-weight: 400; color: var(--muted); font-size: 12px; }
+  .tr.cast .t { color: var(--warm); }
+  .tea-m { position: absolute; left: 474px; top: 548px; width: 790px; height: 508px; z-index: 4; }
+  .tea-m .im { height: 300px; border: 1px solid var(--line-faint); border-radius: 4px; background: url('../../src/ui/art/places/pacified-fort/doors-1/teahouse.webp') center / cover; }
+  .tea-m .heard { margin-top: 10px; background: var(--panel-solid); border: 1px solid var(--line-faint); border-radius: 4px; padding: 14px 18px; }
+  .tea-m .heard p { margin: 6px 0 0; font-size: 14.5px; line-height: 1.55; color: #ddd8cc; }
+  .tea-m .heard p i { color: var(--muted); }
+  .tea-r { position: absolute; left: 1278px; top: 548px; width: 242px; height: 508px; z-index: 4; background: var(--panel-solid); border: 1px solid var(--line-faint); border-radius: 4px; padding: 14px 16px; box-sizing: border-box; font-size: 13px; }
+  .tea-r div { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line-faint); } .tea-r span { color: var(--muted); }
+
+  /* Cultivate */
+  .cult { position: absolute; inset: 0; background: url('../../src/ui/art/cultivate/scene.webp') center 30% / cover, #070a0f; }
+  .cult .shade { position: absolute; inset: 0; background: linear-gradient(0deg, rgb(4 5 7 / .97) 0%, rgb(4 5 7 / .85) 22%, transparent 48%); }
+  .band { position: absolute; left: 72px; right: 0; bottom: 0; height: 330px; display: grid; grid-template-columns: 640px 1fr 330px; gap: 40px; padding: 30px 48px; box-sizing: border-box; z-index: 4; }
+  .band h5 { margin: 0 0 12px; font-size: 11.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+  .you-n { font-family: var(--font-display); font-size: 30px; font-weight: 600; }
+  .ti { display: grid; grid-template-columns: 34px 1fr; gap: 12px; margin-bottom: 16px; }
+  .ti .s { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 3px; display: grid; place-items: center; font-family: var(--font-brush); color: var(--accent); font-size: 17px; }
+  .ti b { font-family: var(--font-display); font-size: 19px; font-weight: 600; }
+  .ti small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .ti small a { color: var(--accent); text-decoration: none; }
+  .ti .pin { color: var(--accent); }
+  .recent p { margin: 0 0 7px; font-size: 12.5px; color: #c8c4ba; }
+
+  /* people page / coming back */
+  .storycard { position: absolute; left: 520px; top: 150px; width: 880px; z-index: 6; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 4px; padding: 26px 30px; box-sizing: border-box; }
+  .storycard h2 { margin: 0; font-family: var(--font-display); font-size: 32px; font-weight: 600; }
+  .storycard .meta { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .storycard .sec { margin-top: 18px; }
+  .storycard .sec p { margin: 6px 0 0; font-size: 14.5px; line-height: 1.55; color: #d9d5ca; }
+  .storycard .sec .passed { color: #c9c3b3; }
+  .storycard .sec .passed b { color: var(--text); font-weight: 500; }
+  .pp { position: absolute; left: 120px; top: 640px; width: 1756px; height: 400px; z-index: 6; display: grid; grid-template-columns: 420px 1fr; gap: 0; background: var(--panel-solid); border: 1px solid var(--line-faint); border-radius: 4px; }
+  .pp .lst { border-right: 1px solid var(--line-faint); padding: 18px 20px; }
+  .pp .pg { padding: 22px 26px; }
+  .pp .pg h3 { margin: 0; font-family: var(--font-display); font-size: 30px; font-weight: 600; }
+  .pp .pg .k { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .pp .pg .season { margin-top: 14px; font-size: 14px; color: #d9d5ca; line-height: 1.6; }
+  .pp .pg .acts { margin-top: 16px; display: flex; gap: 8px; }
+  .pp .pg .tabs4 { margin-top: 18px; display: flex; gap: 22px; font-size: 13.5px; color: var(--muted); border-bottom: 1px solid var(--line-faint); }
+  .pp .pg .tabs4 span { padding-bottom: 7px; } .pp .pg .tabs4 span.cur { color: var(--text); border-bottom: 2px solid var(--accent); }
+  .pp .pg .between { margin-top: 12px; font-size: 13.5px; color: #cfcbc1; line-height: 1.6; }
+
+  .around.tall { top: 44px; width: 470px; height: 372px; padding: 16px 18px; gap: 11px; align-content: start; }
+  .around.tall p, .around.col p { font-size: 15px; line-height: 1.5; }
+  .around.col { left: 1243px; right: auto; top: 790px; width: 634px; height: 266px; padding: 14px 18px; gap: 9px; align-content: start; }
+  .prev.short { height: 284px; }
+  .around.tall, .around.col { display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; padding-top: 44px; box-sizing: border-box; }
+  .around.tall .label, .around.col .label { position: absolute; top: 0; left: 0; right: 0; z-index: 1; padding: 14px 18px 22px; background: linear-gradient(180deg, rgb(8 9 12) 60%, transparent); }
+  .around.tall p, .around.col p { flex: none; margin-top: 10px; }
+  .around p.old1 { opacity: .5; } .around p.old2 { opacity: .7; } .around p.old3 { opacity: .85; }
+  /* Around you as the street's own column: the same slot on every place screen, under the banner */
+  .street { position: absolute; left: 1536px; top: 430px; width: 340px; height: 626px; z-index: 4; box-sizing: border-box; overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--gilt) 22%, transparent); border-radius: 4px;
+    background: repeating-linear-gradient(180deg, transparent 0 33px, rgb(214 171 76 / .045) 33px 34px), linear-gradient(180deg, #120f0b 0%, #0b0a08 100%);
+    display: flex; flex-direction: column; justify-content: flex-end; padding: 74px 18px 16px 50px; }
+  .street .spine { position: absolute; left: 10px; top: 14px; bottom: 14px; width: 24px; border-right: 1px solid rgb(214 171 76 / .14); writing-mode: vertical-rl; font-family: var(--font-brush); color: var(--accent); font-size: 21px; letter-spacing: .3em; }
+  .street .hd { position: absolute; left: 50px; right: 0; top: 0; padding: 16px 18px 26px 0; background: linear-gradient(180deg, #120f0b 62%, transparent); z-index: 1; }
+  .street .hd b { font-family: var(--font-display); font-size: 21px; font-weight: 600; }
+  .street .hd small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .street p { flex: none; margin: 12px 0 0; font-family: var(--font-display); font-size: 17.5px; line-height: 1.35; color: #ddd6c6; position: relative; }
+  .street p .h { position: absolute; left: -16px; top: 2px; font-family: var(--font-brush); font-size: 13px; color: rgb(214 171 76 / .55); }
+  .street p b { color: var(--warm); font-weight: 600; }
+  .street p.word { color: #bfb7a4; font-style: italic; }
+  .street p.o1 { opacity: .45; } .street p.o2 { opacity: .65; } .street p.o3 { opacity: .82; }
+  .street .chip { font-family: var(--font-ui); font-style: normal; }
+  .prev .side .who h4 { font-size: 19px; }
+  .view[data-v="duel"] .told p { font-size: 13px; line-height: 1.45; }
+  .view[data-v="duel"] .told { margin-top: 10px; gap: 5px; }
+  .view[data-v="duel"] .ph h2 { font-size: 21px; }
+  .view[data-v="duel"] .gain { font-size: 12.5px; margin-top: 8px; }
+  .view[data-v="duel"] .ph .c { display: none; }
+
+</style>
+</head>
+<body>
+<div class="note">
+  <h1>Seeing the cast · N3 study</h1>
+  These are today's screens on the stage, with N3's changes drawn in: the live Pacified Fort layout and art (measured at 1920×1080), standing in for the design's market town with Elder Mo. <b>Anything with a dashed gilt outline is new</b>; everything else is the screen as it is now. One view at a time:
+  <div class="bar" id="bar"></div>
+</div>
+<div class="why" id="why"></div>
+<div class="frame" id="frame"><div class="stage" id="stage">
+
+  <!-- ================================================================ shared town banner -->
+  <template id="banner">
+    <div class="rail"><i></i><i></i><i></i><i class="on"></i><i></i><i></i><i></i></div>
+    <div class="hud"><span class="season">Autumn, the 3rd</span><span>辰 morning</span><b>128 低</b><b>62 两</b></div>
+    <section class="banner">
+      <div class="pic"></div><div class="shade"></div>
+      <div class="crumb"><span class="back">← World</span><span>The Border Wilds</span><span>›</span><span>Pacified Fort</span></div>
+      <div class="head">
+        <div class="nmrow"><span class="pseal">镇</span><div><div class="nm">Pacified Fort<span class="hz">安边堡</span></div><div class="py">Anbian Bao · seat of the March of Pacified Borders</div></div></div>
+        <div class="line">modest town · hills · qi density 3, thin · March of Pacified Borders</div>
+        <p class="lore">The Gongsun war city and the March’s seat, cut into the crown of a hill the first general flattened with one stroke. Its walls are the hill’s own rock, raised by formation to the height of cliffs.</p>
+        <div class="gapline">Gathering pills run short: the cadet school eats them faster than the sutler stocks them.</div>
+      </div>
+      <span class="purse"><b>62</b> taels</span>
+    </section>
+    <div class="gate"><span class="k">守</span>The watch read you at Qi Condensation, sixth layer and let you through. Nobody knew your face.</div>
+  </template>
+
+  <!-- ================================================================ 1 the town -->
+  <div class="view" data-v="town">
+    <div data-banner></div>
+    <div class="herenow new" id="hn-town"></div>
+    <div data-street></div>
+    <div class="grouptabs"><span class="cur"><em>市</em>Markets 7</span><span><em>息</em>Heat, hire and rest 7</span><span><em>工</em>Work and land 2</span></div>
+    <div class="door cur" style="left:120px;top:533px"><div class="im" style="background-image:url('../../src/ui/art/places/pacified-fort/doors-1/stall.webp')"></div><div class="lab"><span class="s">散</span><span class="t">The free market<small>65 shops · copies and odd lots</small></span></div></div>
+    <div class="door" style="left:462px;top:533px"><div class="im" style="background-image:url('../../src/ui/art/places/pacified-fort/doors-1/alchemy.webp')"></div><div class="lab"><span class="s">丹</span><span class="t">Pill Street<small>8 shops · pills and herbs</small></span></div></div>
+    <div class="door" style="left:804px;top:533px"><div class="im" style="background-image:url('../../src/ui/art/places/pacified-fort/doors-1/refiner.webp')"></div><div class="lab"><span class="s">器</span><span class="t">Refiners’ Row<small>6 shops · gear and mending</small></span></div></div>
+    <div class="door" style="left:120px;top:715px"><div class="im" style="background-image:url('../../src/ui/art/places/pacified-fort/doors-1/house.webp')"></div><div class="lab"><span class="s">商</span><span class="t">The Gao trading house<small>trading house</small></span></div></div>
+    <div class="door" style="left:462px;top:715px"><div class="im" style="background-image:url('../../src/ui/art/places/pacified-fort/doors-1/bounty.webp')"></div><div class="lab"><span class="s">赏</span><span class="t">The bounty office<small>posted rates</small></span></div></div>
+    <div class="door" style="left:804px;top:715px"><div class="im" style="background-image:url('../../src/ui/art/places/pacified-fort/doors-1/mortal.webp')"></div><div class="lab"><span class="s">粮</span><span class="t">The grain and cloth market<small>30 shops · mortal goods, in silver</small></span></div></div>
+    <div class="door" style="left:120px;top:897px"><div class="im" style="background-image:url('../../src/ui/art/places/pacified-fort/doors-1/changer.webp')"></div><div class="lab"><span class="s">兑</span><span class="t">Money changer<small>a stone for 110 taels, 120 back</small></span></div></div>
+    <div class="prev">
+      <div class="ph"><span class="s">散</span><h2>The free market<span class="hz">散市</span></h2><span class="c">65 shops</span></div>
+      <p class="sub">A sutler’s stall by the watchtower and the soldiers selling on what they drew from stores.</p>
+      <p class="sub muted" style="font-size:13px">Notable: a sutler’s stall by the watchtower · Young Du’s mat · Old Gao’s stall</p>
+      <div style="position:absolute;left:22px;bottom:18px;right:22px;display:flex;justify-content:space-between;align-items:center"><span class="muted" style="font-size:12.5px">and 62 small shops</span><span class="btn">Enter The free market ›</span></div>
+    </div>
+    <div class="card new" style="left:196px;top:420px;width:400px">
+      <h3>Elder Mo<small>莫 · Beast-Butcher Gate</small></h3>
+      <div class="k"><b>Core Formation</b>, early, as you read him · an elder of the Gate · <b>warm</b> toward you</div>
+      <div class="doing">In from the Gate to sell beast cores: in the Gao trading house’s upper room, where the factor receives him himself.</div>
+      <div class="k">Lectures on the Saber tree at the Gate, at the 午 hour on the 1st and 15th.</div>
+      <div class="hint">Click: his page (People). Here now holds no buttons: N4’s row of acts lives on the page.</div>
+    </div>
+    <span class="tag" style="left:92px;top:332px">1</span>
+    <span class="tag" style="left:180px;top:404px">2</span>
+    <span class="tag" style="left:1520px;top:416px">3</span>
+  </div>
+
+  <!-- ================================================================ 2 everyone here -->
+  <div class="view" data-v="everyone">
+    <div data-banner></div>
+    <div data-street></div>
+    <div class="herenow new" id="hn-all"></div>
+    <div class="card everyone new" style="left:120px;top:400px;width:560px">
+      <div class="label" style="margin-bottom:6px">Here now in Pacified Fort <span class="hz">此刻</span> · 11 this season</div>
+      <div id="everyone"></div>
+      <div class="hint">Known people first, then by realm, then by seat. Cast members only: the street’s faces are the crowd’s (Around you, the go-in scene).</div>
+    </div>
+    <div class="grouptabs"><span class="cur"><em>市</em>Markets 7</span><span><em>息</em>Heat, hire and rest 7</span><span><em>工</em>Work and land 2</span></div>
+    <div class="prev" style="opacity:.55"><div class="ph"><span class="s">散</span><h2>The free market<span class="hz">散市</span></h2></div></div>
+    <span class="tag" style="left:1012px;top:346px">1</span>
+  </div>
+
+  <!-- ================================================================ 3 a gathering on its day -->
+  <div class="view" data-v="duel">
+    <div data-banner></div>
+    <div class="herenow new" id="hn-duel"></div>
+    <div data-street></div>
+    <div class="grouptabs"><span><em>市</em>Markets 7</span><span><em>息</em>Heat, hire and rest 7</span><span><em>工</em>Work and land 2</span><span class="cur new" style="outline-offset:3px"><em>今</em>Today 1</span></div>
+    <div class="door gathering cur new" style="left:120px;top:533px"><div class="im"></div><span class="flag">today · 巳</span><div class="lab"><span class="s">斗</span><span class="t">Hu Wei against Lin Yue<small>a duel below the watchtower</small></span></div></div>
+    <div class="prev new">
+      <div class="ph"><span class="s">斗</span><h2>A duel below the watchtower<span class="hz">比斗</span></h2><span class="c">巳 hour · now</span></div>
+      <p class="sub" style="font-size:13px;margin-top:10px">Over the Black Marsh core. Settled on the combat verdict whether you came or not.</p>
+      <div class="side">
+        <div class="who"><h4>Hu Wei <span class="muted" style="font:12px var(--font-ui)">· 4th, Hidden Dragon</span></h4><div class="k">Qi Condensation, ninth layer · Beast-Butcher Gate · saber, reckless</div></div>
+        <span class="vs">对</span>
+        <div class="who"><h4>Lin Yue <span class="muted" style="font:12px var(--font-ui)">· 12th, Earth</span></h4><div class="k">Foundation, early · Beast-Butcher Gate · saber, cautious</div></div>
+      </div>
+      <div class="told">
+        <p>Hu Wei opens fast, three cuts stacked into one, and the ring steps back. Lin Yue gives ground a pace at a time and lets the saber spend itself.</p>
+        <p>At the twentieth exchange her guard turns his blade flat; she does not cut him. “Go home, little brother.” He bows, white to the ears.</p>
+        <p class="muted">Lin Yue wins. Hu Wei is unhurt and cold toward her for a year.</p>
+      </div>
+      <div class="gain">+ a day’s study of insight: you watched a fight above your realm.</div>
+      <div style="display:flex;gap:10px;margin-top:12px"><span class="btn quiet">Watched</span><span class="btn">Go in 入 · 巳 morning</span></div>
+    </div>
+    <span class="tag" style="left:96px;top:520px">1</span>
+    <span class="tag" style="left:1134px;top:478px">2</span>
+  </div>
+
+  <!-- ================================================================ 4 pill street -->
+  <div class="view" data-v="pills">
+    <div data-banner></div>
+    <div data-street></div>
+    <div class="herenow new" id="hn-pills"></div>
+    <div class="roombar"><span class="back">‹ Pacified Fort</span><span class="s">丹</span><span class="t">Pill Street<span class="hz">丹街</span></span><span class="m">8 shops · pills and herbs</span></div>
+    <div class="rside"><div class="rpic" style="background-image:url('../../src/ui/art/places/pacified-fort/doors-1/alchemy.webp')"><div class="who">Auntie Luo<small>Auntie Luo’s herb hall</small></div></div>
+      <div class="rdress">“A street of furnace houses under the drill grounds. Every drill day the cadets come down it bleeding.”</div></div>
+    <div class="counter">
+      <div class="ctabs"><span class="cur">Auntie Luo’s herb hall</span><span>Old Meng’s furnace house</span><span>The Tang family pill shop</span><span>The small shops</span></div>
+      <div class="muted" style="font-size:13px;margin-bottom:10px">Auntie Luo · they can pay out 1.5 mid this month &nbsp; <span class="btn quiet">Haggle · once a visit</span></div>
+      <div class="shoprow"><span class="dot"></span><span>Qi-Gathering Pill ×462<small>tier 1 · on the shelf · scarce</small></span><span class="muted">5.3 low each</span><span class="btn quiet">Buy 1</span><span class="btn quiet">Buy 10</span><span class="btn quiet">Buy 99</span></div>
+      <div class="shoprow"><span class="dot g"></span><span>Marrow-Washing Pill ×14<small>tier 1 · on the shelf</small></span><span class="muted">22 low each</span><span class="btn quiet">Buy 1</span><span class="btn quiet">Buy 10</span><span></span></div>
+      <div class="shoprow gone new" style="outline-offset:2px"><span class="dot b"></span><span>Foundation Pill<small>tier 2 · <span class="trace">sold out: the last went yesterday to an inner disciple of the Gate</span></small></span><span class="muted">1,000 low</span><span class="muted" style="font-size:12.5px">restocks next month</span><span></span><span></span></div>
+      <div class="shoprow"><span class="dot"></span><span>Garrison Ration Pill ×2<small>tier 1 · on the shelf</small></span><span class="muted">3 low each</span><span class="btn quiet">Buy 1</span><span></span><span></span></div>
+      <div class="shoprow"><span class="dot g"></span><span>Soul-Condensing Pill ×6<small>tier 1 · on the shelf</small></span><span class="muted">31 low each</span><span class="btn quiet">Buy 1</span><span></span><span></span></div>
+      <p class="muted" style="font-size:12.5px;margin-top:14px">The trace names someone once you know them (“went yesterday to Lin Yue”), else their read; kept a season, then the shelf is just empty.</p>
+    </div>
+    <span class="tag" style="left:92px;top:332px">1</span>
+    <span class="tag" style="left:574px;top:730px">2</span>
+  </div>
+
+  <!-- ================================================================ 5 bounty board: postings -->
+  <div class="view" data-v="board">
+    <div data-banner></div>
+    <div data-street></div>
+    <div class="herenow new" id="hn-board"></div>
+    <div class="roombar"><span class="back">‹ Pacified Fort</span><span class="s">榜</span><span class="t">Bounty board<span class="hz">赏榜</span></span><span class="m">three postings a month</span></div>
+    <div class="rside"><div class="rpic" style="background-image:url('../../src/ui/art/places/pacified-fort/doors-2/board.webp')"><div class="who">The clerk<small>bounty board</small></div></div>
+      <div class="rdress">Postings nailed three deep, each with its pay and the seal of whoever is paying. A posting taken is met at its spot and paid here; three held at most.</div></div>
+    <div class="counter">
+      <div class="ctabs new" style="outline-offset:3px"><span class="cur">Postings</span><span>Hidden Dragon<em>潜龙榜</em></span><span>Earth<em>地榜</em></span></div>
+      <p class="muted" style="font-size:13px;margin:0 0 6px">Take one and its spot is pinned on the map; you meet its goal there like anything the road brings, and are paid here when you come back.</p>
+      <div class="post struck new" style="outline-offset:2px"><span><b>A Black Marsh python, its core</b><small>hunt · layers 7 to 9 · the Black Marsh, 3,800 li north-east · for the March of Pacified Borders</small><small class="taken">taken by Hu Wei, 9 days ago</small></span><span class="muted" style="font-size:12.5px">struck through until the month turns</span></div>
+      <div class="post"><span><b>A deserter with a price on his head</b><small>bounty · layers 4 to 6 · A deserters’ camp, in Bonefields, 9,000 li north · for the March of Pacified Borders</small></span><span class="btn">Take · pays 40 low</span></div>
+      <div class="post"><span><b>A sealed letter for a factor</b><small>delivery · layers 1 to 3 · Lower Caves, 9,500 li north-east · for the March of Pacified Borders</small></span><span class="btn">Take · pays 25 low</span></div>
+      <div class="post"><span><b>Herbs for the alchemy shop</b><small>herb run · layers 1 to 3 · Lotus Backwater, 4,100 li south · for the March of Pacified Borders</small></span><span class="btn">Take · pays 25 low</span></div>
+    </div>
+    <span class="tag" style="left:574px;top:560px">1</span>
+    <span class="tag" style="left:574px;top:640px">2</span>
+  </div>
+
+  <!-- ================================================================ 6 bounty board: the list -->
+  <div class="view" data-v="list">
+    <div data-banner></div>
+    <div data-street></div>
+    <div class="herenow new" id="hn-list"></div>
+    <div class="roombar"><span class="back">‹ Pacified Fort</span><span class="s">榜</span><span class="t">Bounty board<span class="hz">赏榜</span></span><span class="m">three postings a month</span></div>
+    <div class="rside"><div class="rpic" style="background-image:url('../../src/ui/art/places/pacified-fort/doors-2/board.webp')"><div class="who">The clerk<small>bounty board</small></div></div>
+      <div class="rdress">The region’s rankings, copied out at each season’s turn from the Gate, the Lamp-Keepers and the March’s own scribes. A name on a list is a name that travels.</div></div>
+    <div class="counter new" style="outline-offset:3px">
+      <div class="ctabs"><span>Postings</span><span class="cur">Hidden Dragon<em>潜龙榜</em></span><span>Earth<em>地榜</em></span></div>
+      <p class="lhead">The Border Wilds’ fifty strongest at Qi Condensation, by the sheet’s strength, as of autumn. Names you haven’t met are named anyway: a list is renown reaching you. Click a name for their page.</p>
+      <div class="lists" id="hd"></div>
+    </div>
+    <span class="tag" style="left:574px;top:560px">1</span>
+  </div>
+
+  <!-- ================================================================ 7 teahouse -->
+  <div class="view" data-v="tea">
+    <div data-banner></div>
+    <div data-street></div>
+    <div class="roombar"><span class="back">‹ Pacified Fort</span><span class="s">茶</span><span class="t">Teahouse<span class="hz">茶楼</span></span><span class="m">a pot of tea: one rumor a day</span></div>
+    <div class="tea-l new" style="outline-offset:3px">
+      <div class="label" style="margin-bottom:6px">Here today</div>
+      <div class="tr cast"><span class="ps cold">胡</span><span class="t">Hu Wei<small>Qi Condensation 9 · back from the Marsh, loud about it</small></span></div>
+      <div class="tr cast"><span class="ps face"><b>气</b></span><span class="t" style="color:#a9adb3">A Qi Condensation cultivator<small>Hundred Reins leathers · alone by the window</small></span></div>
+      <div class="tr"><span class="ps">贩</span><span class="t">A grave-robber, drunk<small>today’s teller</small></span></div>
+      <div class="tr"><span class="ps">孟</span><span class="t">Peddler Meng<small>haggling over a box of spirit silk</small></span></div>
+      <div class="tr"><span class="ps">高</span><span class="t">Fellow Daoist Gao<small>second layer, resting between bounties</small></span></div>
+      <div class="tr"><span class="ps">许</span><span class="t">Auntie Xu<small>come about a beast in the fields</small></span></div>
+      <div class="muted" style="font-size:12px;margin-top:10px">The cast here sit first; the house’s regulars and passers after. A teahouse seats mortals and Qi Condensation: a Foundation cultivator stops in on business, a Core elder never.</div>
+    </div>
+    <div class="tea-m">
+      <div class="im"></div>
+      <div class="heard new" style="outline-offset:3px">
+        <div class="label">Word of the place <span class="hz">闻</span></div>
+        <p>“Elder Mo’s disciple went into the Black Marsh last spring after a python and didn’t come out. The old man sold the boy’s saber here, of all places.”</p>
+        <p>“Lin Yue broke through to Foundation at midsummer. You could see the vortex from the wall.”</p>
+        <p><i>Heard of:</i> Hu Wei against Lin Yue, below the watchtower, the 15th of autumn. <span class="chip">Pin 印</span></p>
+      </div>
+    </div>
+    <div class="tea-r"><div class="label" style="border:0;padding:0 0 6px">The house</div><div>A pot of tea <span>5 taels, a rumor</span></div><div>Rest upstairs <span>the inn ›</span></div><div>Sit with someone <span>later</span></div></div>
+    <span class="tag" style="left:96px;top:540px">1</span>
+    <span class="tag" style="left:450px;top:848px">2</span>
+  </div>
+
+  <!-- ================================================================ 8 cultivate -->
+  <div class="view" data-v="cult">
+    <div class="cult"></div><div class="cult shade" style="background:linear-gradient(0deg, rgb(4 5 7 / .97) 0%, rgb(4 5 7 / .85) 24%, transparent 50%)"></div>
+    <div class="rail"><i></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="hud"><span class="season">Autumn, the 3rd</span><span>辰 morning</span><b>128 低</b><b>62 两</b></div>
+    <div class="band">
+      <div>
+        <div class="you-n">Ye Feng <span class="muted" style="font:13px var(--font-ui)">Gate outer disciple</span></div>
+        <div class="muted" style="margin-top:4px">Qi Condensation, sixth layer · 15 y 2 m of 120</div>
+        <div style="margin-top:20px;height:8px;border:1px solid var(--line-faint);border-radius:4px"><div style="width:62%;height:100%;background:var(--accent);opacity:.6"></div></div>
+        <div class="muted" style="margin-top:22px;font-size:13px">Today’s routine · Your own day</div>
+      </div>
+      <div>
+        <h5>Today</h5>
+        <div class="ti new" style="outline-offset:4px"><span class="s">闻</span><span><b>Heard of: Hu Wei against Lin Yue</b><small>below Pacified Fort’s watchtower · the 15th of autumn, in 12 days · <span class="pin">pinned 印</span> · <a>Map →</a></small></span></div>
+        <div class="ti"><span class="s">志</span><span><b>The Board’s first posting</b><small>A Black Marsh python · <a>Journal →</a></small></span></div>
+        <div class="ti"><span class="s">书</span><span><b>Nothing on the reading stand</b><small>a copy read gives its manual · <a>Study →</a></small></span></div>
+      </div>
+      <div class="recent">
+        <h5>Recent</h5>
+        <p>Your lesson with Senior Zhao: the saber’s third form.</p>
+        <p>Sold six cores at the Gao trading house.</p>
+        <p class="new" style="outline-offset:3px">Heard in the teahouse: Hu Wei will duel Lin Yue on the 15th.</p>
+      </div>
+    </div>
+    <span class="tag" style="left:780px;top:742px">1</span>
+  </div>
+
+  <!-- ================================================================ 9 a keeper's family -->
+  <div class="view" data-v="family">
+    <div class="rail"><i></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="storycard new" style="outline-offset:5px">
+      <h2>Out of seclusion</h2>
+      <div class="meta">Forty-one years at the Gate’s cliff cave · Foundation, middle stage · spring</div>
+      <div class="sec"><div class="label">While you were away</div>
+        <p>Qi gathered past the middle stage; the Saber tree’s fourth node; nine books read.</p></div>
+      <div class="sec"><div class="label">Those you knew who passed</div>
+        <p class="passed"><b>Old Liu of the ferry</b>; the ferry is his grandson’s now.</p>
+        <p class="passed"><b>Auntie Luo</b> of the herb hall; her daughter keeps it.</p>
+        <p class="passed"><b>Elder Mo</b> at the lifespan’s edge, in winter; his slips went to the Gate.</p>
+      </div>
+      <div style="margin-top:20px;display:flex;gap:10px"><span class="btn">Go on</span></div>
+    </div>
+    <div class="pp new" style="outline-offset:4px">
+      <div class="lst">
+        <div class="label" style="margin-bottom:10px">Circles · Grain Ford</div>
+        <div class="tr"><span class="ps warm">刘</span><span class="t">Liu Shun<small>the ferry · warm</small></span></div>
+        <div class="tr"><span class="ps" style="opacity:.45">刘</span><span class="t" style="opacity:.55">Old Liu<small>passed, 23 years ago</small></span></div>
+      </div>
+      <div class="pg">
+        <h3>Liu Shun <span class="muted" style="font:14px var(--font-ui)">刘顺 · a mortal</span></h3>
+        <div class="k">Ferryman at Grain Ford · 31 · warm toward you · met at the ferry</div>
+        <div class="season"><b style="color:var(--warm);font-weight:500">This season:</b> Liu, third of the ferry. Took it over from his father in the winter flood year.</div>
+        <div class="acts"><span class="btn">Talk</span><span class="btn">Give</span><span class="btn quiet">Go in 入</span><span class="muted" style="align-self:center;font-size:12.5px;margin-left:8px">(N4 fills this row by tie)</span></div>
+        <div class="tabs4"><span>Thread</span><span class="cur">Between you</span><span>Their circle</span><span>What you know</span></div>
+        <div class="between">“My grandfather said you paid him in silver for a crossing, the year the river froze, and wouldn’t take change.” <span class="muted">· from Old Liu, at a tenth: +3 trust</span></div>
+      </div>
+    </div>
+    <span class="tag" style="left:494px;top:330px">1</span>
+    <span class="tag" style="left:96px;top:626px">2</span>
+  </div>
+
+</div></div>
+
+<script>
+const VIEWS = [
+  ['town', 'The town', 'Pacified Fort’s place screen as it is, with three changes. <b>1 Here now</b> 此刻 along the banner’s foot: seven seals at most, people you know first (Elder Mo warm, Hu Wei with his list rank), then a face with a read for the rest, then “+4 more”. <b>2</b> Hovering a seal opens their card: realm as you read it, why they are here this season. <b>3 Around you</b> is the street’s own column under the banner, in the same slot on every place screen (the place, every room, a hall, a village or wild site): ruled like a street log, the hour’s glyph beside each line, the newest at the foot and older ones fading up. The banner is left whole; the doors and the preview give it 340 px.',
+    'Later: N4’s person page is where a click goes, so the row of acts never lands here. The living world’s rumors and events become more lines in Around you, not a new panel.'],
+  ['everyone', 'Everyone here', '<b>1</b> “+4 more” opens the whole list for the place this season, in a card over the screen: nothing scrolls, and the eleven fit. Only the cast is listed; the crowd’s faces stay the crowd’s.',
+    'Later: a sect contest or tournament can bring dozens; the card splits into two columns before it ever scrolls.'],
+  ['duel', 'The duel, on its day', 'On a gathering’s day it is a door card under a <b>Today 今</b> tab, as A6 left room for (gatherings are cards, never a new layout). <b>1</b> The card with the hour. <b>2</b> Its preview: both sides read, <b>Watch</b> told by the engine with no key (three lines here), a day of insight for a fight at or above you, and <b>Go in</b> with a key.',
+    'Later: the living world’s tournaments and secret-realm openings use the same Today tab and card.'],
+  ['pills', 'Pill Street', 'Inside a door, <b>1</b> Here now narrows to who is at this door (just the read Gate disciple here). <b>2</b> A sold-out lot says who took the last one: a season’s trace from the cast’s pill buys.',
+    'Later: Guild trade’s caravans and auctions can leave the same one-line trace on a lot.'],
+  ['board', 'Board: postings', '<b>1</b> The board gains two tabs beside its postings. <b>2</b> A posting the cast took stays struck through until the month turns, with who took it.',
+    ''],
+  ['list', 'Board: Hidden Dragon', '<b>1</b> The Hidden Dragon list 潜龙榜: fifty rows in two columns of twenty-five, no scroll. Rank, seal, name, power, realm. People you know in gilt, faces you can’t read in grey, <b>your row lit at 31st</b> once you rank. The Earth list 地榜 is thirty in one column.',
+    'Later: N4’s page reads the rank for its This season line (“4th on the Hidden Dragon list”).'],
+  ['tea', 'The teahouse', 'Who sits where goes by the door’s standing: a teahouse seats mortals and Qi Condensation, so Hu Wei is here and Elder Mo is not. The teahouse already has its own Here today, so <b>1</b> the cast sits first in it and the banner’s Here now row hides (one job per thing). <b>2</b> Word of the place: what its own cast did this season, and a gathering heard of, with its Pin.',
+    'Later: the living world’s cross-region rumors are a third kind of line here.'],
+  ['cult', 'Cultivate · Today', '<b>1</b> A pinned gathering on Today’s line as <b>Heard of</b> 闻, with its place, day and days left; it leaves on its day. Not a quest: nothing owed, nothing missed.',
+    ''],
+  ['family', 'A keeper’s family', '<b>1</b> The coming-back card names the mortals you knew who passed, one line each. <b>2</b> On the People screen the heir has their own page; the old keeper stays, dimmed, as passed. Between you carries the strongest memory handed down at a tenth with its story.',
+    'Later: N4 fills the page’s act row by tie; this only adds the family line to This season.'],
+];
+
+// Here now rows per view: [glyph, kind, name, rank]
+const MO = ['莫', 'warm', 'Elder Mo'];
+const HU = ['胡', 'cold', 'Hu Wei', 4];
+const LIN = ['林', '', 'Lin Yue', '12'];
+const FACE = (g, l) => [g, 'face', l];
+const ROWS = {
+  aroundA: [MO, HU, LIN, FACE('筑', 'Foundation'), FACE('筑', 'Foundation'), FACE('气', 'Qi Cond.'), FACE('气', 'Qi Cond.')],
+  aroundB: [MO, HU, LIN, FACE('筑', 'Foundation'), FACE('筑', 'Foundation'), FACE('气', 'Qi Cond.'), FACE('气', 'Qi Cond.')],
+  town: [MO, HU, LIN, FACE('筑', 'Foundation'), FACE('筑', 'Foundation'), FACE('气', 'Qi Cond.'), FACE('气', 'Qi Cond.')],
+  all: [MO, HU, LIN, FACE('筑', 'Foundation'), FACE('筑', 'Foundation'), FACE('气', 'Qi Cond.'), FACE('气', 'Qi Cond.')],
+  duel: [HU, LIN, MO, FACE('气', 'Qi Cond.'), FACE('气', 'Qi Cond.'), FACE('气', 'Qi Cond.'), FACE('筑', 'Foundation')],
+  pills: [FACE('筑', 'Foundation')],
+  board: [HU],
+  list: [HU],
+};
+const MORE = { aroundA: 4, aroundB: 4, town: 4, all: 4, duel: 9 };
+const SEL = { town: 0 };
+
+function sealHtml([g, kind, name, rank], sel) {
+  const face = kind === 'face';
+  const rk = rank ? `<span class="rk">${rank}</span>` : '';
+  return `<span class="ps ${kind}${sel ? ' sel' : ''}">${face ? `<span><b>${g}</b></span>` : g}${rk}<span class="ps-name">${name}</span></span>`;
+}
+function fillHereNow(id, key) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const rows = ROWS[key] || [];
+  let h = `<span class="lab">Here now<span class="hz">此刻</span></span>`;
+  h += rows.map((r, i) => sealHtml(r, SEL[key] === i)).join('');
+  if (MORE[key]) h += `<span class="more${key === 'all' ? ' sel' : ''}">+${MORE[key]} more</span>`;
+  el.innerHTML = h;
+}
+
+// the everyone card
+const EVERY = [
+  [MO, 'Elder Mo', 'Core Formation · Beast-Butcher Gate', 'selling cores · warm'],
+  [HU, 'Hu Wei', 'Qi Condensation 9 · Beast-Butcher Gate', '4th, Hidden Dragon · cold'],
+  [LIN, 'Lin Yue', 'Foundation · Beast-Butcher Gate', '12th, Earth'],
+  [FACE('筑'), 'A Foundation cultivator', 'in a Gate robe', 'at Pill Street'],
+  [FACE('筑'), 'A Foundation cultivator', 'in the Lamp-Keepers’ grey', 'at the teahouse'],
+  [FACE('筑'), 'A Foundation cultivator', 'March officer’s sash', 'at the cadet school'],
+  [FACE('气'), 'A Qi Condensation youth', 'a Gongsun clan ring', 'home'],
+  [FACE('气'), 'A Qi Condensation cultivator', 'Gate robe, hunter’s kit', 'passing through, north'],
+  [FACE('气'), 'A Qi Condensation cultivator', 'no house you can see', 'at the free market'],
+  [FACE('气'), 'A Qi Condensation cultivator', 'Hundred Reins leathers', 'at the Gao trading house'],
+  [FACE('气'), 'A Qi Condensation girl', 'Gate robe, a junior', 'with Lin Yue'],
+];
+function fillEveryone() {
+  document.getElementById('everyone').innerHTML = EVERY.map(([s, n, k, r]) => {
+    const face = s[1] === 'face';
+    return `<div class="er"><span class="ps ${s[1]}">${face ? `<span><b>${s[0]}</b></span>` : s[0]}</span><span class="t">${n}<small>${k}</small></span><span class="r">${r}</span></div>`;
+  }).join('');
+}
+
+// the Hidden Dragon list: seeded names, Hu Wei 4th, you 31st
+function fillList() {
+  const sur = ['Gongsun', 'Tang', 'Zhou', 'Song', 'Bai', 'Qin', 'Han', 'Xu', 'Shen', 'Lu', 'Yan', 'Gu', 'Wei', 'Fang', 'Jiang', 'Luo', 'Pei', 'Meng', 'Cao', 'Ren'];
+  const giv = ['Jian', 'Rong', 'Ming', 'Xue', 'Tao', 'Lan', 'Feng', 'Qiu', 'Hao', 'Ning', 'Yao', 'Zhen', 'Ling', 'Shuo', 'Wen', 'Jing', 'Kai', 'Ru'];
+  const pw = ['Beast-Butcher Gate', 'Lamp-Keepers', 'Hundred Reins Sect', 'March of Pacified Borders', 'Pavilion of Bound Bones', 'Gongsun clan', 'Night Bridge Society', 'no power'];
+  let x = 7;
+  const rnd = (n) => { x = (x * 1103515245 + 12345) % 2147483648; return x % n; };
+  const rows = [];
+  for (let i = 1; i <= 50; i++) {
+    let r;
+    const layer = i <= 9 ? 9 : i <= 22 ? 8 : i <= 38 ? 7 : 6;
+    if (i === 4) r = { n: 'Hu Wei', s: '胡', p: 'Beast-Butcher Gate', c: 'met' };
+    else if (i === 31) r = { n: 'Ye Feng (you)', s: '叶', p: 'Beast-Butcher Gate', c: 'you' };
+    else if (i === 17) r = { n: 'Gongsun Rong', s: '公', p: 'Gongsun clan', c: 'met' };
+    else { const s = sur[rnd(sur.length)], g = giv[rnd(giv.length)]; r = { n: `${s} ${g}`, s: '', p: pw[rnd(pw.length)], c: '' }; }
+    const glyph = r.s || '·';
+    rows.push(`<div class="lr ${r.c}"><span class="n">${i}</span><span class="sl">${glyph}</span><span class="nm2">${r.n}</span><span class="pw">${r.p}</span><span class="rl">QC ${layer}${i <= 2 ? ', peak' : ''}</span></div>`);
+  }
+  document.getElementById('hd').innerHTML = `<div>${rows.slice(0, 25).join('')}</div><div>${rows.slice(25).join('')}</div>`;
+}
+
+const STREET = {
+  town: [['辰', 'o1', '', 'The drill horn sounds from the cadet school; the yard empties toward the walls.'],
+    ['辰', 'o1', 'word', 'People are talking: Elder Mo’s disciple died in the Black Marsh last spring.'],
+    ['辰', 'o2', '', 'A sutler’s boy runs past with a basket of gathering pills held over his head.'],
+    ['辰', 'o2', '', 'The street goes quiet: <b>Elder Mo</b> steps out of the Gao trading house’s upper door, and the stalls nearest bow until he has passed.'],
+    ['辰', 'o3', '', 'A Foundation cultivator in a Gate robe asks Pill Street for a Foundation Pill and is told there are none left.'],
+    ['巳', '', '', '<b>Hu Wei</b> shoulders through the gate with a sack that drips; the watch lets him by without a word.'],
+    ['巳', '', '', 'Two Gate disciples are pushing a farmer’s son around by the well.<br><span class="chip">Step in</span><span class="chip">Go in 入</span>']],
+  duel: [['辰', 'o1', 'word', 'People are talking: the Gate’s two best are settling the Black Marsh core today.'],
+    ['辰', 'o2', '', 'Two sutlers are taking bets on the corner, three to one on the Gate’s man.'],
+    ['巳', 'o3', '', 'A ring of soldiers forms below the watchtower; <b>Hu Wei</b> is already there, saber across his knees.'],
+    ['巳', '', '', '<b>Lin Yue</b> comes up the hill road with two juniors behind her.']],
+  pills: [['辰', 'o1', '', 'Auntie Luo’s girl sweeps the step and shoos a dog off it.'],
+    ['辰', 'o2', '', 'A cadet comes down from the drill grounds with a split lip, counting coppers for a salve.'],
+    ['巳', '', '', 'A Foundation cultivator in a Gate robe leaves the Tang shop empty-handed, jaw set.']],
+  board: [['辰', 'o2', 'word', 'People are talking: Hu Wei took the python and came back the same week.'],
+    ['巳', '', '', 'The clerk nails a fresh posting over an old one and doesn’t look up.']],
+  tea: [['辰', 'o1', '', 'The teller clears his throat twice and nobody stops talking.'],
+    ['辰', 'o2', '', '<b>Hu Wei</b> puts the python’s fang on the table and lets the room look.'],
+    ['巳', '', 'word', 'People are talking: Lin Yue broke through at midsummer; the vortex was seen from the wall.']],
+};
+STREET.everyone = STREET.town; STREET.list = STREET.board;
+document.querySelectorAll('.view').forEach((v) => {
+  const ph = v.querySelector('[data-street]');
+  if (!ph) return;
+  const lines = STREET[v.dataset.v] || STREET.town;
+  ph.outerHTML = `<aside class="street new"><div class="spine">周遭</div><div class="hd"><b>Around you</b><small>Pacified Fort · 辰 to 巳, autumn</small></div>` +
+    lines.map(([h, o, k, t]) => `<p class="${o} ${k}"><span class="h">${h}</span>${t}</p>`).join('') + `</aside>`;
+});
+
+const bannerTpl = document.getElementById('banner').innerHTML;
+document.querySelectorAll('[data-banner]').forEach((el) => (el.outerHTML = bannerTpl));
+fillHereNow('hn-town', 'town'); fillHereNow('hn-aroundA', 'aroundA'); fillHereNow('hn-aroundB', 'aroundB'); fillHereNow('hn-all', 'all'); fillHereNow('hn-duel', 'duel');
+fillHereNow('hn-pills', 'pills'); fillHereNow('hn-board', 'board'); fillHereNow('hn-list', 'list');
+fillEveryone(); fillList();
+
+const bar = document.getElementById('bar'), why = document.getElementById('why');
+function show(k) {
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.dataset.v === k));
+  bar.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === k));
+  const v = VIEWS.find((x) => x[0] === k);
+  why.innerHTML = v[2] + (v[3] ? `<span class="later">${v[3]}</span>` : '');
+  try { localStorage.setItem('cast-seen-view', k); } catch {}
+}
+VIEWS.forEach(([k, label]) => {
+  const b = document.createElement('button');
+  b.textContent = label; b.dataset.v = k; b.onclick = () => show(k);
+  bar.appendChild(b);
+});
+let start = 'town';
+try { start = localStorage.getItem('cast-seen-view') || 'town'; } catch {}
+show(VIEWS.some((v) => v[0] === start) ? start : 'town');
+
+const stage = document.getElementById('stage'), frame = document.getElementById('frame');
+function fit() { const k = frame.clientWidth / 1920; stage.style.transform = `scale(${k})`; frame.style.height = `${1080 * k}px`; }
+addEventListener('resize', fit); fit();
+</script>
+</body>
+</html>

@@ -344,7 +344,7 @@ describe('the regional cast: the save', () => {
   it('keeps the cast and its seeded regions (v58), and an old save seeds on its next day step', () => {
     const s = seeded();
     const back = loadSave(JSON.parse(JSON.stringify(makeSave(s, 0))));
-    expect(back.version).toBe(58);
+    expect(back.version).toBe(59);
     expect(castIn(back.state.world, BW)).toEqual(castIn(s.world, BW));
     expect(back.state.world.cast).toEqual(s.world.cast);
     const old = { ...makeSave(life(), 0), version: 57 };

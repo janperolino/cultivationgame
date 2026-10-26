@@ -38,7 +38,7 @@ import { hasPerson, person, REGARD_VALUES, TIE_IDS } from '../../content/people.
 import { hasShop, keeperName, shop } from '../../content/shops.ts';
 
 /** Bump this and add a migration whenever the saved shape changes. */
-export const SAVE_VERSION = 58;
+export const SAVE_VERSION = 59;
 
 /**
  * Node ids the placement pass renamed (P2.5, design § Cultivation, Every tree has the same
@@ -1206,6 +1206,10 @@ const migrations: Record<number, (old: Raw) => Raw> = {
   // death are new optional pins and the world's seeded regions a new optional key, so an old save's
   // Border Wilds is seeded on its next day step, as the world day finds it.
   57: (old) => ({ ...old, version: 58 }),
+  // N3 Seeing the cast: the world's lists, gatherings, shop traces and passed are new optional
+  // keys and a kept keeper's generation a new optional pin, set on the next season's turn to
+  // whoever of the family holds the door then, so an old save's keepers are who you met.
+  58: (old) => ({ ...old, version: 59 }),
 };
 
 /** The post starts' last chain quests, which gained a first step in v54. */

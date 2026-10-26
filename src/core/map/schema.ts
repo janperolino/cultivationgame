@@ -146,6 +146,8 @@ export const EncounterSchema = z.object({
   posting: z.string().optional(),
   /** The power whose law hall walks the road, for a law hall's encounter (O5). */
   power: z.string().optional(),
+  /** The cast on this road this season who are its cultivators (N3), by their ids. */
+  cast: z.array(z.string()).optional(),
 });
 export type Encounter = z.infer<typeof EncounterSchema>;
 
