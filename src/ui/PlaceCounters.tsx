@@ -1,6 +1,7 @@
 // A place's counters (P3.6b's, kept whole by A6): what each door does once it is open, its shops
 // on P3.5's calls, the halls, the teahouse, the map seller, guides, caravans, the changer and the rest.
 // A6.1 dresses them in rooms; within a job the controls stay the same.
+import { baseOf } from '../content/items.ts';
 import { QuestOffers } from './QuestOffers.tsx';
 import { CommissionCounter } from './CommissionCounter.tsx';
 import { hasCommissionTab } from './commissionWords.ts';
@@ -21,6 +22,7 @@ import {
 } from '../content/shops.ts';
 import { encounterTemplate } from '../content/encounters/index.ts';
 import { claimPosting, dropPosting, postingsAt, takePosting } from '../core/map/board.ts';
+import { castTakings, shopTrace, takenWords } from '../core/castSeen.ts';
 import { WorkHere } from './PostsPanel.tsx';
 import { band } from '../core/map/depth.ts';
 import { known } from '../core/map/fog.ts';
@@ -324,6 +326,13 @@ export function ShopCounter({
     departments && dept !== 'all'
       ? shelved.filter((l) => inDepartment(l.thing, dept, imported))
       : shelved;
+  // The lot the cast emptied (N3): who took the last one, while none is on the shelf.
+  const traced = game.world.traces?.[shopId];
+  const goneWords =
+    traced && !shelved.some((l) => baseOf(l.thing) === traced.item)
+      ? shopTrace(game, shopId, traced.item)
+      : null;
+  const gone = goneWords && traced ? { item: traced.item, words: goneWords } : null;
   // What you carry and the copies on your bookcase, whatever this shop will buy.
   const held = [...Object.entries(game.player.items), ...Object.entries(game.player.copies)]
     .filter(([, n]) => n > 0)
@@ -461,7 +470,24 @@ export function ShopCounter({
       )}
       {tab === 'buy' && (
         <div className="place-rows" data-guide="buy">
-          {lots.length === 0 && <p className="muted">The shelf is bare until the month turns.</p>}
+          {lots.length === 0 && !gone && (
+            <p className="muted">The shelf is bare until the month turns.</p>
+          )}
+          {gone && (
+            <div className="place-row is-gone">
+              <i
+                className="place-dot"
+                style={{ background: `var(--rarity-${ware(gone.item).rarity})` }}
+              />
+              <span>
+                <span className="place-row-name">{ware(gone.item).name}</span>{' '}
+                <span className="place-sub">
+                  · sold out: <span className="place-trace">{gone.words}</span>
+                </span>
+              </span>
+              <span className="place-sub">restocks next month</span>
+            </div>
+          )}
           {lots.map((l) => {
             const w = ware(l.thing);
             return (
@@ -1742,6 +1768,7 @@ function BoardCounter({
   say: (t: string) => void;
 }) {
   const posted = postingsAt(game, map, place);
+  const castTaken = castTakings(game, posted);
   const held = game.map?.postings ?? [];
   const here = held.filter((p) => p.board === place.id);
   const goalWords = (id: string) => encounterTemplate(id).goal?.replace('-', ' ') ?? 'goal';
@@ -1803,8 +1830,10 @@ function BoardCounter({
         {posted.length === 0 && <p className="muted">Nothing is posted this month.</p>}
         {posted.map((p) => {
           const taken = held.some((h) => h.id === p.id);
+          // Taken by the cast (N3): struck through until the month turns, with who took it.
+          const struck = taken ? null : takenWords(game, castTaken.get(p.id));
           return (
-            <div key={p.id} className="place-row is-plain">
+            <div key={p.id} className={`place-row is-plain${struck ? ' is-struck' : ''}`}>
               <span>
                 <span className="place-row-name">{p.title}</span>
                 <br />
@@ -1812,21 +1841,31 @@ function BoardCounter({
                   {goalWords(p.template)} · {band(p.band)?.name ?? 'mortal'} · {p.text}
                   {forWhom(p)}
                 </span>
+                {struck && (
+                  <>
+                    <br />
+                    <span className="place-struck-by">{struck}</span>
+                  </>
+                )}
               </span>
-              <button
-                type="button"
-                className="place-btn is-primary"
-                disabled={taken}
-                onClick={() =>
-                  act((s) => {
-                    const r = takePosting(s, map, place, p.id);
-                    if (r.ok) say('Taken: its spot is pinned on the map.');
-                    return r;
-                  })
-                }
-              >
-                {taken ? 'Taken' : 'Take · pays ' + pays(p)}
-              </button>
+              {struck ? (
+                <span className="place-sub">struck through until the month turns</span>
+              ) : (
+                <button
+                  type="button"
+                  className="place-btn is-primary"
+                  disabled={taken}
+                  onClick={() =>
+                    act((s) => {
+                      const r = takePosting(s, map, place, p.id);
+                      if (r.ok) say('Taken: its spot is pinned on the map.');
+                      return r;
+                    })
+                  }
+                >
+                  {taken ? 'Taken' : 'Take · pays ' + pays(p)}
+                </button>
+              )}
             </div>
           );
         })}

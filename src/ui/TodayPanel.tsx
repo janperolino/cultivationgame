@@ -18,6 +18,8 @@ import { go, goToTab, type RoutineTab } from './nav.ts';
 import type { ScreenId } from './screens.ts';
 import { following } from '../core/journal.ts';
 import { QuestLineActs } from './ChainOffer.tsx';
+import { gatheringTitle, gatheringWhere, heardOf, pinGathering } from '../core/gatherings.ts';
+import { useGame } from './store.ts';
 
 /** Two techniques at most, so the qi row always has its place. */
 const PRACTICE_ROWS = 2;
@@ -33,6 +35,8 @@ interface Row {
   link?: { label: string; tab?: RoutineTab; screen?: ScreenId };
   /** The quest you follow's seal. */
   seal?: boolean;
+  /** A gathering heard of (N3): its id, for the pin. */
+  heard?: { id: string; pinned: boolean };
 }
 
 /** "in about 6 days", or what stands in the way when nothing moves it. */
@@ -55,6 +59,17 @@ function todayRows(game: GameState): Row[] {
       line: f.place ? `${f.text} At ${f.place.name}.` : f.text,
       link: { label: 'Journal →', screen: 'journal' },
       seal: true,
+    });
+  }
+
+  // The gatherings heard of in the region (N3): not quests, nothing owed and nothing missed.
+  for (const g of heardOf(game)) {
+    const left = Math.floor(g.day) - Math.floor(game.calendar.day);
+    rows.push({
+      key: `heard-${g.id}`,
+      title: `Heard of: ${gatheringTitle(game, g)}`,
+      line: `${gatheringWhere(g)} · ${left <= 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`}`,
+      heard: { id: g.id, pinned: !!g.pinned },
     });
   }
 
@@ -142,6 +157,11 @@ export function TodayPanel({ game }: { game: GameState }) {
                   志
                 </span>
               )}
+              {r.heard && (
+                <span className="quest-seal is-followed" aria-hidden="true">
+                  闻
+                </span>
+              )}
               {r.title}
             </strong>
             <span>
@@ -150,6 +170,22 @@ export function TodayPanel({ game }: { game: GameState }) {
                 <>
                   {' '}
                   <QuestLineActs game={game} />
+                </>
+              )}
+              {r.heard && (
+                <>
+                  {' · '}
+                  <button
+                    type="button"
+                    className="link-button"
+                    title="A seal on the map, like a followed quest"
+                    onClick={() => {
+                      const h = r.heard!;
+                      useGame.getState().applyLife((g) => pinGathering(g, h.id, !h.pinned));
+                    }}
+                  >
+                    {r.heard.pinned ? 'Pinned 印' : 'Pin 印'}
+                  </button>
                 </>
               )}
               {r.link && (

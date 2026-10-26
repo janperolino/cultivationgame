@@ -2,6 +2,7 @@
 // for the cast member's next breakthrough pill, bought at their power's hall or the nearest market
 // that sells it once it holds the price, through the same `buy` you run. They spend it on nothing
 // else for now, and never at a black market (Jan's call in N1's talk).
+import { traceBuy } from './castSeen.ts';
 import { baseOf } from '../content/items.ts';
 import { REACH_LI } from '../content/markets.ts';
 import { priceOf as postedPrice } from './prices.ts';
@@ -103,7 +104,9 @@ export function buyPill(
     if (!lot || priceToYou(s, who, sh.id, lot, 1) > purse + 1e-9) continue;
     const r = buy(s, who, sh.id, lot.slot, 1);
     seen.delete(key);
-    if (r.ok) return r.state;
+    // The shelf remembers who took it (N3): read on its emptied lot for a season.
+    if (r.ok)
+      return { ...r.state, world: traceBuy(r.state.world, sh.id, who, pill, s.calendar.day) };
   }
   return null;
 }

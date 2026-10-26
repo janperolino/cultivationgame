@@ -34,7 +34,9 @@ import { askSpar } from '../core/playFight.ts';
 import { sparWhy, whereIs } from '../core/spar.ts';
 import { goToPlace, mapOf } from '../core/map/travel.ts';
 import { placeById } from '../core/map/region.ts';
-import { go } from './nav.ts';
+import { go, useNav } from './nav.ts';
+import { listRank, rankWords, whereaboutsLine } from '../core/castSeen.ts';
+import { familyLine } from '../core/families.ts';
 import { clampZoom, viewAt, type Size, type View } from './panzoom.ts';
 import {
   BOND_Y,
@@ -325,6 +327,27 @@ function PersonActs({ game, id }: { game: GameState; id: string }) {
   );
 }
 
+/**
+ * This season (N3's facts for N4's page): where they are or how they died, their place on a list,
+ * and a mortal keeper's family line ("Liu, third of the family to keep it at Grain Ford").
+ */
+function ThisSeason({ game, id }: { game: GameState; id: string }) {
+  const parts = [
+    whereaboutsLine(game, id),
+    (() => {
+      const r = listRank(game, id);
+      return r ? rankWords(r) : null;
+    })(),
+    familyLine(game.world, id, game.calendar.day),
+  ].filter((x): x is string => !!x);
+  if (!parts.length) return null;
+  return (
+    <p className="caption person-season">
+      <b>This season:</b> {parts.join(' · ')}
+    </p>
+  );
+}
+
 function PersonPage({ game, id }: { game: GameState; id: string }) {
   const p = person(id);
   const r = game.player.people[id]!;
@@ -346,6 +369,7 @@ function PersonPage({ game, id }: { game: GameState; id: string }) {
       </div>
       <p className="person-summary">{p.summary}</p>
       {seat && <p className="caption">{capitalize(seat)}</p>}
+      <ThisSeason game={game} id={id} />
       <dl className="person-facts person-nature">
         <div>
           <dt>Nature</dt>
@@ -752,6 +776,14 @@ export function PeopleScreen() {
   const [view, setView] = useState<Shown>('circles');
   const [chosen, setChosen] = useState<string | null>(null);
   const page = useRef<HTMLDivElement>(null);
+  // Opened on someone (Here now's seal, N3): they are chosen as the screen comes up.
+  const target = useNav((s) => (s.screen === 'people' ? s.select : null));
+  const navSeq = useNav((s) => s.seq);
+  const [arrived, setArrived] = useState(-1);
+  if (target && navSeq !== arrived) {
+    setArrived(navSeq);
+    setChosen(target);
+  }
 
   const people = game ? knownPeople(game.player) : [];
   // The chosen person, or whoever has news, or whoever was heard of last.
