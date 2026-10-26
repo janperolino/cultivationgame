@@ -38,6 +38,7 @@ The rules live in `docs/design.md` and the world in `content/atlas/entries.json`
 | ✓ P3.9w World book    |                         |                    | F2 The haul       |
 | ✓ N1–N3 Who, the cast |                         |                    | A11 Content art   |
 | N4–N8 People          |                         |                    | A5.4, A7, A8, A10 |
+| Carrying themselves ⁴ |                         |                    |                   |
 | People checkpoint     |                         |                    |                   |
 | P3.10 The Ways        |                         |                    |                   |
 | P3.11 Ruins           |                         |                    |                   |
@@ -48,7 +49,7 @@ The rules live in `docs/design.md` and the world in `content/atlas/entries.json`
 |                       | Living world phases     |                    |                   |
 |                       | **M8** Rebirth, friends |                    |                   |
 
-¹ Once the Border Wilds are solid. ² Needs Core Formation and P3.13. ³ Needs People and ties, Guild trade, P3.13 and the atlas fill; the lines join here.
+¹ Once the Border Wilds are solid. ² Needs Core Formation and P3.13. ³ Needs People and ties, Guild trade, P3.13 and the atlas fill; the lines join here. ⁴ Design: How people carry themselves, a discussion session.
 
 - [x] P0.1–P2.9 and D2 to D2.2 (M0 to M2: setup, the idle core, combat and the screens)
 - [x] D3 and P3.1–P3.7 (M3's first half: the atlas as data, three paths, the resolver, people, catalogs and shops, the travel map, places and encounters)
@@ -95,7 +96,7 @@ Built bottom-up from here (planning, 2026-10-18, Jan's call): what other systems
 - [ ] N6 Sworn siblings, master and disciple
 - [ ] N7 Gifts, letters and the people deck
 - [ ] N8 Writing a manual
-- [ ] Design: How people carry themselves (parked by Jan in N3's talk, 2026-10-26; a discussion session, its place in the order the hub's call). How people act toward each other by realm and station: what reverence a mortal holds for a cultivator, how the lower treat the higher and the higher the lower, who keeps company with whom (a ninth-layer cultivator idling among mortals and third-layer disciples reads wrong), and more as it comes up. Reads P3.9w's respect by realm and N3's door standing (a door seats up to the place's top less its kind's step, Jan's "for now", not yet tried on the prosperous places).
+- [ ] Design: How people carry themselves (parked by Jan in N3's talk, 2026-10-26; a discussion session, placed by the hub after N8, before the people checkpoint, so the checkpoint plays it). How people act toward each other by realm and station: what reverence a mortal holds for a cultivator, how the lower treat the higher and the higher the lower, who keeps company with whom (a ninth-layer cultivator idling among mortals and third-layer disciples reads wrong), and more as it comes up. Reads P3.9w's respect by realm and N3's door standing (a door seats up to the place's top less its kind's step, Jan's "for now", not yet tried on the prosperous places).
 - [ ] The people and ties play checkpoint
 
 - [ ] P3.10 The Ways
