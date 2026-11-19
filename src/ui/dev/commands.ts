@@ -17,6 +17,7 @@ import {
 } from '../../content/encounters/index.ts';
 import { contact } from '../../core/map/encounters.ts';
 import { backerDev, fightDev, goInDev } from '../goin.ts';
+import { useRtOpen } from '../realtime/open.ts';
 import { ensureMap, getDevPace, hereWords, mapOf, setDevPace } from '../../core/map/travel.ts';
 import { enterAt } from '../../core/map/gate.ts';
 import { raise } from '../../core/map/fog.ts';
@@ -206,6 +207,14 @@ function raidWords(s: GameState, id: string) {
 }
 
 export const COMMANDS: Record<string, Command> = {
+  rt: {
+    usage: 'rt',
+    help: 'Opens the real-time fight prototype (also ?rt in the URL): a duel and the stress test.',
+    run() {
+      useRtOpen.getState().setOpen(true);
+      return 'Real-time fight opened. Esc in a fight goes back to its launcher; Close shuts it.';
+    },
+  },
   help: {
     usage: 'help [command]',
     help: 'Lists the commands, or explains one.',

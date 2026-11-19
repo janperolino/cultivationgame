@@ -1,0 +1,195 @@
+/* The real-time fight prototype (plan.md, R0): it lays over the whole stage. */
+.rt-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: #07080b;
+}
+
+.rt-launcher {
+  width: 760px;
+  padding: 28px 32px;
+  display: grid;
+  gap: 14px;
+}
+
+.rt-launcher h2,
+.rt-launcher h3 {
+  margin: 0;
+}
+
+.rt-field {
+  display: grid;
+  grid-template-columns: 110px 240px 1fr auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.rt-field select {
+  grid-column: 2;
+}
+
+.rt-field input[type='range'] {
+  width: 100%;
+}
+
+.rt-num {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted, #a9a08c);
+  min-width: 90px;
+}
+
+.rt-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.rt-fight,
+.rt-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.rt-canvas canvas {
+  display: block;
+  cursor: crosshair;
+}
+
+.rt-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: #e9e1cc;
+  font-size: 18px;
+}
+
+.rt-title {
+  position: absolute;
+  left: 28px;
+  top: 22px;
+  opacity: 0.85;
+}
+
+.rt-perf {
+  position: absolute;
+  right: 28px;
+  top: 18px;
+  margin: 0;
+  font:
+    15px/1.5 ui-monospace,
+    Consolas,
+    monospace;
+  text-align: right;
+  color: #bfe3c8;
+  white-space: pre;
+}
+
+.rt-bar {
+  height: 10px;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.rt-bar i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+}
+
+.rt-hp i {
+  background: #6fe0b0;
+}
+
+.rt-hp.is-foe i {
+  background: #ff6a5a;
+}
+
+.rt-shield i {
+  background: #8fd3ff;
+}
+
+.rt-qi i {
+  background: #c9a6ff;
+}
+
+.rt-foe {
+  position: absolute;
+  left: 50%;
+  top: 64px;
+  width: 420px;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 4px;
+}
+
+.rt-me {
+  position: absolute;
+  left: 28px;
+  right: 28px;
+  bottom: 26px;
+  display: flex;
+  align-items: flex-end;
+  gap: 40px;
+}
+
+.rt-bars {
+  width: 360px;
+  display: grid;
+  gap: 5px;
+}
+
+.rt-slots {
+  display: flex;
+  gap: 10px;
+}
+
+.rt-slot {
+  position: relative;
+  width: 112px;
+  height: 64px;
+  border: 1px solid rgba(233, 225, 204, 0.35);
+  border-radius: 6px;
+  background: rgba(10, 10, 14, 0.6);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+
+.rt-slot i {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  transform-origin: bottom;
+  transform: scaleY(0);
+}
+
+.rt-slot b {
+  position: relative;
+  font-size: 16px;
+}
+
+.rt-slot span {
+  position: relative;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.rt-end {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  padding: 24px 32px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.rt-end p {
+  margin: 0 12px 0 0;
+  font-size: 22px;
+}

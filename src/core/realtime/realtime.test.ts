@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createFight,
+  lineUp,
+  noControls,
+  protectiveQi,
+  rtArenaRadius,
+  rtArtFor,
+  rtSize,
+  stepFight,
+} from './fight.ts';
+import { runHeadless } from './run.ts';
+import { RT_ARTS } from '../../content/realtime.ts';
+
+const duel = (seed: number, a = 'qi-condensation' as const, b = 'qi-condensation' as const) =>
+  createFight(
+    seed,
+    lineUp([
+      { realm: a, stage: 5, count: 1, ai: true, mastery: 0 },
+      { realm: b, stage: 5, count: 1, ai: true, mastery: 0 },
+    ]),
+  );
+
+describe('the real-time fight', () => {
+  it('replays the same fight from the same seed', () => {
+    const a = runHeadless(duel(7));
+    const b = runHeadless(duel(7));
+    expect(a.steps).toBe(b.steps);
+    expect(a.winner).toBe(b.winner);
+    expect(a.fighters.map((f) => f.hp)).toEqual(b.fighters.map((f) => f.hp));
+  });
+
+  it('ends an equal duel in a sensible time', () => {
+    const times: number[] = [];
+    for (let seed = 1; seed <= 6; seed++) {
+      const f = runHeadless(duel(seed), 300);
+      expect(f.winner).not.toBe(-1);
+      times.push(f.time);
+    }
+    const mean = times.reduce((s, t) => s + t, 0) / times.length;
+    expect(mean).toBeGreaterThan(8);
+    expect(mean).toBeLessThan(90);
+  });
+
+  it('lets the higher realm win across a realm gap', () => {
+    for (let seed = 1; seed <= 4; seed++) {
+      const f = runHeadless(
+        createFight(
+          seed,
+          lineUp([
+            { realm: 'foundation-establishment', stage: 1, count: 1, ai: true, mastery: 0 },
+            { realm: 'qi-condensation', stage: 9, count: 1, ai: true, mastery: 0 },
+          ]),
+        ),
+        300,
+      );
+      expect(f.winner).toBe(0);
+    }
+  });
+
+  it('grows the arena with the strongest realm', () => {
+    const qc = rtArenaRadius([rtSize('qi-condensation', 1)]);
+    const core = rtArenaRadius([rtSize('core-formation', 1)]);
+    expect(qc).toBeCloseTo(20);
+    expect(core).toBeGreaterThan(qc * 4);
+  });
+
+  it('holds a lower realm off with protective qi', () => {
+    expect(protectiveQi('qi-condensation', 10, 'foundation-establishment', 31)).toBe(0.01);
+    expect(protectiveQi('foundation-establishment', 31, 'qi-condensation', 10)).toBe(1);
+  });
+
+  it('shortens cooldowns with mastery', () => {
+    const art = RT_ARTS['ice-shard'];
+    expect(rtArtFor(art, 1).cooldown).toBeCloseTo(art.cooldown * 0.6);
+    expect(rtArtFor(art, 0).cooldown).toBe(art.cooldown);
+  });
+
+  it('counts walking out of the arena as a retreat', () => {
+    const fight = duel(3);
+    const controls = fight.fighters.map(() => noControls());
+    controls[0]!.moveX = -1;
+    for (let i = 0; i < 60 * 30 && fight.winner === -1; i++) stepFight(fight, controls);
+    expect(fight.fighters[0]!.fled).toBe(true);
+    expect(fight.winner).toBe(1);
+  });
+
+  it('runs thirty fighters without trouble', () => {
+    const fight = createFight(
+      11,
+      lineUp([
+        { realm: 'foundation-establishment', stage: 2, count: 15, ai: true, mastery: 0.5 },
+        { realm: 'foundation-establishment', stage: 2, count: 15, ai: true, mastery: 0.5 },
+      ]),
+    );
+    runHeadless(fight, 20);
+    expect(fight.fighters.reduce((s, f) => s + f.casts, 0)).toBeGreaterThan(100);
+  });
+});

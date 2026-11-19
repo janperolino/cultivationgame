@@ -109,6 +109,10 @@ Built bottom-up from here (planning, 2026-10-18, Jan's call): what other systems
 - [ ] Design: Core Formation, its own layer (Jan's call in D4; design § Still to design, Before crafts: tier 3 chapters, the Core-Forming Pill brewed, and breakthrough pills as supplements a genius can do without; after the opening's design, since its pacing continues the new clock)
 - [ ] The atlas fill: the other continents, on A5.2's pattern (after K6, which writes `crafts` on the atlas's guilds; one session on `entries.json` at a time)
 
+*The real-time line* (Jan's call, 2026-11-18: the Starsector mod and Severed Heaven become one game; Severed Heaven stays the game, in TypeScript, and takes the mod's real-time fights; then a living world map where groups visibly move, big battles, and a desktop .exe with a main menu):
+
+- [x] R0 The real-time fight prototype (a dev-only screen, console `rt` or `?rt`: you against one foe, WASD and the mouse, the held crescent, Ice Shard, the Kindling Ring and Water Escape, the arena growing with realm, a stress test with a frame-time readout; the turn-based fights stay as the auto-resolve; no save change)
+
 *When the lines join:*
 
 - [ ] Design: the living world, then its phases and a play checkpoint (the events calendar, the powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power; on the main line, once People and ties, Guild trade, P3.13 and the atlas fill are in)
@@ -334,6 +338,13 @@ Paint now and leave room (planning, 2026-10-21, Jan's call, replacing 2026-10-18
 Newest first. 3–5 lines per phase. M0 to A5.2, the economy and organizations layers, combat's C1 to C3 and the crafts layer (D4, K1 to K12, its code review and the crafts play checkpoint) are one line a phase here, under K line and Before the three lines; their full entries, with the sim tables and the hand-offs, are in `docs/plan-archive.md`.
 
 Since the three lines (2026-10-20), each line adds its entries under its own heading, newest first, so lines merging beside each other don't meet at one spot; a planning session that touches every line logs under the line whose hub ran it. Everything before is under Before the three lines.
+
+### Real-time line
+
+- 2026-11-18, R0: the real-time fight prototype, on `proto/realtime-fight` (Jan's calls in its talk: the mod's looks are a starting point, not a port, since terrain, flight, 2.5D or 3D and a simpler stats rework may all come; screen-relative WASD with the four arts on LMB, RMB, Q and Space for now, a hotbar to talk over once a cultivator carries many arts; a mirror-match AI foe; a ground map and a sky map). The rules are `src/core/realtime/` (fixed 60 Hz, seeded by fight and fighter, controls per fighter so the AI and the keys write the same thing), the numbers `src/content/realtime.ts` (our own: power in units of the caster's size, qi as a share of the pool, mastery scaling cooldown, windup and power, reach and arena growing with size to the 0.35 and 0.6), the screen `src/ui/realtime/` on PixiJS 8 (one canvas atlas, fixed particle pools, additive light and a smoke layer, nothing created per frame).
+- The sheet is the white kit from the realm's size (HP and shield ×10, qi ×6, Attack and Defense the size) with protective qi as in turn-based fights; aiming and dodging replace Accuracy and Evasion. `npm run sim -- realtime`: equal Qi Condensation 5 duels about 40 s and split 10/20, Foundation 1 beats Qi Condensation 9 every time in about 15 s, Core 1 beats Foundation 4 in about 11 s; the rules cost 0.03 ms a step at 30 fighters and 0.1 ms at 100.
+- The duel camera frames you and your foe, never wider than the arena; the wheel zooms out to the whole arena. The launcher's Look size slider (default ×2) scales effects only, since true body scale left the looks unreadable; a "Foe fights back" switch turns the foe into a dummy for judging looks.
+- Next: Jan's verdict on the feel and the stress test on his monitor (the readout splits rules, drawing and the whole frame); then the looks redrawn for the ground, the hotbar question, and whether the arena's fit or Starsector's follow camera is the default.
 
 ### Main line
 

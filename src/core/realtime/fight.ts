@@ -1,0 +1,862 @@
+// The real-time fight's rules (plan.md, R0): fighters on a round arena, moved and cast by controls,
+// stepped at a fixed 60 Hz. No React, no rendering, no network: the screen, the tests and
+// `npm run sim -- realtime` all run this. Randomness rolls from a seed keyed by the fight and the
+// fighter, so a seed and the same controls replay the same fight.
+//
+// The fight reads a white-kit sheet from the realm (design § Combat, Realms are sizes): HP and the
+// qi shield ten times the size, the qi pool six times it, Attack and Defense the size. Aiming and
+// dodging stand in for Accuracy and Evasion: what lands, lands. Protective qi holds as in the
+// turn-based fights, so a realm gap is as hard here as there.
+import { Rng, hashSeed } from '../rng.ts';
+import {
+  RT_ARTS,
+  RT_ART_IDS,
+  RT_BODY,
+  RT_SCALE,
+  type RtArt,
+  type RtArtId,
+  type RtMap,
+} from '../../content/realtime.ts';
+import {
+  REALMS,
+  realm,
+  realmIndex,
+  realmSize,
+  realmSpread,
+  type RealmId,
+} from '../../content/realms.ts';
+
+export const RT_DT = 1 / 60;
+
+export interface RtFighterSpec {
+  id: string;
+  name: string;
+  side: number;
+  realm: RealmId;
+  stage: number;
+  /** 0 to 1: how far mastery of each art moves its numbers (RtArt.mastery). */
+  mastery: number;
+  x: number;
+  y: number;
+  /** Run by the AI when true; otherwise it waits for controls. */
+  ai: boolean;
+}
+
+/** One fighter's hands for a step: what the keys and mouse say, or what the AI decided. */
+export interface RtControls {
+  /** −1 to 1 each; normalised if longer than 1. */
+  moveX: number;
+  moveY: number;
+  /** A point in the arena, in metres. */
+  aimX: number;
+  aimY: number;
+  /** The crescent's button, held. */
+  hold: boolean;
+  /** Pressed this step. */
+  shard: boolean;
+  ring: boolean;
+  dash: boolean;
+}
+
+export const noControls = (): RtControls => ({
+  moveX: 0,
+  moveY: 0,
+  aimX: 0,
+  aimY: 0,
+  hold: false,
+  shard: false,
+  ring: false,
+  dash: false,
+});
+
+export interface RtCast {
+  art: RtArtId;
+  /** Seconds since the windup began. */
+  t: number;
+  /** The windup's length; a held art's least windup. */
+  windup: number;
+  aimX: number;
+  aimY: number;
+}
+
+export interface RtDash {
+  t: number;
+  seconds: number;
+  x0: number;
+  y0: number;
+  cx: number;
+  cy: number;
+  x1: number;
+  y1: number;
+}
+
+export interface RtFighter {
+  index: number;
+  id: string;
+  name: string;
+  side: number;
+  realm: RealmId;
+  stage: number;
+  mastery: number;
+  ai: boolean;
+  /** The sheet's size at this realm and stage. */
+  size: number;
+  /** Speed, range and the arena's share of this fighter: (size ÷ 10) ^ RT_SCALE.reach. */
+  reach: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Radians, where the fighter faces (the aim). */
+  facing: number;
+  hp: number;
+  hpMax: number;
+  shield: number;
+  shieldMax: number;
+  qi: number;
+  qiMax: number;
+  /** Seconds left on each art's cooldown, by RT_ART_IDS order. */
+  cooldowns: number[];
+  cast: RtCast | null;
+  dash: RtDash | null;
+  chillT: number;
+  chillSlow: number;
+  burnT: number;
+  /** Damage a second while burning. */
+  burnRate: number;
+  burnBy: number;
+  alive: boolean;
+  fled: boolean;
+  rng: Rng;
+  /** The AI's memory: its strafe side, its next think and its reaction to a shard in flight. */
+  brain: { strafe: number; think: number; dodgeT: number; moveX: number; moveY: number };
+  /** Counts for the sims and the report. */
+  dealt: number;
+  hits: number;
+  casts: number;
+}
+
+export interface RtShot {
+  active: boolean;
+  art: RtArtId;
+  owner: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Seconds it has flown, and how long it may. */
+  t: number;
+  life: number;
+  radius: number;
+  power: number;
+  /** A crescent's sweep: its seeded tilt and bend, its reach, and the fighters it already cut. */
+  tilt: number;
+  bend: number;
+  reach: number;
+  cut: Set<number>;
+}
+
+export interface RtRune {
+  active: boolean;
+  owner: number;
+  /** Where it was flung from and where it pops. */
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  t: number;
+  pop: number;
+  radius: number;
+  power: number;
+  popped: boolean;
+}
+
+export type RtEvent =
+  | { kind: 'windup'; fighter: number; art: RtArtId }
+  | {
+      kind: 'release';
+      fighter: number;
+      art: RtArtId;
+      x: number;
+      y: number;
+      angle: number;
+      shot: number;
+      hold: number;
+    }
+  | {
+      kind: 'hit';
+      fighter: number;
+      by: number;
+      art: RtArtId;
+      x: number;
+      y: number;
+      angle: number;
+      damage: number;
+      held: boolean;
+    }
+  | { kind: 'pop'; rune: number; x: number; y: number }
+  | { kind: 'dash'; fighter: number }
+  | { kind: 'fall'; fighter: number }
+  | { kind: 'flee'; fighter: number }
+  | { kind: 'end'; winner: number | null };
+
+export interface RtFight {
+  seed: number;
+  map: RtMap;
+  /** Seconds since the fight began. */
+  time: number;
+  steps: number;
+  radius: number;
+  fighters: RtFighter[];
+  shots: RtShot[];
+  runes: RtRune[];
+  /** What happened in the last step, for the screen's effects and sounds; cleared each step. */
+  events: RtEvent[];
+  /** The winning side once the fight is over; −1 while it runs; null when no side wins (all fled). */
+  winner: number | null | -1;
+}
+
+const ART_INDEX = new Map(RT_ART_IDS.map((id, i) => [id, i]));
+const artIndex = (id: RtArtId) => ART_INDEX.get(id)!;
+
+/** The sheet's size at a realm and stage: the first stage's size, climbing to the realm's spread at the peak. */
+export function rtSize(id: RealmId, stage: number): number {
+  const stages = realm(id).stages;
+  const s = Math.min(Math.max(stage, 1), stages);
+  const climb = stages > 1 ? (s - 1) / (stages - 1) : 0;
+  return realmSize(id) * realmSpread(id) ** climb;
+}
+
+export const rtReach = (size: number) => (size / 10) ** RT_SCALE.reach;
+
+/** The arena's radius in metres, set by the strongest fighter. */
+export function rtArenaRadius(sizes: readonly number[]): number {
+  const top = Math.max(10, ...sizes);
+  return RT_SCALE.arenaBase * (top / 10) ** RT_SCALE.arena;
+}
+
+/** An art's numbers for a fighter's mastery. */
+export function rtArtFor(art: RtArt, mastery: number) {
+  const m = Math.min(Math.max(mastery, 0), 1);
+  return {
+    cooldown: art.cooldown * (1 + art.mastery.cooldown * m),
+    windup: art.windup * (1 + art.mastery.windup * m),
+    power: art.power * (1 + art.mastery.power * m),
+  };
+}
+
+export function createFight(
+  seed: number,
+  specs: readonly RtFighterSpec[],
+  map: RtMap = 'ground',
+): RtFight {
+  const fighters = specs.map((s, index): RtFighter => {
+    const size = rtSize(s.realm, s.stage);
+    return {
+      index,
+      id: s.id,
+      name: s.name,
+      side: s.side,
+      realm: s.realm,
+      stage: s.stage,
+      mastery: s.mastery,
+      ai: s.ai,
+      size,
+      reach: rtReach(size),
+      x: s.x,
+      y: s.y,
+      vx: 0,
+      vy: 0,
+      facing: 0,
+      hp: size * 10,
+      hpMax: size * 10,
+      shield: size * 10,
+      shieldMax: size * 10,
+      qi: size * 6,
+      qiMax: size * 6,
+      cooldowns: RT_ART_IDS.map(() => 0),
+      cast: null,
+      dash: null,
+      chillT: 0,
+      chillSlow: 0,
+      burnT: 0,
+      burnRate: 0,
+      burnBy: -1,
+      alive: true,
+      fled: false,
+      rng: new Rng(hashSeed(`realtime/${seed >>> 0}/${s.id}`)),
+      brain: { strafe: 1, think: 0, dodgeT: 0, moveX: 0, moveY: 0 },
+      dealt: 0,
+      hits: 0,
+      casts: 0,
+    };
+  });
+  // Face each fighter toward the nearest foe to start.
+  for (const f of fighters) {
+    const foe = nearestFoe(fighters, f);
+    if (foe) f.facing = Math.atan2(foe.y - f.y, foe.x - f.x);
+  }
+  return {
+    seed,
+    map,
+    time: 0,
+    steps: 0,
+    radius: rtArenaRadius(fighters.map((f) => f.size)),
+    fighters,
+    shots: [],
+    runes: [],
+    events: [],
+    winner: -1,
+  };
+}
+
+/** Lays two sides out facing each other: n a side, in loose ranks across the arena's middle. */
+export function lineUp(
+  sides: readonly { realm: RealmId; stage: number; count: number; ai: boolean; mastery: number }[],
+): RtFighterSpec[] {
+  const sizes = sides.map((s) => rtSize(s.realm, s.stage));
+  const radius = rtArenaRadius(sizes);
+  const specs: RtFighterSpec[] = [];
+  sides.forEach((side, si) => {
+    const dir = si === 0 ? -1 : 1;
+    const cols = Math.ceil(Math.sqrt(side.count));
+    for (let k = 0; k < side.count; k++) {
+      const row = Math.floor(k / cols);
+      const col = k % cols;
+      const spread = Math.min(radius * 0.5, 3 * cols);
+      specs.push({
+        id: `s${si}-${k}`,
+        name: si === 0 ? (k === 0 ? 'You' : `Ally ${k}`) : `Foe ${k + 1}`,
+        side: si,
+        realm: side.realm,
+        stage: side.stage,
+        mastery: side.mastery,
+        ai: side.ai || k > 0,
+        x: dir * radius * (0.35 + row * 0.08),
+        y: cols > 1 ? (col / (cols - 1) - 0.5) * spread : 0,
+      });
+    }
+  });
+  return specs;
+}
+
+function nearestFoe(fighters: readonly RtFighter[], f: RtFighter): RtFighter | null {
+  let best: RtFighter | null = null;
+  let bd = Infinity;
+  for (const o of fighters) {
+    if (o.side === f.side || !o.alive || o.fled) continue;
+    const d = (o.x - f.x) ** 2 + (o.y - f.y) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = o;
+    }
+  }
+  return best;
+}
+export { nearestFoe as rtNearestFoe };
+
+/**
+ * Protective qi (design § Combat): a hit from a lower realm meets the bar with its plain Attack:
+ * at or under half the bar's Defense ×0.01, at its Defense ×0.05, from a quarter past it the full
+ * hit, straight ramps between.
+ */
+export function protectiveQi(
+  attackerRealm: RealmId,
+  attack: number,
+  defenderRealm: RealmId,
+  defense: number,
+): number {
+  if (realmIndex(attackerRealm) >= realmIndex(defenderRealm)) return 1;
+  const r = attack / defense;
+  if (r <= 0.5) return 0.01;
+  if (r <= 1) return 0.01 + ((r - 0.5) / 0.5) * 0.04;
+  if (r < 1.25) return 0.05 + ((r - 1) / 0.25) * 0.95;
+  return 1;
+}
+
+/** Deals damage through the shield, then HP. Returns what was dealt. */
+function harm(fight: RtFight, target: RtFighter, by: RtFighter, raw: number): number {
+  if (!target.alive || target.dash) return 0;
+  const m = protectiveQi(by.realm, by.size, target.realm, target.size);
+  let dmg = raw * (by.size / target.size) * m;
+  const dealt = dmg;
+  const toShield = Math.min(target.shield, dmg);
+  target.shield -= toShield;
+  dmg -= toShield;
+  target.hp -= dmg;
+  by.dealt += dealt;
+  if (target.hp <= 0) {
+    target.hp = 0;
+    target.alive = false;
+    target.cast = null;
+    fight.events.push({ kind: 'fall', fighter: target.index });
+  }
+  return dealt;
+}
+
+function spendQi(f: RtFighter, art: RtArt): boolean {
+  const cost = art.qi * f.qiMax;
+  if (f.qi < cost) return false;
+  f.qi -= cost;
+  return true;
+}
+
+function obtainShot(fight: RtFight): number {
+  for (let i = 0; i < fight.shots.length; i++) if (!fight.shots[i]!.active) return i;
+  fight.shots.push({
+    active: false,
+    art: 'ice-shard',
+    owner: 0,
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    t: 0,
+    life: 0,
+    radius: 0,
+    power: 0,
+    tilt: 0,
+    bend: 0,
+    reach: 0,
+    cut: new Set(),
+  });
+  return fight.shots.length - 1;
+}
+
+function obtainRune(fight: RtFight): number {
+  for (let i = 0; i < fight.runes.length; i++) if (!fight.runes[i]!.active) return i;
+  fight.runes.push({
+    active: false,
+    owner: 0,
+    x0: 0,
+    y0: 0,
+    x: 0,
+    y: 0,
+    t: 0,
+    pop: 0,
+    radius: 0,
+    power: 0,
+    popped: false,
+  });
+  return fight.runes.length - 1;
+}
+
+/** Starts an art's windup, or the dash at once. False when it is cooling, too dear or the hands are busy. */
+function begin(fight: RtFight, f: RtFighter, id: RtArtId, c: RtControls): boolean {
+  if (f.cast || f.dash) return false;
+  const art = RT_ARTS[id];
+  if (f.cooldowns[artIndex(id)]! > 0) return false;
+  if (art.kind === 'dash') {
+    if (!spendQi(f, art)) return false;
+    startDash(fight, f, art, c);
+    return true;
+  }
+  // A held art pays at release, so a hold let go early still costs; the rest pay to begin.
+  if (art.kind !== 'crescent' && !spendQi(f, art)) return false;
+  if (art.kind === 'crescent' && f.qi < art.qi * f.qiMax) return false;
+  const tuned = rtArtFor(art, f.mastery);
+  f.cast = { art: id, t: 0, windup: tuned.windup, aimX: c.aimX, aimY: c.aimY };
+  fight.events.push({ kind: 'windup', fighter: f.index, art: id });
+  return true;
+}
+
+function startDash(fight: RtFight, f: RtFighter, art: RtArt, c: RtControls) {
+  const dx = c.aimX - f.x;
+  const dy = c.aimY - f.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const reach = Math.min(len, art.range * f.reach);
+  const ux = dx / len;
+  const uy = dy / len;
+  // Bend toward the side the fighter was moving, or a seeded side from a stand.
+  const side = ux * c.moveY - uy * c.moveX;
+  const bend =
+    (Math.abs(side) > 0.2 ? Math.sign(side) : f.rng.next() < 0.5 ? -1 : 1) *
+    reach *
+    (0.3 + f.rng.next() * 0.15);
+  let x1 = f.x + ux * reach;
+  let y1 = f.y + uy * reach;
+  const r = fight.radius + 3;
+  const d1 = Math.hypot(x1, y1);
+  if (d1 > r) {
+    x1 *= r / d1;
+    y1 *= r / d1;
+  }
+  f.dash = {
+    t: 0,
+    seconds: art.dash!.seconds,
+    x0: f.x,
+    y0: f.y,
+    cx: f.x + ux * reach * 0.5 - uy * bend,
+    cy: f.y + uy * reach * 0.5 + ux * bend,
+    x1,
+    y1,
+  };
+  f.cooldowns[artIndex(art.id)] = rtArtFor(art, f.mastery).cooldown;
+  f.casts++;
+  fight.events.push({ kind: 'dash', fighter: f.index });
+}
+
+function release(fight: RtFight, f: RtFighter, cast: RtCast) {
+  const art = RT_ARTS[cast.art];
+  const tuned = rtArtFor(art, f.mastery);
+  const angle = Math.atan2(cast.aimY - f.y, cast.aimX - f.x);
+  f.facing = angle;
+  f.cast = null;
+  f.cooldowns[artIndex(art.id)] = tuned.cooldown;
+  f.casts++;
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  if (art.kind === 'bolt') {
+    const i = obtainShot(fight);
+    const s = fight.shots[i]!;
+    const speed = art.speed * f.reach;
+    Object.assign(s, {
+      active: true,
+      art: art.id,
+      owner: f.index,
+      x: f.x + ux * (RT_BODY.radius + 0.6),
+      y: f.y + uy * (RT_BODY.radius + 0.6),
+      vx: ux * speed,
+      vy: uy * speed,
+      t: 0,
+      life: (art.range * f.reach) / speed,
+      radius: art.radius * Math.sqrt(f.reach),
+      power: tuned.power,
+      tilt: 0,
+      bend: 0,
+      reach: 0,
+    });
+    s.cut.clear();
+    fight.events.push({
+      kind: 'release',
+      fighter: f.index,
+      art: art.id,
+      x: s.x,
+      y: s.y,
+      angle,
+      shot: i,
+      hold: 0,
+    });
+  } else if (art.kind === 'crescent') {
+    if (!spendQi(f, art)) return;
+    const hold = art.hold!;
+    const held = Math.min(1, Math.max(0, (cast.t - cast.windup) / hold.max));
+    const reach = art.range * f.reach * (1 + hold.reach * held);
+    const speed = art.speed * f.reach;
+    const i = obtainShot(fight);
+    const s = fight.shots[i]!;
+    Object.assign(s, {
+      active: true,
+      art: art.id,
+      owner: f.index,
+      x: f.x + ux * RT_BODY.radius,
+      y: f.y + uy * RT_BODY.radius,
+      vx: ux * speed,
+      vy: uy * speed,
+      t: 0,
+      life: reach / speed,
+      // The band widens with the hold: a full hold cuts a wide arc.
+      radius: art.radius * f.reach * (1 + 0.8 * held),
+      power: tuned.power * (1 + hold.power * held),
+      // Seeded per swing: tilt off the aim and how hard it bows (never alike twice).
+      tilt: (f.rng.next() - 0.5) * 0.5,
+      bend: 0.6 + f.rng.next() * 0.5,
+      reach,
+    });
+    s.cut.clear();
+    fight.events.push({
+      kind: 'release',
+      fighter: f.index,
+      art: art.id,
+      x: s.x,
+      y: s.y,
+      angle,
+      shot: i,
+      hold: held,
+    });
+  } else if (art.kind === 'ring') {
+    const r = art.ring!;
+    const radius = art.range * f.reach;
+    const start = f.rng.next() * Math.PI * 2;
+    for (let k = 0; k < r.runes; k++) {
+      const a = start + (k / r.runes) * Math.PI * 2;
+      const i = obtainRune(fight);
+      Object.assign(fight.runes[i]!, {
+        active: true,
+        owner: f.index,
+        x0: f.x,
+        y0: f.y,
+        x: f.x + Math.cos(a) * radius,
+        y: f.y + Math.sin(a) * radius,
+        t: 0,
+        pop: r.flight + k * r.stagger,
+        radius: art.radius * f.reach,
+        power: tuned.power,
+        popped: false,
+      });
+    }
+    fight.events.push({
+      kind: 'release',
+      fighter: f.index,
+      art: art.id,
+      x: f.x,
+      y: f.y,
+      angle,
+      shot: -1,
+      hold: 0,
+    });
+  }
+}
+
+function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
+  for (let i = 0; i < f.cooldowns.length; i++) f.cooldowns[i] = Math.max(0, f.cooldowns[i]! - dt);
+  f.qi = Math.min(f.qiMax, f.qi + RT_BODY.qiRegen * f.qiMax * dt);
+  if (f.chillT > 0) f.chillT -= dt;
+  if (f.burnT > 0) {
+    f.burnT -= dt;
+    const by = fight.fighters[f.burnBy];
+    if (by) harmBurn(fight, f, by, f.burnRate * dt);
+    if (!f.alive) return;
+  }
+
+  // The dash carries the fighter along its curve; nothing else moves them meanwhile.
+  if (f.dash) {
+    const d = f.dash;
+    d.t += dt;
+    const u = Math.min(1, d.t / d.seconds);
+    // Ease in and out: the flow gathers, runs and settles.
+    const e = u * u * (3 - 2 * u);
+    const a = 1 - e;
+    const nx = a * a * d.x0 + 2 * a * e * d.cx + e * e * d.x1;
+    const ny = a * a * d.y0 + 2 * a * e * d.cy + e * e * d.y1;
+    f.vx = (nx - f.x) / dt;
+    f.vy = (ny - f.y) / dt;
+    f.x = nx;
+    f.y = ny;
+    if (u >= 1) {
+      f.dash = null;
+      // Carry a little of the flow out, so it doesn't stop dead.
+      f.vx *= 0.35;
+      f.vy *= 0.35;
+    }
+    return;
+  }
+
+  // Facing follows the aim, unless a windup has locked it.
+  if (!f.cast) f.facing = Math.atan2(c.aimY - f.y, c.aimX - f.x);
+  else {
+    f.cast.aimX = c.aimX;
+    f.cast.aimY = c.aimY;
+    f.facing = Math.atan2(c.aimY - f.y, c.aimX - f.x);
+  }
+
+  // Move: toward the wanted velocity, slowed by a windup and a chill.
+  let mx = c.moveX;
+  let my = c.moveY;
+  const ml = Math.hypot(mx, my);
+  if (ml > 1) {
+    mx /= ml;
+    my /= ml;
+  }
+  const slow = (f.cast ? 0.55 : 1) * (f.chillT > 0 ? 1 - f.chillSlow : 1);
+  const top = RT_BODY.walk * f.reach * slow;
+  const k = Math.min(1, dt / RT_BODY.accel);
+  f.vx += (mx * top - f.vx) * k;
+  f.vy += (my * top - f.vy) * k;
+  f.x += f.vx * dt;
+  f.y += f.vy * dt;
+
+  // The edge: a fighter who walks out of the arena has retreated.
+  if (Math.hypot(f.x, f.y) > fight.radius + RT_BODY.radius) {
+    f.fled = true;
+    f.cast = null;
+    fight.events.push({ kind: 'flee', fighter: f.index });
+    return;
+  }
+
+  // Casting: start what was pressed, carry the windup, release when it is due.
+  if (c.dash) begin(fight, f, 'water-escape', c);
+  if (c.shard) begin(fight, f, 'ice-shard', c);
+  if (c.ring) begin(fight, f, 'kindling-ring', c);
+  if (c.hold && !f.cast) begin(fight, f, 'crescent', c);
+  const cast = f.cast;
+  if (cast) {
+    cast.t += dt;
+    const art = RT_ARTS[cast.art];
+    if (art.kind === 'crescent') {
+      // Held: release on letting go once the least windup is past, or at the longest hold.
+      const ready = cast.t >= cast.windup;
+      if ((ready && !c.hold) || cast.t >= cast.windup + art.hold!.max) release(fight, f, cast);
+    } else if (cast.t >= cast.windup) release(fight, f, cast);
+  }
+}
+
+function harmBurn(fight: RtFight, target: RtFighter, by: RtFighter, amount: number) {
+  if (target.dash) return;
+  harm(fight, target, by, amount);
+}
+
+function landStatus(target: RtFighter, by: RtFighter, art: RtArt, dealt: number) {
+  if (art.chill) {
+    target.chillT = art.chill.seconds;
+    target.chillSlow = art.chill.slow;
+  }
+  if (art.burn && dealt > 0) {
+    // The burn's rate is in raw units: harm() applies Attack ÷ Defense and protective qi again.
+    target.burnT = art.burn.seconds;
+    target.burnRate = (art.power * by.size * art.burn.share) / art.burn.seconds;
+    target.burnBy = by.index;
+  }
+}
+
+function stepShots(fight: RtFight, dt: number) {
+  for (const s of fight.shots) {
+    if (!s.active) continue;
+    s.t += dt;
+    const owner = fight.fighters[s.owner]!;
+    const art = RT_ARTS[s.art];
+    if (art.kind === 'crescent') {
+      // A crescent flies out and slows as its cut finishes.
+      const u = s.t / s.life;
+      const slow = 1 - 0.6 * u;
+      s.x += s.vx * dt * slow;
+      s.y += s.vy * dt * slow;
+    } else {
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+    }
+    for (const f of fight.fighters) {
+      if (f.side === owner.side || !f.alive || f.fled || f.dash) continue;
+      if (art.kind === 'crescent' && s.cut.has(f.index)) continue;
+      const dx = f.x - s.x;
+      const dy = f.y - s.y;
+      const r = s.radius + RT_BODY.radius;
+      if (dx * dx + dy * dy > r * r) continue;
+      const dealt = harm(fight, f, owner, s.power * owner.size);
+      owner.hits++;
+      landStatus(f, owner, art, dealt);
+      const angle = Math.atan2(s.vy, s.vx);
+      fight.events.push({
+        kind: 'hit',
+        fighter: f.index,
+        by: owner.index,
+        art: art.id,
+        x: f.x - (dx / (Math.hypot(dx, dy) || 1)) * RT_BODY.radius,
+        y: f.y - (dy / (Math.hypot(dx, dy) || 1)) * RT_BODY.radius,
+        angle,
+        damage: dealt,
+        held: false,
+      });
+      if (art.kind === 'crescent') s.cut.add(f.index);
+      else {
+        s.active = false;
+        break;
+      }
+    }
+    if (s.active && s.t >= s.life) s.active = false;
+  }
+}
+
+function stepRunes(fight: RtFight, dt: number) {
+  for (let i = 0; i < fight.runes.length; i++) {
+    const r = fight.runes[i]!;
+    if (!r.active) continue;
+    r.t += dt;
+    if (!r.popped && r.t >= r.pop) {
+      r.popped = true;
+      fight.events.push({ kind: 'pop', rune: i, x: r.x, y: r.y });
+      const owner = fight.fighters[r.owner]!;
+      const art = RT_ARTS['kindling-ring'];
+      for (const f of fight.fighters) {
+        if (f.side === owner.side || !f.alive || f.fled || f.dash) continue;
+        const dx = f.x - r.x;
+        const dy = f.y - r.y;
+        const rr = r.radius + RT_BODY.radius;
+        if (dx * dx + dy * dy > rr * rr) continue;
+        const dealt = harm(fight, f, owner, r.power * owner.size);
+        owner.hits++;
+        landStatus(f, owner, art, dealt);
+        fight.events.push({
+          kind: 'hit',
+          fighter: f.index,
+          by: owner.index,
+          art: art.id,
+          x: f.x,
+          y: f.y,
+          angle: Math.atan2(dy, dx),
+          damage: dealt,
+          held: false,
+        });
+      }
+    }
+    // The pillar stands a while after the pop for the screen; the rule is done at the pop.
+    if (r.popped && r.t >= r.pop + 0.6) r.active = false;
+  }
+}
+
+/** Keeps fighters from standing inside each other. */
+function separate(fight: RtFight) {
+  const fs = fight.fighters;
+  const min = RT_BODY.radius * 2;
+  for (let i = 0; i < fs.length; i++) {
+    const a = fs[i]!;
+    if (!a.alive || a.fled || a.dash) continue;
+    for (let j = i + 1; j < fs.length; j++) {
+      const b = fs[j]!;
+      if (!b.alive || b.fled || b.dash) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= min * min || d2 === 0) continue;
+      const d = Math.sqrt(d2);
+      const push = (min - d) / 2;
+      a.x -= (dx / d) * push;
+      a.y -= (dy / d) * push;
+      b.x += (dx / d) * push;
+      b.y += (dy / d) * push;
+    }
+  }
+}
+
+function settle(fight: RtFight) {
+  if (fight.winner !== -1) return;
+  const standing = new Set<number>();
+  for (const f of fight.fighters) if (f.alive && !f.fled) standing.add(f.side);
+  if (standing.size > 1) return;
+  fight.winner = standing.size === 1 ? [...standing][0]! : null;
+  fight.events.push({ kind: 'end', winner: fight.winner });
+}
+
+/**
+ * One fixed step. controls[i] are fighter i's hands; an AI fighter's are written by the caller
+ * (rtThink in ai.ts) before the step, so the rules never ask who is at the keys.
+ */
+export function stepFight(fight: RtFight, controls: readonly RtControls[], dt = RT_DT) {
+  fight.events.length = 0;
+  if (fight.winner !== -1) return;
+  fight.time += dt;
+  fight.steps++;
+  for (const f of fight.fighters) {
+    if (!f.alive || f.fled) continue;
+    stepFighter(fight, f, controls[f.index] ?? NONE, dt);
+  }
+  separate(fight);
+  stepShots(fight, dt);
+  stepRunes(fight, dt);
+  settle(fight);
+}
+
+const NONE = noControls();
+
+/** The realm that sets the arena, for its name. */
+export function arenaRealm(fight: RtFight): RealmId {
+  let top = fight.fighters[0]!;
+  for (const f of fight.fighters) if (f.size > top.size) top = f;
+  return top.realm;
+}
+
+export const RT_REALM_CHOICES = REALMS.slice(0, 4).map((r) => ({
+  id: r.id,
+  name: r.name,
+  stages: r.stages,
+}));
