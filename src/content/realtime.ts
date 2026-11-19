@@ -43,18 +43,32 @@ export interface RtArt {
   burn?: { share: number; seconds: number };
   /** Held arts: the longest hold, in seconds, and how much a full hold adds to power and reach. */
   hold?: { max: number; power: number; reach: number };
-  /** Ring arts: the runes thrown, how long they fly and the gap between their pops. */
-  ring?: { runes: number; flight: number; stagger: number };
+  /**
+   * Ring arts (R1, Jan: homing, as the Studio's Kindling Ring): the runes flung out to rest on a ring `dist`
+   * metres round the caster, each hanging `spread` s plus `stagger` s per rune before it turns and homes into
+   * a foe at `home` metres a second, turning `turn` degrees a second, erupting where it strikes or after
+   * `life` s.
+   */
+  ring?: {
+    runes: number;
+    dist: number;
+    spread: number;
+    stagger: number;
+    home: number;
+    turn: number;
+    life: number;
+  };
   /** Dashes: seconds in the flow, untouchable throughout. */
   dash?: { seconds: number };
 }
 
 export const RT_ARTS: Record<RtArtId, RtArt> = {
   // The held crescent (the mod's held swings, settled 11-16 to 11-18): hold to wind up, release to
-  // cut. A longer hold cuts wider and further; every swing is seeded, so no two are alike.
+  // cut. A longer hold cuts wider and further; every swing is seeded, so no two are alike. Drawn as
+  // Iron Edge Sword's steel cut (R1, Jan's pick: its reach and cooldown fit these numbers best).
   crescent: {
     id: 'crescent',
-    name: 'Moon-cleaving crescent',
+    name: 'Iron Edge Sword',
     kind: 'crescent',
     element: 'metal',
     qi: 0.03,
@@ -84,8 +98,13 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     mastery: { cooldown: -0.4, windup: -0.35, power: 0.2 },
     chill: { slow: 0.25, seconds: 1.5 },
   },
-  // Kindling Ring (the recipe look, Jan's tuning of 11-12): runes flung out round the caster, each
-  // popping a pillar of fire in turn. A ring that keeps a foe off you, not a shot.
+  // Kindling Ring (the Studio's recipe look with its M9l homing, Jan's tuning of 11-12 and 11-13): runes
+  // flung out to rest on a ring round the caster, then one after another each turns, homes into a foe and
+  // erupts into a pillar of fire on it (R1, Jan: "Change to homing"). The Studio's ring (80 u out, at
+  // 22.2 u a metre) and burn-out (2.2 s); its homing (820 u/s, 230°/s) circled a cultivator at duel range
+  // without striking (it was tuned on frigates 20 m off), so here it flies at 26 m/s, the R0 shard's share
+  // of the Studio's speed, and turns 360°/s, which strikes at 6 and 12 m (realtime.test.ts). Range is how
+  // near a foe must be for it to be cast; a rune's power is a first guess, as all eight can land on one foe.
   'kindling-ring': {
     id: 'kindling-ring',
     name: 'Kindling Ring',
@@ -94,13 +113,13 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     qi: 0.1,
     cooldown: 4,
     windup: 0.3,
-    power: 1.7,
-    range: 4.5,
+    power: 0.25,
+    range: 18,
     speed: 0,
     radius: 1.6,
     mastery: { cooldown: -0.3, windup: -0.2, power: 0.25 },
     burn: { share: 0.5, seconds: 3 },
-    ring: { runes: 8, flight: 0.79, stagger: 0.065 },
+    ring: { runes: 8, dist: 3.6, spread: 0.35, stagger: 0.09, home: 26, turn: 360, life: 2.2 },
   },
   // Water Escape (the movement art, "how smooth the water escape"): a curved flow toward the aim,
   // bending the way you were moving, untouchable all the way.

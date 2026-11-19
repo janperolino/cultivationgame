@@ -8,6 +8,7 @@ import {
   rtArtFor,
   rtSize,
   stepFight,
+  type RtFighter,
 } from './fight.ts';
 import { runHeadless } from './run.ts';
 import { RT_ARTS } from '../../content/realtime.ts';
@@ -84,6 +85,45 @@ describe('the real-time fight', () => {
     expect(fight.fighters[0]!.fled).toBe(true);
     expect(fight.winner).toBe(1);
   });
+
+  it.each([6, 12])(
+    'flings the Kindling Ring runes out to the ring, then homes them into a foe %d m off',
+    (apart) => {
+      const fight = duel(5);
+      const [me, foe] = fight.fighters as [RtFighter, RtFighter];
+      me.x = -apart / 2;
+      me.y = 0;
+      foe.x = apart / 2;
+      foe.y = 0;
+      const controls = fight.fighters.map(() => noControls());
+      controls[0]!.aimX = foe.x;
+      controls[0]!.ring = true;
+      const ring = RT_ARTS['kindling-ring'].ring!;
+      let rested = false;
+      const hp = foe.hp + foe.shield;
+      let pops = 0;
+      let struck = 0;
+      for (let i = 0; i < 60 * 4; i++) {
+        stepFight(fight, controls);
+        controls[0]!.ring = false;
+        for (const e of fight.events) {
+          if (e.kind === 'pop') pops++;
+          if (e.kind === 'hit' && e.art === 'kindling-ring') struck++;
+        }
+        const r = fight.runes[0];
+        if (r && !r.homing && r.t > 0.3) {
+          rested =
+            Math.abs(Math.hypot(r.x - me.x, r.y - me.y) - ring.dist * me.reach) < ring.dist * 0.15;
+        }
+      }
+      expect(rested).toBe(true);
+      expect(pops).toBe(ring.runes);
+      // most of them strike it (a rune that cannot turn onto its foe burns out where it is)
+      expect(struck).toBeGreaterThanOrEqual(ring.runes - 1);
+      expect(foe.hp + foe.shield).toBeLessThan(hp);
+      expect(fight.runes.every((r) => !r.active)).toBe(true);
+    },
+  );
 
   it('runs thirty fighters without trouble', () => {
     const fight = createFight(

@@ -21,10 +21,12 @@ import {
   createFight,
   lineUp,
   stepFight,
+  type RtControls,
   type RtFight,
 } from '../../core/realtime/fight.ts';
 import { controlsFor, thinkAll } from '../../core/realtime/run.ts';
 import { RtScene } from './scene.ts';
+import { LookViewer } from './LookViewer.tsx';
 import { useRtOpen } from './open.ts';
 import './realtime.css';
 
@@ -55,7 +57,7 @@ const START: Setup = {
   crowd: 30,
   seed: 1,
   foeFights: true,
-  lookScale: 2,
+  lookScale: 1,
 };
 
 type Mode = { kind: 'duel' } | { kind: 'stress'; count: number };
@@ -92,9 +94,13 @@ export function FightScreen() {
   const [setup, setSetup] = useState<Setup>(START);
   const [mode, setMode] = useState<Mode | null>(null);
   const [run, setRun] = useState(0);
+  // ?rt&look=ice-shard opens the look viewer straight away (with &at=seconds, paused there; &dist=metres)
+  const [viewer, setViewer] = useState(() => new URLSearchParams(location.search).has('look'));
   return (
     <div className="rt-overlay">
-      {mode ? (
+      {viewer ? (
+        <LookViewer map={setup.map} onBack={() => setViewer(false)} />
+      ) : mode ? (
         <FightCanvas
           key={run}
           setup={setup}
@@ -118,6 +124,7 @@ export function FightScreen() {
             setRun((r) => r + 1);
           }}
           onClose={() => setOpen(false)}
+          onViewer={() => setViewer(true)}
         />
       )}
     </div>
@@ -160,6 +167,7 @@ function Launcher(props: {
   onDuel(): void;
   onStress(): void;
   onClose(): void;
+  onViewer(): void;
 }) {
   const s = props.setup;
   const set = (patch: Partial<Setup>) => props.onChange({ ...s, ...patch });
@@ -225,12 +233,15 @@ function Launcher(props: {
           onChange={(e) => set({ lookScale: Number(e.target.value) })}
         />
         <span className="rt-num">
-          ×{s.lookScale.toFixed(1)} (effects only; hit areas stay true)
+          ×{s.lookScale.toFixed(1)} of the mod&apos;s own size (effects only; hit areas stay true)
         </span>
       </label>
       <div className="rt-actions">
         <button type="button" className="button" onClick={props.onDuel}>
           Fight
+        </button>
+        <button type="button" className="button" onClick={props.onViewer}>
+          Look viewer
         </button>
       </div>
       <h3>Stress test</h3>
@@ -411,6 +422,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       app.canvas.addEventListener('wheel', onWheel, { passive: false });
       app.canvas.addEventListener('contextmenu', noMenu);
       scene = new RtScene(app, mode.kind === 'stress' ? 12000 : 6000);
+      await scene.init();
+      if (disposed) return;
       scene.lookScale = lookScale;
       scene.load(fight, me);
       // A first camera pass, so the first mouse position maps to the arena.
@@ -418,8 +431,10 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
 
       let acc = 0;
       let last = performance.now();
+      /** True once __rtStep has taken the loop over: the frames are then stepped by hand only. */
+      let manual = false;
       const tick = (now: number) => {
-        if (disposed || !scene) return;
+        if (disposed || !scene || manual) return;
         raf = requestAnimationFrame(tick);
         const frameDt = Math.min(0.1, (now - last) / 1000);
         frameT.push(now - last);
@@ -480,6 +495,26 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         }
       };
       raf = requestAnimationFrame(tick);
+      // A hand on the loop for checking the looks where animation frames are held back (a hidden pane):
+      // steps the fight and draws n frames of 1/60 s, with your hands set to `hands` for them.
+      (window as unknown as { __rtScene?: unknown }).__rtScene = scene;
+      (window as unknown as { __rtStep?: unknown }).__rtStep = (
+        n: number,
+        hands: Partial<RtControls> = {},
+      ) => {
+        if (disposed || !scene) return;
+        manual = true;
+        for (let i = 0; i < n; i++) {
+          if (me >= 0) Object.assign(controls[me]!, hands);
+          thinkAll(fight, controls, RT_DT);
+          stepFight(fight, controls);
+          scene.onEvents(fight.events);
+          if (me >= 0) Object.assign(controls[me]!, { shard: false, ring: false, dash: false });
+          scene.frame(RT_DT);
+        }
+        app.renderer.render(app.stage);
+        return { time: fight.time, me: fight.fighters[0], foe: fight.fighters[1] };
+      };
     })();
 
     return () => {

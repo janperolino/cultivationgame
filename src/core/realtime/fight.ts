@@ -156,16 +156,29 @@ export interface RtShot {
   cut: Set<number>;
 }
 
+/**
+ * A Kindling Ring rune (R1, homing): flung out from its caster to rest on the ring, it hangs there riding
+ * along with them, then turns and homes into its foe and erupts where it strikes or burns out.
+ */
 export interface RtRune {
   active: boolean;
   owner: number;
-  /** Where it was flung from and where it pops. */
-  x0: number;
-  y0: number;
+  /** Where it is, in metres. */
   x: number;
   y: number;
+  /** Seconds since it was flung. */
   t: number;
-  pop: number;
+  /** Its angle round the caster (radians), how far out it is, its fling speed and when it turns to home. */
+  a: number;
+  d: number;
+  v: number;
+  go: number;
+  homing: boolean;
+  /** Homing: its heading (radians), its speed, seconds since it turned, and the fighter it hunts. */
+  head: number;
+  spd: number;
+  age: number;
+  target: number;
   radius: number;
   power: number;
   popped: boolean;
@@ -428,12 +441,18 @@ function obtainRune(fight: RtFight): number {
   fight.runes.push({
     active: false,
     owner: 0,
-    x0: 0,
-    y0: 0,
     x: 0,
     y: 0,
     t: 0,
-    pop: 0,
+    a: 0,
+    d: 0,
+    v: 0,
+    go: 0,
+    homing: false,
+    head: 0,
+    spd: 0,
+    age: 0,
+    target: -1,
     radius: 0,
     power: 0,
     popped: false,
@@ -575,21 +594,34 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
       hold: held,
     });
   } else if (art.kind === 'ring') {
+    // The Studio's Kindling Ring: flung out evenly with a little scatter, slowing hard (a drag of 4.2/s) so
+    // each comes to rest on the ring just as its turn to home comes; the foes in reach are shared out among
+    // the runes, the nearest first.
     const r = art.ring!;
-    const radius = art.range * f.reach;
-    const start = f.rng.next() * Math.PI * 2;
+    const foes = ringFoes(fight, f, art.range * f.reach * 1.3);
+    const step = (Math.PI * 2) / r.runes;
+    const start = angle + f.rng.next() * step;
+    const jitter = (14 * Math.PI) / 180;
     for (let k = 0; k < r.runes; k++) {
-      const a = start + (k / r.runes) * Math.PI * 2;
+      const a = start + k * step + (f.rng.next() * 2 - 1) * jitter;
+      const want = r.dist * f.reach * (0.95 + f.rng.next() * 0.1);
+      const go = r.spread + k * r.stagger + f.rng.next() * 0.05;
       const i = obtainRune(fight);
       Object.assign(fight.runes[i]!, {
         active: true,
         owner: f.index,
-        x0: f.x,
-        y0: f.y,
-        x: f.x + Math.cos(a) * radius,
-        y: f.y + Math.sin(a) * radius,
+        x: f.x,
+        y: f.y,
         t: 0,
-        pop: r.flight + k * r.stagger,
+        a,
+        d: 0,
+        v: (want * RUNE_DRAG) / (1 - Math.exp(-RUNE_DRAG * go)),
+        go,
+        homing: false,
+        head: a,
+        spd: 0,
+        age: 0,
+        target: foes.length ? foes[k % foes.length]!.index : -1,
         radius: art.radius * f.reach,
         power: tuned.power,
         popped: false,
@@ -757,16 +789,75 @@ function stepShots(fight: RtFight, dt: number) {
   }
 }
 
+/** A rune's drag while it is flung out to the ring, a second (the Studio's mana burst: 4.2). */
+const RUNE_DRAG = 4.2;
+
+/** The foes a ring hunts: those within reach of the caster, nearest first. */
+function ringFoes(fight: RtFight, f: RtFighter, reach: number): RtFighter[] {
+  const out: RtFighter[] = [];
+  for (const o of fight.fighters) {
+    if (o.side === f.side || !o.alive || o.fled) continue;
+    if ((o.x - f.x) ** 2 + (o.y - f.y) ** 2 <= reach * reach) out.push(o);
+  }
+  out.sort((a, b) => (a.x - f.x) ** 2 + (a.y - f.y) ** 2 - ((b.x - f.x) ** 2 + (b.y - f.y) ** 2));
+  return out;
+}
+
+const turnToward = (head: number, want: number, most: number) => {
+  let d = want - head;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return head + Math.max(-most, Math.min(most, d));
+};
+
 function stepRunes(fight: RtFight, dt: number) {
+  const art = RT_ARTS['kindling-ring'];
+  const ring = art.ring!;
   for (let i = 0; i < fight.runes.length; i++) {
     const r = fight.runes[i]!;
     if (!r.active) continue;
     r.t += dt;
-    if (!r.popped && r.t >= r.pop) {
+    const owner = fight.fighters[r.owner]!;
+    if (!r.homing) {
+      // Resting on the ring, riding along with its caster (where they stood if they have fallen).
+      r.d = (r.v / RUNE_DRAG) * (1 - Math.exp(-RUNE_DRAG * r.t));
+      r.x = owner.x + Math.cos(r.a) * r.d;
+      r.y = owner.y + Math.sin(r.a) * r.d;
+      if (r.t >= r.go) {
+        // It turns and homes: from where it rests, its way out, speeding up.
+        r.homing = true;
+        r.head = r.a;
+        r.spd = r.v * Math.exp(-RUNE_DRAG * r.t);
+        r.age = 0;
+      }
+      continue;
+    }
+    r.age += dt;
+    let tgt = fight.fighters[r.target];
+    if (!tgt || !tgt.alive || tgt.fled) {
+      const next = nearestFoe(fight.fighters, owner);
+      tgt = next ?? undefined;
+      r.target = next ? next.index : -1;
+    }
+    const top = ring.home * owner.reach;
+    if (tgt)
+      r.head = turnToward(
+        r.head,
+        Math.atan2(tgt.y - r.y, tgt.x - r.x),
+        ((ring.turn * Math.PI) / 180) * dt,
+      );
+    r.spd = Math.min(top, r.spd + (top / 0.4) * dt);
+    r.x += Math.cos(r.head) * r.spd * dt;
+    r.y += Math.sin(r.head) * r.spd * dt;
+    // A proximity fuse: it erupts once its foe is well inside its blast. (The Studio's runes struck a frigate's
+    // hull; a cultivator is a far smaller mark, and at full speed a rune would circle one it cannot turn onto.)
+    const fuse = r.radius * 0.75 + RT_BODY.radius;
+    const struck = !!tgt && !tgt.dash && (tgt.x - r.x) ** 2 + (tgt.y - r.y) ** 2 <= fuse * fuse;
+    if (struck || r.age >= ring.life) {
+      // It erupts: every foe within the blast is struck and left burning.
       r.popped = true;
+      r.active = false;
       fight.events.push({ kind: 'pop', rune: i, x: r.x, y: r.y });
-      const owner = fight.fighters[r.owner]!;
-      const art = RT_ARTS['kindling-ring'];
       for (const f of fight.fighters) {
         if (f.side === owner.side || !f.alive || f.fled || f.dash) continue;
         const dx = f.x - r.x;
@@ -776,21 +867,20 @@ function stepRunes(fight: RtFight, dt: number) {
         const dealt = harm(fight, f, owner, r.power * owner.size);
         owner.hits++;
         landStatus(f, owner, art, dealt);
+        const d = Math.hypot(dx, dy) || 1;
         fight.events.push({
           kind: 'hit',
           fighter: f.index,
           by: owner.index,
           art: art.id,
-          x: f.x,
-          y: f.y,
+          x: f.x - (dx / d) * RT_BODY.radius,
+          y: f.y - (dy / d) * RT_BODY.radius,
           angle: Math.atan2(dy, dx),
           damage: dealt,
           held: false,
         });
       }
     }
-    // The pillar stands a while after the pop for the screen; the rule is done at the pop.
-    if (r.popped && r.t >= r.pop + 0.6) r.active = false;
   }
 }
 
