@@ -113,6 +113,13 @@ Built bottom-up from here (planning, 2026-10-18, Jan's call): what other systems
 
 - [x] R0 The real-time fight prototype (a dev-only screen, console `rt` or `?rt`: you against one foe, WASD and the mouse, the held crescent, Ice Shard, the Kindling Ring and Water Escape, the arena growing with realm, a stress test with a frame-time readout; the turn-based fights stay as the auto-resolve; no save change)
 - [x] R1 The four looks as good as Starsector's (the mod's Technique Studio brought over: its engine stand-in on PixiJS, Iron Edge Sword for the crescent, Ice Shard, the homing Kindling Ring, Water Escape, with Jan's saved sliders; a dev-only look viewer; built 2026-11-18; Jan called the looks basically fine)
+- [ ] RS The busy-map spike (Jan's call, 2026-11-30: performance and the simulation's ceiling are his biggest worry; design § Decisions, Engine and World map). A dev-only screen (console or `?map-spike`) that proves the web can carry a busy map before the living world is designed:
+  - About 5,000 groups on a map the size of a region, each with a goal (travel between places, patrol, hunt, wander), stored as number arrays in a `SharedArrayBuffer` and simulated in a Web Worker.
+  - Levels of detail: full ticks near the camera, scheduled travel far away, a coarse catch-up for time away.
+  - Groups meet each other and resolve the meeting by a stub rule.
+  - PixiJS drawing them, ideally from an `OffscreenCanvas` worker.
+  - A readout splitting simulation tick, drawing and the whole frame, plus a slider for the group count, and a headless `npm run sim -- mapspike` for catch-up speed.
+  - Done when Jan has run it on his PC and the numbers are in the Log: groups at 60 fps with headroom, catch-up time for 8 hours away, and whether WebAssembly or more workers would be needed. Throwaway code under a dev folder; no save change.
 
 *When the lines join:*
 
