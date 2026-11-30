@@ -1,0 +1,534 @@
+<title>Severed Heaven Roadmap</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<!--
+  Severed Heaven roadmap. Hand-written from plan.md, docs/design.md, docs/small-calls.md and a read of src/ on 2026-11-30.
+  No generator: the data is the ROAD, JOIN, DONE, UNPLACED and SYSTEMS arrays in the script below.
+  To refresh: ask a Claude session to re-read plan.md Status/Open questions, design.md "Still to design",
+  and small-calls.md, then edit those arrays and republish (Artifact tool, same file path).
+-->
+<style>
+/* Layout: a header with two tabs; view 1 is lanes side by side (stacked on a phone) between a done shelf and an unplaced box; view 2 is system clusters. */
+:root{
+  --bg:#eef1ee; --panel:#f8faf7; --ink:#18211d; --muted:#5a665f; --line:#d3dbd4;
+  --gold:#8f6410; --gold-soft:#f1e5c6;
+  --jade:#2c7457; --jade-soft:#d9ece2;
+  --seal:#a8362a; --seal-soft:#f5dcd6;
+  --later:#6b7570; --later-soft:#e3e8e4;
+  --f-display:"Marcellus","Palatino Linotype",Georgia,serif;
+  --f-body:"Source Sans 3","Segoe UI",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1513; --panel:#171f1c; --ink:#e4ebe6; --muted:#9aa8a0; --line:#2b3732;
+  --gold:#dcae4f; --gold-soft:#3a2f16;
+  --jade:#6cc79e; --jade-soft:#17352a;
+  --seal:#ec7f6c; --seal-soft:#3d1f1a;
+  --later:#9aa49f; --later-soft:#232c28; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1513; --panel:#171f1c; --ink:#e4ebe6; --muted:#9aa8a0; --line:#2b3732;
+  --gold:#dcae4f; --gold-soft:#3a2f16;
+  --jade:#6cc79e; --jade-soft:#17352a;
+  --seal:#ec7f6c; --seal-soft:#3d1f1a;
+  --later:#9aa49f; --later-soft:#232c28; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 var(--f-body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 48px}
+.wrap{max-width:1320px;margin:0 auto}
+h1,h2,h3{font-family:var(--f-display);font-weight:400;text-wrap:balance;margin:0}
+h1{font-size:clamp(1.8rem,4vw,2.6rem);letter-spacing:.01em}
+h2{font-size:1.5rem}
+h3{font-size:1.15rem}
+p{margin:0}
+a{color:var(--gold)}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding-block:14px 0;margin-bottom:24px}
+.titlerow{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
+.titlerow .han{font-family:var(--f-display);color:var(--gold);font-size:1.3rem}
+.asof{color:var(--muted);font-size:.85rem;margin-left:auto}
+.tabs{display:flex;gap:4px;margin-top:10px}
+.tab{background:none;border:0;border-bottom:3px solid transparent;padding:8px 12px 9px;cursor:pointer;font-weight:600;color:var(--muted)}
+.tab[aria-selected="true"]{color:var(--ink);border-color:var(--gold)}
+
+section{margin-bottom:40px}
+.sec-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-bottom:14px}
+.sec-head p{color:var(--muted);font-size:.95rem;max-width:70ch}
+
+/* Jan's calls banner */
+.calls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px;margin-bottom:28px}
+.call{background:var(--gold-soft);border:1px solid color-mix(in srgb,var(--gold) 35%,transparent);border-radius:10px;padding:16px 18px;min-width:0}
+.call .k{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);font-weight:700}
+.call h3{margin:4px 0 6px}
+.call p{font-size:.95rem}
+.lands{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.jump{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:.82rem;cursor:pointer}
+.jump:hover{border-color:var(--gold)}
+
+/* legend & pills */
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:.88rem;color:var(--muted);margin-bottom:18px}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.s-done{color:var(--jade);background:var(--jade-soft)}
+.s-next{color:var(--gold);background:var(--gold-soft)}
+.s-later{color:var(--later);background:var(--later-soft)}
+.s-idea{color:var(--seal);background:var(--seal-soft)}
+.s-now{color:var(--gold);background:var(--gold-soft)}
+.s-built{color:var(--jade);background:var(--jade-soft)}
+.s-partial{color:var(--gold);background:var(--gold-soft)}
+.s-thin{color:var(--seal);background:var(--seal-soft)}
+.s-proto{color:var(--later);background:var(--later-soft)}
+
+/* done shelf */
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
+details.ms{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-width:0}
+details.ms summary{cursor:pointer;padding:10px 14px;list-style:none;display:flex;gap:10px;align-items:baseline}
+details.ms summary::-webkit-details-marker{display:none}
+details.ms summary::before{content:"▸";color:var(--jade);font-size:.8rem}
+details.ms[open] summary::before{content:"▾"}
+.ms-name{font-weight:600}
+.ms-count{margin-left:auto;color:var(--muted);font-size:.8rem;white-space:nowrap}
+.ms-body{padding:0 14px 12px 32px;font-size:.9rem}
+.ms-body ul{margin:6px 0 0;padding-left:16px}
+.ms-body li{margin-bottom:3px}
+.src{font-family:var(--f-mono);font-size:.72rem;color:var(--muted);overflow-wrap:anywhere}
+
+/* lanes */
+.lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;align-items:start}
+.lane{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
+.lane-h{padding:12px 14px;border-bottom:1px solid var(--line)}
+.lane-h p{font-size:.82rem;color:var(--muted);margin-top:2px}
+.lane ol{list-style:none;margin:0;padding:8px}
+.item{padding:9px 8px 10px;border-radius:7px;display:grid;gap:4px;scroll-margin-top:140px}
+.item+.item{border-top:1px dashed var(--line)}
+.item.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%{background:var(--gold-soft)}100%{background:transparent}}
+@media (prefers-reduced-motion:reduce){.item.flash{animation:none;outline:2px solid var(--gold)}}
+.item-top{display:flex;gap:8px;align-items:flex-start}
+.item-top .t{font-weight:600;line-height:1.3;flex:1;min-width:0}
+.item .d{font-size:.88rem;color:var(--ink)}
+.needs{display:flex;flex-wrap:wrap;gap:4px;font-size:.75rem}
+.needs span{border:1px solid var(--line);border-radius:4px;padding:0 6px;color:var(--muted)}
+.needs b{font-weight:600;color:var(--ink)}
+.flag{font-size:.75rem;color:var(--gold);font-weight:600}
+
+/* join */
+.join{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+.join .step{flex:1 1 220px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.join .step.key{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.arrow{align-self:center;color:var(--muted);font-size:1.3rem}
+@media (max-width:700px){.arrow{transform:rotate(90deg);flex-basis:100%;text-align:center}}
+
+.diagram{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+.diagram svg{display:block;min-width:760px;width:100%;height:auto}
+.diagram text{font-family:var(--f-body);font-size:13px;fill:var(--ink)}
+.diagram .sub{font-size:11px;fill:var(--muted)}
+
+/* unplaced */
+.unplaced{border:2px dashed var(--seal);border-radius:12px;padding:18px;background:color-mix(in srgb,var(--seal-soft) 45%,var(--bg))}
+.unplaced .sec-head h2{color:var(--seal)}
+.ugroups{display:grid;gap:18px}
+.ugroup h3{font-family:var(--f-body);font-weight:700;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.ulist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}
+.u{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:4px;min-width:0}
+.u .t{font-weight:600;line-height:1.3}
+.u .d{font-size:.88rem}
+.wait{font-size:.75rem;color:var(--seal);font-weight:600}
+.wait.none{color:var(--muted)}
+
+/* view 2 */
+.clusters{display:grid;gap:22px}
+.cluster h2{margin-bottom:4px}
+.cluster>p{color:var(--muted);font-size:.92rem;margin-bottom:10px;max-width:75ch}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:10px}
+.sys{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:13px 15px;display:grid;gap:6px;min-width:0;scroll-margin-top:140px}
+.sys-top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.sys-top h3{flex:1;min-width:0}
+.sys .d{font-size:.92rem}
+.io{font-size:.82rem;color:var(--muted)}
+.io b{color:var(--ink);font-weight:600}
+.thin{font-size:.84rem;border-left:3px solid var(--seal);padding-left:8px;color:var(--ink)}
+.stat{font-variant-numeric:tabular-nums}
+.note{font-size:.85rem;color:var(--muted);max-width:75ch}
+</style>
+
+<div class="wrap">
+<header class="top">
+  <div class="titlerow">
+    <h1>Severed Heaven Roadmap</h1>
+    <span class="asof">as of 2026-11-30 · from plan.md, design.md, small-calls.md and src/</span>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-roadmap" aria-controls="roadmap" data-view="roadmap">The road ahead</button>
+    <button class="tab" role="tab" id="tab-today" aria-controls="today" data-view="today">The game today</button>
+  </nav>
+</header>
+
+<main>
+<div id="roadmap" role="tabpanel" aria-labelledby="tab-roadmap">
+
+  <div class="calls">
+    <div class="call">
+      <div class="k">Jan's call · 2026-11-30 · design.md › The main goal</div>
+      <h3>Emergent play is the main goal</h3>
+      <p>The world plays itself. People, sects, caravans, hunters and beasts act for their own reasons, and your stories come from running into them. Where a system could script something or give the world a rule, it takes the rule. Every design session checks its phase against this.</p>
+      <div class="lands" data-lands="emergent"></div>
+    </div>
+    <div class="call">
+      <div class="k">Jan's call · 2026-11-30 · design.md › Decisions, World map</div>
+      <h3>A busy map, like Starsector's</h3>
+      <p>Patrols, caravans, sect fleets, hunting parties, beasts and wandering cultivators travel the map where you can see them. Meeting one is an encounter; a fight opens a smaller fight map sized by the strongest fighter. Big battles come later.</p>
+      <div class="lands" data-lands="busymap"></div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><span class="pill s-done">done</span></span>
+    <span><span class="pill s-next">next</span> the line's next phase</span>
+    <span><span class="pill s-later">later</span> planned, in order</span>
+    <span><span class="pill s-idea">not placed</span> no phase yet</span>
+    <span>◆ touches emergent play or the busy map</span>
+  </div>
+
+  <section>
+    <div class="sec-head"><h2>Done</h2><p>Closed milestones, folded. Open one to see its phases. Full specs are in <span class="src">docs/plan-archive.md</span>.</p></div>
+    <div class="shelf" id="done"></div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>The lines, in order</h2><p>Five lines run side by side, each one phase at a time. Read down a column for its order; rows aren't dates. Source: <span class="src">plan.md › Status</span>.</p></div>
+    <div class="lanes" id="lanes"></div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>Where the lines join</h2><p>The living world waits on four things from the other lines. M7 doesn't wait on it; M8 comes last. Source: <span class="src">plan.md › Status, When the lines join, footnotes ¹ ² ³</span>.</p></div>
+    <div class="join" id="join"></div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>What waits on what</h2><p>The "needs" notes from Status, drawn. Gold is the living world's design, where the busy map lands first.</p></div>
+    <div class="diagram" id="deps"></div>
+  </section>
+
+  <section class="unplaced" id="unplaced-sec">
+    <div class="sec-head"><h2>Doesn't fit the plan yet</h2><p>Ideas, sketches and parked items with no phase or line. Where one is clearly meant for a later design session, it says which; "no home" means nothing in the plan picks it up yet.</p></div>
+    <div class="ugroups" id="unplaced"></div>
+  </section>
+</div>
+
+<div id="today" role="tabpanel" aria-labelledby="tab-today" hidden>
+  <section>
+    <div class="sec-head"><h2>What the game has today</h2><p>Each system checked against the code in <span class="src">src/core</span>, <span class="src">src/content</span>, <span class="src">src/ui</span> and <span class="src">src/ai</span>, so "built" means it runs and a screen reaches it. Save version and counts are from the code.</p></div>
+    <div class="legend">
+      <span><span class="pill s-built">built</span> in play, on a screen</span>
+      <span><span class="pill s-partial">partial</span> core works, pieces missing</span>
+      <span><span class="pill s-thin">thin</span> stubbed or barely there</span>
+      <span><span class="pill s-proto">prototype</span> dev-only</span>
+    </div>
+  </section>
+  <section>
+    <div class="sec-head"><h2>How the systems feed each other</h2><p>Arrows read "feeds". The seat turns time into power; the world turns power into things the seat can't make.</p></div>
+    <div class="diagram" id="flow"></div>
+  </section>
+  <div class="clusters" id="clusters"></div>
+</div>
+</main>
+</div>
+
+<script>
+/* ---------- VIEW 1 DATA ---------- */
+const DONE = [
+ {n:"M0–M2: setup, the idle core, combat, screens", c:"P0.1–P2.9, D2–D2.2", src:"plan.md › Status; plan-archive.md", items:[
+  "World bible and the GLM spike", "Qi, body, soul and insight; the first decks", "The combat engine and breakthroughs at the Abode", "Manuals grafted on the trees, read as copies", "The trees as fans, the Intent ladder, the Chronicle as a river"]},
+ {n:"M3, first half: the world on the engine", c:"D3, P3.1–P3.7", src:"plan.md › Done so far", items:[
+  "P3.1 The atlas as data","P3.2 Three paths","P3.3 The resolver","P3.4 People and followers","P3.5 Catalogs and shops","P3.6 The travel map","P3.7 Places and encounters"]},
+ {n:"Art overhaul, first half", c:"A1–A5.3", src:"plan.md › Status", items:[
+  "A1 The stage and pipeline","A2 The shell and kit","A3 Cultivate","A4 Routine","A5–A5.2 The painted map, the world at true size","A5.3 Places painted into the map"]},
+ {n:"The economy layer", c:"E1–E5 + checkpoint", src:"plan.md › The layers; design.md › Economy", items:[
+  "E1 Money by grade","E2 Markets by prosperity","E3 Supply and reach","E4 Trading yourself, methods in the market","E5 People who make and use; markets as districts"]},
+ {n:"The organizations layer", c:"O1–O5 + checkpoint + fixes", src:"plan.md › The layers; design.md › Professions, people and powers", items:[
+  "O1 The skeleton for sects, clans, guilds","O2 The hall","O3 Backing and tutelage","O4 Jobs and posts","O5 Guarded methods"]},
+ {n:"Combat's realm gap", c:"C1–C3", src:"plan.md › Status", items:["C1 Protective qi","C2 Arts that strike many","C3 The realm gap, a climb then a jump"]},
+ {n:"Crafts (M4), the K line", c:"D4, K1–K12, review, checkpoint", src:"plan.md › K line Log", items:[
+  "K1 The engine and alchemy","K2 Craft trees","K3 Fire control","K4 Artifact refining","K5 Talismans","K6 Styles, craft grade, renown","K7 Experimentation","K8 Spirit farming","K9 Sites and dwellings","K10 Formations","K11 Methods that eat resources","K12 Commissions and the craft deck"]},
+ {n:"Friends' line so far", c:"13 phases", src:"plan.md › Status, The friends' line", items:[
+  "Design: the opening redone","Fights you play","The opening, built: clock, journal, guides","The opening, built: chains, rogue, knobs","P3.8 GLM roles (side line)","P3.9 Going in: the road","Design: People and ties","P3.9b Going in: places and people","P3.9c The fight inside the scene","P3.9t Going in: talk first","P3.9w Going in: the world book","N1 Who acts","N2 The regional cast"]},
+ {n:"Art, sound and feel so far", c:"F1, S1, S1.1, A6, A6.1", src:"plan.md › Backlog: the art overhaul's rest", items:[
+  "F1 The feel pass (the square, +n gains, alerts)","S1 The sound layer","S1.1 Sound, the second pass, and the picker","A6 Places: a layout per kind of place","A6.1 Rooms: a layout per kind of door"]},
+ {n:"Real-time line so far", c:"R0, R1", src:"plan.md › Status, The real-time line", items:[
+  "R0 The real-time fight prototype (dev-only)","R1 The four looks ported from the mod's Technique Studio"]},
+];
+
+// s: next | later ; tags: emergent / busymap
+const ROAD = [
+ {id:"friends", name:"Friends' line", sub:"The cast's lives and your ties, then M3's AI half", items:[
+  {id:"n3", s:"next", t:"N3 Seeing the cast", d:"The regional cast shows up where they are: on a place's screen, on the road, at shops and boards, at gatherings you can watch or join.", src:"plan.md › People and ties, N3", tags:["emergent"]},
+  {s:"later", t:"N4 Ties by kind and the person's page", d:"A tie is one record whose kind is a row of data, opening its own acts: rivals, enemies, breaking a tie.", src:"plan.md › People and ties, N4", tags:["emergent"]},
+  {s:"later", t:"N5 Courting and the dao companion", d:"Confess, propose, wed; dual cultivation; children who exist from birth; lending and debts.", src:"plan.md › People and ties, N5"},
+  {s:"later", t:"N6 Sworn siblings, master and disciple", d:"Oaths, the sibling's call, kowtowing to an elder, lessons and lectures, your own disciple.", src:"plan.md › People and ties, N6"},
+  {s:"later", t:"N7 Gifts, letters and the people deck", d:"Gifts weighed by realm and tie, letters by courier, a deck of about 30 people cards.", src:"plan.md › People and ties, N7"},
+  {s:"later", t:"N8 Writing a manual", d:"Turn what you know into a book or slip to teach, sell or leak.", src:"plan.md › People and ties, N8"},
+  {s:"later", t:"People and ties play checkpoint", d:"A life through Foundation in the Border Wilds touching every act.", src:"plan.md › People and ties"},
+  {id:"p310", s:"later", t:"P3.10 The Ways", d:"Deeds earn Way points (Orthodox, Demonic, Buddhist) that buy tier 1–2 nodes.", src:"plan.md › M3's AI half, P3.10", needs:["N1–N8 deeds"]},
+  {s:"later", t:"P3.11 Ruins, inheritances, the Realm of Mingled Blood", d:"Layered ruins, one-heir inheritances, a remnant soul's bait, a secret realm on a clock.", src:"plan.md › M3's AI half, P3.11"},
+  {s:"later", t:"P3.12 The decks and rebirth", d:"The seclusion deck rewritten around real people and places; the next life at 12, remembering.", src:"plan.md › M3's AI half, P3.12", tags:["emergent"]},
+  {id:"p313", s:"later", t:"P3.13 Tone and reliability pass", d:"Dark scenes rerun, JSON failure rate measured, a sameness check, the playbook played through.", src:"plan.md › M3's AI half, P3.13"},
+  {id:"m7", s:"later", t:"M7 Big moments", d:"Nascent Soul, tribulations, heart demons as a go-in scene. Expanded at its design session.", src:"plan.md › Status; design.md › Roadmap", needs:["Core Formation","P3.13"]},
+ ]},
+ {id:"main", name:"Main line", sub:"The top hub's own; carries the join", items:[
+  {id:"gt", s:"next", t:"Design: Guild trade", d:"Guilds trading between markets and regions, caravans, the black market's raids and heat, auctions, taming and spirit fishing, hired hands, the other three origins.", src:"plan.md › Status, The main line", tags:["emergent","busymap"]},
+  {s:"later", t:"Guild trade phases and play checkpoint", d:"Expanded at its design session. Caravans here are the first groups the busy map can show moving.", src:"plan.md › Status, The main line", tags:["busymap"]},
+ ]},
+ {id:"side", name:"Side line", sub:"Docs, atlas and code apart from the others", items:[
+  {id:"core", s:"next", t:"Design: Core Formation", d:"Its own layer: tier 3 method chapters (no qi method reaches Core today), the Core-Forming Pill brewed, Core's breakthrough, maybe pills as optional for a genius.", src:"plan.md › The side line; design.md › Still to design, Before crafts"},
+  {s:"later", t:"Core Formation phases", d:"Expanded at its design session.", src:"plan.md › The side line"},
+  {id:"atlas", s:"later", t:"The atlas fill: the other continents", d:"The rest of Severed Heaven on the Morning Star Continent's pattern, a region at a time.", src:"plan.md › The side line; content/atlas/README.md", needs:["Border Wilds solid"]},
+ ]},
+ {id:"art", name:"Art line", sub:"Painted now with room left; trickles alongside", items:[
+  {s:"next", t:"A5.5 The wild land painted (trickle)", d:"38 paintings of the Border Wilds' wild ground for road scenes.", src:"plan.md › Backlog, A5.5"},
+  {s:"next", t:"A3.1 The cave repainted", d:"Warmer light and godrays on Cultivate, Routine's own painting, orbs from the stage's true edge.", src:"plan.md › Backlog, A3.1"},
+  {s:"later", t:"A9 Chronicle, Settings, creation, Combat", d:"The first impression screens, the journal and guides, a light pass on Combat.", src:"plan.md › Backlog, A9"},
+  {s:"later", t:"A12 The intros", d:"One voiced 90-second world intro and still-image intros for each of the six starts.", src:"plan.md › Backlog, A12"},
+  {s:"later", t:"F2 The haul", d:"Coming back counted up with a reveal: pills flipping to rarity, herbs aged, mastery reached.", src:"plan.md › Backlog, F2"},
+  {s:"later", t:"A11 Content art (trickle)", d:"About 290 item icons, 35 beast busts, 48 portraits by type, 40 shared vignettes.", src:"plan.md › Backlog, A11"},
+  {s:"later", t:"A5.4 Seeded sites' pieces, Border Wilds places painted in", d:"Site sprites and the region's remaining places on the map.", src:"plan.md › Backlog, A5.4"},
+  {s:"later", t:"A7 The Trees", d:"Backdrop, inspector and bookcase; branches that read apart.", src:"plan.md › Backlog, A7"},
+  {s:"later", t:"A8 Bag, Character and People", d:"Gear squares, the sheet, the People web and person page with portraits.", src:"plan.md › Backlog, A8"},
+  {s:"later", t:"A10 Crafts", d:"The eight crafts screens painted round their minigames.", src:"plan.md › Backlog, A10"},
+ ]},
+ {id:"rt", name:"Real-time line", sub:"The Starsector mod's fights, now Severed Heaven's", items:[
+  {id:"r2", s:"next", t:"R2 (being planned now)", d:"A separate session is talking R2 through with Jan and writing it into plan.md as this page is made.", src:"plan.md › The real-time line (in progress)"},
+  {id:"rtmap", s:"later", t:"Groups moving on the living map", d:"Named in the line's intent: a living world map where groups visibly move. Not split into phases yet; overlaps the busy map.", src:"plan.md › Status, The real-time line (intro)", tags:["busymap","emergent"]},
+  {id:"rtbig", s:"later", t:"Big battles", d:"Many fighters at once; R0's stress test already runs 100. No phases yet.", src:"plan.md › The real-time line (intro); design.md › Decisions, World map", tags:["busymap"]},
+  {s:"later", t:"Desktop .exe with a main menu", d:"A desktop wrapper; the save layer is already kept swappable for it. No phases yet.", src:"plan.md › The real-time line (intro); CLAUDE.md › Rules"},
+ ]},
+];
+
+const JOIN = [
+ {id:"lw", key:true, s:"later", t:"Design: the living world, then its phases", d:"First of all the busy map: groups you can see acting for their own goals. Then the events calendar, powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power.", src:"plan.md › When the lines join; design.md › Still to design, Before the living world", needs:["People and ties","Guild trade","P3.13","Atlas fill"], tags:["emergent","busymap"]},
+ {id:"m8", s:"later", t:"M8 Rebirth and friends", d:"Lifespan's end, rebirth and legacy with children as heirs; friends' access through OpenRouter sign-in, hosting and polish.", src:"plan.md › When the lines join; design.md › Roadmap", needs:["The living world"]},
+ {s:"later", t:"After v1: multiplayer", d:"Friends as NPCs from exported snapshots, then co-op go-in sessions for 2–4 through a small room server. No shared world.", src:"plan.md › The outline, After v1"},
+];
+
+const UNPLACED = [
+ {g:"Sketches and parked ideas · design.md › Still to design", items:[
+  {t:"Branches in every tree", d:"Qi, Body, Soul and combat Dao trees split into branches with their own capstones, like the craft trees' Hand, Line and Lore.", w:"No home. Its note says its own phase after the crafts checkpoint, but none is in Status.", src:"design.md › Still to design, Before crafts"},
+  {t:"More insight for the new sinks", d:"Five craft trees now share one insight pool; new sources like contemplating a masterwork or a sect archive.", w:"No home.", src:"design.md › Still to design, Before crafts"},
+  {t:"Building your own base", d:"Many costed ways to customize an abode: an alchemy room on earth fire, a pond, more rooms.", w:"No home.", src:"design.md › Still to design, Before crafts"},
+  {t:"Good soil moves only from ground you own", d:"Dig up and carry any soil you own outright; never rented or a sect's.", w:"No home.", src:"design.md › Still to design, Before crafts"},
+  {t:"Playing is the whole of an active craft", d:"A played batch made by the minigame alone, about doubling what you make while you play. Parked at the crafts checkpoint.", w:"Parked. No home.", src:"design.md › Still to design, Before crafts"},
+  {t:"Abode, not dwelling", d:"Rename dwelling to abode 洞府 everywhere, with a save migration.", w:"No home.", src:"design.md › Still to design, Before crafts"},
+  {t:"A sect's grounds", d:"Social areas, training grounds and lecture halls inside a sect, each a door in its Inside.", w:"Parked. No home.", src:"design.md › Still to design, Before the organizations layer"},
+  {t:"NPC depth, the rest", d:"Rivals who return stronger, disciple loyalty and betrayal, and a cast list of named people with fixed looks so portraits can follow.", w:"Partly N4–N6; the cast list has no phase (A8 and A11 wait on it).", src:"design.md › Still to design, Before People and ties"},
+  {t:"The Breath branch from Core Formation up", d:"And what each realm's vocabulary adds.", w:"Probably Core Formation's design; not named there.", src:"design.md › Still to design, Anytime"},
+  {t:"Canon pass", d:"Mark atlas entries canon as you read them, the Border Wilds first.", w:"Anytime. No home.", src:"design.md › Still to design, Anytime"},
+ ]},
+ {g:"Before the living world · design.md › Still to design", items:[
+  {id:"u-busy", t:"The busy map ◆", d:"Groups on the map with a goal, a route and a strength, meeting each other as well as you; what they do feeds prices, rumors and standing.", w:"Lands first in the living world's design.", src:"design.md › Before the living world; Decisions, World map"},
+  {t:"Powers' events ◆", d:"Sect wars, tournaments between sects, knowledge exchanges, alliances, clan marriages; you take part where you belong.", w:"Waits for the living world's design.", src:"design.md › Before the living world"},
+  {t:"Sects: politics, founding your own, sect wars", d:"Faction strength weighted by the realm curve, an assassins' organization.", w:"Waits for the living world's design.", src:"design.md › Before the organizations layer"},
+  {t:"Sects' resource nodes ◆", d:"Mines, herb grounds and beast ranges in a sect's sphere; a node between two spheres is a sect war.", w:"Waits for the living world's design.", src:"design.md › Before the living world"},
+  {t:"Lasting changes to places ◆", d:"Towns grow, starve, change hands or become ruins, a step a year, and the screen says why.", w:"Waits for the living world's design.", src:"design.md › Before the living world"},
+  {t:"The world comes to you for your name", d:"Renown brings robbers who know your face and rivals come to test you, as cards and encounters.", w:"Waits for the living world's design.", src:"design.md › Before the living world"},
+  {t:"World simulation", d:"Events calendar, secret realms, auctions, tournaments, wars.", w:"Waits for the living world's design.", src:"design.md › Before the living world"},
+  {t:"Spirit fishing", d:"A gathering trade like herb picking, from spirit lakes and seas.", w:"Waits for Guild trade's design.", src:"design.md › Still to design, Before Guild trade"},
+ ]},
+ {g:"Open questions that are really features · plan.md › Open questions", items:[
+  {id:"u-filter", t:"A filter and sorting on the map ◆", d:"Show or hide kinds of marks as the map crowds with sites, caravans and groups.", w:"No home. The busy map will need it.", src:"plan.md › Art's open questions"},
+  {t:"A flying sword", d:"Waits on flight on the map at Foundation, then a recipe.", w:"Waits for the living world's long travel.", src:"plan.md › Open, For the layers"},
+  {t:"Place art that keeps up with the world", d:"Stale-art fingerprints and painted states (besieged, ruined, rebuilt) for places that change.", w:"Waits on lasting changes to places.", src:"plan.md › Art's open questions"},
+  {t:"Art for places that don't exist yet", d:"Your own sect, a town a power founds, a war's ruin: runtime images, a kit of parts, or painted on demand. Jan's biggest art worry.", w:"For M8's design session. Undecided.", src:"plan.md › Art's open questions"},
+  {t:"Our own sounds", d:"Claude makes tonal cues (guzheng, singing bowl, gong) as picker candidates for Jan to judge.", w:"Parked. Which tools is open.", src:"plan.md › Art's open questions"},
+  {t:"Move the map art to its own host", d:"Each painted region adds ~25 MB to Pages and 10–20 MB to git history; move before the next region is painted.", w:"No home. Due before the atlas fill's art.", src:"plan.md › Art's open questions, Open after A5"},
+  {t:"Steppe land makes nowhere", d:"The Herders' and the Gate's steppe goods find no market; retag them or write the Herders' market.", w:"Waits for Guild trade's design.", src:"plan.md › Open, For the layers"},
+  {t:"Orange, gold, red at the top of rarity", d:"Gold rarity shows amber-orange while gold is the game's own accent.", w:"For a future talk.", src:"plan.md › Art's open questions"},
+ ]},
+ {g:"Real-time ideas without a phase · plan.md › Real-time line Log", items:[
+  {t:"Terrain, flight, 2.5D or 3D", d:"R0's talk kept the mod's looks a starting point since any of these may come.", w:"No home.", src:"plan.md › Log, R0"},
+  {t:"A simpler stats rework for real time", d:"Named in R0's talk alongside terrain and flight.", w:"No home.", src:"plan.md › Log, R0"},
+  {t:"A hotbar for many arts", d:"Once a cultivator carries more than four arts.", w:"No home.", src:"plan.md › Log, R0"},
+  {t:"Arena fit or a follow camera", d:"Whether Starsector's follow camera becomes the default.", w:"No home.", src:"plan.md › Log, R0"},
+  {t:"Kindling Ring scorch, crescent hit lag", d:"Ground scorch for a look made for space; the cut lands ~0.07 s after the look sweeps the foe.", w:"No home.", src:"plan.md › Log, R1"},
+ ]},
+ {g:"Small calls left for a later system · docs/small-calls.md", items:[
+  {t:"Hunted after a betrayal", d:"A betrayed power marks you, but nobody comes after you yet.", w:"Waits for the living world.", src:"small-calls.md › Organizations, O5"},
+  {t:"NPC purses split by grade", d:"An NPC's purse in a scene is one count of low stones.", w:"Waits for the living world.", src:"small-calls.md › The economy, E1"},
+  {t:"Carts and caravans move a store", d:"Moving an abode's store is carrying it by hand for now.", w:"Waits for the living world.", src:"small-calls.md › Crafts, K9"},
+  {t:"Hiring someone's sword or a flying boat", d:"Paid passage on another's flight.", w:"Waits for the living world's long travel.", src:"small-calls.md › Crafts"},
+  {t:"The four gate pills' recipes", d:"No recipe yet for the breakthrough pills past Foundation.", w:"Core Formation's design.", src:"small-calls.md › Crafts"},
+  {t:"Parked talismans and gear effects", d:"Sound-Sending, ghost-repelling, decoy, blink, Feather-Body, Thousand-Li Escape; flying swords, bells, needles and runes on gear.", w:"Each waits on a system (messages, ghosts, flight).", src:"small-calls.md › Crafts, K5 and K7"},
+  {t:"Style chapter 2s", d:"Only chapter 1 of each style is written.", w:"A content pass. No home.", src:"small-calls.md › Organizations"},
+  {t:"Renown promotes a made person; first-hour people join the cast", d:"Two calls N2 left open.", w:"N3.", src:"small-calls.md › M3 and the opening, N2"},
+ ]},
+];
+const BALANCE = ["Small powers' ladders collapse","Lifespans above Nascent Soul too flat","Two curves: combat vs economy","A method's growth profile","The attended insight purse","Lightning, Wind and Ice as Daos","Balanced against pure (75% target)","People checks and the ×2 cap","The map's numbers by feel","The road's numbers","The resolver reads layers closer"];
+
+const LANDS = {
+ emergent:[["n3","N3 Seeing the cast"],["gt","Guild trade design"],["lw","Living world design"],["rtmap","Groups on the map (real-time)"],["unplaced-sec","Powers' events, nodes, lasting changes"]],
+ busymap:[["lw","Living world design, first item"],["gt","Guild trade's caravans"],["rtmap","Real-time line's living map"],["rtbig","Big battles"],["u-filter","Map filter (unplaced)"]],
+};
+
+/* ---------- RENDER VIEW 1 ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const label = {next:"next", later:"later", done:"done", idea:"not placed"};
+const diamond = it => (it.tags && it.tags.length) ? ' <span class="flag" title="Touches emergent play or the busy map">◆</span>' : "";
+function itemHTML(it, tag="li"){
+  const needs = it.needs ? `<div class="needs">${it.needs.map(n=>`<span>needs <b>${esc(n)}</b></span>`).join("")}</div>` : "";
+  return `<${tag} class="item" ${it.id?`id="${it.id}"`:""}>
+    <div class="item-top"><span class="t">${esc(it.t)}${diamond(it)}</span><span class="pill s-${it.s}">${label[it.s]}</span></div>
+    <p class="d">${esc(it.d)}</p>${needs}<span class="src">${esc(it.src)}</span></${tag}>`;
+}
+$("#done").innerHTML = DONE.map(m => `<details class="ms"><summary><span class="ms-name">${esc(m.n)}</span><span class="ms-count">${esc(m.c)}</span></summary>
+  <div class="ms-body"><ul>${m.items.map(i=>`<li>${esc(i)}</li>`).join("")}</ul><div class="src" style="margin-top:6px">${esc(m.src)}</div></div></details>`).join("");
+$("#lanes").innerHTML = ROAD.map(l => `<div class="lane"><div class="lane-h"><h3>${esc(l.name)}</h3><p>${esc(l.sub)}</p></div><ol>${l.items.map(i=>itemHTML(i)).join("")}</ol></div>`).join("");
+$("#join").innerHTML = JOIN.map((j,i) => (i?'<span class="arrow" aria-hidden="true">→</span>':"") +
+  `<div class="step ${j.key?"key":""}">${itemHTML(j,"div")}</div>`).join("");
+$("#unplaced").innerHTML = UNPLACED.map(g => `<div class="ugroup"><h3>${esc(g.g)}</h3><div class="ulist">${g.items.map(u =>
+  `<div class="u" ${u.id?`id="${u.id}"`:""}><span class="t">${esc(u.t)}</span><p class="d">${esc(u.d)}</p><span class="wait ${/^No home|^Anytime|^Parked\. No/.test(u.w)?"none":""}">${esc(u.w)}</span><span class="src">${esc(u.src)}</span></div>`).join("")}</div></div>`).join("") +
+  `<div class="ugroup"><h3>Balance questions, not features · plan.md › Open questions</h3><details class="ms"><summary><span class="ms-name">${BALANCE.length} rules and numbers waiting for a design session or a play checkpoint</span></summary><div class="ms-body"><ul>${BALANCE.map(b=>`<li>${esc(b)}</li>`).join("")}</ul></div></details></div>`;
+document.querySelectorAll("[data-lands]").forEach(el => {
+  el.innerHTML = '<span class="src" style="align-self:center">Lands in:</span>' + LANDS[el.dataset.lands].map(([id,t]) => `<button class="jump" data-to="${id}">${esc(t)}</button>`).join("");
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest(".jump"); if (!b) return;
+  const t = document.getElementById(b.dataset.to); if (!t) return;
+  t.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block:"center"});
+  t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash");
+});
+
+/* dependency diagram: hand-placed SVG, columns = rough order */
+(function(){
+  const N = {
+    n3:[20,30,"N3–N8","People and ties"], pt:[20,110,"People and ties","checkpoint"],
+    p310:[200,30,"P3.10–P3.12","Ways, ruins, decks"], p313:[200,110,"P3.13","Tone pass"],
+    gt:[20,200,"Guild trade","design + phases"],
+    core:[20,290,"Core Formation","design + phases"],
+    atlas:[200,290,"Atlas fill","other continents"],
+    m7:[400,110,"M7","Big moments"],
+    lw:[400,220,"The living world","busy map first"],
+    m8:[600,220,"M8","Rebirth, friends"],
+    rt:[200,200,"Real-time R2…","groups, battles"],
+    v1:[600,110,"After v1","multiplayer"],
+  };
+  const E = [["n3","pt"],["pt","p310"],["p310","p313"],["p313","m7"],["core","m7"],["pt","lw"],["gt","lw"],["p313","lw"],["atlas","lw"],["lw","m8"],["m8","v1"],["rt","lw"]];
+  const W=150,H=48;
+  let s = `<svg viewBox="0 0 770 350" role="img" aria-label="Dependency graph from the lines to the living world, M7 and M8"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>`;
+  E.forEach(([a,b])=>{const [x1,y1]=N[a],[x2,y2]=N[b];
+    const sx = x2>x1 ? x1+W : x1+W/2, sy = x2>x1 ? y1+H/2 : y1+H;
+    const tx = x2>x1 ? x2 : x2+W/2, ty = x2>x1 ? y2+H/2 : y2;
+    const mx=(sx+tx)/2;
+    s+= x2>x1 ? `<path d="M${sx},${sy} C${mx},${sy} ${mx},${ty} ${tx-2},${ty}" fill="none" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#ah)"/>`
+              : `<path d="M${sx},${sy} L${tx},${ty-2}" fill="none" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#ah)"/>`;});
+  Object.entries(N).forEach(([k,[x,y,t,sub]])=>{
+    const key=k==="lw", dashed=k==="rt";
+    s+=`<rect x="${x}" y="${y}" width="${W}" height="${H}" rx="7" fill="${key?"var(--gold-soft)":"var(--bg)"}" stroke="${key?"var(--gold)":"var(--line)"}" stroke-width="${key?2:1.2}" ${dashed?'stroke-dasharray="5 4"':""}/>
+        <text x="${x+10}" y="${y+20}">${t}</text><text class="sub" x="${x+10}" y="${y+37}">${sub}</text>`;});
+  s+=`<text class="sub" x="400" y="320">Dashed: the real-time line's map and battles have no phases yet, but meet the busy map here.</text></svg>`;
+  $("#deps").innerHTML = s;
+})();
+
+/* ---------- VIEW 2 DATA: checked against src/ on 2026-11-30 ---------- */
+const SYSTEMS = [
+ {c:"The seat", p:"Seclusion turns time into power. This is the idle half: the figure on Cultivate, the day wheel on Routine, the trees.", items:[
+  {id:"cult", s:"built", t:"Cultivation: three paths and nine realms", d:"Qi, body and soul each climb their own ladder with their own method; your realm is the highest, the others never under half of it. Minor and major breakthroughs with odds, setbacks and injury.", io:["Reads: methods, pills and stones, roots, talents, the routine","Feeds: insight, combat sheets, the Chronicle, cards"], f:"core/cultivation.ts, content/realms.ts, ui/BreakthroughPanel.tsx", thin:"Content stops at Foundation. All nine realms are written and the rules let you climb past, but no method chapter or tree node exists at tier 3, so a Core Formation life gathers no qi. That's Core Formation's design."},
+  {id:"seclusion", s:"built", t:"Seclusion, attended and away", d:"Away is the idle floor and never punishes; being there pays ×2.5 to ×4 through the orbs and focus. Four ticks a second, offline time up to 12 hours, and a slower clock you can choose.", io:["Reads: the routine, attention","Feeds: every ladder, insight"], f:"core/loop.ts, core/attention.ts, ui/SeatedFigure.tsx"},
+  {id:"routine", s:"built", t:"Routine: the day wheel", d:"Twelve double-hours set to cultivate, study, practice, sleep, craft or duty; duty hours lock to your post; saved routines and a road wheel for travel.", io:["Reads: jobs and posts, crafts benches, plots","Feeds: cultivation, crafts, contribution"], f:"core/wheel.ts, ui/DayWheel.tsx, ui/RoutineScreen.tsx", stat:"about 22 methods, 5 routines"},
+  {id:"trees", s:"built", t:"Trees, insight and mastery", d:"Insight buys nodes on the Qi, Body and Soul trees, nine combat and element Daos, and five craft trees. Manuals graft onto host trees and are read as copies. Mastery grows techniques, methods and recipes by use. The Intent ladder runs Qi → Intent → Domain → Law.", io:["Reads: insight from attended hours and study","Feeds: the sheet, combat, crafts"], f:"core/trees.ts, insight.ts, mastery.ts, manuals.ts, intent.ts, ui/TreesScreen.tsx", stat:"~210 path nodes, 9 Daos × ~42, 5 craft trees × ~26, ~35 manuals", thin:"Tiers 1–2 only. The Ways (Orthodox, Demonic, Buddhist) are absent; only an atlas tag names them. That's P3.10."},
+ ]},
+ {c:"Fighting", p:"Three ways a fight happens today, all on one turn-based engine; the real-time fight is a separate prototype.", items:[
+  {id:"turn", s:"built", t:"Turn-based combat", d:"Main and minor actions, order by Agility, a seeded stream, protective qi and the realm gap (a climb, then a jump). Fights you play take the whole stage and end only by a win, flight, surrender, talk or a fall; sure wins resolve themselves.", io:["Reads: the sheet, gear, techniques, Daos","Feeds: wounds, loot, deeds, opinions, the Chronicle"], f:"core/combat/ (fight.ts 2,200 lines), core/played.ts, playFight.ts, ui/CombatScreen.tsx", stat:"~19 enemies, ~36 beasts"},
+  {id:"spar", s:"built", t:"Spars", d:"Asked of people at a power's training ground or on a known person's page; the first spar always teaches.", io:["Feeds: techniques, mastery"], f:"core/spar.ts"},
+  {id:"scenefight", s:"built", t:"Fights inside a scene", d:"A go-in fight plays on the scene's painting, a beat of narration a turn, typed turns allowed. The law, followers and a backer's projection join on their turns.", io:["Reads: the scene's frame and who's in it","Feeds: back into the scene"], f:"core/combat/joins.ts, ui/GoInScreen.tsx"},
+  {id:"rt", s:"proto", t:"Real-time fight (R0–R1)", d:"You against an AI foe: WASD and the mouse, four arts with the mod's ported looks on PixiJS 8, the arena growing with realm, a 100-fighter stress test. Rules headless at 60 Hz, seeded.", io:["Reads: the realm's size","Feeds: nothing yet"], f:"core/realtime/, ui/realtime/, content/realtime.ts", thin:"Dev-only: reached from the dev console's rt or ?rt. Not wired into play; the turn-based engine is still every real fight."},
+ ]},
+ {c:"The world", p:"The Border Wilds at true size: the map, places you walk into, and what happens on the road.", items:[
+  {id:"map", s:"built", t:"The World map and travel", d:"A painted region with fog of war in four states, roads, gates, veins, bounty boards. Set a course, travel by days, meet encounters on the way.", io:["Reads: the atlas, fog, your realm","Feeds: encounters, places, quests"], f:"core/map/ (travel, encounters, fog, route), ui/MapScreen.tsx, ui/map/", stat:"one region painted, qm-bianhuang"},
+  {id:"busy", s:"thin", t:"Anything moving on the map", d:"Nothing moves by itself yet. Caravans are worked out per place and week and seen only on a Departures board, where you ride or guard one. Patrols are a board posting. The regional cast lives off-map.", io:["This is where the busy map lands"], f:"core/map/place.ts caravansAt, ui/PlaceRooms.tsx", thin:"The busy map (Jan's 2026-11-30 call) starts from zero here: no group has a position, route or goal on the map."},
+  {id:"places", s:"built", t:"Places and rooms", d:"A layout per kind of place (city grid, hall, gate, village, wild site) under its banner, and a room per kind of door: market, craft shop, trading hall, board, teahouse, departures, hall, changer.", io:["Reads: shops, powers, the crowd","Feeds: buying, jobs, quests, Go in"], f:"ui/PlaceScreen.tsx, PlaceRooms.tsx, PlaceCounters.tsx", stat:"~17 door kinds"},
+  {id:"cards", s:"built", t:"Cards, encounters and the story engine", d:"One card format for everything that happens to you, idle or travelling, read in the square. Choices are checks on the resolver.", io:["Reads: the resolver, your sheet, the place","Feeds: gains, fights, deeds, the Chronicle"], f:"core/cards.ts, content/cards/, core/map/encounters.ts", stat:"~83 encounter templates; cards: ~50 seclusion, ~21 craft, ~14 first-hour", thin:"Cards are mostly written, not drawn from what the world did. P3.12 rewrites the deck; emergent play asks for more."},
+  {id:"resolver", s:"built", t:"The resolver", d:"How any act is judged: a plan of steps checked by comparison, not dice, with opinion, standing, motives and deeds.", io:["Reads: the sheet, opinions, the scene","Feeds: cards, going in, the cast's deeds"], f:"core/resolver/ (check, opinion, talk, scene, followers)"},
+ ]},
+ {c:"Money and powers", p:"Thin layers built bottom-up so later systems plug in rather than rebuild.", items:[
+  {id:"econ", s:"built", t:"The economy", d:"Stones by grade and silver; markets by prosperity, supply and reach; shops with monthly seeded stock, haggling, stolen goods and repairs; prices that move with supply.", io:["Reads: veins, population, catalogs","Feeds: crafts, commissions, halls, the world book's prices"], f:"core/markets.ts, prices.ts, shops.ts, purse.ts, content/catalogs/", stat:"~40 shops, ~15 catalogs"},
+  {id:"orgs", s:"built", t:"Organizations", d:"One skeleton for sects, clans, guilds and the rest: seats, contribution, allowances and quotas, the inner trial, jobs as posts with duty hours, guarded methods with leaks and hunts.", io:["Reads: people, standing, the economy","Feeds: allowances, the wheel's duty, the cast's months"], f:"core/orgs/, halls.ts, jobs.ts, guarded.ts, joining.ts, ui/PostsPanel.tsx", stat:"~17 jobs, 6 seat ranks"},
+ ]},
+ {c:"Making", p:"The crafts layer (M4), each craft a queued bench plus a hands-on minigame.", items:[
+  {id:"crafts", s:"built", t:"Alchemy, refining, talismans, formations", d:"One bench and queue; the furnace's fire control, the forge's tempering, one-breath talisman drawing, formation placing. Experimentation finds recipes; commissions and a craft deck bring orders; craft grade and renown by region.", io:["Reads: the economy, craft trees, your post","Feeds: pills, gear, talismans, shops, renown"], f:"core/crafts.ts, furnace.ts, forge.ts, talisman.ts, formations.ts, experiment.ts, commissions.ts", stat:"~20 recipes in the catalogs", thin:"Few written recipes; the four gate pills past Foundation have none."},
+  {id:"farm", s:"built", t:"Spirit farming", d:"Plots of nine beds, herbs that age, a tending scene.", io:["Feeds: herbs for alchemy"], f:"core/farming.ts, ui/FarmingPage.tsx, TendingScene.tsx"},
+  {id:"dwell", s:"built", t:"Dwellings and sites", d:"Claim or rent an abode, find hidden veins by geomancy, lay arrays, survive raids.", io:["Reads: veins, the map","Feeds: qi density, crafts, farming"], f:"core/dwellings.ts, ui/DwellingScreen.tsx", stat:"~13 kinds"},
+ ]},
+ {c:"People", p:"N1 and N2 are built; the rest of People and ties (N3–N8) is next on the friends' line.", items:[
+  {id:"people", s:"built", t:"People, memories and opinion", d:"Named people with memories that keep their story, voices kept, followers and bonds, opinion and standing, the People screen with its web.", io:["Reads: deeds, the resolver","Feeds: talk, going in, backers"], f:"core/people.ts, voices.ts, resolver/opinion.ts, ui/PeopleScreen.tsx"},
+  {id:"cast", s:"partial", t:"The regional cast", d:"About 200 notables a region who live on their own: they cultivate, break through, act by their strongest want (ambition, greed, revenge, family, curiosity, home), and die. The region you stand in ticks each season, the rest yearly.", io:["Reads: powers, the pace table, purses","Feeds: deeds, seats; not yet what you see"], f:"core/regionalCast.ts, core/who.ts, core/cast.ts", stat:"216 in the Border Wilds", thin:"You can't see them yet. Places, the crowd and Around you still say \"until N3\" (core/aroundYou.ts, goinPlace.ts, crowd.ts)."},
+  {id:"ties", s:"thin", t:"Ties, gifts, courting, letters", d:"Tie kinds exist as data and a gift is a talk action in scenes; courting, letters, sworn siblings and the person's row of acts don't exist yet.", io:["N4–N7"], f:"content/people.ts, resolver/talk.ts"},
+ ]},
+ {c:"Going in", p:"The AI half: wherever you stand still, you can go in and type what you do. GLM 5.2 through OpenRouter on your own key; the rules decide, GLM interprets and narrates.", items:[
+  {id:"goin", s:"built", t:"Go-in scenes", d:"From a card, the map, a place's doors or a person. Frames instead of floor plans, a crowd made into people when you engage them, guarded rooms, noise and the law, leaving, falling and death. Talk is free; Do it only when something is at stake.", io:["Reads: places, people, the resolver, the world book","Feeds: memories, deeds, loot, fights"], f:"core/goin.ts, goinPlace.ts, frames.ts, crowd.ts, ui/GoInScreen.tsx", thin:"From Nascent Soul, the soul fleeing its body is a stub (core/goin.ts)."},
+  {id:"ai", s:"built", t:"GLM roles and the cost meter", d:"Interpreter, fight interpreter, narrator (thinking on), tail and chronicler; Zod checks with one retry and a safe fallback; a cost meter by role; a mock provider for tests.", io:["Reads: a context that holds only what you know"], f:"src/ai/ (call.ts, openrouter.ts, prompts.ts)"},
+  {id:"lore", s:"built", t:"The world book", d:"What each person would know about the world, by who they are; the mechanics half written from the game's own numbers so it never drifts.", io:["Feeds: every person's lines in a scene"], f:"core/lore.ts, content/lore/", stat:"40 customs entries + generated mechanics"},
+ ]},
+ {c:"Around it", p:"What carries the player through and keeps their life.", items:[
+  {id:"journal", s:"built", t:"Journal, quests, codex and guides", d:"Quests offered where they live and handed in to the giver; each start's origin chain; a codex of what you've met; guides that fire once a lineage.", io:["Reads: what you've met","Feeds: the first hour"], f:"core/journal.ts, chains.ts, codex.ts, guides.ts, ui/JournalScreen.tsx", stat:"~12 intro quests, 6 starts' chains, ~18 guides"},
+  {id:"chron", s:"built", t:"The Chronicle", d:"Your life as a river of typed events and an almanac.", f:"ui/ChronicleScreen.tsx, chronicleRiver.ts"},
+  {id:"sound", s:"partial", t:"Sound", d:"Web Audio with music, ambience and effects by screen and place, moments heard from the state, a picker for Jan.", f:"ui/sound/", thin:"Most cues are silent by choice (silence over a bad sound); four music tracks and eight effects ship."},
+  {id:"art", s:"partial", t:"Art", d:"The gilded void look: the painted map with seven places in the land, place banners and door scenes by brief, a dev-only look viewer.", f:"ui/map/art.ts, placeArt.ts, landArt.ts, art/manifest.json", thin:"No item icons, portraits or vignettes yet (A11); most places wait for their paintings."},
+  {id:"saves", s:"built", t:"Saves", d:"Eight slots in IndexedDB, each with a backup and a gentle-mode rewind; file export and import; Zod-checked.", f:"core/save/ (format.ts, slots.ts, file.ts)", stat:"save v58, 58 migrations"},
+  {id:"dev", s:"built", t:"Settings and the dev console", d:"Settings for the key, sound, mature mode, guides and the cost. The dev console (dev builds) has about 58 commands: time, cards, goin, crafts, cast, rt.", f:"ui/SettingsScreen.tsx, ui/dev/commands.ts"},
+ ]},
+];
+
+/* ---------- RENDER VIEW 2 ---------- */
+const sLabel = {built:"built", partial:"partial", thin:"thin", proto:"prototype"};
+$("#clusters").innerHTML = SYSTEMS.map(c => `<section class="cluster"><h2>${esc(c.c)}</h2><p>${esc(c.p)}</p><div class="cards">${c.items.map(x => `
+  <article class="sys" id="sys-${x.id}"><div class="sys-top"><h3>${esc(x.t)}</h3><span class="pill s-${x.s}">${sLabel[x.s]}</span></div>
+  <p class="d">${esc(x.d)}</p>
+  ${x.io?`<div class="io">${x.io.map(l=>{const m=l.match(/^(Reads|Feeds):(.*)$/);return m?`<div><b>${m[1]}</b>${esc(m[2])}</div>`:`<div>${esc(l)}</div>`}).join("")}</div>`:""}
+  ${x.stat?`<div class="io stat">${esc(x.stat)}</div>`:""}
+  ${x.thin?`<div class="thin">${esc(x.thin)}</div>`:""}
+  <span class="src">${esc(x.f)}</span></article>`).join("")}</div></section>`).join("");
+
+/* flow diagram */
+(function(){
+  const N = {
+    seat:[20,20,"Cultivation + seclusion","the three ladders"], trees:[20,110,"Trees, insight, mastery","what you understand"],
+    combat:[260,20,"Combat","turn-based; RT proto"], crafts:[20,200,"Crafts + farming","pills, gear, talismans"],
+    econ:[260,200,"Economy","markets, prices, reach"], orgs:[260,290,"Organizations","seats, posts, pay"],
+    map:[500,20,"World map + travel","encounters on the road"], places:[500,110,"Places + rooms","shops, boards, doors"],
+    people:[500,290,"People + the cast","memories, wants, deeds"], goin:[740,110,"Going in","GLM scenes, world book"],
+    cards:[740,20,"Cards + resolver","what happens to you"], busy:[740,290,"The busy map","not built yet"],
+  };
+  const E = [["seat","trees"],["trees","combat"],["seat","combat"],["crafts","seat"],["econ","crafts"],["crafts","econ"],["orgs","econ"],["orgs","seat"],
+    ["map","cards"],["map","places"],["places","econ"],["places","goin"],["people","goin"],["cards","combat"],["goin","combat"],["people","orgs"],["cards","people"],["people","busy"],["econ","busy"],["busy","map"]];
+  const W=190,H=50;
+  const c = n => [N[n][0]+W/2, N[n][1]+H/2];
+  let s = `<svg viewBox="0 0 950 360" role="img" aria-label="How the built systems feed each other"><defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>`;
+  E.forEach(([a,b])=>{
+    let [x1,y1]=c(a),[x2,y2]=c(b);
+    // clip to box edges
+    const clip=(x,y,tx,ty)=>{const dx=tx-x,dy=ty-y;const k=Math.min(Math.abs((W/2)/(dx||1e-6)),Math.abs((H/2)/(dy||1e-6)));return [x+dx*k,y+dy*k]};
+    const [sx,sy]=clip(x1,y1,x2,y2),[ex,ey]=clip(x2,y2,x1,y1);
+    const dash = (a==="busy"||b==="busy")?'stroke-dasharray="5 4"':"";
+    s+=`<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="var(--muted)" stroke-width="1.3" ${dash} marker-end="url(#ah2)"/>`;
+  });
+  Object.entries(N).forEach(([k,[x,y,t,sub]])=>{
+    const ghost=k==="busy";
+    s+=`<rect x="${x}" y="${y}" width="${W}" height="${H}" rx="8" fill="${ghost?"var(--seal-soft)":"var(--bg)"}" stroke="${ghost?"var(--seal)":"var(--line)"}" stroke-width="1.3" ${ghost?'stroke-dasharray="5 4"':""}/>
+      <text x="${x+10}" y="${y+21}">${t}</text><text class="sub" x="${x+10}" y="${y+38}">${sub}</text>`;});
+  s+=`</svg>`;
+  $("#flow").innerHTML = s;
+})();
+
+/* ---------- TABS via hash ---------- */
+function show(view){
+  if (view!=="today") view="roadmap";
+  document.querySelectorAll(".tab").forEach(t=>t.setAttribute("aria-selected", t.dataset.view===view));
+  $("#roadmap").hidden = view!=="roadmap"; $("#today").hidden = view!=="today";
+}
+document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click",()=>{ if(location.hash!=="#"+t.dataset.view) location.hash=t.dataset.view; else show(t.dataset.view); }));
+addEventListener("hashchange",()=>show(location.hash.slice(1)));
+show(location.hash.slice(1));
+</script>
