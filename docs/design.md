@@ -1,7 +1,7 @@
 <!-- The source of truth for the game's rules; edit it here. The claude.ai copy it came from is a frozen archive. -->
 # Severed Heaven: Design
 
-Build it as a web game where idle seclusion (while you're away) and the world (the map, its places, its fights) are two views of one simulation. Your code owns every number. The AI is optional (The AI's place, below): with it on, GLM 5.2 interprets what you type and narrates what the rules decided; with it off, the game is complete.
+Build it as a web game where idle seclusion (while you're away) and the world (the map, its places, its fights) are two views of one simulation. Your code owns every number. The AI is an expansion (The AI's place, below): the game is complete without it, and a player with a key gets more on top, with GLM 5.2 interpreting what you type and narrating what the rules decided.
 
 Numbers are starting values the sims tune; when a sim moves one, change it here too.
 
@@ -20,7 +20,7 @@ The calls everything else builds on.
 | Decision | Choice | Why |
 |---|---|---|
 | Engine | Web: TypeScript, React, Vite; PixiJS draws the real-time fights and the map; a desktop .exe through Electron. Confirmed 2026-11-30 (Jan: no consoles, the download's size matters less than how well it runs), on the condition that the busy-map spike proves the ceiling (`plan.md`, the real-time line) | An idle game is menus and numbers, and React does menus best. The web's ceiling is raised by simulating at levels of detail (full near you, scheduled far away, coarse while you're away), workers sharing number arrays, WebAssembly for hot loops if needed, and WebGPU for effects. Shader and VFX know-how (GLSL, WGSL) carries over. |
-| The AI's place | Optional (Jan's call, 2026-11-30): the game is complete with the AI off, and a store release would have to be. The AI narrates, rewrites cards and runs going in when a player turns it on | Emergent play (The main goal) means the world's rules make the stories, so the AI only tells them. It also means no key and no backend are required to play. |
+| The AI's place | An expansion, like a DLC (Jan's calls, 2026-11-30): the base game is complete without it, and a store release would have to be. A player who adds a key unlocks AI content on top: going in (free-text scenes in places), talking with people in your own words, narration, and cards rewritten from what actually happened. Every system works first without it, and the AI adds to it rather than standing in for a missing part | Emergent play (The main goal) means the world's rules make the stories, so the AI deepens them rather than carrying them. No key and no backend are needed to play the base game. |
 | Players and AI bill | You and friends, on your own OpenRouter key | No accounts or backend for now; Tech stack covers how friends get access. |
 | Cultivation | Three paths, qi, body and soul: your realm is your highest ladder and the others never count below half of it; each ladder climbs with its own method in the twelve double-hours of your day | The Mortal's Journey model. A routine reads as a cultivator's life, not a budget sheet, and finding a body or soul method is an event. |
 | Progression | The big three, each with a level and a tree, plus Dao and Way trees; insight buys nodes, and mastery is for techniques, methods and recipes | Trees hold what you understand and how you live; mastery holds what you practice. |
