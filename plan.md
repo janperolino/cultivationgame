@@ -116,7 +116,7 @@ Built bottom-up from here (planning, 2026-10-18, Jan's call): what other systems
 
 *When the lines join:*
 
-- [ ] Design: the living world, then its phases and a play checkpoint (the events calendar, the powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power; on the main line, once People and ties, Guild trade, P3.13 and the atlas fill are in)
+- [ ] Design: the living world, then its phases and a play checkpoint (first of all **the busy map**: groups you can see on the map acting for their own goals, like Starsector's fleets, Jan's call 2026-11-30, design § Decisions, World map, and § The main goal: emergent play; then the events calendar, the powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power; on the main line, once People and ties, Guild trade, P3.13 and the atlas fill are in)
 - [ ] M8 Rebirth and friends: expanded into phases at its design session (last, on the main line)
 
 **Backlog: the art overhaul's rest.** Painted now, leaving room for later features; a new screen is built in the kit by its phase and painted by an A phase whenever Jan takes it up. A5.4 can trickle alongside anything, since it is mostly Jan's ChatGPT time.
