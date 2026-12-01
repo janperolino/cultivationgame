@@ -1,5 +1,6 @@
-// Whether the real-time fight prototype is open (plan.md, R0). Dev builds only: the console's `rt`
-// command and the ?rt URL flag open it; it lays over the whole stage.
+// Whether the real-time fight prototype is open (plan.md, R0). The ?rt URL flag opens it in any build
+// (the published one too, so friends can try it), and the dev console's `rt` command in dev; it lays
+// over the whole stage.
 import { create } from 'zustand';
 
 interface RtOpen {

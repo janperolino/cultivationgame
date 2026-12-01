@@ -1,5 +1,5 @@
 // The real-time fight prototype's screen (plan.md, R0): a launcher, then the PixiJS canvas with a
-// thin HUD over it. Dev builds only, opened by the console's `rt` or ?rt. WASD moves, the mouse
+// thin HUD over it. Opened by ?rt in any build, or the dev console's `rt`. WASD moves, the mouse
 // aims, and the hotbar's number keys cast (1 the crescent, 2 Ice Shard, 3 the Kindling Ring, 4 Mountain
 // Leap to the cursor). Space uses the picked movement art the way you're moving, or to the cursor from a
 // stand (the wheel or Q and E pick among Water Escape, Wind Step and Mountain Leap; a

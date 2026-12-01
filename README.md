@@ -4,6 +4,8 @@ A xianxia cultivation idle game. You are twelve on root-testing day in a broken 
 
 **Play it:** https://janperolino.github.io/cultivationgame/
 
+**Try the real-time fight (a prototype):** https://janperolino.github.io/cultivationgame/?rt. Pick your realm and your foe's and press Fight. WASD moves and the mouse aims; 1 to 3 cast (the sword's crescent, Ice Shard, Kindling Ring) and 4 is Mountain Leap to the cursor; Space dodges the way you're moving with the picked movement art (the wheel or Q and E pick); Alt slows the world while your focus lasts; Ctrl and the wheel zoom; Esc leaves.
+
 It runs in the browser on a computer. There is no account and no server.
 
 ![Cultivate: the figure in seclusion, the qi bar and today's band](docs/screenshots/cultivate.webp)

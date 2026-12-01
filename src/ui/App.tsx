@@ -374,7 +374,8 @@ export function App() {
 
             <Toasts />
             <SlotNotice />
-            {import.meta.env.DEV && <RealtimeDev />}
+            {/* The real-time prototype opens on ?rt in every build, so friends can try it (Jan). */}
+            <RealtimeDev />
             {import.meta.env.DEV && <DevConsole />}
           </div>
         </div>
