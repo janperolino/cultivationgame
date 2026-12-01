@@ -1,7 +1,8 @@
 // The real-time fight prototype's screen (plan.md, R0): a launcher, then the PixiJS canvas with a
 // thin HUD over it. Dev builds only, opened by the console's `rt` or ?rt. WASD moves, the mouse
-// aims, and the hotbar's number keys cast (1 the crescent, 2 Ice Shard, 3 the Kindling Ring). Space uses
-// the picked movement art (the wheel or Q and E pick among Water Escape, Wind Step and Mountain Leap; a
+// aims, and the hotbar's number keys cast (1 the crescent, 2 Ice Shard, 3 the Kindling Ring, 4 Mountain
+// Leap to the cursor). Space uses the picked movement art the way you're moving, or to the cursor from a
+// stand (the wheel or Q and E pick among Water Escape, Wind Step and Mountain Leap; a
 // move breaks off a windup unless that art casts on the move). Alt toggles the slow-down, which spends
 // focus. Esc leaves the fight. Ctrl and the wheel zoom.
 //
@@ -182,9 +183,9 @@ function Launcher(props: {
     <section className="rt-launcher panel" aria-label="Real-time fight prototype">
       <h2>Real-time fight (prototype)</h2>
       <p className="muted">
-        WASD moves · mouse aims · hotbar: 1 crescent · 2 Ice Shard · 3 Kindling Ring · Space: the
-        picked movement art (wheel or Q/E pick) · Alt: slow-down (spends focus) · Ctrl+wheel zooms ·
-        Esc leaves
+        WASD moves · mouse aims · hotbar: 1 crescent · 2 Ice Shard · 3 Kindling Ring · 4 Mountain
+        Leap to the cursor · Space: the picked movement art, the way you're moving (wheel or Q/E
+        pick) · Alt: slow-down (spends focus) · Ctrl+wheel zooms · Esc leaves
       </p>
       <RealmPick
         label="You"
@@ -337,7 +338,7 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
  * The hotbar (R2 playtest, Jan: no binds, a bar of techniques, pills and the like on the number keys; two or
  * three bars to flip between come with the real hotbar, R6). A press casts; nothing is held.
  */
-const HOTBAR: RtArtId[] = ['crescent', 'ice-shard', 'kindling-ring'];
+const HOTBAR: RtArtId[] = ['crescent', 'ice-shard', 'kindling-ring', 'leap'];
 const slotOf = (id: RtArtId) => String(HOTBAR.indexOf(id) + 1);
 
 function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(): void }) {
@@ -376,7 +377,15 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
 
     // Input: keys held, presses waiting for the next step, the mouse on the canvas.
     const keys = new Set<string>();
-    const pressed = { cut: false, shard: false, ring: false, dash: false, slow: false };
+    const pressed = {
+      cut: false,
+      shard: false,
+      ring: false,
+      dash: false,
+      slow: false,
+      // a movement art from the hotbar: to the cursor (Space's goes along your feet)
+      hotMove: null as RtArtId | null,
+    };
     // The movement art Space uses: Q and E or the wheel cycle them; the player orders them, no chaining.
     let move = 0;
     const cycle = (by: number) => {
@@ -415,6 +424,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (slot === 'crescent') pressed.cut = true;
           if (slot === 'ice-shard') pressed.shard = true;
           if (slot === 'kindling-ring') pressed.ring = true;
+          if (RT_ARTS[slot].kind === 'dash') pressed.hotMove = slot;
         }
         keys.add(k);
       } else keys.delete(k);
@@ -506,8 +516,10 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             c.cut = pressed.cut;
             c.shard = pressed.shard;
             c.ring = pressed.ring;
-            c.dash = pressed.dash;
-            c.move = RT_MOVES[move]!;
+            c.dash = pressed.dash || !!pressed.hotMove;
+            c.move = pressed.hotMove ?? RT_MOVES[move]!;
+            c.dashAlong = !pressed.hotMove;
+            pressed.hotMove = null;
             c.slow = pressed.slow;
             pressed.cut = pressed.shard = pressed.ring = pressed.dash = pressed.slow = false;
           }
@@ -683,10 +695,11 @@ function updateHud(el: HTMLElement, fight: RtFight, me: number) {
   setBar('.rt-me .rt-focus i', f.focus);
   el.querySelector('.rt-me .rt-focus')?.classList.toggle('is-slowing', f.slowing);
   RT_ART_IDS.forEach((id, i) => {
-    const slot = el.querySelector<HTMLElement>(`.rt-slot[data-art="${id}"] i`);
-    if (!slot) return;
+    // an art can sit in more than one place (Mountain Leap on the hotbar and among the movement arts)
     const cd = f.cooldowns[i]!;
     const full = RT_ARTS[id].cooldown;
-    slot.style.transform = `scaleY(${Math.min(1, cd / full)})`;
+    el.querySelectorAll<HTMLElement>(`.rt-slot[data-art="${id}"] i`).forEach((slot) => {
+      slot.style.transform = `scaleY(${Math.min(1, cd / full)})`;
+    });
   });
 }

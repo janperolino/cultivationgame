@@ -284,4 +284,30 @@ describe('the real-time fight', () => {
     expect(landed).toBe(true);
     expect(foe.hp + foe.shield).toBeLessThan(hp);
   });
+
+  it('dashes along the feet for Space and to the aim from the hotbar (R2 playtest)', () => {
+    const go = (dashAlong: boolean) => {
+      const fight = createFight(
+        17,
+        lineUp([
+          { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+          { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+        ]),
+      );
+      const me = fight.fighters[0]!;
+      me.x = 0;
+      me.y = 0;
+      // moving up (−y) while aiming right (+x)
+      const c = { ...noControls(), aimX: 3, aimY: 0, moveY: -1 };
+      stepFight(fight, [{ ...c, dash: true, move: 'wind-step', dashAlong }, noControls()]);
+      for (let i = 0; i < 10; i++) stepFight(fight, [{ ...c, moveY: 0 }, noControls()]);
+      return { x: me.x, y: me.y };
+    };
+    const along = go(true);
+    expect(along.y).toBeLessThan(-3);
+    expect(Math.abs(along.x)).toBeLessThan(0.5);
+    const aimed = go(false);
+    expect(aimed.x).toBeGreaterThan(2.5);
+    expect(Math.abs(aimed.y)).toBeLessThan(0.5);
+  });
 });

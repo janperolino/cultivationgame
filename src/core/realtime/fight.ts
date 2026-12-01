@@ -62,6 +62,12 @@ export interface RtControls {
   slow: boolean;
   /** The movement art `dash` uses (the player cycles them, RT_MOVES). */
   move: RtArtId;
+  /**
+   * The dash goes the way the fighter is moving, its full length, rather than to the aim (R2 playtest, Jan:
+   * Space dodges along your feet so you keep aiming; a movement art cast from the hotbar goes to the cursor).
+   * Standing still, it goes to the aim.
+   */
+  dashAlong: boolean;
 }
 
 export const noControls = (): RtControls => ({
@@ -75,6 +81,7 @@ export const noControls = (): RtControls => ({
   dash: false,
   slow: false,
   move: 'water-escape',
+  dashAlong: false,
 });
 
 export interface RtCast {
@@ -542,10 +549,11 @@ function begin(fight: RtFight, f: RtFighter, id: RtArtId, c: RtControls): boolea
 }
 
 function startDash(fight: RtFight, f: RtFighter, art: RtArt, c: RtControls) {
-  const dx = c.aimX - f.x;
-  const dy = c.aimY - f.y;
+  const along = c.dashAlong && Math.hypot(c.moveX, c.moveY) > 0.1;
+  const dx = along ? c.moveX : c.aimX - f.x;
+  const dy = along ? c.moveY : c.aimY - f.y;
   const len = Math.hypot(dx, dy) || 1;
-  const reach = Math.min(len, art.range * f.reach);
+  const reach = along ? art.range * f.reach : Math.min(len, art.range * f.reach);
   const ux = dx / len;
   const uy = dy / len;
   // Bend toward the side the fighter was moving, or a seeded side from a stand.
