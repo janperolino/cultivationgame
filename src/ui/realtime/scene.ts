@@ -20,6 +20,7 @@ import { Batch, Color, DETAIL, Particles, Shakes, U, drawInto, type Vec } from '
 import { M } from './ss/motion.ts';
 import { FighterTarget, type Look, type LookWorld, type Target } from './ss/look.ts';
 import { IceShardLook } from './ss/iceShard.ts';
+import { EmberBoltLook } from './ss/emberBolt.ts';
 import { IronEdgeLook } from './ss/ironEdge.ts';
 import { KindlingLook } from './ss/kindling.ts';
 import { WaterEscapeLook } from './ss/water.ts';
@@ -35,10 +36,12 @@ const TELL = new Color(255, 170, 90);
 const TELL_SECONDS = 0.3;
 const CLASH = new Color(255, 240, 210);
 const LINK = new Color(255, 205, 110);
+/** Seconds a spell basic's circle takes to fade after the shot leaves. */
+const BASIC_FADE = 0.18;
 /** R2c: a windup broken off by a hit, a fighter reeling. */
 const BREAK = new Color(255, 250, 235);
 /** The arts with looks of their own (ss/); any other is drawn plain, by its element (plainLook). */
-const LOOKED = new Set<string>(['crescent', 'ice-shard', 'kindling-ring']);
+const LOOKED = new Set<string>(['crescent', 'ice-shard', 'kindling-ring', 'ember-bolt']);
 const ELEMENT_COLOURS: Record<RtElement, Color> = {
   metal: new Color(220, 228, 240),
   water: new Color(140, 210, 255),
@@ -65,6 +68,7 @@ interface Figure {
 interface Kit {
   iron: IronEdgeLook;
   shard: IceShardLook;
+  ember: EmberBoltLook;
   ring: KindlingLook;
   water: WaterEscapeLook;
   all: Look[];
@@ -93,6 +97,17 @@ export class RtScene implements LookWorld {
   mark: RtControls | null = null;
   /** Runes showing their tell: which rune, at whom, and the seconds left. */
   private tells: { body: number; target: number; t: number }[] = [];
+  /**
+   * A spell's basic (Jan, after RA1: "waving a hand, then a formation circle pops up where it's going to release, then
+   * the release"): who, which art, seconds of theirs since it began, the windup, and where it left once released.
+   */
+  private basics: {
+    fighter: number;
+    art: string;
+    t: number;
+    windup: number;
+    rel: { x: number; y: number; f: number } | null;
+  }[] = [];
   /** Windups whose aim has locked (R2c): who, which art, along what, and the seconds of theirs left. */
   private locks: { fighter: number; art: string; angle: number; t: number; left: number }[] = [];
   private kits: Kit[] = [];
@@ -173,7 +188,8 @@ export class RtScene implements LookWorld {
       const shard = new IceShardLook(this, f.index);
       const ring = new KindlingLook(this, f.index);
       const water = new WaterEscapeLook(this, f.index);
-      return { iron, shard, ring, water, all: [water, ring, iron, shard] };
+      const ember = new EmberBoltLook(this, f.index);
+      return { iron, shard, ember, ring, water, all: [water, ring, iron, shard, ember] };
     });
     for (const f of fight.fighters) this.figures.push(this.makeFigure(f));
   }
@@ -247,6 +263,21 @@ export class RtScene implements LookWorld {
         if (fig) fig.flash = 1;
       }
       if (e.kind === 'tell') this.tells.push({ body: e.body, target: e.target, t: TELL_SECONDS });
+      if (e.kind === 'windup') {
+        // a light form of a spell's string: the hand flicks and its circle pops up (a sword's string is its cut)
+        const f = this.fight.fighters[e.fighter];
+        const c = f?.cast;
+        const art = RT_ARTS[e.art as RtArtId];
+        if (c && c.art === e.art && c.basic !== undefined && art && !art.tags.includes('sword'))
+          this.basics.push({ fighter: e.fighter, art: e.art, t: 0, windup: c.windup, rel: null });
+      }
+      if (e.kind === 'release') {
+        const b = this.basics.find((x) => x.fighter === e.fighter && x.art === e.art && !x.rel);
+        if (b) {
+          b.rel = { x: e.x, y: e.y, f: e.angle };
+          b.t = 0;
+        }
+      }
       if (e.kind === 'lock')
         this.locks.push({ fighter: e.fighter, art: e.art, angle: e.angle, t: e.left, left: e.left });
       if (e.kind === 'break' || e.kind === 'cancel')
@@ -334,6 +365,7 @@ export class RtScene implements LookWorld {
       for (const k of this.kits) {
         k.iron.onEvent(e);
         k.shard.onEvent(e);
+        k.ember.onEvent(e);
         k.ring.onEvent(e);
       }
     }
@@ -351,6 +383,8 @@ export class RtScene implements LookWorld {
     for (const t of this.tells) t.t -= dt * (fight.fighters[fight.bodies[t.body]?.owner ?? 0]?.tempo ?? 1);
     this.tells = this.tells.filter((t) => t.t > 0);
     for (const l of this.locks) l.t -= dt * (fight.fighters[l.fighter]?.tempo ?? 1);
+    for (const b of this.basics) b.t += dt * (fight.fighters[b.fighter]?.tempo ?? 1);
+    this.basics = this.basics.filter((b) => (b.rel ? b.t < BASIC_FADE : b.t < b.windup + 0.3));
     this.locks = this.locks.filter((l) => l.t > 0 && fight.fighters[l.fighter]?.alive);
     // every piece of every look in a duel; thinned evenly in a crowd (ss/engine.ts DETAIL)
     let fighting = 0;
@@ -377,6 +411,7 @@ export class RtScene implements LookWorld {
     for (const k of this.kits) for (const l of k.all) l.draw(1, false);
     this.drawPlain(fight);
     this.drawCharges(fight);
+    this.drawBasics(fight);
     this.particles.render(1);
     this.drawTells(fight);
     this.over.end();
@@ -418,7 +453,8 @@ export class RtScene implements LookWorld {
     for (const f of fight.fighters) {
       if (!f.alive || f.fled) continue;
       for (const c of [f.cast, f.cast2]) {
-        if (!c || c.basic !== undefined) continue;
+        // (an art with a look of its own gathers in it, the Studio's)
+        if (!c || c.basic !== undefined || LOOKED.has(c.art)) continue;
         const u = Math.min(1, c.t / Math.max(0.01, c.windup));
         const col = plainColour(c.art);
         const k = Math.sqrt(f.reach) * this.figureScale();
@@ -432,6 +468,53 @@ export class RtScene implements LookWorld {
         const y = (f.y + Math.sin(a) * (RT_BODY.radius + 0.4)) * U;
         M.blob(x, y, r, r, 0, col, 0.3 + 0.6 * u * u);
         if (u > 0.85) M.blob(x, y, r * 0.45, r * 0.45, 0, Color.WHITE, (u - 0.85) / 0.15);
+      }
+    }
+  }
+
+  /**
+   * A spell's basic: the bare hand flicks across in front of the body, a small formation circle pops up (born small,
+   * overshooting, settling) where the shot will leave, upright and facing the aim, in the element's colour; once the
+   * shot leaves, the circle opens a little and fades where it was. The art's own release plays from its look.
+   */
+  private drawBasics(fight: RtFight) {
+    for (const b of this.basics) {
+      const f = fight.fighters[b.fighter];
+      if (!f) continue;
+      const col = plainColour(b.art);
+      const k = Math.sqrt(f.reach) * this.figureScale();
+      const R = RT_BODY.radius * 0.95 * U * k;
+      if (!b.rel) {
+        if (!f.alive || f.fled) continue;
+        const u = Math.min(1, b.t / Math.max(0.03, b.windup));
+        const deg = (f.facing * 180) / Math.PI;
+        // the hand: a small bright mark sweeping across the front of the body
+        const sweep = deg - 55 + 75 * u;
+        const hr = (RT_BODY.radius + 0.12) * U * k;
+        M.blob(
+          f.x * U + Math.cos((sweep * Math.PI) / 180) * hr,
+          f.y * U + Math.sin((sweep * Math.PI) / 180) * hr,
+          9 * k,
+          5 * k,
+          sweep + 90,
+          col,
+          0.75,
+        );
+        // the circle where it will leave, popping up
+        const d = (RT_BODY.radius + 0.6) * U * Math.sqrt(f.reach);
+        const x = f.x * U + Math.cos(f.facing) * d;
+        const y = f.y * U + Math.sin(f.facing) * d;
+        const pop = u < 0.6 ? (u / 0.6) * 1.2 : 1.2 - 0.2 * ((u - 0.6) / 0.4);
+        M.ring(x, y, deg, R * pop, 0.32, 2.2 * k, col, 0.85);
+        M.ring(x, y, deg, R * pop * 0.55, 0.32, 1.3 * k, Color.WHITE, 0.5 * u);
+        M.blob(x, y, R * 0.9 * pop, R * 0.9 * pop, 0, col, 0.35 + 0.4 * u);
+      } else {
+        const u = Math.min(1, b.t / BASIC_FADE);
+        const x = b.rel.x * U;
+        const y = b.rel.y * U;
+        const deg = (b.rel.f * 180) / Math.PI;
+        M.ring(x, y, deg, R * (1 + 0.5 * M.out(u)), 0.32, 2.2 * k * (1 - 0.6 * u), col, 0.85 * (1 - u) * (1 - u));
+        M.blob(x, y, R * 1.4, R * 2.2, deg, Color.WHITE, 0.6 * (1 - u) * (1 - u));
       }
     }
   }

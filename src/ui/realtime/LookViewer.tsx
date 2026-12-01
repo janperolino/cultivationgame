@@ -13,6 +13,7 @@ import {
   type RtControls,
   type RtFight,
 } from '../../core/realtime/fight.ts';
+import { RT_BAR } from '../../content/realtime.ts';
 import { RtScene } from './scene.ts';
 import {
   knobsOf,
@@ -40,6 +41,11 @@ const PICKS: Pick[] = [
     note: 'The circle pulls tight, the muzzle burst, the streak, the hit and its rime.',
   },
   {
+    look: 'ember-bolt',
+    name: 'Ember Bolt',
+    note: 'A small red circle, a spark fed by motes, a fireball with a torn tail, a hit that splashes and keeps burning.',
+  },
+  {
     look: 'kindling-ring',
     name: 'Kindling Ring',
     note: 'Runes flung to the ring, then homing into the foe one after another, each erupting into a column of fire.',
@@ -65,6 +71,7 @@ function hands(look: LookId, t: number, c: RtControls, f: RtFight, flip: boolean
   if (look === 'iron-edge' && now) c.press = [0];
   else if (look === 'ice-shard' && now) c.press = [1];
   else if (look === 'kindling-ring' && now) c.press = [2];
+  else if (look === 'ember-bolt' && now) c.press = [4];
   else if (look === 'water-escape' && t < RT_DT * 1.5) {
     // past the foe to one side and back: a flow there, the next one home
     const side = flip ? -1 : 1;
@@ -77,6 +84,7 @@ const ROTATION: Record<LookId, number> = {
   'iron-edge': 2.4,
   'ice-shard': 2.6,
   'kindling-ring': 4.4,
+  'ember-bolt': 2.6,
   'water-escape': 2.4,
 };
 
@@ -119,6 +127,8 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
           x: -3,
           y: 0,
           ai: false,
+          // the default bar, with Ember Bolt on key 5 for its look
+          bar: [...RT_BAR.slice(0, 4), { art: 'ember-bolt', form: 0 }, null],
         },
         {
           id: 'foe',

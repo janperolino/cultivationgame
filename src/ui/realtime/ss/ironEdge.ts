@@ -14,7 +14,7 @@
 // The Studio's arm rig is not brought over: the blade here is drawn back over the forming, sweeps with the cut's
 // head and settles back after it. The cut's reach is the rules' (the crescent's reach with its hold), and the
 // crescent keeps its Studio proportions at that reach.
-import { RT_BODY } from '../../../content/realtime.ts';
+import { RT_ARTS, RT_BODY, type RtArt } from '../../../content/realtime.ts';
 import type { RtEvent } from '../../../core/realtime/fight.ts';
 import { Color, DETAIL, GL11, U, type Vec } from './engine.ts';
 import { M, clamp, fcos, fsin, hash, outBack, outExpo, smooth, toDeg, type Pt } from './motion.ts';
@@ -740,6 +740,9 @@ export class IronEdgeLook extends Look {
   drawBlade(a: number) {
     const f = this.fighter;
     if (!f.alive || f.fled || f.dash) return;
+    // the sword is in the hand only while a sword art is held; holding a spell, the hand is bare (Jan, after RA1)
+    const held = f.stance ? (RT_ARTS as Record<string, RtArt | undefined>)[f.stance] : undefined;
+    if (!held?.tags.includes('sword')) return;
     const g = this.bladeAt(0);
     const t = this.bladeAt(1);
     const ux = fcos(g.a);

@@ -8,7 +8,7 @@
 import type { RtFight, RtFighter } from '../../../core/realtime/fight.ts';
 import { U, type Particles, type Vec } from './engine.ts';
 
-export type LookId = 'ice-shard' | 'iron-edge' | 'kindling-ring' | 'water-escape';
+export type LookId = 'ice-shard' | 'iron-edge' | 'kindling-ring' | 'water-escape' | 'ember-bolt';
 
 export interface KnobDef {
   name: string;
@@ -39,6 +39,7 @@ export type BigName = 'gather' | 'launch' | 'hit' | 'linger' | 'kick' | 'size';
 /** Jan's saved values from the Studio rows (the `look` blocks, M9s): big sliders as big*, knobs by name. */
 const SAVED: Record<LookId, Record<string, number>> = {
   'ice-shard': { bigSize: 1.45, burst: 1.6, hitSize: 1.25 },
+  'ember-bolt': { bigHit: 1.35, bigSize: 1.15 },
   'iron-edge': {},
   'kindling-ring': { gap: 0.09, turn: 230, width: 16 },
   'water-escape': {
@@ -59,6 +60,7 @@ const SAVED: Record<LookId, Record<string, number>> = {
 /** Every look's knobs, by look: shared by all fighters, so a slider moves every caster's look at once. */
 const KNOBS: Record<LookId, Map<string, KnobDef>> = {
   'ice-shard': new Map(),
+  'ember-bolt': new Map(),
   'iron-edge': new Map(),
   'kindling-ring': new Map(),
   'water-escape': new Map(),
