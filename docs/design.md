@@ -1939,9 +1939,9 @@ A great-sect disciple at the peak beats an early ordinary of the next realm abou
 
 ## Techniques as parts
 
-Designed 2026-12-01 with Jan, after R2c's playtest; not built yet. Its build phases are in `plan.md` (the fight line, RA1 to RA7). Jan's reasons: six placeholder arts are too few to judge how the real-time fight feels; the AI is hand-written for those six and has to read whatever kit it is given; and making techniques should be a big part of the game, for the player and for whoever fills the world with content. One answer covers all three: **a technique is data built from a small set of parts**, which the engine runs, the AI reads, a generator fills and a player edits.
+Designed 2026-12-01 with Jan, after R2c's playtest; not built yet. Its build phases are in `plan.md` (the fight line, RA1 and RA4 to RA7, with the port's TP1 to TP8 between them). Jan's reasons: six placeholder arts are too few to judge how the real-time fight feels; the AI is hand-written for those six and has to read whatever kit it is given; and making techniques should be a big part of the game, for the player and for whoever fills the world with content. One answer covers all three: **a technique is data built from a small set of parts**, which the engine runs, the AI reads, a generator fills and a player edits.
 
-**Where the parts come from.** The Starsector mod's library (Jlaxion Ships, parked 2026-11-30: 133 techniques, 13 movement arts and a damage budget) was taken apart for this. Most of its techniques are already recombinations of a few shapes, written one field at a time, so the same idea has several names there. This section names one vocabulary. The mod's techniques come over as the real-time library, a set at a time, each with its Studio look; the 66 turn-based techniques in `src/content/techniques.ts` are placeholders and stay as they are until real-time moves into the game (plan.md, Open questions).
+**Where the parts come from.** The Starsector mod's library (Jlaxion Ships, parked 2026-11-30: 133 techniques, 13 movement arts and a damage budget) was taken apart for this. Most of its techniques are already recombinations of a few shapes, written one field at a time, so the same idea has several names there. This section names one vocabulary. The mod's techniques come over as the real-time library, a batch at a time, each with its Studio look (Porting the mod's library, below); the 66 turn-based techniques in `src/content/techniques.ts` are placeholders and stay as they are until real-time moves into the game (plan.md, Open questions).
 
 **The shape.** A technique is an identity (name, line and chapter, colour, realm, tags), a class, and its forms. A form is what one press does: a chain of one to three parts, each with its numbers, and the form's costs and timing (qi, Focus, cooldown, windup, recovery, clash weight). A basic string is a list of light forms. A chain says what follows what: the Kindling Ring is an orbit of eight, then seekers, then a blast where each strikes; Great Sun Fireball is a bolt, then a blast; Mountain Leap is a dash, then a burst.
 
@@ -2019,6 +2019,60 @@ A **template** is a delivery chain with its ranges open: "a bolt, then a blast",
 Threats are read the same way: anything hostile with a path or an area gives a place and a time to not be. Where it wants to stand falls out of the kit, the range at which its options score best against the foe's. So a new technique needs no AI code, and a generated one is fought with as well as a written one.
 
 **Battle IQ** is a born number on a cultivator for now (Jan's call, 2026-12-01), beside Aptitude and Fortune, and whether real fights grow it waits on how closely the map's NPCs are simulated (plan.md, Open questions). It sets how the scores are used, not which arts a fighter owns: how late it reacts and how often it thinks; how much noise sits on its scores; how much it sees (a low one ignores the foe's cooldowns and Focus and throws its strongest art whenever it is ready, the pampered brat with a strong kit); and at the top, prediction (leading a shot, reading a locked windup), baiting (drawing the dodge, then casting into its recovery) and punishing. Personality weights sit on top of it: boldness, caution and pride tilt the same scores, from the personality a person already has. For the player it matters only where the game fights for them.
+
+### Porting the mod's library
+
+Planned 2026-12-01 with Jan, after RA1 ("it's not enough to just decide how"). The whole library comes over, 133 techniques and 13 movement arts, the low realms first (Jan). Every one has a row in `docs/technique-port.md`, the port's ledger, and the phases that work it down are `plan.md`'s TP1 to TP8.
+
+**A technique is two halves, ported separately.** The **rules** are what it does: the mod keeps them as one flat row of fields in `techniques.json`, and ours are forms and parts in `src/content/realtime.ts`. The **look** is what gets drawn: the mod's Studio keeps it as a file of drawing code for each technique (`docs/atlas/fam_*.js`), and ours is a look in `src/ui/realtime/ss/` that listens to what the rules say happened and draws. An art is ported when both halves are in and checked.
+
+**The rules half is drafted by a converter** (`tools/port-techniques.cjs`, TP1). It reads the mod's `techniques.json`, `arts.json` and `tech_budget.json` and writes a draft of each art in our shape, and a session finishes the draft. What it does with each thing in a row:
+
+| | What | How |
+|---|---|---|
+| One to one | name, element, tint; the grade as the realm and the rarity as the colour | copied |
+| | `cast`, `hold`, `cooldown`, and every status's seconds | seconds stay seconds: the Studio was tuned in real seconds at the technique's own realm, which is our fighter's own clock |
+| | reach, radius, widths, blast and zone sizes, range, speed | lengths at R1's 22.2 units a metre |
+| | counts and their geometry (`volley`, `spread`, `gap`, `swords`, `orbs`), `pierce` and its falloff, `chain` and its range | copied onto the part |
+| | the mod's field for a delivery (a blast is `burst`, `blast`, `shatter`, `quake` or `scatter`) | folded onto the one part it names (the table of deliveries above) |
+| | the element's status (burn, slow, shock, spikes, root, pull, knockback) | our status of the same name, with slow as chill and spikes as a mark; its seconds copied, its strength a share of the hit |
+| Written new | the class | from the family, then corrected by hand (a held sword and a fist art are a series; a conjured art is a spell, or a spell with a light basic when it is a quick small shot) |
+| | forms and the basic string | the mod's techniques fire by themselves, so it has none. The mod's cast becomes the art's main form. A series also gets a basic string from its family's template: a sword's is the look's own swings (forehand, backhand, and a third that is the art's own, as Three Strokes Sword's combo and Star-Piercing Edge's thrust are); a fist's is left, right and the palm. More forms by colour wait for ST6, which opens them by mastery |
+| | power, qi, Focus, clash weight | The numbers, below |
+| | homing and top speeds | retuned to Fair homing and to what a peer can dodge (How a real-time fight feels): the Studio's were tuned on ships 20 m off, and R1's Kindling Ring circled a cultivator at them. The cap is written beside the number |
+| | tags | read off the parts by `rtTags`; the author's tags (demonic) from the mod's row |
+| Dropped | `qi` as upkeep while equipped; `damageType`; the tree passives a runner asks for; ship hull effects; the Studio's proposal toggles and guides | the game has no equivalent, or its own rule already covers it |
+| Waits | a delivery or modifier with no shape yet | the row stays in its batch until that batch's phase builds the part |
+
+**The numbers** (Jan: the mod's budget, by rule, until ST6 sets the real ones). No ported art gets a number by feel.
+
+- **Power.** The mod's budget says what one cast should land: more for a longer cycle, at its cadence exponent (a cast twice as often hits for about 60% as much), times a make-up for how often that delivery misses. Ours takes the same rule and leaves the realm out, since the fighter's realm sizes the hit until ST6 gives an art its own: power = K × (cycle ÷ the median cycle of the art's grade) ^ 0.75 × the delivery's make-up, with the cycle as windup plus cooldown, and K set once in TP1 so the arts already built land near their numbers today. A form's power is split over its parts by the shares the mod's bench measured (`units` and `peak` in `tech_budget.json`), and the mod's own notes on a row (a cast cut for the burst ceiling, capped for an area) carry over.
+- **The make-ups** start at the mod's (bolt 1.9, homing 2.4, cut, palm, beam and arc 2.0, volley 6.0, flying swords and roamers 1.0) and each is replaced as soon as `npm run sim -- realtime` has measured that delivery in our fight, where a foe dodges and a ship didn't. RA6's budget takes over from there.
+- **Qi, Focus and clash weight** follow from the power by one ratio for each delivery, taken from the six arts R2c tuned, so a ported art costs what an art of its size already costs.
+- **The six arts built before the port keep their numbers**, so the recorded duels still replay. ST6 retunes everything together.
+
+**The looks half runs the Studio's own files.** Rewriting a look by hand, as R1 and RA1 did for five, is about a session each, and the library has about 86 reworked look files and the family files behind the rest. So TP1 builds **the Studio layer** in `ss/`: the half of the Studio a look file talks to that `ss/engine.ts` doesn't cover yet (the runner it extends, its hit and strike lists, its target, its knobs and big sliders, `Studio.define`), answered from our fight's events. A look file then comes over nearly as it is, with Jan's saved slider values, and the session changes only what must change:
+
+- **The rules decide; a look only draws.** The Studio flies its own shots and decides its own hits. In the game the rules do, so the layer pins what a look draws to the rules' bodies and feeds its hits from the rules' events. This is the layer's hard part and TP1's test: Ember Bolt and Ice Shard are brought through it and compared with their hand ports.
+- **Ground, not space.** What assumed a ship (flames along a hull, a strike sized to a frigate) is redrawn for a cultivator, as R1 redrew the blade rig.
+- **A crowd thins it.** Every look draws through `DETAIL`, so a hundred fighters stay inside the frame.
+- **The reworked look wins** (Jan). Where the Studio has a reworked look for a technique (its row names a `style`, and its file sets its own timings), that one is ported, and the built family look only where no rework exists.
+
+**A look kit comes out of the ported looks**, not before them. Once a delivery has several looks in, what they share (a forming, a flight, a landing) is lifted into that delivery's kit, skinned by element, and that kit is what a generated art wears (Looks are built from parts too). Until then an art with no look is drawn plain in its element's colour.
+
+**The recipe for one art**, the same every time:
+
+1. Take the next row of the batch in the ledger, lowest realm first.
+2. Run the converter for it and read the draft against the mod's row and its description.
+3. Finish the rules by hand: the class, the forms and the string, any cap, and the tags.
+4. Bring the look file through the Studio layer with its saved sliders, and fix what the list above names.
+5. Check the rules: the library test (every art loads, casts, and lands on a still target the power its row says, inside the band), and the recorded duels still replay to the same end.
+6. Check the look: in the compare view, our look viewer beside the Studio on the same technique, screenshots at the forming's end, mid-flight, the hit, and a second after.
+7. Tick Rules and Look in the ledger.
+
+At the end of a batch its kit is measured in the sim against the kits before it, and Jan reviews the batch side by side and signs it off. His notes go in the Log, and a look he sends back stays unticked.
+
+**A studio of our own** (Jan's question, 2026-12-01: yes, grown from the look viewer, not started fresh). The mod's Studio is the source for the port and is frozen with the mod. Ours grows in three steps: in TP1 the look viewer gains the compare view and saves a look's sliders into the repo; as each batch lands it is the place every ported art is watched and tuned; and at RA6 the workshop pane joins it, so one screen holds an art's parts, its numbers against the budget and its look. That is where the arts the mod never had are made (spear, sabre and soul), and it is the dev face of the workshop a player gets.
 
 ## Combat: rules underneath, free text on top
 
