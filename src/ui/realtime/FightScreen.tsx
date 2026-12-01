@@ -376,8 +376,18 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     const pressed = { cut: false, shard: false, ring: false, dash: false, slow: false };
     let mouseX = 0;
     let mouseY = 0;
+    // Read by the physical key (e.code), so Alt or a layout can't change what a key is between its press
+    // and its release (a release that doesn't match left you walking on, Jan's playtest).
+    const keyName = (e: KeyboardEvent) => {
+      const code = e.code;
+      if (code.startsWith('Key')) return code.slice(3).toLowerCase();
+      if (code.startsWith('Digit')) return code.slice(5);
+      if (code.startsWith('Numpad') && /\d$/.test(code)) return code.slice(6);
+      if (code === 'AltLeft' || code === 'AltRight') return 'alt';
+      return e.key.toLowerCase();
+    };
     const onKey = (down: boolean) => (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
+      const k = keyName(e);
       if (down && k === 'escape') {
         back.current();
         return;
@@ -397,8 +407,13 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     };
     const down = onKey(true);
     const up = onKey(false);
+    // A page that loses the keyboard (Alt can hand it to the browser's or app's menu) never hears the
+    // releases: let go of everything then.
+    const letGo = () => keys.clear();
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
+    window.addEventListener('blur', letGo);
+    document.addEventListener('visibilitychange', letGo);
 
     let scene: RtScene | null = null;
     const toCanvas = (e: MouseEvent) => {
@@ -554,6 +569,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       cancelAnimationFrame(raf);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', letGo);
+      document.removeEventListener('visibilitychange', letGo);
       scene?.destroy();
       if (app.renderer) app.destroy(true, { children: true });
     };
