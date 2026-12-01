@@ -3,7 +3,8 @@
 // Every number here is a first guess for the prototype and expects the stats rework Jan has planned.
 import type { RealmId } from './realms.ts';
 
-export type RtArtId = 'crescent' | 'ice-shard' | 'kindling-ring' | 'water-escape';
+export type RtArtId =
+  'crescent' | 'ice-shard' | 'kindling-ring' | 'water-escape' | 'wind-step' | 'leap';
 export type RtArtKind = 'crescent' | 'bolt' | 'ring' | 'dash';
 
 /**
@@ -23,7 +24,7 @@ export interface RtArt {
   id: RtArtId;
   name: string;
   kind: RtArtKind;
-  element: 'metal' | 'water' | 'fire';
+  element: 'metal' | 'water' | 'fire' | 'wind' | 'earth';
   /** Qi spent, as a share of the caster's pool. */
   qi: number;
   /** Focus spent, as a share of the bar (RT_FOCUS): the heavier the art, the more. */
@@ -70,8 +71,12 @@ export interface RtArt {
     /** Its proximity fuse, as a share of its blast (plus the body). */
     fuse: number;
   };
-  /** Dashes: seconds in the flow, untouchable throughout. */
-  dash?: { seconds: number };
+  /**
+   * Movement arts: seconds in the move, untouchable throughout; `bend`, how far the path bows as a share of
+   * its length (seeded 0.3 to 0.45 when unset, toward the way you were moving); `land`, a landing that
+   * strikes every foe within `radius` (× reach) at `power`.
+   */
+  dash?: { seconds: number; bend?: number; land?: boolean };
 }
 
 export const RT_ARTS: Record<RtArtId, RtArt> = {
@@ -164,7 +169,46 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     mastery: { cooldown: -0.4, windup: 0, power: 0, focus: -0.5 },
     dash: { seconds: 0.38 },
   },
+  // Wind Step (R2 playtest, a second movement art to feel several): a short straight blink toward the aim,
+  // all but instant, cheap and quick to come back. Placeholder numbers; no look of its own yet.
+  'wind-step': {
+    id: 'wind-step',
+    name: 'Wind Step',
+    kind: 'dash',
+    element: 'wind',
+    qi: 0.02,
+    focus: 0.05,
+    cooldown: 0.7,
+    windup: 0,
+    power: 0,
+    range: 4,
+    speed: 0,
+    radius: 0,
+    mastery: { cooldown: -0.4, windup: 0, power: 0, focus: -0.5 },
+    dash: { seconds: 0.07, bend: 0 },
+  },
+  // Mountain Leap (R2 playtest, the third): a long straight leap onto the aim, untouchable in the air,
+  // landing with a blow that strikes and shoves everyone round it. Placeholder numbers; no look yet.
+  leap: {
+    id: 'leap',
+    name: 'Mountain Leap',
+    kind: 'dash',
+    element: 'earth',
+    qi: 0.05,
+    focus: 0.12,
+    cooldown: 3.5,
+    windup: 0,
+    power: 0.6,
+    range: 10,
+    speed: 0,
+    radius: 2.5,
+    mastery: { cooldown: -0.3, windup: 0, power: 0.25, focus: -0.5 },
+    dash: { seconds: 0.55, bend: 0, land: true },
+  },
 };
+
+/** The movement arts, in the order the player cycles them (R2 playtest: Space uses the one picked). */
+export const RT_MOVES: RtArtId[] = ['water-escape', 'wind-step', 'leap'];
 
 export const RT_ART_IDS = Object.keys(RT_ARTS) as RtArtId[];
 

@@ -181,6 +181,21 @@
   font-size: 16px;
 }
 
+/* The movement arts (R2 playtest): Space uses the picked one; the wheel or Q and E pick. */
+.rt-moves .rt-slot {
+  width: 96px;
+  opacity: 0.55;
+}
+
+.rt-moves .rt-slot.is-picked {
+  opacity: 1;
+  border-color: #9fd8ff;
+}
+
+.rt-moves .rt-slot.is-picked b::before {
+  content: 'Space';
+}
+
 .rt-slot span {
   position: relative;
   font-size: 12px;

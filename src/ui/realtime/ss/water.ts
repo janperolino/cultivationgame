@@ -426,7 +426,7 @@ export class WaterEscapeLook extends Look {
   /** How much of the fighter shows: the game's see-through while it flows, coming back as the water drains into it. */
   bodyAlpha() {
     const f = this.fighter;
-    if (f.dash) return this.bodyShow();
+    if (f.dash?.art === 'water-escape') return this.bodyShow();
     const W = this.flow;
     if (!W || W.tStop < 0) return 1;
     const back = clamp((this.clock - W.tStop) / 0.15);
@@ -437,7 +437,7 @@ export class WaterEscapeLook extends Look {
     this.clock += amount;
     const f = this.fighter;
     const p = { x: f.x * U, y: f.y * U };
-    const moving = !!f.dash;
+    const moving = f.dash?.art === 'water-escape';
     if (moving && (!this.flow || this.flow.tStop >= 0)) {
       this.flow = {
         pts: [[p.x, p.y]],

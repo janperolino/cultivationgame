@@ -248,4 +248,40 @@ describe('the real-time fight', () => {
     expect(me.slowing).toBe(false);
     expect(me.tempo).toBe(me.baseTempo);
   });
+
+  it('moves by the picked movement art, one at a time, and a leap lands a blow (R2 playtest)', () => {
+    const fight = createFight(
+      13,
+      lineUp([
+        { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+        { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+      ]),
+    );
+    const [me, foe] = fight.fighters as [RtFighter, RtFighter];
+    me.x = 0;
+    me.y = 0;
+    foe.x = 8;
+    foe.y = 0;
+    const none = { ...noControls(), aimX: 8, aimY: 0 };
+    // Wind Step: a straight blink of its range, done within a few steps
+    stepFight(fight, [{ ...none, dash: true, move: 'wind-step' }, none]);
+    expect(me.dash?.art).toBe('wind-step');
+    // and while it lasts no other movement art starts
+    stepFight(fight, [{ ...none, dash: true, move: 'leap' }, none]);
+    expect(me.dash?.art).toBe('wind-step');
+    for (let i = 0; i < 10; i++) stepFight(fight, [none, none]);
+    expect(me.dash).toBeNull();
+    expect(me.x).toBeCloseTo(RT_ARTS['wind-step'].range, 0);
+    expect(me.y).toBeCloseTo(0, 5);
+    // Mountain Leap onto the foe: it lands and strikes
+    const hp = foe.hp + foe.shield;
+    stepFight(fight, [{ ...none, dash: true, move: 'leap' }, none]);
+    let landed = false;
+    for (let i = 0; i < 60; i++) {
+      stepFight(fight, [none, none]);
+      for (const e of fight.events) if (e.kind === 'hit' && e.art === 'leap') landed = true;
+    }
+    expect(landed).toBe(true);
+    expect(foe.hp + foe.shield).toBeLessThan(hp);
+  });
 });

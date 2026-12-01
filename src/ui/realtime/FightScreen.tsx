@@ -1,8 +1,9 @@
 // The real-time fight prototype's screen (plan.md, R0): a launcher, then the PixiJS canvas with a
 // thin HUD over it. Dev builds only, opened by the console's `rt` or ?rt. WASD moves, the mouse
-// aims, and the hotbar's number keys cast (1 the crescent, 2 Ice Shard, 3 the Kindling Ring, 4 flows
-// away with Water Escape, which breaks off a windup unless that art casts on the move); Alt toggles the
-// slow-down, which spends focus. Esc leaves the fight. The wheel zooms.
+// aims, and the hotbar's number keys cast (1 the crescent, 2 Ice Shard, 3 the Kindling Ring). Space uses
+// the picked movement art (the wheel or Q and E pick among Water Escape, Wind Step and Mountain Leap; a
+// move breaks off a windup unless that art casts on the move). Alt toggles the slow-down, which spends
+// focus. Esc leaves the fight. Ctrl and the wheel zoom.
 //
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
@@ -13,6 +14,7 @@ import {
   RT_ARENA_NAMES,
   RT_ARTS,
   RT_ART_IDS,
+  RT_MOVES,
   type RtArtId,
   type RtMap,
 } from '../../content/realtime.ts';
@@ -180,8 +182,9 @@ function Launcher(props: {
     <section className="rt-launcher panel" aria-label="Real-time fight prototype">
       <h2>Real-time fight (prototype)</h2>
       <p className="muted">
-        WASD moves · mouse aims · hotbar: 1 crescent · 2 Ice Shard · 3 Kindling Ring · 4 Water
-        Escape · Alt: slow-down (spends focus) · wheel zooms · Esc leaves
+        WASD moves · mouse aims · hotbar: 1 crescent · 2 Ice Shard · 3 Kindling Ring · Space: the
+        picked movement art (wheel or Q/E pick) · Alt: slow-down (spends focus) · Ctrl+wheel zooms ·
+        Esc leaves
       </p>
       <RealmPick
         label="You"
@@ -334,7 +337,7 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
  * The hotbar (R2 playtest, Jan: no binds, a bar of techniques, pills and the like on the number keys; two or
  * three bars to flip between come with the real hotbar, R6). A press casts; nothing is held.
  */
-const HOTBAR: RtArtId[] = ['crescent', 'ice-shard', 'kindling-ring', 'water-escape'];
+const HOTBAR: RtArtId[] = ['crescent', 'ice-shard', 'kindling-ring'];
 const slotOf = (id: RtArtId) => String(HOTBAR.indexOf(id) + 1);
 
 function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(): void }) {
@@ -374,6 +377,14 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     // Input: keys held, presses waiting for the next step, the mouse on the canvas.
     const keys = new Set<string>();
     const pressed = { cut: false, shard: false, ring: false, dash: false, slow: false };
+    // The movement art Space uses: Q and E or the wheel cycle them; the player orders them, no chaining.
+    let move = 0;
+    const cycle = (by: number) => {
+      move = (move + by + RT_MOVES.length) % RT_MOVES.length;
+      hudEl
+        .querySelectorAll('.rt-move')
+        .forEach((m, i) => m.classList.toggle('is-picked', i === move));
+    };
     let mouseX = 0;
     let mouseY = 0;
     // Read by the physical key (e.code), so Alt or a layout can't change what a key is between its press
@@ -384,6 +395,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       if (code.startsWith('Digit')) return code.slice(5);
       if (code.startsWith('Numpad') && /\d$/.test(code)) return code.slice(6);
       if (code === 'AltLeft' || code === 'AltRight') return 'alt';
+      if (code === 'Space') return ' ';
       return e.key.toLowerCase();
     };
     const onKey = (down: boolean) => (e: KeyboardEvent) => {
@@ -393,14 +405,16 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         return;
       }
       const slot = HOTBAR[Number(k) - 1];
-      if (['w', 'a', 's', 'd', 'alt'].includes(k) || slot) e.preventDefault();
+      if (['w', 'a', 's', 'd', 'q', 'e', ' ', 'alt'].includes(k) || slot) e.preventDefault();
       if (down) {
         if (k === 'alt' && !keys.has(k)) pressed.slow = true;
+        if (k === ' ' && !keys.has(k)) pressed.dash = true;
+        if (k === 'q' && !keys.has(k)) cycle(-1);
+        if (k === 'e' && !keys.has(k)) cycle(1);
         if (slot && !keys.has(k)) {
           if (slot === 'crescent') pressed.cut = true;
           if (slot === 'ice-shard') pressed.shard = true;
           if (slot === 'kindling-ring') pressed.ring = true;
-          if (slot === 'water-escape') pressed.dash = true;
         }
         keys.add(k);
       } else keys.delete(k);
@@ -422,9 +436,11 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       mouseY = ((e.clientY - rect.top) * app.screen.height) / rect.height;
     };
     const onMove = (e: MouseEvent) => toCanvas(e);
+    // The wheel cycles the movement arts (R2 playtest); Ctrl and the wheel zoom.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      if (scene)
+      if (!e.ctrlKey) cycle(e.deltaY > 0 ? 1 : -1);
+      else if (scene)
         scene.zoom = Math.min(4, Math.max(0.1, scene.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
     };
     const noMenu = (e: Event) => e.preventDefault();
@@ -491,6 +507,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             c.shard = pressed.shard;
             c.ring = pressed.ring;
             c.dash = pressed.dash;
+            c.move = RT_MOVES[move]!;
             c.slow = pressed.slow;
             pressed.cut = pressed.shard = pressed.ring = pressed.dash = pressed.slow = false;
           }
@@ -611,6 +628,19 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
                 <div key={id} className="rt-slot" data-art={id}>
                   <i />
                   <b>{slotOf(id)}</b>
+                  <span>{RT_ARTS[id].name}</span>
+                </div>
+              ))}
+            </div>
+            <div className="rt-slots rt-moves">
+              {RT_MOVES.map((id, i) => (
+                <div
+                  key={id}
+                  className={`rt-slot rt-move${i === 0 ? ' is-picked' : ''}`}
+                  data-art={id}
+                >
+                  <i />
+                  <b />
                   <span>{RT_ARTS[id].name}</span>
                 </div>
               ))}

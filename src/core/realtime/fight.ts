@@ -60,6 +60,8 @@ export interface RtControls {
   dash: boolean;
   /** Pressed this step: the slow-down on or off (RT_FOCUS). */
   slow: boolean;
+  /** The movement art `dash` uses (the player cycles them, RT_MOVES). */
+  move: RtArtId;
 }
 
 export const noControls = (): RtControls => ({
@@ -72,6 +74,7 @@ export const noControls = (): RtControls => ({
   ring: false,
   dash: false,
   slow: false,
+  move: 'water-escape',
 });
 
 export interface RtCast {
@@ -85,6 +88,8 @@ export interface RtCast {
 }
 
 export interface RtDash {
+  /** Which movement art it is. */
+  art: RtArtId;
   t: number;
   seconds: number;
   x0: number;
@@ -545,10 +550,8 @@ function startDash(fight: RtFight, f: RtFighter, art: RtArt, c: RtControls) {
   const uy = dy / len;
   // Bend toward the side the fighter was moving, or a seeded side from a stand.
   const side = ux * c.moveY - uy * c.moveX;
-  const bend =
-    (Math.abs(side) > 0.2 ? Math.sign(side) : f.rng.next() < 0.5 ? -1 : 1) *
-    reach *
-    (0.3 + f.rng.next() * 0.15);
+  const sign = Math.abs(side) > 0.2 ? Math.sign(side) : f.rng.next() < 0.5 ? -1 : 1;
+  const bend = sign * reach * (art.dash!.bend ?? 0.3 + f.rng.next() * 0.15);
   let x1 = f.x + ux * reach;
   let y1 = f.y + uy * reach;
   const r = fight.radius + 3;
@@ -558,6 +561,7 @@ function startDash(fight: RtFight, f: RtFighter, art: RtArt, c: RtControls) {
     y1 *= r / d1;
   }
   f.dash = {
+    art: art.id,
     t: 0,
     seconds: art.dash!.seconds,
     x0: f.x,
@@ -729,7 +733,9 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     f.x = nx;
     f.y = ny;
     if (u >= 1) {
+      const art = RT_ARTS[d.art];
       f.dash = null;
+      if (art.dash!.land) land(fight, f, art);
       // Carry a little of the flow out, so it doesn't stop dead.
       f.vx *= 0.35;
       f.vy *= 0.35;
@@ -788,7 +794,7 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     return;
   }
 
-  if (c.dash) begin(fight, f, 'water-escape', c);
+  if (c.dash && RT_ARTS[c.move].kind === 'dash') begin(fight, f, c.move, c);
   // Dodging now? The rest of the step is the flow's, carrying any windup that goes on the move.
   if (f.dash) return;
   casting(fight, f, c, dt);
@@ -808,6 +814,33 @@ function casting(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
     cast.aimY = c.aimY;
     cast.t += dt;
     if (cast.t >= cast.windup) release(fight, f, cast);
+  }
+}
+
+/** A landing (Mountain Leap): every foe within the blast is struck and shoved out from it. */
+function land(fight: RtFight, f: RtFighter, art: RtArt) {
+  const power = rtArtFor(art, f.mastery).power;
+  const rr = art.radius * f.reach + RT_BODY.radius;
+  for (const o of fight.fighters) {
+    if (o.side === f.side || !o.alive || o.fled || o.dash) continue;
+    const dx = o.x - f.x;
+    const dy = o.y - f.y;
+    if (dx * dx + dy * dy > rr * rr) continue;
+    const dealt = harm(fight, o, f, power * f.size);
+    f.hits++;
+    knock(o, f, power, dx, dy);
+    const d = Math.hypot(dx, dy) || 1;
+    fight.events.push({
+      kind: 'hit',
+      fighter: o.index,
+      by: f.index,
+      art: art.id,
+      x: o.x - (dx / d) * RT_BODY.radius,
+      y: o.y - (dy / d) * RT_BODY.radius,
+      angle: Math.atan2(dy, dx),
+      damage: dealt,
+      held: false,
+    });
   }
 }
 
