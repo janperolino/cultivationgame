@@ -48,7 +48,7 @@ The rules live in `docs/design.md` and the world in `content/atlas/entries.json`
 |                       | Living world phases     |                    |                   |
 |                       | **M8** Rebirth, friends |                    |                   |
 
-¹ Once the Border Wilds are solid. ² Needs Core Formation and P3.13. ³ Needs People and ties, Guild trade, P3.13 and the atlas fill; the lines join here.
+¹ Once the Border Wilds are solid. ² Needs Core Formation. ³ Needs People and ties, Guild trade and the atlas fill; the lines join here. (P3.13, the AI's tone pass, no longer holds up either: the AI is an expansion, Jan's call 2026-11-30.)
 
 - [x] P0.1–P2.9 and D2 to D2.2 (M0 to M2: setup, the idle core, combat and the screens)
 - [x] D3 and P3.1–P3.7 (M3's first half: the atlas as data, three paths, the resolver, people, catalogs and shops, the travel map, places and encounters)
@@ -101,7 +101,7 @@ Built bottom-up from here (planning, 2026-10-18, Jan's call): what other systems
 - [ ] P3.11 Ruins, inheritances and the Realm of Mingled Blood
 - [ ] P3.12 The decks and rebirth (the seclusion deck rewritten and the next life; its opening half moved to The opening, built)
 - [ ] P3.13 Tone and reliability pass
-- [ ] M7 Big moments: expanded into phases at its design session (after P3.13 and Core Formation: it reads Core and the go-in scene, not the living world)
+- [ ] M7 Big moments: expanded into phases at its design session (after Core Formation; it reads Core and, with the AI expansion, the go-in scene, not the living world; heart demons need a base-game way through too)
 
 *The side line* (docs, art and code apart from the other two; A5.4 from the art backlog whenever there's ChatGPT time):
 
@@ -132,7 +132,7 @@ Planned 2026-11-30 after Jan's playtest (Jan's yes to the order). R2 to R5 are i
 
 *When the lines join:*
 
-- [ ] Design: the living world, then its phases and a play checkpoint (first of all **the busy map**: groups you can see on the map acting for their own goals, like Starsector's fleets, Jan's call 2026-11-30, design § Decisions, World map, and § The main goal: emergent play; then the events calendar, the powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power; on the main line, once People and ties, Guild trade, P3.13 and the atlas fill are in)
+- [ ] Design: the living world, then its phases and a play checkpoint (first of all **the busy map**: groups you can see on the map acting for their own goals, like Starsector's fleets, Jan's call 2026-11-30, design § Decisions, World map, and § The main goal: emergent play; then the events calendar, the powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power; on the main line, once People and ties, Guild trade and the atlas fill are in)
 - [ ] M8 Rebirth and friends: expanded into phases at its design session (last, on the main line)
 
 **Backlog: the art overhaul's rest.** Painted now, leaving room for later features; a new screen is built in the kit by its phase and painted by an A phase whenever Jan takes it up. A5.4 can trickle alongside anything, since it is mostly Jan's ChatGPT time.
@@ -233,7 +233,7 @@ What M2 handed on: no gear is handed out before M3's loot (the dev console's `ki
 
 ### The outline the layers draw from
 
-Each opens with a design session that settles its topics and expands it into phases here. Since 2026-10-18 they are built bottom-up, not in this order: the economy (from M6), organizations (from M5) and M4's crafts come first as thin layers, then M3's AI half as the friends' line beside the crafts (2026-10-20), then the rest of M5 and M6 as three layers, People and ties, Guild trade and the living world (the split, 2026-10-22); M7 after Core Formation and P3.13, and M8 last (Status, the table).
+Each opens with a design session that settles its topics and expands it into phases here. Since 2026-10-18 they are built bottom-up, not in this order: the economy (from M6), organizations (from M5) and M4's crafts come first as thin layers, then M3's AI half as the friends' line beside the crafts (2026-10-20), then the rest of M5 and M6 as three layers, People and ties, Guild trade and the living world (the split, 2026-10-22); M7 after Core Formation (P3.13 no longer gates it since 2026-11-30), and M8 last (Status, the table).
 
 - **M4 Crafts (weeks 11–14):** D4 recipes and craft Dao nodes (P3.5's alchemy shops and refiners become the crafts' own: what they stock is brewed and refined, a refiner's mending is artifact refining, and commissions, ordering a piece made to your wants, start here), the effect table behind generated recipes, styles and their chapters, alchemy's fire control and formations as placing on the qi-handling grammar (design § Still to design); then alchemy and spirit farming; refining, formations and talismans; experimentation with the discoveries edge and generated recipes (design § Professions), production queues and Core Formation; the spirit pool; abodes as sites (on any spot you choose, a pin made a site) with a vein, defenses, reach and neighbors; geomancy (moved from M6, Jan's note in P3.6's talk), reading a site's hidden worth: a spirit vein, good land to farm, ore and herb beds, the lasting wealth a faction might move on, the abode's store and moving abode as a trip (design § Idle production); the craft deck.
 - **M5 People and powers (weeks 15–18):** D5 NPC depth, sects and the organization skeleton, with a cast list of the atlas's named people and the atlas's powers tagged by type; then NPC records and memory, and the People screen in full (the circles regroup by sect and faction, portraits replace the seals, lives that tick and yearly letters); sects, posts and contribution (sect journeys on P3.6's group travel, a sect's cloud ship carrying its disciples to another sect, and contests between sects, tournaments and secret-realm competitions, which M6's calendar schedules; and leave: a member away past their leave loses contribution and standing, and long missions run on a time limit, Jan's note in P3.6's talk), with a style's next chapter handed out by contribution, rank or favor, and P3.5's sect shops priced in contribution; the merchant guilds as organizations with posts and caravans; write a manual (design § Cultivation, Manuals); factions, fame and karma in full; paired cultivation for dao companions (romance itself is D3's ties); founding a sect or faction of your own on a spot you choose and starting a family (a spouse and children the world keeps), both as projects on D3's resolver; the other three origins; steward's reports as templates, with the Scribe's prose when a key is set; the people deck.
