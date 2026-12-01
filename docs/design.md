@@ -1876,6 +1876,32 @@ A great-sect disciple at the peak beats an early ordinary of the next realm abou
 - **Two kinds of tree, two jobs.** The cultivation tree carries toughness, Qi and Focus and a little Power. The Dao trees carry most of the damage and nearly all the combos, at about 13 nodes a tier; a Dao tier held gives flat points to that Dao's arts, in place of ×1.05 a tier on Accuracy and Attack. The Ways stay 10 to 15 nodes a tier, bought with deeds.
 - **Insight** is priced so an ordinary life reaches about half its cultivation tier and half of one Dao tier by a realm's peak, and a genius the whole tier and a Dao and a half; each tier costs about ×5.5 the one before, as now. From the mod's insight runaway: a fight or a find pays insight as a fraction of a node at your tier's price, so one battle never buys a tier, and a node above your realm costs triple.
 
+**Fighting up is holding something of the next realm** (Jan's rule, 2026-11-30). A stat, a weapon, an artifact, a technique, a formation or a consumable that belongs to the next realm takes its share from the next realm's 100, not yours: a superior Dharma sword in Qi Condensation hands is Foundation's sword share, a gold art Foundation's art share, a gold method and a perfect grade Foundation's cultivation share, a talisman an ancestor drew a hit of its own realm. Each piece carries one share across, and a kit crosses a realm when enough of its shares have. The lean is not this lever: it only moves your own realm's cultivation share between the three aspects.
+
+**Combos come from rules, never from bigger numbers** (the Rift Wizard goal: systems that interact wildly, so you find combos and feel overpowered, and something can still kill you). The numbers stay plain and additive; the interactions are these:
+
+- **Statuses land on every hit and build up**, one for each damage type (burn, chill, root, bleed, stagger and the rest), in real-time and in the auto-resolve alike.
+- **Statuses react with each other and with the ground.** A rooted foe burns hotter, as wood feeds fire; a chilled foe struck with water freezes; lightning jumps between wet foes; fire spreads through grass and water puts it out (R5's terrain). The reactions follow the element cycle, as data.
+- **Keystones, capstones, traits and named treasures are triggers and effects**: "your burns spread to foes within 3 m", "breaking a Shield releases a blast", "a crit gives back the art's Focus", "sword arts cast twice on a staggered foe". A trigger from one tree sets off an effect from another, and that is the combo a player finds.
+- **Focus is the limiter.** Every extra cast a combo sets off pays its Focus, so a loop runs until the mind bar is full and then stops.
+- **No single hit lands for more than half an equal's toughness**, however it was built (a third without a combo). A first value: Jan isn't sure of the cap, and the first playtest on the sheet decides whether it stays.
+- **NPCs build on the same sheet**, so a sect's disciples and a named rival carry combos too, and the world's fights resolve by the same rules.
+
+**What can still kill you**, each the answer to a one-trick build: a foe immune or resistant to your element (one element); a soul attacker, who skips the Shield and armor (all Shield on a thin soul); heavy armor's flat bite (flurries); a flurry or a crowd, which fills your Focus and wears the Shield (one big hit); a faster foe (slow arts with long windups); intent meeting intent (leaning on one Dao); and the realm above, for everyone short of a genius.
+
+**Pacing inside a realm.** A fresh breakthrough is weaker than a settled one until the new arts are practised and the new tier is bought, the novels' "consolidate your realm". An ordinary cultivator's sum, of the realm's 100:
+
+| | First stage | Peak | Half-step |
+|---|---|---|---|
+| Cultivation | 40 | 70 | 94 |
+| Arts, Glimpse to Mastery | 12 | 20 | 20 |
+| Gear | 15 | 15 | 15 |
+| Trees, a quarter of the tier to half | 10 | 20 | 20 |
+| Talents | 5 | 5 | 5 |
+| Sum | about 80 | 130 | about 155 |
+
+**What the overhaul clears** from the map of what feeds a fight ("What decides a fight", 2026-11-30): the five bugs go with the formulas they lived in (harm twice on physical techniques, bare hands never degrading, body and soul arts scaled by qi purity, the basic strike outgrowing tier-1 arts, weakened missing floored ladders); the four speed models are Speed; the doubles are single lines; guard, shield, ward and reach mean one thing each; the lines nothing read have jobs (soul defense and perception are Sense, regeneration is the Shield's and Vitality's refill); wounds take points off the same sheet in a fight as outside one; realm pressure is Sense against the realm above; and real-time and the auto-resolve read one sheet.
+
 ## Combat: rules underneath, free text on top
 
 Combat is turn-based code you can play with buttons; typed free text is a layer on top, not a separate system. Letting GLM run fights alone was ruled out: it favors whoever writes best, loses track of HP over long fights, and can't be balance-tested.
