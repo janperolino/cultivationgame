@@ -9,7 +9,7 @@
 //     that skid off, grit sprayed back, a puff of mist, a small kick, and rime that holds for the chill.
 // What the rules decide (where the shard is, what it hit, when it ran out) comes from src/core/realtime; a
 // shard that runs out ends in its own hit in the air, as the Studio's do.
-import { RT_ARTS, RT_BODY } from '../../../content/realtime.ts';
+import { RT_ARTS, RT_BODY, type RtPayload } from '../../../content/realtime.ts';
 import type { RtEvent } from '../../../core/realtime/fight.ts';
 import { Color, SpriteAPI, U, type Vec } from './engine.ts';
 import { M, clamp, fcos, fsin, poly, type PathPt } from './motion.ts';
@@ -112,11 +112,17 @@ export class IceShardLook extends Look {
   }
   rimeTime() {
     return (
-      this.knob('rime', RT_ARTS['ice-shard'].chill!.seconds, 0.3, 4, {
-        label: 'Rime lasts',
-        unit: 's',
-        step: 0.1,
-      }) * this.big('linger')
+      this.knob(
+        'rime',
+        (RT_ARTS['ice-shard'].forms[0]!.parts[0] as RtPayload).chill!.seconds,
+        0.3,
+        4,
+        {
+          label: 'Rime lasts',
+          unit: 's',
+          step: 0.1,
+        },
+      ) * this.big('linger')
     );
   }
   kick() {
@@ -148,7 +154,7 @@ export class IceShardLook extends Look {
 
   onEvent(e: RtEvent) {
     if (e.kind === 'release' && e.art === 'ice-shard' && e.fighter === this.fi)
-      this.onRelease(e.shot, (e.angle * 180) / Math.PI);
+      this.onRelease(e.body, (e.angle * 180) / Math.PI);
     else if (e.kind === 'hit' && e.art === 'ice-shard' && e.by === this.fi) {
       // The nearest of this caster's shards in flight is the one that landed.
       const at = { x: e.x * U, y: e.y * U };
@@ -376,7 +382,7 @@ export class IceShardLook extends Look {
     const fight = this.w.fight;
     for (const s of this.shots) {
       if (s.done) continue;
-      const r = fight.shots[s.slot];
+      const r = fight.bodies[s.slot];
       const mine = r && r.active && r.owner === this.fi && r.art === 'ice-shard' && r.t >= s.t;
       if (!mine) {
         s.done = true;

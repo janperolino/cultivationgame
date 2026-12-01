@@ -5,7 +5,7 @@ import {
   noControls,
   protectiveQi,
   rtArenaRadius,
-  rtArtFor,
+  rtCooldownKey,
   rtSize,
   rtSoftTarget,
   rtTempo,
@@ -13,13 +13,19 @@ import {
   type RtFighter,
 } from './fight.ts';
 import { runHeadless } from './run.ts';
+import { rtFormFor, rtFormRange } from './parts.ts';
 import {
   RT_ARTS,
-  RT_ART_IDS,
   RT_BUFFER,
   RT_FEEL_R2,
   RT_FOCUS,
+  type RtOrbitPart,
 } from '../../content/realtime.ts';
+
+/** The default bar's slots (RT_BAR): 1 the crescent, 2 Ice Shard, 3 the Kindling Ring. */
+const SLOT = { cut: 0, shard: 1, ring: 2 } as const;
+/** The Kindling Ring's orbit. */
+const ORBIT = RT_ARTS['kindling-ring'].forms[0]!.parts[0] as RtOrbitPart;
 
 const duel = (seed: number, a = 'qi-condensation' as const, b = 'qi-condensation' as const) =>
   createFight(
@@ -81,8 +87,8 @@ describe('the real-time fight', () => {
 
   it('shortens cooldowns with mastery', () => {
     const art = RT_ARTS['ice-shard'];
-    expect(rtArtFor(art, 1).cooldown).toBeCloseTo(art.cooldown * 0.6);
-    expect(rtArtFor(art, 0).cooldown).toBe(art.cooldown);
+    expect(rtFormFor(art, 0, 1).cooldown).toBeCloseTo(art.forms[0]!.cooldown * 0.6);
+    expect(rtFormFor(art, 0, 0).cooldown).toBe(art.forms[0]!.cooldown);
   });
 
   it('counts walking out of the arena as a retreat', () => {
@@ -105,31 +111,30 @@ describe('the real-time fight', () => {
       foe.y = 0;
       const controls = fight.fighters.map(() => noControls());
       controls[0]!.aimX = foe.x;
-      controls[0]!.ring = true;
-      const ring = RT_ARTS['kindling-ring'].ring!;
+      controls[0]!.press = [2];
       let rested = false;
       const hp = foe.hp + foe.shield;
       let pops = 0;
       let struck = 0;
       for (let i = 0; i < 60 * 4; i++) {
         stepFight(fight, controls);
-        controls[0]!.ring = false;
+        controls[0]!.press = [];
         for (const e of fight.events) {
           if (e.kind === 'pop') pops++;
           if (e.kind === 'hit' && e.art === 'kindling-ring') struck++;
         }
-        const r = fight.runes[0];
+        const r = fight.bodies[0];
         if (r && !r.homing && r.t > 0.3) {
           rested =
-            Math.abs(Math.hypot(r.x - me.x, r.y - me.y) - ring.dist * me.reach) < ring.dist * 0.15;
+            Math.abs(Math.hypot(r.x - me.x, r.y - me.y) - ORBIT.dist * me.reach) < ORBIT.dist * 0.15;
         }
       }
       expect(rested).toBe(true);
-      expect(pops).toBe(ring.runes);
+      expect(pops).toBe(ORBIT.count);
       // most of them strike it (a rune that cannot turn onto its foe burns out where it is)
-      expect(struck).toBeGreaterThanOrEqual(ring.runes - 1);
+      expect(struck).toBeGreaterThanOrEqual(ORBIT.count - 1);
       expect(foe.hp + foe.shield).toBeLessThan(hp);
-      expect(fight.runes.every((r) => !r.active)).toBe(true);
+      expect(fight.bodies.every((r) => !r.active)).toBe(true);
     },
   );
 
@@ -187,7 +192,7 @@ describe('the real-time fight', () => {
       // a dummy that can't fall, so only the shove is measured
       b.hp = b.hpMax = 1e12;
       const x0 = b.x;
-      const cut = { ...noControls(), cut: true, aimX: 10, aimY: 0 };
+      const cut = { ...noControls(), press: [0], aimX: 10, aimY: 0 };
       const none = noControls();
       for (let i = 0; i < 240; i++) {
         stepFight(fight, [i === 0 ? cut : { ...none, aimX: 10 }, none]);
@@ -214,7 +219,7 @@ describe('the real-time fight', () => {
       const none = { ...noControls(), aimX: 0, aimY: 30 };
       const kinds: string[] = [];
       for (let i = 0; i < 90; i++) {
-        const c = { ...none, [first]: i === 0, dash: i === 3 };
+        const c = { ...none, press: i === 0 ? [SLOT[first]] : [], dash: i === 3 };
         stepFight(fight, [c, none]);
         for (const e of fight.events)
           if ('fighter' in e && e.fighter === me.index) kinds.push(e.kind);
@@ -239,13 +244,13 @@ describe('the real-time fight', () => {
     const none = { ...noControls(), aimX: 30, aimY: 0 };
     // a full bar refuses a cast
     me.focus = 0.95;
-    stepFight(fight, [{ ...none, ring: true }, none]);
+    stepFight(fight, [{ ...none, press: [2] }, none]);
     expect(me.cast).toBeNull();
     // an empty one takes it, and fills by the art's focus
     me.focus = 0;
-    stepFight(fight, [{ ...none, ring: true }, none]);
+    stepFight(fight, [{ ...none, press: [2] }, none]);
     expect(me.cast?.art).toBe('kindling-ring');
-    expect(me.focus).toBeCloseTo(RT_ARTS['kindling-ring'].focus, 1);
+    expect(me.focus).toBeCloseTo(RT_ARTS['kindling-ring'].forms[0]!.focus, 1);
     // the slow-down quickens the clock until the bar is full, then ends
     me.focus = 0;
     stepFight(fight, [{ ...none, slow: true }, none]);
@@ -280,7 +285,7 @@ describe('the real-time fight', () => {
     for (let i = 0; i < 10 && me.dash?.art !== 'leap'; i++) stepFight(fight, [none, none]);
     // Wind Step ended where its range took it, and Mountain Leap follows on, onto the foe
     expect(me.dash?.art).toBe('leap');
-    expect(me.dash!.x0).toBeCloseTo(RT_ARTS['wind-step'].range, 0);
+    expect(me.dash!.x0).toBeCloseTo(rtFormRange(RT_ARTS['wind-step'].forms[0]!), 0);
     expect(me.dash!.y0).toBeCloseTo(0, 5);
     let landed = false;
     for (let i = 0; i < 60; i++) {
@@ -336,8 +341,8 @@ describe('the real-time fight', () => {
       stepFight(fight, [{ ...none, dash: true, move: 'wind-step', dashAlong: false }, none]);
       expect(me.dash?.art).toBe('wind-step');
       // a cut pressed mid-dodge waits and follows the dodge
-      stepFight(fight, [{ ...none, cut: true }, none]);
-      expect(me.buffer?.art).toBe('crescent');
+      stepFight(fight, [{ ...none, press: [0] }, none]);
+      expect(me.buffer?.slot.art).toBe('crescent');
       let wound = false;
       for (let i = 0; i < 30 && !wound; i++) {
         stepFight(fight, [none, none]);
@@ -351,9 +356,9 @@ describe('the real-time fight', () => {
       const fight = pair(22);
       const me = fight.fighters[0]!;
       const none = noControls();
-      me.cooldowns[RT_ART_IDS.indexOf('kindling-ring')] = 2;
-      stepFight(fight, [{ ...none, ring: true }, none]);
-      expect(me.buffer?.art).toBe('kindling-ring');
+      me.cooldowns[rtCooldownKey('kindling-ring')] = 2;
+      stepFight(fight, [{ ...none, press: [2] }, none]);
+      expect(me.buffer?.slot.art).toBe('kindling-ring');
       for (let i = 0; i < Math.ceil(RT_BUFFER * 60) + 2; i++) stepFight(fight, [none, none]);
       expect(me.buffer).toBeNull();
       expect(me.cast).toBeNull();
@@ -364,7 +369,7 @@ describe('the real-time fight', () => {
         const fight = pair(23, { ...RT_FEEL_R2, recovery });
         const me = fight.fighters[0]!;
         const none = { ...noControls(), aimX: 0, aimY: 30 };
-        stepFight(fight, [{ ...none, [art]: true }, none]);
+        stepFight(fight, [{ ...none, press: [SLOT[art]] }, none]);
         for (let i = 0; i < 60 && me.cast; i++) stepFight(fight, [none, none]);
         return me.recover;
       };
@@ -378,15 +383,15 @@ describe('the real-time fight', () => {
       const fight = pair(24);
       const me = fight.fighters[0]!;
       const none = { ...noControls(), aimX: 0, aimY: 30 };
-      stepFight(fight, [{ ...none, shard: true }, none]);
+      stepFight(fight, [{ ...none, press: [1] }, none]);
       const after1 = me.focus;
-      stepFight(fight, [{ ...none, cut: true }, none]);
+      stepFight(fight, [{ ...none, press: [0] }, none]);
       expect(me.cast?.art).toBe('ice-shard');
       expect(me.cast2?.art).toBe('crescent');
-      expect(me.focus - after1).toBeGreaterThan(RT_ARTS.crescent.focus + RT_FOCUS.simul - 0.02);
+      expect(me.focus - after1).toBeGreaterThan(RT_ARTS.crescent.forms[0]!.focus + RT_FOCUS.simul - 0.02);
       // no third at once: it waits
-      stepFight(fight, [{ ...none, ring: true }, none]);
-      expect(me.buffer?.art).toBe('kindling-ring');
+      stepFight(fight, [{ ...none, press: [2] }, none]);
+      expect(me.buffer?.slot.art).toBe('kindling-ring');
       const released: string[] = [];
       for (let i = 0; i < 60; i++) {
         stepFight(fight, [none, none]);
@@ -398,10 +403,10 @@ describe('the real-time fight', () => {
 
     it('prices a dodge by its length on the switch', () => {
       const byLength = { ...RT_FEEL_R2, dodgeByDistance: true };
-      const leap = rtArtFor(RT_ARTS.leap, 0, byLength).focus;
-      const step = rtArtFor(RT_ARTS['wind-step'], 0, byLength).focus;
+      const leap = rtFormFor(RT_ARTS.leap, 0, 0, byLength).focus;
+      const step = rtFormFor(RT_ARTS['wind-step'], 0, 0, byLength).focus;
       expect(leap).toBeGreaterThan(step * 1.8);
-      expect(rtArtFor(RT_ARTS['wind-step'], 0).focus).toBe(RT_ARTS['wind-step'].focus);
+      expect(rtFormFor(RT_ARTS['wind-step'], 0, 0).focus).toBe(RT_ARTS['wind-step'].forms[0]!.focus);
     });
 
     it('lets a dodge break the lock of the runes hunting you, and shows a tell first', () => {
@@ -416,10 +421,10 @@ describe('the real-time fight', () => {
         let tells = 0;
         let struck = 0;
         let dodged = false;
-        stepFight(fight, [{ ...none, aimX: foe.x, ring: true }, none]);
+        stepFight(fight, [{ ...none, aimX: foe.x, press: [2] }, none]);
         for (let i = 0; i < 60 * 4; i++) {
           // the foe dodges once, as the first runes come home
-          const close = fight.runes.some(
+          const close = fight.bodies.some(
             (r) => r.active && r.homing && Math.hypot(r.x - foe.x, r.y - foe.y) < 4,
           );
           const go = dodge && close && !dodged;
@@ -443,7 +448,7 @@ describe('the real-time fight', () => {
         return { tells, struck };
       };
       const still = run(false);
-      expect(still.tells).toBe(RT_ARTS['kindling-ring'].ring!.runes);
+      expect(still.tells).toBe(ORBIT.count);
       expect(still.struck).toBeGreaterThanOrEqual(6);
       expect(run(true).struck).toBeLessThan(still.struck / 2);
     });
@@ -461,14 +466,14 @@ describe('the real-time fight', () => {
         // the foe throws first; you answer as its shot comes near (a cut) or at once (a shard)
         let mine = false;
         for (let i = 0; i < 90; i++) {
-          const near = fight.shots.some(
+          const near = fight.bodies.some(
             (x) => x.active && x.owner === 1 && Math.hypot(x.x - me.x, x.y - me.y) < 8,
           );
           const go = !mine && (a === 'shard' ? i === 0 : near);
           if (go) mine = true;
           stepFight(fight, [
-            { ...noControls(), aimX: 10, aimY: 0, [a]: go },
-            { ...noControls(), aimX: -10, aimY: 0, [b]: i === 0 },
+            { ...noControls(), aimX: 10, aimY: 0, press: go ? [SLOT[a]] : [] },
+            { ...noControls(), aimX: -10, aimY: 0, press: i === 0 ? [SLOT[b]] : [] },
           ]);
           for (const e of fight.events) {
             if (e.kind === 'clash') clashes.push({ broke: e.broke, both: e.both });
@@ -521,13 +526,13 @@ describe('the real-time fight', () => {
       const qi = me.qi;
       expect(swings()).toEqual([0, 1, 2]);
       expect(me.qi).toBeGreaterThanOrEqual(qi);
-      expect(me.cooldowns.every((c) => c === 0)).toBe(true);
+      expect(Object.values(me.cooldowns).every((c) => c === 0)).toBe(true);
       // pressing Ice Shard casts it and makes frost needles the basic
-      stepFight(fight, [{ ...none, shard: true }, none]);
+      stepFight(fight, [{ ...none, press: [1] }, none]);
       expect(me.stance).toBe('ice-shard');
       for (let i = 0; i < 60 && (me.cast || me.recover > 0); i++) stepFight(fight, [none, none]);
       // the Kindling Ring is a spell only: it leaves the needles held
-      stepFight(fight, [{ ...none, ring: true }, none]);
+      stepFight(fight, [{ ...none, press: [2] }, none]);
       expect(me.stance).toBe('ice-shard');
       // a pause past the window starts the string over
       for (let i = 0; i < 120; i++) stepFight(fight, [none, none]);
@@ -544,7 +549,7 @@ describe('the real-time fight', () => {
           for (let i = 0; i < 40 && (me.cast || me.recover > 0); i++) stepFight(fight, [none, none]);
         }
         for (let i = 0; i < wait; i++) stepFight(fight, [none, none]);
-        stepFight(fight, [{ ...none, cut: true }, none]);
+        stepFight(fight, [{ ...none, press: [0] }, none]);
         return { linked: fight.events.some((e) => e.kind === 'link'), windup: me.cast?.windup ?? 0 };
       };
       const inTime = run(2);
@@ -571,9 +576,9 @@ describe('the real-time fight', () => {
       far.y = 9;
       const aim = { ...noControls(), aimX: 0, aimY: 8 };
       expect(rtSoftTarget(fight.fighters, me, 0, 8)).toBe(far);
-      stepFight(fight, [{ ...aim, ring: true }, noControls(), noControls()]);
+      stepFight(fight, [{ ...aim, press: [2] }, noControls(), noControls()]);
       for (let i = 0; i < 30; i++) stepFight(fight, [aim, noControls(), noControls()]);
-      expect(fight.runes[0]!.target).toBe(far.index);
+      expect(fight.bodies[0]!.target).toBe(far.index);
     });
   });
 });

@@ -3,29 +3,45 @@
 // distance, circles, sidesteps or flows away from a shard in flight, cuts when close and rings when
 // crowded, and stays off the edge. It thinks a few times a second, not every step, so it reacts
 // late the way a person does, and every choice rolls from the fighter's own seeded stream.
-import { RT_ARTS, RT_ART_IDS, RT_BODY } from '../../content/realtime.ts';
+//
+// It still names the prototype's arts (RA4 has it read whatever kit it is given), but casts them as a player does,
+// by pressing the slots on its bar that hold them.
+import { RT_ARTS, RT_BODY } from '../../content/realtime.ts';
 import {
+  rtBodyArea,
   rtCanAfford,
+  rtCooldown,
   rtNearestFoe,
+  rtSlotOf,
   rtUntouchable,
   type RtControls,
   type RtFight,
   type RtFighter,
 } from './fight.ts';
+import { rtFormRange, rtFormSpeed } from './parts.ts';
 
 const THINK = 0.2;
-const SHARD = RT_ART_IDS.indexOf('ice-shard');
-const RING = RT_ART_IDS.indexOf('kindling-ring');
-const DASH = RT_ART_IDS.indexOf('water-escape');
-const STEP = RT_ART_IDS.indexOf('wind-step');
-const CUT = RT_ART_IDS.indexOf('crescent');
+const range = (id: keyof typeof RT_ARTS) => rtFormRange(RT_ARTS[id].forms[0]!);
+// the prototype's numbers it reads, once
+const CUT_RANGE = range('crescent');
+const SHARD_RANGE = range('ice-shard');
+const RING_RANGE = range('kindling-ring');
+const ESCAPE_RANGE = range('water-escape');
+const SHARD_SPEED = rtFormSpeed(RT_ARTS['ice-shard'].forms[0]!);
+
+/** Presses the slot on f's bar that holds the art's first form, if it has one. */
+function pressArt(f: RtFighter, c: RtControls, id: string) {
+  const i = rtSlotOf(f, id);
+  if (i >= 0) c.press.push(i);
+}
 
 /** The shard in flight that will pass closest to f within its next half second, or null. */
 function threat(
   fight: RtFight,
   f: RtFighter,
 ): { x: number; y: number; vx: number; vy: number } | null {
-  for (const s of fight.shots) {
+  for (const i of fight.flyers) {
+    const s = fight.bodies[i]!;
     if (!s.active || fight.fighters[s.owner]!.side === f.side) continue;
     const rx = f.x - s.x;
     const ry = f.y - s.y;
@@ -37,14 +53,15 @@ function threat(
     const cy = s.y + s.vy * t - f.y;
     if (cx * cx + cy * cy < (s.radius + RT_BODY.radius + 0.6) ** 2) return s;
   }
-  // A rune homing on f and close (R2b): a dodge breaks its lock, so it is worth one.
-  for (const r of fight.runes) {
+  // A seeker homing on f and close (R2b): a dodge breaks its lock, so it is worth one.
+  for (const i of fight.hunters) {
+    const r = fight.bodies[i]!;
     if (!r.active || !r.homing || r.committed || r.target !== f.index) continue;
     const owner = fight.fighters[r.owner]!;
     const vx = Math.cos(r.head) * r.spd;
     const vy = Math.sin(r.head) * r.spd;
     const d = Math.hypot(f.x - r.x, f.y - r.y);
-    if (d < r.spd * owner.tempo * 0.35 / f.tempo + r.radius) return { x: r.x, y: r.y, vx, vy };
+    if (d < r.spd * owner.tempo * 0.35 / f.tempo + rtBodyArea(fight, r)) return { x: r.x, y: r.y, vx, vy };
   }
   return null;
 }
@@ -52,10 +69,8 @@ function threat(
 export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: number) {
   // It thinks and reacts on its own clock (R2): a realm up thinks faster too.
   const dt = worldDt * f.tempo;
-  c.shard = false;
-  c.ring = false;
+  if (c.press.length) c.press = [];
   c.dash = false;
-  c.cut = false;
   c.basic = false;
   c.gather = false;
   c.move = 'water-escape';
@@ -84,7 +99,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   const uy = dy / dist;
 
   // Aim with a lead on the foe's motion, roughened by the fighter's hand.
-  const shardSpeed = RT_ARTS['ice-shard'].speed * f.reach;
+  const shardSpeed = SHARD_SPEED * f.reach;
   const lead = Math.min(0.8, dist / shardSpeed) * Math.min(1, 0.1 + 1.8 * skill);
   const ax = foe.x + foe.vx * lead - f.x;
   const ay = foe.y + foe.vy * lead - f.y;
@@ -93,7 +108,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   c.aimX = f.x + ax * ca - ay * sa;
   c.aimY = f.y + ax * sa + ay * ca;
 
-  const cutReach = RT_ARTS.crescent.range * f.reach;
+  const cutReach = CUT_RANGE * f.reach;
 
   // A shard coming: flow out of it if the dash is ready, else step aside (after a reaction delay).
   let shot = threat(fight, f);
@@ -113,15 +128,15 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
       let px = (-shot.vy / Math.hypot(shot.vx, shot.vy)) * side;
       let py = (shot.vx / Math.hypot(shot.vx, shot.vy)) * side;
       // Never dodge out over the edge (that is a retreat): take the other side instead.
-      const far = RT_ARTS['water-escape'].range * f.reach;
+      const far = ESCAPE_RANGE * f.reach;
       if (Math.hypot(f.x + px * far, f.y + py * far) > fight.radius * 0.9) {
         px = -px;
         py = -py;
       }
       const move =
-        f.cooldowns[DASH] === 0
+        rtCooldown(f, 'water-escape') === 0
           ? 'water-escape'
-          : skill >= 0.6 && f.cooldowns[STEP] === 0
+          : skill >= 0.6 && rtCooldown(f, 'wind-step') === 0
             ? 'wind-step'
             : null;
       if (
@@ -152,7 +167,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
     if (skill < 0.5) b.aimErr = (f.rng.next() * 2 - 1) * (0.5 - skill) * 1.2;
     if (f.rng.next() < 0.12) b.strafe = -b.strafe;
     // Keep a shard's distance, or close for the cut when the foe is hurt or the shard is cooling.
-    const wantCut = f.cooldowns[SHARD]! > 0.3 && f.rng.next() < 0.45;
+    const wantCut = rtCooldown(f, 'ice-shard') > 0.3 && f.rng.next() < 0.45;
     const want = wantCut ? cutReach * 0.8 : 9 * f.reach;
     const close = (dist - want) / want;
     const toward = Math.max(-1, Math.min(1, close * 2));
@@ -174,15 +189,15 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
       skill >= 0.6 &&
       f.cast?.art === 'ice-shard' &&
       !f.cast2 &&
-      f.cooldowns[CUT] === 0 &&
+      rtCooldown(f, 'crescent') === 0 &&
       dist < cutReach * 1.3 &&
       rtCanAfford(fight, f, 'crescent', 0.15)
     )
-      c.cut = true;
+      pressArt(f, c, 'crescent');
     // A sharp read: the foe stuck in a recovery or a stagger and in reach is the moment to strike.
     const open = foe.recover > 0 || foe.stagger > 0;
     if (reads && open && !f.cast && f.recover === 0 && dist < cutReach * 1.3) {
-      if (f.cooldowns[CUT] === 0 && rtCanAfford(fight, f, 'crescent')) c.cut = true;
+      if (rtCooldown(f, 'crescent') === 0 && rtCanAfford(fight, f, 'crescent')) pressArt(f, c, 'crescent');
       else c.basic = true;
     }
     // Gathering the Shield (R2c), when it is low and the foe far; a careless hand gathers closer in.
@@ -201,23 +216,24 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
       !f.cast &&
       f.recover === 0 &&
       dist < cutReach * 1.1 &&
-      (f.cooldowns[CUT]! > 0 || f.rng.next() < 0.4)
+      (rtCooldown(f, 'crescent') > 0 || f.rng.next() < 0.4)
     ) {
       // Up close: the sword string (R2b), the AI's basic, often in place of the full cut.
       c.basic = true;
     } else if (!f.cast) {
-      const ringReach = RT_ARTS['kindling-ring'].range * f.reach;
-      if (f.cooldowns[RING] === 0 && dist < ringReach * 1.1 && f.rng.next() < 0.7) c.ring = true;
-      else if (f.cooldowns[CUT] === 0 && dist < cutReach * 1.4) c.cut = true;
+      const ringReach = RING_RANGE * f.reach;
+      if (rtCooldown(f, 'kindling-ring') === 0 && dist < ringReach * 1.1 && f.rng.next() < 0.7)
+        pressArt(f, c, 'kindling-ring');
+      else if (rtCooldown(f, 'crescent') === 0 && dist < cutReach * 1.4) pressArt(f, c, 'crescent');
       else if (
-        f.cooldowns[SHARD] === 0 &&
+        rtCooldown(f, 'ice-shard') === 0 &&
         !(reads && rtUntouchable(fight, foe)) &&
-        dist < RT_ARTS['ice-shard'].range * f.reach &&
+        dist < SHARD_RANGE * f.reach &&
         f.rng.next() < 0.75
       )
-        c.shard = true;
+        pressArt(f, c, 'ice-shard');
       else if (
-        f.cooldowns[DASH] === 0 &&
+        rtCooldown(f, 'water-escape') === 0 &&
         f.recover === 0 &&
         rtCanAfford(fight, f, 'water-escape', 0.3) &&
         dist > 14 * f.reach &&

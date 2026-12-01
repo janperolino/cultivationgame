@@ -1,4 +1,4 @@
-// `npm run sim -- realtime`: the real-time fight prototype run headless (plan.md, R0 to R2c). AI against AI across
+// `npm run sim -- realtime`: the real-time fight prototype run headless (plan.md, R0 to R2c, and RA1's parts). AI against AI across
 // realm pairs on R2b's and R2c's feel, R2c's switches one at a time, the loops against the Focus bar, the realm gap
 // and Foundation against a crowd, the AI by skill, the duel records Jan and friends saved (docs/playtests/realtime),
 // then the rules' cost of a step with 30 and 100 fighters.
@@ -10,6 +10,8 @@ import {
   lineUp,
   noControls,
   rtCanAfford,
+  rtCooldown,
+  rtSlotOf,
   stepFight,
   RT_DT,
   type RtControls,
@@ -24,7 +26,6 @@ import {
 } from '../src/core/realtime/record.ts';
 import type { RealmId } from '../src/content/realms.ts';
 import {
-  RT_ART_IDS,
   RT_FEEL_R2B,
   RT_FEEL_R2C,
   type RtArtId,
@@ -165,7 +166,7 @@ function loop(feel: RtFeel, press: (f: RtFight, c: RtControls, t: number) => RtA
   for (let i = 0; i < 30 * 60; i++) {
     const c: RtControls = { ...noControls(), aimX: me.x + 10, aimY: me.y };
     const want = press(fight, c, fight.time);
-    if (want && !rtCanAfford(fight, me, want) && me.cooldowns[RT_ART_IDS.indexOf(want)] === 0 && !me.cast && me.recover === 0 && !me.dash)
+    if (want && !rtCanAfford(fight, me, want) && rtCooldown(me, want) === 0 && !me.cast && me.recover === 0 && !me.dash)
       return `fills after ${count} (${fight.time.toFixed(1)} s)`;
     stepFight(fight, [c, none]);
     if (
@@ -187,7 +188,9 @@ const free = (f: RtFight) => {
   return !me.cast && me.recover === 0 && !me.dash;
 };
 const ready = (f: RtFight, id: RtArtId) =>
-  free(f) && f.fighters[0]!.cooldowns[RT_ART_IDS.indexOf(id)] === 0;
+  free(f) && rtCooldown(f.fighters[0]!, id) === 0;
+/** Presses the slot on the fighter's bar that holds the art. */
+const pressArt = (f: RtFight, c: RtControls, id: RtArtId) => c.press.push(rtSlotOf(f.fighters[0]!, id));
 const loops: [string, (f: RtFight, c: RtControls, t: number) => RtArtId | null][] = [
   [
     'Wind Step at its cooldown',
@@ -214,8 +217,8 @@ const loops: [string, (f: RtFight, c: RtControls, t: number) => RtArtId | null][
     (f, c) => {
       const me = f.fighters[0]!;
       if (!free(f)) return null;
-      if (me.link === 'crescent' && me.cooldowns[RT_ART_IDS.indexOf('crescent')] === 0) {
-        c.cut = true;
+      if (me.link === 'crescent' && rtCooldown(me, 'crescent') === 0) {
+        pressArt(f, c, 'crescent');
         return 'crescent';
       }
       c.basic = true;
@@ -226,7 +229,7 @@ const loops: [string, (f: RtFight, c: RtControls, t: number) => RtArtId | null][
     'Ice Shard at its cooldown',
     (f, c) => {
       if (!ready(f, 'ice-shard')) return null;
-      c.shard = true;
+      pressArt(f, c, 'ice-shard');
       return 'ice-shard';
     },
   ],
@@ -234,7 +237,7 @@ const loops: [string, (f: RtFight, c: RtControls, t: number) => RtArtId | null][
     'the full cut at its cooldown',
     (f, c) => {
       if (!ready(f, 'crescent')) return null;
-      c.cut = true;
+      pressArt(f, c, 'crescent');
       return 'crescent';
     },
   ],
@@ -341,6 +344,6 @@ for (const n of [30, 100]) {
   const p95 = times[Math.floor(times.length * 0.95)]!;
   console.log(
     `  ${n} fighters: ${mean.toFixed(3)} ms mean, ${p95.toFixed(3)} ms p95, ${times[times.length - 1]!.toFixed(3)} ms worst ` +
-      `over ${times.length} steps; ${fight.shots.length} shots pooled, ${fight.runes.length} runes pooled`,
+      `over ${times.length} steps; ${fight.bodies.filter((b) => !b.hunts).length} shots and ${fight.bodies.filter((b) => b.hunts).length} runes pooled`,
   );
 }

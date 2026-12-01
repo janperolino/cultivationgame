@@ -58,10 +58,13 @@ function hands(look: LookId, t: number, c: RtControls, f: RtFight, flip: boolean
   const foe = f.fighters[1]!;
   c.aimX = foe.x;
   c.aimY = foe.y;
-  c.cut = c.shard = c.ring = c.dash = false;
-  if (look === 'iron-edge') c.cut = t < RT_DT * 1.5;
-  else if (look === 'ice-shard') c.shard = t < RT_DT * 1.5;
-  else if (look === 'kindling-ring') c.ring = t < RT_DT * 1.5;
+  c.press = [];
+  c.dash = false;
+  // the default bar: 1 the crescent, 2 Ice Shard, 3 the Kindling Ring
+  const now = t < RT_DT * 1.5;
+  if (look === 'iron-edge' && now) c.press = [0];
+  else if (look === 'ice-shard' && now) c.press = [1];
+  else if (look === 'kindling-ring' && now) c.press = [2];
   else if (look === 'water-escape' && t < RT_DT * 1.5) {
     // past the foe to one side and back: a flow there, the next one home
     const side = flip ? -1 : 1;
@@ -148,7 +151,7 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
         t = 0;
         rot = 0;
         me.cast = null;
-        me.cooldowns.fill(0);
+        me.cooldowns = {};
       }
       // the dummy: always whole, always there; the caster's qi never runs out and it stands back at its mark
       foe.hp = foe.hpMax;
@@ -162,8 +165,8 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
         me.x = -L.dist / 2;
         me.y = 0;
       }
-      for (let i = 0; i < me.cooldowns.length; i++)
-        me.cooldowns[i] = Math.min(me.cooldowns[i]!, Math.max(0, ROTATION[L.pick] - t - 0.05));
+      for (const k in me.cooldowns)
+        me.cooldowns[k] = Math.min(me.cooldowns[k]!, Math.max(0, ROTATION[L.pick] - t - 0.05));
       hands(L.pick, t, controls[0]!, fight, rot % 2 === 1);
       stepFight(fight, controls);
       fight.winner = -1;

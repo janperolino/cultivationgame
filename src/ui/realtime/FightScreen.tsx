@@ -1,7 +1,7 @@
 // The real-time fight prototype's screen (plan.md, R0): a launcher, then the PixiJS canvas with a
 // thin HUD over it. Opened by ?rt in any build, or the dev console's `rt`. WASD moves, the mouse
-// aims, and the hotbar's number keys cast (1 the crescent, 2 Ice Shard, 3 the Kindling Ring, 4 Mountain
-// Leap to the cursor). Space uses the picked movement art the way you're moving, or to the cursor from a
+// aims, and the number keys 1 to 6 press the slots on your bar (RA1; by default 1 the crescent, 2 Ice Shard, 3 the
+// Kindling Ring, 4 Mountain Leap to the cursor). Space uses the picked movement art the way you're moving, or to the cursor from a
 // stand (the wheel or Q and E pick among Water Escape, Wind Step and Mountain Leap; a
 // move breaks off a windup unless that art casts on the move). Alt toggles the slow-down, which spends
 // focus. Esc leaves the fight. Ctrl and the wheel zoom.
@@ -15,11 +15,13 @@ import {
   RT_ARENA_NAMES,
   RT_ARTS,
   RT_ART_IDS,
+  RT_BAR,
+  RT_BAR_SLOTS,
   RT_FEEL_R2B,
   RT_FEEL_R2C,
   RT_MOVES,
-  type RtArt,
   type RtArtId,
+  type RtClass,
   type RtFeel,
   type RtMap,
 } from '../../content/realtime.ts';
@@ -28,6 +30,7 @@ import {
   arenaRealm,
   createFight,
   lineUp,
+  rtCooldown,
   rtTempo,
   stepFight,
   type RtControls,
@@ -47,6 +50,7 @@ import {
   type RtDuelSetup,
   type RtRecord,
 } from '../../core/realtime/record.ts';
+import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
 import { RtScene } from './scene.ts';
 import { LookViewer } from './LookViewer.tsx';
 import { useRtOpen } from './open.ts';
@@ -66,12 +70,17 @@ interface Setup extends RtDuelSetup {
   lookScale: number;
   /** R2b: a few frames' freeze and a shake on a hit you deal or take, by its weight. */
   impact: boolean;
-  /** The Loadout tab's (R2c's mock): the arts on keys 1 to 4, and the movement arts Space cycles, in order. */
+  /** The Loadout tab's: the arts on your bar's keys 1 to 6 (RA1), and the movement arts Space cycles, in order. */
   hotbar: (RtArtId | null)[];
   moves: RtArtId[];
 }
 
-const HOTBAR_KEYS = 4;
+const HOTBAR_KEYS = RT_BAR_SLOTS;
+
+/** A library art by id (the dev screen knows only the library's). */
+const artOf = (id: string) => RT_ARTS[id as RtArtId];
+/** Whether an art is a movement art (Space can use it). */
+const isMove = (id: string) => rtMoves(artOf(id).forms[0]!);
 
 const START: Setup = {
   youRealm: 'qi-condensation',
@@ -88,7 +97,7 @@ const START: Setup = {
   clock: 'mine',
   feel: RT_FEEL_R2C,
   impact: true,
-  hotbar: ['crescent', 'ice-shard', 'kindling-ring', 'leap'],
+  hotbar: RT_BAR.map((slot) => (slot ? (slot.art as RtArtId) : null)),
   moves: [...RT_MOVES],
 };
 
@@ -161,7 +170,11 @@ export function FightScreen() {
           }}
           onReplay={(record) => {
             // the record's duel settings; the screen's own (look size, impact) stay yours
-            setSetup((s) => ({ ...s, ...record.setup }));
+            setSetup((s) => ({
+              ...s,
+              ...record.setup,
+              hotbar: (record.setup.bar ?? RT_BAR).map((x) => (x ? (x.art as RtArtId) : null)),
+            }));
             setMode({ kind: 'replay', record });
             setRun((r) => r + 1);
           }}
@@ -270,7 +283,7 @@ function Launcher(props: {
         {tab === 'fight' && (
           <>
             <p className="muted">
-              WASD moves · mouse aims · 1 to 4: your hotbar (Loadout) · left click: the basic of the
+              WASD moves · mouse aims · 1 to 6: your bar (Loadout) · left click: the basic of the
               technique you last pressed, and its key right as the string ends links a finisher ·
               Space: the picked movement art, the way you&apos;re moving (wheel or Q/E pick) · F:
               gather your Shield (rooted, a hit breaks it) · Alt: slow-down · Ctrl+wheel zooms · Esc
@@ -433,11 +446,14 @@ function Launcher(props: {
   );
 }
 
-const KIND_NAMES: Record<RtArt['kind'], string> = {
-  crescent: 'Sword technique',
-  bolt: 'Spell, projectile',
-  ring: 'Spell, area',
-  dash: 'Movement art',
+const CLASS_NAMES: Record<RtClass, string> = {
+  series: 'Series 式',
+  'spell-light': 'Spell with a light basic',
+  spell: 'Spell 法术',
+  summon: 'Summon',
+  'flying-swords': 'Flying swords',
+  passive: 'Passive',
+  movement: 'Movement art',
 };
 
 /** Which loadout slot the library's next pick goes to: a hotbar key, or the movement list. */
@@ -462,7 +478,7 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
       bar[slot.i] = id;
       setBar(bar);
       setSlot({ bar: 'hotbar', i: Math.min(HOTBAR_KEYS - 1, slot.i + 1) });
-    } else if (RT_ARTS[id].kind === 'dash' && !s.moves.includes(id)) setMoves([...s.moves, id]);
+    } else if (isMove(id) && !s.moves.includes(id)) setMoves([...s.moves, id]);
   };
   const shift = (i: number, by: number) => {
     const m = [...s.moves];
@@ -488,7 +504,7 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
             onClick={() => setSlot({ bar: 'hotbar', i })}
           >
             <b>{i + 1}</b>
-            <span>{id ? RT_ARTS[id].name : 'empty'}</span>
+            <span>{id ? artOf(id).name : 'empty'}</span>
             {id && (
               <span className="rt-lo-tools">
                 <button
@@ -513,7 +529,7 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
         {s.moves.map((id, i) => (
           <div key={id} className="rt-lo-slot">
             <b>{i === 0 ? 'first' : i + 1}</b>
-            <span>{RT_ARTS[id].name}</span>
+            <span>{artOf(id).name}</span>
             <span className="rt-lo-tools">
               <button type="button" onClick={() => shift(i, -1)} aria-label="Earlier">
                 ‹
@@ -545,7 +561,9 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
       <div className="rt-lo-library">
         {RT_ART_IDS.map((id) => {
           const a = RT_ARTS[id];
-          const fits = slot.bar === 'hotbar' || (a.kind === 'dash' && !s.moves.includes(id));
+          const form = a.forms[0]!;
+          const range = rtFormRange(form);
+          const fits = slot.bar === 'hotbar' || (isMove(id) && !s.moves.includes(id));
           const where = [
             s.hotbar.includes(id) ? `key ${s.hotbar.indexOf(id) + 1}` : '',
             s.moves.includes(id) ? 'Space' : '',
@@ -562,17 +580,17 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
             >
               <b>{a.name}</b>
               <span className="rt-lo-kind">
-                {KIND_NAMES[a.kind]} · {a.element}
+                {CLASS_NAMES[a.class]} · {a.element} · {form.parts.map((p) => p.delivery).join(' → ')}
                 {where && ` · on ${where}`}
               </span>
               <span className="rt-lo-stats">
-                qi {Math.round(a.qi * 100)}% · Focus {a.focus.toFixed(2)} · cooldown {a.cooldown} s
-                · windup {a.windup} s{a.range ? ` · ${a.range} m` : ''}
+                qi {Math.round(form.qi * 100)}% · Focus {form.focus.toFixed(2)} · cooldown{' '}
+                {form.cooldown} s · windup {form.windup} s{range ? ` · ${range} m` : ''}
               </span>
               <span className="rt-lo-tags">
                 {a.basic && <i>basic string + finisher</i>}
-                {a.onTheMove && <i>casts on the move</i>}
-                {a.dash?.land && <i>lands a blow</i>}
+                {form.onTheMove && <i>casts on the move</i>}
+                {form.parts[1]?.delivery === 'burst' && <i>lands a blow</i>}
               </span>
             </button>
           );
@@ -788,6 +806,7 @@ const duelSetup = (s: Setup): RtDuelSetup => ({
   skill: s.skill,
   clock: s.clock,
   feel: { ...s.feel },
+  bar: s.hotbar.map((id) => (id ? { art: id, form: 0 } : null)),
 });
 
 /** Hands a file to the player to keep (a duel record). */
@@ -859,15 +878,13 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     // Input: keys held, presses waiting for the next step, the mouse on the canvas.
     const keys = new Set<string>();
     const pressed = {
-      cut: false,
-      shard: false,
-      ring: false,
+      // the bar's slots pressed since the last step, in order (a movement art there goes to the cursor; Space's
+      // goes along your feet)
+      slots: [] as number[],
       dash: false,
       basic: false,
       slow: false,
       gather: false,
-      // a movement art from the hotbar: to the cursor (Space's goes along your feet)
-      hotMove: null as RtArtId | null,
     };
     // The movement art Space uses: Q and E or the wheel cycle them; the player orders them, no chaining.
     let move = 0;
@@ -905,12 +922,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         if (k === 'f' && !keys.has(k)) pressed.gather = true;
         if (k === 'q' && !keys.has(k)) cycle(-1);
         if (k === 'e' && !keys.has(k)) cycle(1);
-        if (slot && !keys.has(k)) {
-          if (slot === 'crescent') pressed.cut = true;
-          if (slot === 'ice-shard') pressed.shard = true;
-          if (slot === 'kindling-ring') pressed.ring = true;
-          if (RT_ARTS[slot].kind === 'dash') pressed.hotMove = slot;
-        }
+        if (slot && !keys.has(k)) pressed.slots.push(Number(k) - 1);
         keys.add(k);
       } else keys.delete(k);
     };
@@ -1025,17 +1037,15 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             const aim = scene.toWorld(mouseX, mouseY);
             c.aimX = aim.x;
             c.aimY = aim.y;
-            c.cut = pressed.cut;
-            c.shard = pressed.shard;
-            c.ring = pressed.ring;
-            c.dash = pressed.dash || !!pressed.hotMove;
-            c.move = pressed.hotMove ?? moves[move] ?? 'water-escape';
-            c.dashAlong = !pressed.hotMove;
-            pressed.hotMove = null;
+            c.press = pressed.slots;
+            pressed.slots = [];
+            c.dash = pressed.dash;
+            c.move = moves[move] ?? RT_MOVES[0]!;
+            c.dashAlong = true;
             c.slow = pressed.slow;
             c.basic = pressed.basic;
             c.gather = pressed.gather;
-            pressed.cut = pressed.shard = pressed.ring = pressed.dash = pressed.slow = false;
+            pressed.dash = pressed.slow = false;
             pressed.gather = false;
             pressed.basic = false;
             rtSettleHands(c);
@@ -1069,7 +1079,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             perf.textContent =
               `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · worst ${f.max.toFixed(1)}\n` +
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}\n` +
-              `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.shots.filter((x) => x.active).length} shots`;
+              `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {
@@ -1176,7 +1186,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
                   <div key={i} className="rt-slot" data-art={id}>
                     <i />
                     <b>{i + 1}</b>
-                    <span>{RT_ARTS[id].name}</span>
+                    <span>{artOf(id).name}</span>
                   </div>
                 ) : (
                   <div key={i} className="rt-slot is-empty">
@@ -1194,7 +1204,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
                 >
                   <i />
                   <b />
-                  <span>{RT_ARTS[id].name}</span>
+                  <span>{artOf(id).name}</span>
                 </div>
               ))}
             </div>
@@ -1270,10 +1280,10 @@ function updateHud(el: HTMLElement, fight: RtFight, me: number) {
   el.querySelectorAll<HTMLElement>('.rt-slots:not(.rt-moves) .rt-slot').forEach((slot) =>
     slot.classList.toggle('is-stance', slot.dataset.art === f.stance),
   );
-  RT_ART_IDS.forEach((id, i) => {
-    // an art can sit in more than one place (Mountain Leap on the hotbar and among the movement arts)
-    const cd = f.cooldowns[i]!;
-    const full = RT_ARTS[id].cooldown;
+  RT_ART_IDS.forEach((id) => {
+    // an art can sit in more than one place (Mountain Leap on the bar and among the movement arts)
+    const cd = rtCooldown(f, id);
+    const full = RT_ARTS[id].forms[0]!.cooldown;
     el.querySelectorAll<HTMLElement>(`.rt-slot[data-art="${id}"] i`).forEach((slot) => {
       slot.style.transform = `scaleY(${Math.min(1, cd / full)})`;
     });

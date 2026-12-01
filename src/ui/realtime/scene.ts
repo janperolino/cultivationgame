@@ -8,6 +8,7 @@
 // draw in the mod's units, 22.2 u to a metre, inside the world's metres.
 import { Container, Graphics, Sprite, Texture, type Application } from 'pixi.js';
 import { RT_ARTS, RT_BODY, type RtArtId } from '../../content/realtime.ts';
+import { rtFormRange } from '../../core/realtime/parts.ts';
 import {
   rtSoftTarget,
   type RtControls,
@@ -81,9 +82,9 @@ export class RtScene implements LookWorld {
   /** The hands of the fighter followed, to mark its soft target (the foe nearest the cursor). */
   mark: RtControls | null = null;
   /** Runes showing their tell: which rune, at whom, and the seconds left. */
-  private tells: { rune: number; target: number; t: number }[] = [];
+  private tells: { body: number; target: number; t: number }[] = [];
   /** Windups whose aim has locked (R2c): who, which art, along what, and the seconds of theirs left. */
-  private locks: { fighter: number; art: RtArtId; angle: number; t: number; left: number }[] = [];
+  private locks: { fighter: number; art: string; angle: number; t: number; left: number }[] = [];
   private kits: Kit[] = [];
   private targets: Target[] = [];
   fight!: RtFight;
@@ -235,7 +236,7 @@ export class RtScene implements LookWorld {
         const fig = this.figures[e.fighter];
         if (fig) fig.flash = 1;
       }
-      if (e.kind === 'tell') this.tells.push({ rune: e.rune, target: e.target, t: TELL_SECONDS });
+      if (e.kind === 'tell') this.tells.push({ body: e.body, target: e.target, t: TELL_SECONDS });
       if (e.kind === 'lock')
         this.locks.push({ fighter: e.fighter, art: e.art, angle: e.angle, t: e.left, left: e.left });
       if (e.kind === 'break' || e.kind === 'cancel')
@@ -325,7 +326,7 @@ export class RtScene implements LookWorld {
     if (!fight) return;
     this.now += dt;
     this.realNow += realDt;
-    for (const t of this.tells) t.t -= dt * (fight.fighters[fight.runes[t.rune]?.owner ?? 0]?.tempo ?? 1);
+    for (const t of this.tells) t.t -= dt * (fight.fighters[fight.bodies[t.body]?.owner ?? 0]?.tempo ?? 1);
     this.tells = this.tells.filter((t) => t.t > 0);
     for (const l of this.locks) l.t -= dt * (fight.fighters[l.fighter]?.tempo ?? 1);
     this.locks = this.locks.filter((l) => l.t > 0 && fight.fighters[l.fighter]?.alive);
@@ -391,7 +392,7 @@ export class RtScene implements LookWorld {
   /** A rune's tell (R2b): just before it turns, it flares, so the fighter it hunts sees which rune and when. */
   private drawTells(fight: RtFight) {
     for (const t of this.tells) {
-      const r = fight.runes[t.rune];
+      const r = fight.bodies[t.body];
       const tgt = fight.fighters[t.target];
       if (!r || !r.active || !tgt) continue;
       const a = t.t / TELL_SECONDS;
@@ -401,8 +402,8 @@ export class RtScene implements LookWorld {
     for (const l of this.locks) {
       const f = fight.fighters[l.fighter];
       if (!f) continue;
-      const art = RT_ARTS[l.art];
-      const len = Math.min(art.range, 6) * f.reach;
+      const art = RT_ARTS[l.art as RtArtId];
+      const len = Math.min(art ? rtFormRange(art.forms[0]!) : 6, 6) * f.reach;
       const u = 1 - l.t / l.left;
       const x0 = f.x + Math.cos(l.angle) * RT_BODY.radius;
       const y0 = f.y + Math.sin(l.angle) * RT_BODY.radius;

@@ -472,7 +472,7 @@ export class IronEdgeLook extends Look {
 
   onEvent(e: RtEvent) {
     if (e.kind === 'release' && e.art === 'crescent' && e.fighter === this.fi) {
-      const shot = this.w.fight.shots[e.shot];
+      const shot = this.w.fight.bodies[e.body];
       const reach = shot ? shot.reach : 3.2;
       this.cutStarts(reach * U + RT_BODY.radius * U, (e.angle * 180) / Math.PI, e.hold);
     } else if (e.kind === 'hit' && e.art === 'crescent' && e.by === this.fi) {

@@ -1,16 +1,22 @@
 ﻿// The real-time fight prototype's numbers (plan.md, R0): the arts, the arena and the movement, as
 // data. Our own values, not Starsector's; the rules in src/core/realtime read them and nothing else.
 // Every number here is a first guess for the prototype and expects the stats rework Jan has planned.
+//
+// Since RA1 an art is made of parts (design § Techniques as parts): a technique is its identity, its class, its
+// tags and its forms; a form is what one press does, a chain of one to three parts with the form's costs and
+// timing; a basic string is a list of light forms. The rules run parts, so a new art of a delivery they already
+// run is an entry here and nothing else.
 import type { RealmId } from './realms.ts';
 
+/** The prototype's library. The rules take any id: a fight can carry arts that aren't here (RtFight.arts). */
 export type RtArtId =
   'crescent' | 'ice-shard' | 'kindling-ring' | 'water-escape' | 'wind-step' | 'leap';
-export type RtArtKind = 'crescent' | 'bolt' | 'ring' | 'dash';
 
 /**
  * What a level of mastery buys, as a share at full mastery (0 to 1 on the launcher's slider):
  * cooldown −0.4 is a cooldown 40% shorter at full mastery, linearly between. The shape Jan asked
- * for ("mastery in sword speeds up the cooldown of a sword technique"), kept to these three knobs.
+ * for ("mastery in sword speeds up the cooldown of a sword technique"), kept to these knobs until ST6 moves it to
+ * the design's rule (power and Focus only; Jan, RA1).
  */
 export interface RtMasteryScaling {
   cooldown: number;
@@ -20,162 +26,301 @@ export interface RtMasteryScaling {
   focus: number;
 }
 
-export interface RtArt {
-  id: RtArtId;
-  name: string;
-  kind: RtArtKind;
-  element: 'metal' | 'water' | 'fire' | 'wind' | 'earth';
+/** Which techniques get a basic string and forms (design § Techniques as parts, the class table). */
+export type RtClass =
+  /** 式, weapon and fist arts: a basic string, heavy forms, a finisher. */
+  | 'series'
+  /** A spell with a light basic: quick small shots that cost a little qi, and the full cast. */
+  | 'spell-light'
+  /** 法术 or 神通: one cast, no string. */
+  | 'spell'
+  /** Cast once, then it fights by itself while it lasts. */
+  | 'summon'
+  | 'flying-swords'
+  /** Never cast; it feeds the sheet. */
+  | 'passive'
+  /** A dash, no string. */
+  | 'movement';
+
+/**
+ * What a part is (design § Techniques as parts, Deliveries). The rules run cut, thrust, bolt, orbit, seeker,
+ * blast, burst and dash since RA1; the rest are the vocabulary RA2 and RA3 fill in.
+ */
+export type RtDelivery =
+  | 'cut'
+  | 'thrust'
+  | 'strike'
+  | 'bolt'
+  | 'volley'
+  | 'seeker'
+  | 'orbit'
+  | 'wave'
+  | 'blast'
+  | 'burst'
+  | 'beam'
+  | 'zone'
+  | 'roamer'
+  | 'summon'
+  | 'mark'
+  | 'ward'
+  | 'dash';
+
+export type RtElement = 'metal' | 'water' | 'fire' | 'wind' | 'earth';
+
+/** What a part's hit carries (design: the payload), on the part that lands it. */
+export interface RtPayload {
+  /** Damage in units of the caster's size, before Attack ÷ Defense and protective qi; mastery raises it. */
+  power: number;
+  /**
+   * How heavy it is in a clash (RT_CLASH), times its power: 1 when unset. A rune is heavy for its small hit
+   * (R2b, Jan: one well-timed cut wiped a whole Kindling Ring), and a sword's edge is heavy (R2c, Jan: a swing
+   * simply strong enough to break what it meets, in place of a deflect): a basic cut (0.45 × 4) breaks a peer's
+   * Ice Shard (1.2) or a rune (1 with its ×4), clear of the 25% that counts as even. A cut's or a thrust's counts
+   * only on R2c's clash switch.
+   */
+  clash?: number;
+  /** A hit chills: speed lost and for how long. */
+  chill?: { slow: number; seconds: number };
+  /** A hit burns: the part's power × this share dealt again over these seconds. */
+  burn?: { share: number; seconds: number };
+}
+
+/**
+ * A cut, an arc swept from the body, or a thrust, a narrow line with a lunge: it flies out `range` metres at
+ * `speed`, slowing as it finishes, and cuts each foe in its band once. Metres at Qi Condensation (× reach).
+ */
+export interface RtSweepPart extends RtPayload {
+  delivery: 'cut' | 'thrust';
+  range: number;
+  speed: number;
+  /** Its band. */
+  radius: number;
+  /**
+   * Its tilt off the aim, radians, roughened a little (a string's left cut, right cut); a cut without one is seeded
+   * wide and bowed hard, so no two are alike. A thrust flies straight.
+   */
+  tilt?: number;
+  /**
+   * Metres it steps you forward along the aim as it releases (× reach), on R2c's lunge switch (Jan: the sword "just
+   * swings in place"); a thrust is a longer lunge.
+   */
+  step?: number;
+}
+
+/** A bolt: flies straight and hits the first foe it meets. */
+export interface RtBoltPart extends RtPayload {
+  delivery: 'bolt';
+  range: number;
+  speed: number;
+  /** Its body. */
+  radius: number;
+}
+
+/**
+ * An orbit: `count` bodies flung out to rest on a ring `dist` metres round the caster, each hanging `spread` s plus
+ * `stagger` s per body, riding along with them, then loosed into the part that follows. It hunts the foes within
+ * `range` × 1.3 of the caster, the nearest the aim first, shared out among its bodies.
+ */
+export interface RtOrbitPart {
+  delivery: 'orbit';
+  count: number;
+  dist: number;
+  spread: number;
+  stagger: number;
+  range: number;
+  /** Each body, for clashes. */
+  radius: number;
+}
+
+/**
+ * A seeker (R1, Jan: homing, as the Studio's Kindling Ring): from where it is loosed it first aims itself at `aim`
+ * degrees a second for `aimFor` s, then tracks at `turn` (R2b: slow enough that a sidestep beats it) up to `speed`
+ * metres a second; within `commit` metres (× reach) of its foe it stops turning and flies on straight (the moment
+ * to sidestep). It ends when its foe is inside its fuse or after `life` s, and hands on there.
+ */
+export interface RtSeekerPart {
+  delivery: 'seeker';
+  speed: number;
+  turn: number;
+  aim: number;
+  aimFor: number;
+  /** Full mastery turns it this much faster, aiming and tracking (R2b, Jan: "improve homing a little"). */
+  masteryTurn: number;
+  /** Seconds before it turns to home that it shows it (R2b: a tell, a flare and a line toward its mark). */
+  tell: number;
+  life: number;
+  commit: number;
+  /** Its proximity fuse, as a share of the area that follows it (plus the body). */
+  fuse: number;
+  /** Its body, for clashes. */
+  radius: number;
+}
+
+/** A blast, where a body ends, or a burst, round the caster: every foe within `radius` is struck and shoved out. */
+export interface RtAreaPart extends RtPayload {
+  delivery: 'blast' | 'burst';
+  radius: number;
+}
+
+/**
+ * A dash: `range` metres toward the aim in `seconds`, untouchable on the way; `bend`, how far the path bows as a
+ * share of its length (seeded 0.3 to 0.45 when unset, toward the way you were moving).
+ */
+export interface RtDashPart {
+  delivery: 'dash';
+  range: number;
+  seconds: number;
+  bend?: number;
+  /**
+   * R2c's commitment switch: untouchable only between these shares of the move (RT_POISE.safe when unset), so its
+   * start and end can be hit; Mountain Leap's window closes early, so it can be hit as it lands.
+   */
+  safe?: [number, number];
+}
+
+/** A part: one delivery and its numbers. The deliveries without a shape here aren't run yet (RA2, RA3). */
+export type RtPart =
+  | RtSweepPart
+  | RtBoltPart
+  | RtOrbitPart
+  | RtSeekerPart
+  | RtAreaPart
+  | RtDashPart;
+
+/**
+ * A form: what one press does, a chain of one to three parts, and its costs and timing. Each part after the first
+ * starts where each body of the one before ends (it lands, strikes or runs out, or is broken in a clash): an
+ * orbit's bodies are loosed as seekers, a seeker's end sets off a blast, a dash's end a burst.
+ */
+export interface RtForm {
   /** Qi spent, as a share of the caster's pool. */
   qi: number;
-  /** Focus spent, as a share of the bar (RT_FOCUS): the heavier the art, the more. */
+  /** Focus spent, as a share of the bar (RT_FOCUS): the heavier the form, the more. */
   focus: number;
   /** Seconds before it can be used again, counted from the release. */
   cooldown: number;
-  /** Seconds of windup before the release. */
+  /** Seconds of windup before the release; a form that opens with a dash goes at once. */
   windup: number;
   /** The windup with R2b's faster-windups switch on (about 30% shorter). */
   windupFast?: number;
   /**
    * Seconds after the release before the fighter can cast or dodge again (R2b, Jan: fast but intentional; a
-   * whiffed cast costs a beat). An art cast on the move skips it. Movement arts have none.
+   * whiffed cast costs a beat). A form cast on the move skips it; a string's light forms always keep theirs, as
+   * their rhythm.
    */
   recovery?: number;
-  /** Damage in units of the caster's size, before Attack ÷ Defense and protective qi. */
-  power: number;
-  /** Metres at Qi Condensation; the caster's reach scale multiplies it. */
-  range: number;
-  /** Metres a second at Qi Condensation, for what flies. */
-  speed: number;
-  /** Metres: a bolt's body, a crescent's band, a pillar's blast. */
-  radius: number;
-  mastery: RtMasteryScaling;
-  /** A hit chills: speed lost and for how long. */
-  chill?: { slow: number; seconds: number };
-  /** A hit burns: the hit's share dealt again over these seconds. */
-  burn?: { share: number; seconds: number };
   /**
-   * Cast on the move: it can be begun mid-dodge, and a dodge doesn't break off its windup (R2 playtest,
-   * Jan: a dodge cancels a cast, but some arts should be castable while dodging). A placeholder flag: what
-   * decides it (the art's kind, its grade, mastery, a movement art's own trait) is the combat overhaul's.
+   * Cast on the move: it can be begun mid-dodge, and neither a dodge nor a heavy hit breaks off its windup (R2
+   * playtest, Jan). A placeholder flag: what decides it (the delivery, the grade, mastery, a movement art's trait)
+   * is the combat overhaul's.
    */
   onTheMove?: boolean;
   /**
-   * Ring arts (R1, Jan: homing, as the Studio's Kindling Ring): the runes flung out to rest on a ring `dist`
-   * metres round the caster, each hanging `spread` s plus `stagger` s per rune before it turns and homes into
-   * a foe at `home` metres a second, turning `turn` degrees a second, erupting where it strikes or after
-   * `life` s.
-   */
-  ring?: {
-    runes: number;
-    dist: number;
-    spread: number;
-    stagger: number;
-    home: number;
-    turn: number;
-    life: number;
-    /**
-     * As it turns to home it first aims itself at `aim` degrees a second for `aimFor` s (it starts on the far side
-     * of the ring), then tracks at `turn` (R2b: slow enough that a sidestep beats it).
-     */
-    aim: number;
-    aimFor: number;
-    /** Full mastery turns it this much faster, aiming and tracking (R2b, Jan: "improve homing a little"). */
-    masteryTurn: number;
-    /** Seconds before it turns to home that it shows it (R2b: a tell, a flare and a line toward its mark). */
-    tell: number;
-    /** Metres (× reach) from its foe at which it stops turning and flies straight: the moment to sidestep. */
-    commit: number;
-    /** Its proximity fuse, as a share of its blast (plus the body). */
-    fuse: number;
-  };
-  /**
-   * Movement arts: seconds in the move, untouchable throughout; `bend`, how far the path bows as a share of
-   * its length (seeded 0.3 to 0.45 when unset, toward the way you were moving); `land`, a landing that
-   * strikes every foe within `radius` (× reach) at `power`.
-   */
-  dash?: {
-    seconds: number;
-    bend?: number;
-    land?: boolean;
-    /**
-     * R2c's commitment switch: untouchable only between these shares of the move (RT_POISE.safe when unset), so
-     * its start and end can be hit; Mountain Leap's window closes early, so it can be hit as it lands.
-     */
-    safe?: [number, number];
-  };
-  /**
-   * Its basic form (R2b, Jan: most techniques have one, some are spells only): pressing the technique's key
-   * casts it and makes it your basic; the left button then plays its string, one swing a press, the next if
-   * pressed within `window` s of the last, back to the first otherwise. No qi, no focus, no cooldown: the
-   * windups and recoveries are its rhythm. A swing flies as the art's kind (a cut, a bolt), its own numbers.
-   */
-  basic?: { name: string; window: number; swings: RtBasicSwing[]; qi?: number };
-  /**
-   * How heavy it is in a clash (RT_CLASH), times its power: 1 when unset. A rune is heavy for its small hit
-   * (R2b, Jan: one well-timed cut wiped a whole Kindling Ring), so a cut stops one, and a basic swing dents one.
-   */
-  clash?: number;
-  /**
-   * A finisher (R2b, Jan): this form, pressed in time right after its art's basic string ends (within the
-   * string's window after its last swing), links: its windup × `windup` and its power × `power`. Optional: the
-   * form still casts on its own any time.
+   * A finisher (R2b, Jan): pressed in time right after its art's basic string ends (within the string's window
+   * after its last form), it links: its windup × `windup` and its power × `power`. It still casts on its own.
    */
   finisher?: { windup: number; power: number };
+  parts: RtPart[];
 }
 
-/** One swing of a basic string, in the art's units (power in the caster's size, metres at Qi Condensation). */
-export interface RtBasicSwing {
-  power: number;
-  windup: number;
-  recovery: number;
-  range: number;
-  speed: number;
-  radius: number;
-  /** A cut's tilt off the aim, radians (a left cut, a right cut, a straight thrust). */
-  tilt?: number;
-  /**
-   * Metres it steps you forward along the aim as it releases, at Qi Condensation (× reach), on R2c's lunge switch
-   * (Jan: the sword "just swings in place"); a thrust is a longer lunge.
-   */
-  step?: number;
+/**
+ * A basic string (R2b, Jan: most techniques have one, some are spells only): pressing the technique's slot makes
+ * it your basic; the left button then plays its light forms, one a press, the next if pressed within `window` s
+ * of the last, back to the first otherwise. No focus and no cooldown: the windups and recoveries are its rhythm,
+ * untouched by mastery and the faster-windups switch; mastery raises their power.
+ */
+export interface RtString {
+  name: string;
+  window: number;
+  forms: RtForm[];
 }
+
+/** A technique: its identity, its class, its tags and its forms (design § Techniques as parts, The shape). */
+export interface RtArt {
+  id: string;
+  name: string;
+  class: RtClass;
+  element: RtElement;
+  /**
+   * The tags its author adds (sword, a sect's name); the ones its parts and payload give it (its deliveries, its
+   * element, homing, area) are read off the parts (rtTags in src/core/realtime/parts.ts). Nothing reads an art's
+   * name or id: everything refers to tags. Line, chapter, colour and realm join the identity with ST6.
+   */
+  tags: string[];
+  mastery: RtMasteryScaling;
+  forms: RtForm[];
+  basic?: RtString;
+}
+
+/** A slot on the bar: one form of one technique. */
+export interface RtSlot {
+  art: string;
+  form: number;
+}
+
+/** The bar's slots before R6's hotbar (Jan, RA1: six, on keys 1 to 6). */
+export const RT_BAR_SLOTS = 6;
 
 export const RT_ARTS: Record<RtArtId, RtArt> = {
   // The crescent (the mod's swings, settled 11-16 to 11-18; no longer held since the R2 playtest, Jan:
-  // "lets not do holding"): a press winds up and cuts; every swing is seeded, so no two are alike. Drawn as
+  // "lets not do holding"): a press winds up and cuts; every cut is seeded, so no two are alike. Drawn as
   // Iron Edge Sword's steel cut (R1, Jan's pick: its reach and cooldown fit these numbers best).
   crescent: {
     id: 'crescent',
     name: 'Iron Edge Sword',
-    kind: 'crescent',
+    class: 'series',
     element: 'metal',
-    // The melee costs no qi (Jan, R2b): only focus.
-    qi: 0,
-    focus: 0.12,
-    cooldown: 0.55,
-    windup: 0.18,
-    windupFast: 0.12,
-    recovery: 0.12,
-    power: 1.9,
-    range: 3.2,
-    speed: 16,
-    radius: 0.9,
+    tags: ['sword'],
     mastery: { cooldown: -0.35, windup: -0.3, power: 0.25, focus: -0.5 },
-    finisher: { windup: 0.35, power: 1.3 },
-    // A sword's edge is heavy in a clash (R2c, Jan: a swing simply strong enough to break what it meets, in place
-    // of a deflect): a basic cut (0.45 × 4) breaks a peer's Ice Shard (1.2) or a rune (1 with its ×4), clear of the
-    // 25% that counts as even (×3.5 came out even with a shard in the sim). Read only
-    // on R2c's clash switch; a heavier or body-leaning kit breaks more by the same rule.
-    clash: 4,
+    forms: [
+      {
+        // The melee costs no qi (Jan, R2b): only focus.
+        qi: 0,
+        focus: 0.12,
+        cooldown: 0.55,
+        windup: 0.18,
+        windupFast: 0.12,
+        recovery: 0.12,
+        finisher: { windup: 0.35, power: 1.3 },
+        parts: [{ delivery: 'cut', power: 1.9, range: 3.2, speed: 16, radius: 0.9, clash: 4 }],
+      },
+    ],
     // Its basic: a sword string, cut, cut and a thrust that reaches further and hits harder (placeholders); each
     // swing steps you in (R2c), the thrust a lunge.
     basic: {
       name: 'Sword string',
       window: 0.45,
-      swings: [
-        { power: 0.45, windup: 0.07, recovery: 0.1, range: 2.6, speed: 18, radius: 0.8, tilt: -0.3, step: 0.5 },
-        { power: 0.45, windup: 0.07, recovery: 0.1, range: 2.6, speed: 18, radius: 0.8, tilt: 0.3, step: 0.5 },
-        { power: 0.8, windup: 0.12, recovery: 0.22, range: 3.8, speed: 24, radius: 0.45, tilt: 0, step: 1.4 },
+      forms: [
+        {
+          qi: 0,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.07,
+          recovery: 0.1,
+          parts: [
+            { delivery: 'cut', power: 0.45, range: 2.6, speed: 18, radius: 0.8, tilt: -0.3, step: 0.5, clash: 4 },
+          ],
+        },
+        {
+          qi: 0,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.07,
+          recovery: 0.1,
+          parts: [
+            { delivery: 'cut', power: 0.45, range: 2.6, speed: 18, radius: 0.8, tilt: 0.3, step: 0.5, clash: 4 },
+          ],
+        },
+        {
+          qi: 0,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.12,
+          recovery: 0.22,
+          parts: [
+            { delivery: 'thrust', power: 0.8, range: 3.8, speed: 24, radius: 0.45, step: 1.4, clash: 4 },
+          ],
+        },
       ],
     },
   },
@@ -184,129 +329,169 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
   'ice-shard': {
     id: 'ice-shard',
     name: 'Ice Shard',
-    kind: 'bolt',
+    class: 'spell-light',
     element: 'water',
-    qi: 0.025,
-    focus: 0.15,
-    cooldown: 0.9,
-    windup: 0.55,
-    windupFast: 0.38,
-    recovery: 0.15,
-    power: 1.2,
-    range: 22,
-    speed: 30,
-    radius: 0.35,
+    tags: ['spell'],
     mastery: { cooldown: -0.4, windup: -0.35, power: 0.2, focus: -0.5 },
-    chill: { slow: 0.25, seconds: 1.5 },
-    onTheMove: true,
-    finisher: { windup: 0.35, power: 1.3 },
-    // Its basic: frost needles at range, quick and light (placeholders); the full shard is the one that chills.
+    forms: [
+      {
+        qi: 0.025,
+        focus: 0.15,
+        cooldown: 0.9,
+        windup: 0.55,
+        windupFast: 0.38,
+        recovery: 0.15,
+        onTheMove: true,
+        finisher: { windup: 0.35, power: 1.3 },
+        parts: [
+          {
+            delivery: 'bolt',
+            power: 1.2,
+            range: 22,
+            speed: 30,
+            radius: 0.35,
+            chill: { slow: 0.25, seconds: 1.5 },
+          },
+        ],
+      },
+    ],
+    // Its basic: frost needles at range, quick and light (placeholders); the full shard is the one that chills. A
+    // ranged basic costs a little qi a needle, as a share of the pool (Jan: most ranged basics do).
     basic: {
       name: 'Frost needles',
       window: 0.5,
-      // a ranged basic costs a little qi a needle, as a share of the pool (Jan: most ranged basics do)
-      qi: 0.005,
-      swings: [
-        { power: 0.2, windup: 0.06, recovery: 0.08, range: 16, speed: 36, radius: 0.18 },
-        { power: 0.2, windup: 0.06, recovery: 0.08, range: 16, speed: 36, radius: 0.18 },
-        { power: 0.3, windup: 0.1, recovery: 0.16, range: 18, speed: 40, radius: 0.22 },
+      forms: [
+        {
+          qi: 0.005,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.06,
+          recovery: 0.08,
+          onTheMove: true,
+          parts: [{ delivery: 'bolt', power: 0.2, range: 16, speed: 36, radius: 0.18 }],
+        },
+        {
+          qi: 0.005,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.06,
+          recovery: 0.08,
+          onTheMove: true,
+          parts: [{ delivery: 'bolt', power: 0.2, range: 16, speed: 36, radius: 0.18 }],
+        },
+        {
+          qi: 0.005,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.1,
+          recovery: 0.16,
+          onTheMove: true,
+          parts: [{ delivery: 'bolt', power: 0.3, range: 18, speed: 40, radius: 0.22 }],
+        },
       ],
     },
   },
-  // Kindling Ring (the Studio's recipe look with its M9l homing, Jan's tuning of 11-12 and 11-13): runes
-  // flung out to rest on a ring round the caster, then one after another each turns, homes into a foe and
-  // erupts into a pillar of fire on it (R1, Jan: "Change to homing"). The Studio's ring (80 u out, at
-  // 22.2 u a metre) and burn-out (2.2 s); its homing (820 u/s, 230°/s) circled a cultivator at duel range
-  // without striking (it was tuned on frigates 20 m off), so here it flies at 26 m/s, the R0 shard's share
-  // of the Studio's speed, and turns 360°/s, which strikes at 6 and 12 m (realtime.test.ts). Range is how
-  // near a foe must be for it to be cast; a rune's power is a first guess, as all eight can land on one foe.
+  // Kindling Ring (the Studio's recipe look with its M9l homing, Jan's tuning of 11-12 and 11-13), an orbit, then
+  // seekers, then a blast where each strikes: runes flung out to rest on a ring round the caster, then one after
+  // another each turns, homes into a foe and erupts into a pillar of fire on it (R1, Jan: "Change to homing"). The
+  // Studio's ring (80 u out, at 22.2 u a metre) and burn-out (2.2 s); its homing (820 u/s, 230°/s) circled a
+  // cultivator at duel range without striking (it was tuned on frigates 20 m off), so here it flies at 26 m/s, the
+  // R0 shard's share of the Studio's speed. The orbit's range is how near a foe must be for it to be cast; a
+  // blast's power is a first guess, as all eight can land on one foe.
   'kindling-ring': {
     id: 'kindling-ring',
     name: 'Kindling Ring',
-    kind: 'ring',
+    class: 'spell',
     element: 'fire',
-    qi: 0.1,
-    focus: 0.4,
-    cooldown: 4,
-    windup: 0.3,
-    windupFast: 0.22,
-    recovery: 0.3,
-    power: 0.25,
-    range: 18,
-    speed: 0,
-    radius: 1.6,
+    tags: ['spell'],
     mastery: { cooldown: -0.3, windup: -0.2, power: 0.25, focus: -0.5 },
-    burn: { share: 0.5, seconds: 3 },
-    clash: 4,
-    ring: {
-      runes: 8,
-      dist: 3.6,
-      spread: 0.35,
-      stagger: 0.09,
-      home: 26,
-      turn: 150,
-      aim: 540,
-      aimFor: 0.35,
-      masteryTurn: 0.3,
-      tell: 0.2,
-      life: 2.2,
-      commit: 5,
-      fuse: 0.4,
-    },
+    forms: [
+      {
+        qi: 0.1,
+        focus: 0.4,
+        cooldown: 4,
+        windup: 0.3,
+        windupFast: 0.22,
+        recovery: 0.3,
+        parts: [
+          { delivery: 'orbit', count: 8, dist: 3.6, spread: 0.35, stagger: 0.09, range: 18, radius: 0.35 },
+          {
+            delivery: 'seeker',
+            speed: 26,
+            turn: 150,
+            aim: 540,
+            aimFor: 0.35,
+            masteryTurn: 0.3,
+            tell: 0.2,
+            life: 2.2,
+            commit: 5,
+            fuse: 0.4,
+            radius: 0.35,
+          },
+          { delivery: 'blast', power: 0.25, radius: 1.6, clash: 4, burn: { share: 0.5, seconds: 3 } },
+        ],
+      },
+    ],
   },
   // Water Escape (the movement art, "how smooth the water escape"): a curved flow toward the aim,
   // bending the way you were moving, untouchable all the way.
   'water-escape': {
     id: 'water-escape',
     name: 'Water Escape',
-    kind: 'dash',
+    class: 'movement',
     element: 'water',
-    qi: 0.06,
-    focus: 0.1,
-    cooldown: 2.2,
-    windup: 0,
-    power: 0,
-    range: 7,
-    speed: 0,
-    radius: 0,
+    tags: ['movement'],
     mastery: { cooldown: -0.4, windup: 0, power: 0, focus: -0.5 },
-    dash: { seconds: 0.38 },
+    forms: [
+      {
+        qi: 0.06,
+        focus: 0.1,
+        cooldown: 2.2,
+        windup: 0,
+        parts: [{ delivery: 'dash', range: 7, seconds: 0.38 }],
+      },
+    ],
   },
   // Wind Step (R2 playtest, a second movement art to feel several): a short straight blink toward the aim,
   // all but instant, cheap and quick to come back. Placeholder numbers; no look of its own yet.
   'wind-step': {
     id: 'wind-step',
     name: 'Wind Step',
-    kind: 'dash',
+    class: 'movement',
     element: 'wind',
-    qi: 0.02,
-    focus: 0.05,
-    cooldown: 0.7,
-    windup: 0,
-    power: 0,
-    range: 4,
-    speed: 0,
-    radius: 0,
+    tags: ['movement'],
     mastery: { cooldown: -0.4, windup: 0, power: 0, focus: -0.5 },
-    dash: { seconds: 0.07, bend: 0 },
+    forms: [
+      {
+        qi: 0.02,
+        focus: 0.05,
+        cooldown: 0.7,
+        windup: 0,
+        parts: [{ delivery: 'dash', range: 4, seconds: 0.07, bend: 0 }],
+      },
+    ],
   },
-  // Mountain Leap (R2 playtest, the third): a long straight leap onto the aim, untouchable in the air,
-  // landing with a blow that strikes and shoves everyone round it. Placeholder numbers; no look yet.
+  // Mountain Leap (R2 playtest, the third), a dash, then a burst: a long straight leap onto the aim, untouchable
+  // in the air, landing with a blow that strikes and shoves everyone round it. Placeholder numbers; no look yet.
   leap: {
     id: 'leap',
     name: 'Mountain Leap',
-    kind: 'dash',
+    class: 'movement',
     element: 'earth',
-    qi: 0.05,
-    focus: 0.12,
-    cooldown: 3.5,
-    windup: 0,
-    power: 0.6,
-    range: 10,
-    speed: 0,
-    radius: 2.5,
+    tags: ['movement'],
     mastery: { cooldown: -0.3, windup: 0, power: 0.25, focus: -0.5 },
-    dash: { seconds: 0.55, bend: 0, land: true, safe: [0.15, 0.75] },
+    forms: [
+      {
+        qi: 0.05,
+        focus: 0.12,
+        cooldown: 3.5,
+        windup: 0,
+        parts: [
+          { delivery: 'dash', range: 10, seconds: 0.55, bend: 0, safe: [0.15, 0.75] },
+          { delivery: 'burst', power: 0.6, radius: 2.5 },
+        ],
+      },
+    ],
   },
 };
 
@@ -314,6 +499,19 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
 export const RT_MOVES: RtArtId[] = ['water-escape', 'wind-step', 'leap'];
 
 export const RT_ART_IDS = Object.keys(RT_ARTS) as RtArtId[];
+
+/**
+ * The bar every fighter starts with unless it is given one (the dev screen's keys 1 to 4 as they were, two keys
+ * free): the AI casts from it.
+ */
+export const RT_BAR: (RtSlot | null)[] = [
+  { art: 'crescent', form: 0 },
+  { art: 'ice-shard', form: 0 },
+  { art: 'kindling-ring', form: 0 },
+  { art: 'leap', form: 0 },
+  null,
+  null,
+];
 
 /** The fighter's body and feet, at Qi Condensation; the reach scale multiplies speed. */
 export const RT_BODY = {
@@ -533,14 +731,14 @@ export const RT_FEEL_R2C: RtFeel = {
  * Projectiles collide (R2b, Jan: "what's missing"). Two from opposing sides that meet clash: the heavier (its
  * power × its caster's size) flies on, weakened by the lighter's weight, and the lighter is gone; equal, both
  * go. So a cut slices through shards and runes, two shards shatter each other, and a higher realm's shot
- * ploughs through a lower one's. `rune` is a rune's body for this, metres × its caster's reach (its blast is
- * far wider).
+ * ploughs through a lower one's. A body meets with its part's radius (an orbit's or a seeker's body is its own,
+ * far smaller than the blast it carries) and weighs the payload it lands; a body broken in a clash ends there and
+ * hands on (a rune that is cut erupts where it is). Orbits and seekers pass through each other.
  */
 export const RT_CLASH = {
-  rune: 0.35,
   /**
    * R2c's clash switch (Jan: slashes clashing in the same general range should stagger): two hits within `even` of
-   * each other's weight both break, and when both are cuts both swingers stagger `stagger` s (a parry exchange).
+   * each other's weight both break, and when both are cuts (or thrusts) both swingers stagger `stagger` s (a parry exchange).
    */
   even: 0.25,
   stagger: 0.2,

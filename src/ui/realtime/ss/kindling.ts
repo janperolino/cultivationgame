@@ -12,7 +12,21 @@
 //     what was in the blast keeps burning, little flames licking out of the spot.
 // The runes' flight is the rules' (src/core/realtime, homing since R1); this draws them.
 import type { RtEvent } from '../../../core/realtime/fight.ts';
-import { RT_ARTS, RT_BODY } from '../../../content/realtime.ts';
+import {
+  RT_ARTS,
+  RT_BODY,
+  type RtAreaPart,
+  type RtOrbitPart,
+  type RtSeekerPart,
+} from '../../../content/realtime.ts';
+import { rtHunts } from '../../../core/realtime/parts.ts';
+
+/** The Kindling Ring's parts: an orbit, then seekers, then a blast where each strikes. */
+const KINDLING = RT_ARTS['kindling-ring'].forms[0]!.parts as [
+  RtOrbitPart,
+  RtSeekerPart,
+  RtAreaPart,
+];
 import { Color, DETAIL, U, type Vec } from './engine.ts';
 import { M, clamp, fcos, fsin, hash, type PathPt } from './motion.ts';
 import { Look, type LookWorld, type Target } from './look.ts';
@@ -160,11 +174,11 @@ export class KindlingLook extends Look {
     );
   }
   burnTime() {
-    return RT_ARTS['kindling-ring'].burn!.seconds * this.big('linger');
+    return KINDLING[2].burn!.seconds * this.big('linger');
   }
   /** The ring's distance (u): where the runes come to rest. */
   ringDist() {
-    return RT_ARTS['kindling-ring'].ring!.dist * this.fighter.reach * U;
+    return KINDLING[0].dist * this.fighter.reach * U;
   }
   /** mana-burst's px to units: its runes come to rest about 45 px out. */
   kg() {
@@ -193,9 +207,9 @@ export class KindlingLook extends Look {
     if (e.kind === 'release' && e.art === 'kindling-ring' && e.fighter === this.fi)
       this.onRelease();
     else if (e.kind === 'pop') {
-      const r = this.runes.get(e.rune);
+      const r = this.runes.get(e.body);
       if (!r) return;
-      this.runes.delete(e.rune);
+      this.runes.delete(e.body);
       this.erupt(r, { x: e.x * U, y: e.y * U });
     } else if (e.kind === 'hit' && e.art === 'kindling-ring' && e.by === this.fi) {
       const tgt = this.w.target(e.fighter);
@@ -415,9 +429,9 @@ export class KindlingLook extends Look {
     // the runes: as the rules fly them, kindling as they home
     const fight = this.w.fight;
     const kin = this.kindle();
-    for (let i = 0; i < fight.runes.length; i++) {
-      const r = fight.runes[i]!;
-      if (!r.active || r.owner !== this.fi) continue;
+    for (let i = 0; i < fight.bodies.length; i++) {
+      const r = fight.bodies[i]!;
+      if (!r.active || r.owner !== this.fi || !rtHunts(r.parts[r.part]!.delivery)) continue;
       let L = this.runes.get(i);
       if (!L) {
         L = {
@@ -474,8 +488,8 @@ export class KindlingLook extends Look {
     }
     // runes the rules let go of without a pop (a fight reset) are dropped
     for (const [i] of this.runes) {
-      const r = fight.runes[i];
-      if (!r || !r.active || r.owner !== this.fi) this.runes.delete(i);
+      const r = fight.bodies[i];
+      if (!r || !r.active || r.owner !== this.fi || !r.hunts) this.runes.delete(i);
     }
     // the columns: roar, shed, fall
     for (const c of this.cols) this.stepColumn(c, amount, kp);
@@ -680,12 +694,12 @@ export class KindlingLook extends Look {
 
   /** A rune: three strokes, seeded, lying flat; it heats from dark red to gold, white as it leaves and before it pops. */
   private drawRune(i: number, L: RuneLook, a: number) {
-    const r = this.w.fight.runes[i]!;
+    const r = this.w.fight.bodies[i]!;
     const kg = this.kg();
     const p = L.last;
     const tgt = r.homing ? this.w.fight.fighters[r.target] : undefined;
     const gap = tgt ? Math.hypot(tgt.x * U - p.x, tgt.y * U - p.y) - RT_BODY.radius * U : 1e9;
-    const life = RT_ARTS['kindling-ring'].ring!.life;
+    const life = KINDLING[1].life;
     const left = r.homing ? Math.min(gap / Math.max(1, r.spd * U), life - r.age) : 1e9;
     const white = r.t < 0.08 || left < 0.06;
     const heat = r.homing ? smoothR(0, this.kindle(), r.age) : 0.3 * smoothR(0, 0.15, r.t);

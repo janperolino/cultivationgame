@@ -3,7 +3,13 @@
 // are seeded, and the rules step at a fixed rate. The end screen copies a short summary for Discord and saves the
 // whole record as a file; the launcher loads one to replay, and `npm run sim -- realtime` replays the records kept
 // in docs/playtests/realtime. No backend: nothing is sent anywhere by itself.
-import { RT_FEEL_R2, type RtFeel, type RtMap, type RtArtId } from '../../content/realtime.ts';
+import {
+  RT_BAR,
+  RT_FEEL_R2,
+  type RtFeel,
+  type RtMap,
+  type RtSlot,
+} from '../../content/realtime.ts';
 import { REALMS, type RealmId } from '../../content/realms.ts';
 import {
   RT_DT,
@@ -33,6 +39,8 @@ export interface RtDuelSetup {
   /** The screen on your clock (a realm below crawls) or the world's. */
   clock: 'mine' | 'world';
   feel: RtFeel;
+  /** Your bar (RA1; RT_BAR when unset, as in a record made before it). */
+  bar?: (RtSlot | null)[];
 }
 
 /** You against one foe, as the dev screen lays it out. */
@@ -40,7 +48,14 @@ export function createDuel(s: RtDuelSetup): RtFight {
   return createFight(
     s.seed,
     lineUp([
-      { realm: s.youRealm, stage: s.youStage, count: 1, ai: false, mastery: s.mastery },
+      {
+        realm: s.youRealm,
+        stage: s.youStage,
+        count: 1,
+        ai: false,
+        mastery: s.mastery,
+        ...(s.bar ? { bar: s.bar } : {}),
+      },
       {
         realm: s.foeRealm,
         stage: s.foeStage,
@@ -69,8 +84,17 @@ export function rtSettleHands(c: RtControls) {
   c.aimY = Math.round(c.aimY * 100) / 100;
 }
 
-const PRESSES = ['cut', 'shard', 'ring', 'dash', 'basic', 'slow', 'gather'] as const;
+const PRESSES = ['dash', 'basic', 'slow', 'gather'] as const;
 type Press = (typeof PRESSES)[number];
+/**
+ * A version 1 record's art keys (R2c, before the bar), as the arts they cast, in the order R2c's rules took them in a
+ * step: they replay as presses of the slots that hold those arts.
+ */
+const V1_KEYS = [
+  ['shard', 'ice-shard'],
+  ['ring', 'kindling-ring'],
+  ['cut', 'crescent'],
+] as const;
 const HELD = {
   mx: 'moveX',
   my: 'moveY',
@@ -81,7 +105,10 @@ const HELD = {
 } as const;
 type Held = keyof typeof HELD;
 
-/** One change in the player's hands: [step, what, value]; 'p' is that step's presses, joined by '+'. */
+/**
+ * One change in the player's hands: [step, what, value]; 'p' is that step's presses, joined by '+': a slot as `s`
+ * and its index, in the order pressed, and dash, basic, slow and gather.
+ */
 export type RtInput = [number, Held | 'p', number | string];
 
 /** One side's count in a duel. */
@@ -117,7 +144,8 @@ export interface RtSummary {
 
 export interface RtRecord {
   kind: 'severed-heaven/duel';
-  v: 1;
+  /** 2 since RA1 (slots on a bar); 1 pressed R2c's art keys, read as the default bar's slots. */
+  v: 1 | 2;
   /** When it was fought (ISO). */
   made: string;
   setup: RtDuelSetup;
@@ -171,7 +199,7 @@ export class RtRecorder {
         (this.last as unknown as Record<string, unknown>)[field] = v;
       }
     }
-    const pressed = PRESSES.filter((p) => c[p]);
+    const pressed = [...c.press.map((i) => `s${i}`), ...PRESSES.filter((p) => c[p])];
     if (pressed.length) this.inputs.push([step, 'p', pressed.join('+')]);
   }
 
@@ -179,7 +207,7 @@ export class RtRecorder {
   finish(fight: RtFight, made: Date): RtRecord {
     return {
       kind: 'severed-heaven/duel',
-      v: 1,
+      v: 2,
       made: made.toISOString(),
       setup: this.setup,
       steps: fight.steps,
@@ -193,22 +221,36 @@ export class RtRecorder {
 export class RtReplayHands {
   private i = 0;
   private readonly held = noControls();
+  private readonly bar: (RtSlot | null)[];
 
-  constructor(private readonly record: RtRecord) {}
+  constructor(private readonly record: RtRecord) {
+    this.bar = record.setup.bar ?? RT_BAR;
+  }
 
   /** Writes the hands for `step` into `out` (presses last one step). */
   apply(step: number, out: RtControls) {
     const ins = this.record.inputs;
     for (const p of PRESSES) this.held[p] = false;
+    this.held.press = [];
     while (this.i < ins.length && ins[this.i]![0] <= step) {
       const [, k, v] = ins[this.i]!;
-      if (k === 'p') for (const p of String(v).split('+')) this.held[p as Press] = true;
-      else if (k === 'mv') this.held.move = v as RtArtId;
+      if (k === 'p') {
+        const tokens = String(v).split('+');
+        for (const p of tokens) {
+          if (/^s\d+$/.test(p)) this.held.press.push(Number(p.slice(1)));
+          else if ((PRESSES as readonly string[]).includes(p)) this.held[p as Press] = true;
+        }
+        for (const [key, art] of V1_KEYS)
+          if (tokens.includes(key)) {
+            const slot = this.bar.findIndex((x) => x?.art === art && x.form === 0);
+            if (slot >= 0) this.held.press.push(slot);
+          }
+      } else if (k === 'mv') this.held.move = String(v);
       else if (k === 'al') this.held.dashAlong = v === 1;
       else this.held[HELD[k]] = Number(v);
       this.i++;
     }
-    Object.assign(out, this.held);
+    Object.assign(out, this.held, { press: [...this.held.press] });
   }
 }
 
@@ -247,7 +289,8 @@ export function parseRecord(text: string): RtRecord {
   }
   const r = data as Partial<RtRecord>;
   if (r?.kind !== 'severed-heaven/duel') throw new Error('Not a duel record.');
-  if (r.v !== 1) throw new Error(`A duel record of version ${String(r.v)}; this build reads 1.`);
+  if (r.v !== 1 && r.v !== 2)
+    throw new Error(`A duel record of version ${String(r.v)}; this build reads 1 and 2.`);
   if (!r.setup || !Array.isArray(r.inputs) || typeof r.steps !== 'number' || !r.summary)
     throw new Error('The duel record is missing parts.');
   // Switches added after the record was made keep R2's behaviour (off).

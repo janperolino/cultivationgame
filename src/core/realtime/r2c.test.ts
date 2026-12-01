@@ -33,8 +33,13 @@ import {
   RT_FOCUS,
   RT_GATHER,
   RT_SHIELD,
+  type RtBoltPart,
   type RtFeel,
+  type RtSweepPart,
 } from '../../content/realtime.ts';
+
+/** Ice Shard's bolt. */
+const SHARD = RT_ARTS['ice-shard'].forms[0]!.parts[0] as RtBoltPart;
 import type { RealmId } from '../../content/realms.ts';
 
 /** Two hand-driven fighters `apart` metres apart on the x axis, me on the left. */
@@ -83,8 +88,8 @@ describe('R2c: commitment', () => {
   const cutDuringRing = (feel: RtFeel, a?: [RealmId, number], b?: [RealmId, number]) => {
     const { fight, me, foe } = pair(feel, 1.6, a, b);
     const events = steps(fight, 40, (i) => [
-      { ...at(me, 20, 0), ring: i === 0 },
-      { ...at(foe, -20, 0), cut: i === 0 },
+      { ...at(me, 20, 0), press: i === 0 ? [2] : [] },
+      { ...at(foe, -20, 0), press: i === 0 ? [0] : [] },
     ]);
     return { me, events: events.filter((e) => 'fighter' in e && e.fighter === me.index) };
   };
@@ -109,7 +114,7 @@ describe('R2c: commitment', () => {
       const { fight, me, foe } = pair(feel, 30);
       // the cut's windup is about 7 steps; the aim swings away at step 6
       const events = steps(fight, 12, (i) => [
-        { ...(i < 6 ? at(me, 10, 0) : at(me, me.x, 10)), cut: i === 0 },
+        { ...(i < 6 ? at(me, 10, 0) : at(me, me.x, 10)), press: i === 0 ? [0] : [] },
         noControls(),
       ]);
       void foe;
@@ -124,7 +129,7 @@ describe('R2c: commitment', () => {
     const kinds = (dodgeAt: number) => {
       const { fight, me } = pair(RT_FEEL_R2C, 30);
       return steps(fight, 30, (i) => [
-        { ...at(me, 20, 0), ring: i === 0, dash: i === dodgeAt },
+        { ...at(me, 20, 0), press: i === 0 ? [2] : [], dash: i === dodgeAt },
         noControls(),
       ])
         .filter((e) => 'fighter' in e && e.fighter === me.index)
@@ -155,10 +160,10 @@ describe('R2c: homing, clashes and basics', () => {
   it('keeps a rune’s lock through a dodge', () => {
     const lockKept = (feel: RtFeel) => {
       const { fight, me, foe } = pair(feel, 10);
-      steps(fight, 40, (i) => [{ ...at(me, foe.x, 0), ring: i === 0 }, noControls()]);
+      steps(fight, 40, (i) => [{ ...at(me, foe.x, 0), press: i === 0 ? [2] : [] }, noControls()]);
       // the first runes are homing on the foe: it dodges
       steps(fight, 3, (i) => [at(me, foe.x, 0), { ...at(foe, foe.x, 10), dash: i === 0 }]);
-      return fight.runes.some((r) => r.active && r.homing && !r.committed);
+      return fight.bodies.some((r) => r.active && r.homing && !r.committed);
     };
     expect(lockKept(RT_FEEL_R2C)).toBe(true);
     expect(lockKept(RT_FEEL_R2B)).toBe(false);
@@ -182,7 +187,7 @@ describe('R2c: homing, clashes and basics', () => {
         const { fight, me, foe } = pair(feel, 7);
         const events = steps(fight, 60, (i) => [
           { ...at(me, 10, 0), basic: i === press },
-          { ...at(foe, -10, 0), shard: i === 0 },
+          { ...at(foe, -10, 0), press: i === 0 ? [1] : [] },
         ]);
         if (events.some((e) => e.kind === 'clash' && e.broke === 'ice-shard' && !e.both))
           return true;
@@ -200,7 +205,10 @@ describe('R2c: homing, clashes and basics', () => {
       steps(fight, 20, (i) => [{ ...at(me, 20, 0), basic: i === 0 }, noControls()]);
       return me.x - x0;
     };
-    expect(moved(RT_FEEL_R2C)).toBeCloseTo(RT_ARTS.crescent.basic!.swings[0]!.step!, 1);
+    expect(moved(RT_FEEL_R2C)).toBeCloseTo(
+      (RT_ARTS.crescent.basic!.forms[0]!.parts[0] as RtSweepPart).step!,
+      1,
+    );
     expect(moved(RT_FEEL_R2B)).toBeCloseTo(0, 2);
   });
 
@@ -212,13 +220,13 @@ describe('R2c: homing, clashes and basics', () => {
         ['foundation-establishment', 1],
         ['foundation-establishment', 1],
       );
-      steps(fight, 30, (i) => [{ ...at(me, 30, 0), shard: i === 0 }, noControls()]);
-      return { r: fight.shots.find((s) => s.art === 'ice-shard')!.radius, reach: me.reach };
+      steps(fight, 30, (i) => [{ ...at(me, 30, 0), press: i === 0 ? [1] : [] }, noControls()]);
+      return { r: fight.bodies.find((s) => s.art === 'ice-shard')!.radius, reach: me.reach };
     };
     const on = radius(RT_FEEL_R2C);
-    expect(on.r).toBeCloseTo(RT_ARTS['ice-shard'].radius * on.reach);
+    expect(on.r).toBeCloseTo(SHARD.radius * on.reach);
     const off = radius(RT_FEEL_R2B);
-    expect(off.r).toBeCloseTo(RT_ARTS['ice-shard'].radius * Math.sqrt(off.reach));
+    expect(off.r).toBeCloseTo(SHARD.radius * Math.sqrt(off.reach));
   });
 });
 
@@ -230,7 +238,7 @@ describe('R2c: Focus, the Shield and the realm gap', () => {
     expect(me.focus).toBeCloseTo(RT_FOCUS.hit);
     // a spend: the bar holds for the pause, then empties
     const { fight: f2, me: m2 } = pair(RT_FEEL_R2C, 30);
-    stepFight(f2, [{ ...at(m2, 10, 0), cut: true }, noControls()]);
+    stepFight(f2, [{ ...at(m2, 10, 0), press: [0] }, noControls()]);
     const spent = m2.focus;
     steps(f2, Math.floor(RT_FOCUS.pause * 60) - 2, () => [at(m2, 10, 0), noControls()]);
     expect(m2.focus).toBeCloseTo(spent);
@@ -279,7 +287,7 @@ describe('R2c: Focus, the Shield and the realm gap', () => {
     const { fight: f2, me: m2 } = pair(RT_FEEL_R2C, 30);
     m2.shield = 0;
     stepFight(f2, [{ ...at(m2, 10, 0), gather: true }, noControls()]);
-    stepFight(f2, [{ ...at(m2, 10, 0), cut: true }, noControls()]);
+    stepFight(f2, [{ ...at(m2, 10, 0), press: [0] }, noControls()]);
     expect(m2.gathering).toBe(0);
     expect(m2.cast?.art).toBe('crescent');
   });
@@ -295,7 +303,7 @@ describe('R2c: Focus, the Shield and the realm gap', () => {
         ['qi-condensation', 9],
       );
       foe.hp = foe.hpMax = foe.shield = foe.shieldMax = 1e9;
-      steps(fight, 30, (i) => [{ ...at(me, 20, 0), cut: i === 0 }, noControls()]);
+      steps(fight, 30, (i) => [{ ...at(me, 20, 0), press: i === 0 ? [0] : [] }, noControls()]);
       return me.dealt / me.size;
     };
     // R2 counted the ratio of sizes again (31 ÷ 17.6)
@@ -328,15 +336,20 @@ describe('R2c: duel records', () => {
     while (fight.winner === -1 && fight.steps < 60 * 90) {
       const foe = fight.fighters[1]!;
       const c = controls[0]!;
+      const moveX = Math.sign(foe.x - me.x) * (rng.next() < 0.7 ? 1 : -1);
+      const moveY = rng.next() < 0.5 ? 1 : -1;
+      const aimX = foe.x + (rng.next() - 0.5);
+      const aimY = foe.y + (rng.next() - 0.5);
+      const basic = rng.next() < 0.2;
+      // the default bar's slots: 1 the crescent, 2 Ice Shard, 3 the Kindling Ring
+      const press = [0, 1, 2].filter((_, k) => rng.next() < [0.03, 0.03, 0.01][k]!);
       Object.assign(c, noControls(), {
-        moveX: Math.sign(foe.x - me.x) * (rng.next() < 0.7 ? 1 : -1),
-        moveY: rng.next() < 0.5 ? 1 : -1,
-        aimX: foe.x + (rng.next() - 0.5),
-        aimY: foe.y + (rng.next() - 0.5),
-        basic: rng.next() < 0.2,
-        cut: rng.next() < 0.03,
-        shard: rng.next() < 0.03,
-        ring: rng.next() < 0.01,
+        moveX,
+        moveY,
+        aimX,
+        aimY,
+        basic,
+        press,
         dash: rng.next() < 0.02,
         dashAlong: true,
       });
