@@ -16,6 +16,11 @@ import {
   RT_KNOCK,
   RT_FOCUS,
   RT_SCALE,
+  RT_BUFFER,
+  RT_CLASH,
+  RT_DODGE_FOCUS,
+  RT_FEEL_R2,
+  type RtFeel,
   type RtArt,
   type RtArtId,
   type RtMap,
@@ -43,6 +48,8 @@ export interface RtFighterSpec {
   y: number;
   /** Run by the AI when true; otherwise it waits for controls. */
   ai: boolean;
+  /** The AI's skill, 0 to 1 (R2b's difficulty slider); 0.5 is R2's AI. */
+  skill?: number;
 }
 
 /** One fighter's hands for a step: what the keys and mouse say, or what the AI decided. */
@@ -58,6 +65,8 @@ export interface RtControls {
   shard: boolean;
   ring: boolean;
   dash: boolean;
+  /** Pressed this step: the left button, the basic of the technique you hold (R2b). */
+  basic: boolean;
   /** Pressed this step: the slow-down on or off (RT_FOCUS). */
   slow: boolean;
   /** The movement art `dash` uses (the player cycles them, RT_MOVES). */
@@ -79,6 +88,7 @@ export const noControls = (): RtControls => ({
   shard: false,
   ring: false,
   dash: false,
+  basic: false,
   slow: false,
   move: 'water-escape',
   dashAlong: false,
@@ -92,6 +102,10 @@ export interface RtCast {
   windup: number;
   aimX: number;
   aimY: number;
+  /** A basic swing (R2b): which swing of the art's string. */
+  basic?: number;
+  /** Linked as a finisher off the string's last swing (R2b): stronger. */
+  linked?: boolean;
 }
 
 export interface RtDash {
@@ -116,6 +130,8 @@ export interface RtFighter {
   stage: number;
   mastery: number;
   ai: boolean;
+  /** The AI's skill, 0 to 1 (0.5 is R2's AI). */
+  skill: number;
   /** The sheet's size at this realm and stage. */
   size: number;
   /** Range, art size, flight and the arena's share of this fighter: (size ÷ 10) ^ RT_SCALE.reach. */
@@ -146,6 +162,19 @@ export interface RtFighter {
   /** Seconds left on each art's cooldown, by RT_ART_IDS order. */
   cooldowns: number[];
   cast: RtCast | null;
+  /** A second windup begun while `cast` winds up (R2b, simultaneous casting, paid from focus). */
+  cast2: RtCast | null;
+  /** Seconds of the fighter's own left in its recovery after a cast (R2b): no casting or dodging. */
+  recover: number;
+  /** A press that couldn't act yet, waiting up to RT_BUFFER of the fighter's seconds (R2b). */
+  buffer: RtBuffered | null;
+  /** The technique whose basic the left button plays (R2b), its next swing, and seconds since the last. */
+  stance: RtArtId | null;
+  combo: number;
+  comboT: number;
+  /** The art whose string just ended, open for a finisher until `linkT` passes its window (R2b). */
+  link: RtArtId | null;
+  linkT: number;
   dash: RtDash | null;
   chillT: number;
   chillSlow: number;
@@ -157,11 +186,28 @@ export interface RtFighter {
   fled: boolean;
   rng: Rng;
   /** The AI's memory: its strafe side, its next think and its reaction to a shard in flight. */
-  brain: { strafe: number; think: number; dodgeT: number; moveX: number; moveY: number };
+  brain: {
+    strafe: number;
+    think: number;
+    dodgeT: number;
+    moveX: number;
+    moveY: number;
+    /** Its hand's error on the aim this think, radians (a low skill's). */
+    aimErr: number;
+  };
   /** Counts for the sims and the report. */
   dealt: number;
   hits: number;
   casts: number;
+}
+
+/** A buffered press: which art, how long it has waited, and for a dash, which way it goes. */
+export interface RtBuffered {
+  art: RtArtId;
+  t: number;
+  along: boolean;
+  /** The basic, not the technique. */
+  basic: boolean;
 }
 
 export interface RtShot {
@@ -182,6 +228,8 @@ export interface RtShot {
   bend: number;
   reach: number;
   cut: Set<number>;
+  /** A basic swing (R2b): it lands no status. */
+  basic: boolean;
 }
 
 /**
@@ -207,8 +255,13 @@ export interface RtRune {
   spd: number;
   age: number;
   target: number;
-  /** Within `commit` metres of its foe it stops turning and flies on straight (R2 playtest: dodgeable). */
+  /**
+   * Within `commit` metres of its foe it stops turning and flies on straight (R2 playtest: dodgeable); a dodge
+   * by its foe breaks its lock the same way (R2b).
+   */
   committed: boolean;
+  /** It has shown its tell, the moment before it turns (R2b). */
+  told: boolean;
   radius: number;
   power: number;
   popped: boolean;
@@ -238,9 +291,15 @@ export type RtEvent =
       held: boolean;
     }
   | { kind: 'pop'; rune: number; x: number; y: number }
+  /** Two opposing projectiles met (R2b, RT_CLASH); `broke` is the art that was destroyed, or both. */
+  | { kind: 'clash'; x: number; y: number; broke: RtArtId; both: boolean }
+  /** A rune about to turn on its mark (R2b's tell). */
+  | { kind: 'tell'; rune: number; target: number }
   | { kind: 'dash'; fighter: number }
   /** A windup broken off by a dodge (an art that can't be cast on the move); its qi is spent. */
   | { kind: 'cancel'; fighter: number; art: RtArtId }
+  /** A form linked as a finisher off its string (R2b). */
+  | { kind: 'link'; fighter: number; art: RtArtId }
   | { kind: 'fall'; fighter: number }
   | { kind: 'flee'; fighter: number }
   | { kind: 'end'; winner: number | null };
@@ -259,6 +318,8 @@ export interface RtFight {
   events: RtEvent[];
   /** The winning side once the fight is over; −1 while it runs; null when no side wins (all fled). */
   winner: number | null | -1;
+  /** R2b's switches (RtFeel); R2 as it was when all are off. */
+  feel: RtFeel;
 }
 
 const ART_INDEX = new Map(RT_ART_IDS.map((id, i) => [id, i]));
@@ -289,20 +350,57 @@ export function rtArenaRadius(sizes: readonly number[]): number {
 }
 
 /** An art's numbers for a fighter's mastery. */
-export function rtArtFor(art: RtArt, mastery: number) {
+export function rtArtFor(art: RtArt, mastery: number, feel: RtFeel = RT_FEEL_R2) {
   const m = Math.min(Math.max(mastery, 0), 1);
+  // A dodge by its length (R2b's switch): the same share of the bar at every realm, since the realm sets only
+  // how far that length carries you.
+  const focus =
+    art.kind === 'dash' && feel.dodgeByDistance
+      ? RT_DODGE_FOCUS.base + RT_DODGE_FOCUS.perMetre * art.range
+      : art.focus;
   return {
     cooldown: art.cooldown * (1 + art.mastery.cooldown * m),
-    windup: art.windup * (1 + art.mastery.windup * m),
+    windup: (feel.fast ? (art.windupFast ?? art.windup) : art.windup) * (1 + art.mastery.windup * m),
     power: art.power * (1 + art.mastery.power * m),
-    focus: art.focus * (1 + art.mastery.focus * m),
+    focus: focus * (1 + art.mastery.focus * m),
+    recovery: feel.recovery && !art.onTheMove ? (art.recovery ?? 0) : 0,
   };
+}
+
+/** Can the fighter pay this art now (qi, and focus with `extra` on top)? */
+export function rtCanAfford(fight: RtFight, f: RtFighter, id: RtArtId, extra = 0): boolean {
+  const art = RT_ARTS[id];
+  return (
+    f.qi >= art.qi * f.qiMax &&
+    f.focus + rtArtFor(art, f.mastery, fight.feel).focus + extra <= 1 + 1e-9
+  );
+}
+
+/** The soft target (R2b): the foe nearest a point, the cursor for a player, that homing and targeted arts seek. */
+export function rtSoftTarget(
+  fighters: readonly RtFighter[],
+  f: RtFighter,
+  x: number,
+  y: number,
+): RtFighter | null {
+  let best: RtFighter | null = null;
+  let bd = Infinity;
+  for (const o of fighters) {
+    if (o.side === f.side || !o.alive || o.fled) continue;
+    const d = (o.x - x) ** 2 + (o.y - y) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = o;
+    }
+  }
+  return best;
 }
 
 export function createFight(
   seed: number,
   specs: readonly RtFighterSpec[],
   map: RtMap = 'ground',
+  feel: RtFeel = RT_FEEL_R2,
 ): RtFight {
   const fighters = specs.map((s, index): RtFighter => {
     const size = rtSize(s.realm, s.stage);
@@ -315,6 +413,7 @@ export function createFight(
       stage: s.stage,
       mastery: s.mastery,
       ai: s.ai,
+      skill: s.skill ?? 0.5,
       size,
       reach: rtReach(size),
       tempo: rtTempo(s.realm, s.stage),
@@ -328,14 +427,22 @@ export function createFight(
       vx: 0,
       vy: 0,
       facing: 0,
-      hp: size * 10,
-      hpMax: size * 10,
-      shield: size * 10,
-      shieldMax: size * 10,
+      hp: size * RT_BODY.toughness,
+      hpMax: size * RT_BODY.toughness,
+      shield: size * RT_BODY.toughness,
+      shieldMax: size * RT_BODY.toughness,
       qi: size * 6,
       qiMax: size * 6,
       cooldowns: RT_ART_IDS.map(() => 0),
       cast: null,
+      cast2: null,
+      recover: 0,
+      buffer: null,
+      stance: 'crescent',
+      combo: 0,
+      comboT: 0,
+      link: null,
+      linkT: 0,
       dash: null,
       chillT: 0,
       chillSlow: 0,
@@ -345,7 +452,7 @@ export function createFight(
       alive: true,
       fled: false,
       rng: new Rng(hashSeed(`realtime/${seed >>> 0}/${s.id}`)),
-      brain: { strafe: 1, think: 0, dodgeT: 0, moveX: 0, moveY: 0 },
+      brain: { strafe: 1, think: 0, dodgeT: 0, moveX: 0, moveY: 0, aimErr: 0 },
       dealt: 0,
       hits: 0,
       casts: 0,
@@ -367,12 +474,20 @@ export function createFight(
     runes: [],
     events: [],
     winner: -1,
+    feel: { ...feel },
   };
 }
 
 /** Lays two sides out facing each other: n a side, in loose ranks across the arena's middle. */
 export function lineUp(
-  sides: readonly { realm: RealmId; stage: number; count: number; ai: boolean; mastery: number }[],
+  sides: readonly {
+    realm: RealmId;
+    stage: number;
+    count: number;
+    ai: boolean;
+    mastery: number;
+    skill?: number;
+  }[],
 ): RtFighterSpec[] {
   const sizes = sides.map((s) => rtSize(s.realm, s.stage));
   const radius = rtArenaRadius(sizes);
@@ -391,6 +506,7 @@ export function lineUp(
         realm: side.realm,
         stage: side.stage,
         mastery: side.mastery,
+        ...(side.skill !== undefined ? { skill: side.skill } : {}),
         ai: side.ai || k > 0,
         x: dir * radius * (0.35 + row * 0.08),
         y: cols > 1 ? (col / (cols - 1) - 0.5) * spread : 0,
@@ -448,7 +564,8 @@ function harm(fight: RtFight, target: RtFighter, by: RtFighter, raw: number): nu
   if (target.hp <= 0) {
     target.hp = 0;
     target.alive = false;
-    target.cast = null;
+    target.cast = target.cast2 = null;
+    target.buffer = null;
     fight.events.push({ kind: 'fall', fighter: target.index });
   }
   return dealt;
@@ -467,9 +584,9 @@ function knock(target: RtFighter, by: RtFighter, power: number, ux: number, uy: 
 }
 
 /** Pays an art's qi and focus, or neither: false when the pool is short or the focus would overfill. */
-function spendQi(f: RtFighter, art: RtArt): boolean {
+function spendQi(fight: RtFight, f: RtFighter, art: RtArt, extra = 0): boolean {
   const cost = art.qi * f.qiMax;
-  const focus = rtArtFor(art, f.mastery).focus;
+  const focus = rtArtFor(art, f.mastery, fight.feel).focus + extra;
   if (f.qi < cost || f.focus + focus > 1 + 1e-9) return false;
   f.qi -= cost;
   f.focus += focus;
@@ -494,6 +611,7 @@ function obtainShot(fight: RtFight): number {
     bend: 0,
     reach: 0,
     cut: new Set(),
+    basic: false,
   });
   return fight.shots.length - 1;
 }
@@ -512,6 +630,7 @@ function obtainRune(fight: RtFight): number {
     go: 0,
     homing: false,
     committed: false,
+    told: false,
     head: 0,
     spd: 0,
     age: 0,
@@ -524,32 +643,52 @@ function obtainRune(fight: RtFight): number {
 }
 
 /**
- * Starts an art's windup, or the dash at once. False when it is cooling, too dear or the hands are busy, or
- * mid-dodge for an art that can't be cast on the move.
+ * Starts an art's windup, or the dash at once. False when it is cooling, too dear or the hands are busy:
+ * recovering from a cast, mid-dodge for an art that can't be cast on the move, or two windups already going.
+ * An art begun while another winds up is cast beside it (R2b, simultaneous casting), paying RT_FOCUS.simul
+ * more of the bar.
  */
-function begin(fight: RtFight, f: RtFighter, id: RtArtId, c: RtControls): boolean {
+function begin(fight: RtFight, f: RtFighter, id: RtArtId, c: RtControls, along: boolean): boolean {
   const art = RT_ARTS[id];
-  if ((f.dash && !art.onTheMove) || f.cooldowns[artIndex(id)]! > 0) return false;
+  if (f.recover > 0 || f.cooldowns[artIndex(id)]! > 0) return false;
+  if (f.dash && !art.onTheMove) return false;
   if (art.kind === 'dash') {
-    if (!spendQi(f, art)) return false;
+    if (!spendQi(fight, f, art)) return false;
     // A dodge breaks off a windup, unless that art can be cast on the move (R2 playtest, Jan).
-    if (f.cast && !RT_ARTS[f.cast.art].onTheMove) {
-      fight.events.push({ kind: 'cancel', fighter: f.index, art: f.cast.art });
-      f.cast = null;
+    for (const which of ['cast', 'cast2'] as const) {
+      const cast = f[which];
+      if (cast && !RT_ARTS[cast.art].onTheMove) {
+        fight.events.push({ kind: 'cancel', fighter: f.index, art: cast.art });
+        f[which] = null;
+      }
     }
-    startDash(fight, f, art, c);
+    if (!f.cast && f.cast2) {
+      f.cast = f.cast2;
+      f.cast2 = null;
+    }
+    startDash(fight, f, art, c, along);
     return true;
   }
-  if (f.cast) return false;
-  if (!spendQi(f, art)) return false;
-  const tuned = rtArtFor(art, f.mastery);
-  f.cast = { art: id, t: 0, windup: tuned.windup, aimX: c.aimX, aimY: c.aimY };
+  if (f.cast && (f.cast2 || f.cast.art === id)) return false;
+  const extra = f.cast ? RT_FOCUS.simul : 0;
+  if (!spendQi(fight, f, art, extra)) return false;
+  const tuned = rtArtFor(art, f.mastery, fight.feel);
+  // Pressed in time off its string's last swing, a finisher links (R2b).
+  const linked = !!art.finisher && f.link === id;
+  const windup = tuned.windup * (linked ? art.finisher!.windup : 1);
+  const cast: RtCast = { art: id, t: 0, windup, aimX: c.aimX, aimY: c.aimY, linked };
+  if (linked) {
+    f.link = null;
+    fight.events.push({ kind: 'link', fighter: f.index, art: id });
+  }
+  if (f.cast) f.cast2 = cast;
+  else f.cast = cast;
   fight.events.push({ kind: 'windup', fighter: f.index, art: id });
   return true;
 }
 
-function startDash(fight: RtFight, f: RtFighter, art: RtArt, c: RtControls) {
-  const along = c.dashAlong && Math.hypot(c.moveX, c.moveY) > 0.1;
+function startDash(fight: RtFight, f: RtFighter, art: RtArt, c: RtControls, dashAlong: boolean) {
+  const along = dashAlong && Math.hypot(c.moveX, c.moveY) > 0.1;
   const dx = along ? c.moveX : c.aimX - f.x;
   const dy = along ? c.moveY : c.aimY - f.y;
   const len = Math.hypot(dx, dy) || 1;
@@ -579,25 +718,51 @@ function startDash(fight: RtFight, f: RtFighter, art: RtArt, c: RtControls) {
     x1,
     y1,
   };
-  f.cooldowns[artIndex(art.id)] = rtArtFor(art, f.mastery).cooldown;
+  f.cooldowns[artIndex(art.id)] = rtArtFor(art, f.mastery, fight.feel).cooldown;
   f.casts++;
   fight.events.push({ kind: 'dash', fighter: f.index });
+  // A dodge breaks the lock of every rune hunting the dodger that is homing or showing its tell (R2b, fair
+  // homing): they fly on straight. The runes still resting, untold, keep their mark.
+  for (const r of fight.runes)
+    if (r.active && (r.homing || r.told) && r.target === f.index) r.committed = true;
 }
 
 function release(fight: RtFight, f: RtFighter, cast: RtCast) {
   const art = RT_ARTS[cast.art];
-  const tuned = rtArtFor(art, f.mastery);
+  const tuned = rtArtFor(art, f.mastery, fight.feel);
   const angle = Math.atan2(cast.aimY - f.y, cast.aimX - f.x);
   f.facing = angle;
-  f.cast = null;
-  f.cooldowns[artIndex(art.id)] = tuned.cooldown;
+  if (f.cast === cast) {
+    f.cast = f.cast2;
+    f.cast2 = null;
+  } else f.cast2 = null;
+  // A basic swing flies by its own numbers, starts no cooldown and moves the string on (R2b).
+  const swing = cast.basic !== undefined ? art.basic!.swings[cast.basic]! : null;
+  const m = Math.min(Math.max(f.mastery, 0), 1);
+  const shape = swing ?? art;
+  const power = swing
+    ? swing.power * (1 + art.mastery.power * m)
+    : tuned.power * (cast.linked ? art.finisher!.power : 1);
+  if (swing) {
+    f.recover = Math.max(f.recover, swing.recovery);
+    f.combo = (cast.basic! + 1) % art.basic!.swings.length;
+    f.comboT = 0;
+    // The string's last swing opens the finisher's window.
+    if (f.combo === 0 && art.finisher) {
+      f.link = art.id;
+      f.linkT = 0;
+    }
+  } else {
+    f.recover = Math.max(f.recover, tuned.recovery);
+    f.cooldowns[artIndex(art.id)] = tuned.cooldown;
+  }
   f.casts++;
   const ux = Math.cos(angle);
   const uy = Math.sin(angle);
   if (art.kind === 'bolt') {
     const i = obtainShot(fight);
     const s = fight.shots[i]!;
-    const speed = art.speed * f.reach;
+    const speed = shape.speed * f.reach;
     Object.assign(s, {
       active: true,
       art: art.id,
@@ -607,12 +772,13 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
       vx: ux * speed,
       vy: uy * speed,
       t: 0,
-      life: (art.range * f.reach) / speed,
-      radius: art.radius * Math.sqrt(f.reach),
-      power: tuned.power,
+      life: (shape.range * f.reach) / speed,
+      radius: shape.radius * Math.sqrt(f.reach),
+      power,
       tilt: 0,
       bend: 0,
       reach: 0,
+      basic: !!swing,
     });
     s.cut.clear();
     fight.events.push({
@@ -626,8 +792,8 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
       hold: 0,
     });
   } else if (art.kind === 'crescent') {
-    const reach = art.range * f.reach;
-    const speed = art.speed * f.reach;
+    const reach = shape.range * f.reach;
+    const speed = shape.speed * f.reach;
     const i = obtainShot(fight);
     const s = fight.shots[i]!;
     Object.assign(s, {
@@ -640,12 +806,14 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
       vy: uy * speed,
       t: 0,
       life: reach / speed,
-      radius: art.radius * f.reach,
-      power: tuned.power,
-      // Seeded per swing: tilt off the aim and how hard it bows (never alike twice).
-      tilt: (f.rng.next() - 0.5) * 0.5,
-      bend: 0.6 + f.rng.next() * 0.5,
+      radius: shape.radius * f.reach,
+      power,
+      // Seeded per swing: tilt off the aim and how hard it bows (never alike twice); a basic's tilt is its
+      // swing's (a left cut, a right cut, a thrust), roughened a little.
+      tilt: swing ? (swing.tilt ?? 0) + (f.rng.next() - 0.5) * 0.15 : (f.rng.next() - 0.5) * 0.5,
+      bend: swing && swing.tilt === 0 ? 0.15 : 0.6 + f.rng.next() * 0.5,
       reach,
+      basic: !!swing,
     });
     s.cut.clear();
     fight.events.push({
@@ -663,7 +831,7 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
     // each comes to rest on the ring just as its turn to home comes; the foes in reach are shared out among
     // the runes, the nearest first.
     const r = art.ring!;
-    const foes = ringFoes(fight, f, art.range * f.reach * 1.3);
+    const foes = ringFoes(fight, f, art.range * f.reach * 1.3, cast.aimX, cast.aimY);
     const step = (Math.PI * 2) / r.runes;
     const start = angle + f.rng.next() * step;
     const jitter = (14 * Math.PI) / 180;
@@ -684,6 +852,7 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
         go,
         homing: false,
         committed: false,
+        told: false,
         head: a,
         spd: 0,
         age: 0,
@@ -717,6 +886,16 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     ? Math.min(1, f.focus + RT_FOCUS.slowCost * dt)
     : Math.max(0, f.focus - RT_FOCUS.regen * dt);
   for (let i = 0; i < f.cooldowns.length; i++) f.cooldowns[i] = Math.max(0, f.cooldowns[i]! - dt);
+  f.recover = Math.max(0, f.recover - dt);
+  // The basic string goes back to its first swing once its window passes (R2b).
+  f.comboT += dt;
+  const held = f.stance ? RT_ARTS[f.stance].basic : undefined;
+  if (held && f.comboT > held.window + (f.recover > 0 ? f.recover : 0)) f.combo = 0;
+  if (f.link) {
+    f.linkT += dt;
+    const w = RT_ARTS[f.link].basic?.window ?? 0;
+    if (f.linkT > w + (f.recover > 0 ? f.recover : 0)) f.link = null;
+  }
   f.qi = Math.min(f.qiMax, f.qi + RT_BODY.qiRegen * f.qiMax * dt);
   if (f.chillT > 0) f.chillT -= dt;
   if (f.burnT > 0) {
@@ -769,9 +948,10 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     mx /= ml;
     my /= ml;
   }
-  const slow = (f.cast ? 0.55 : 1) * (f.chillT > 0 ? 1 - f.chillSlow : 1);
-  const top = RT_BODY.walk * f.reach ** RT_BODY.walkReach * slow;
-  const k = Math.min(1, dt / RT_BODY.accel);
+  const slow = (f.cast || f.recover > 0 ? 0.55 : 1) * (f.chillT > 0 ? 1 - f.chillSlow : 1);
+  const fast = fight.feel.fast;
+  const top = (fast ? RT_BODY.walkFast : RT_BODY.walk) * f.reach ** fight.feel.walkReach * slow;
+  const k = Math.min(1, dt / (fast ? RT_BODY.accelFast : RT_BODY.accel));
   f.vx += (mx * top - f.vx) * k;
   f.vy += (my * top - f.vy) * k;
   f.x += f.vx * dt;
@@ -797,32 +977,69 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
   // The edge: a fighter who walks out of the arena has retreated.
   if (Math.hypot(f.x, f.y) > fight.radius + RT_BODY.radius) {
     f.fled = true;
-    f.cast = null;
+    f.cast = f.cast2 = null;
     fight.events.push({ kind: 'flee', fighter: f.index });
     return;
   }
 
-  if (c.dash && RT_ARTS[c.move].kind === 'dash') begin(fight, f, c.move, c);
-  // Dodging now? The rest of the step is the flow's, carrying any windup that goes on the move.
-  if (f.dash) return;
   casting(fight, f, c, dt);
 }
 
 /**
- * Start what was pressed, carry the windup, release when it is due. While dodging only the arts cast on
- * the move start or carry on (R2 playtest, Jan; what decides it is the combat overhaul's).
+ * Start what was pressed, carry the windups, release what is due. A press that can't act yet waits in the
+ * buffer (R2b) and fires on the first step it can; a new press takes its place. While dodging only the arts
+ * cast on the move start or carry on (R2 playtest, Jan; what decides it is the combat overhaul's).
  */
 function casting(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
-  if (c.shard) begin(fight, f, 'ice-shard', c);
-  if (c.ring) begin(fight, f, 'kindling-ring', c);
-  if (c.cut) begin(fight, f, 'crescent', c);
-  const cast = f.cast;
-  if (cast) {
+  const press = (art: RtArtId, along: boolean, basic = false) => {
+    // Pressing a technique with a basic form makes it the left button's (R2b), whether or not it casts now.
+    if (!basic && RT_ARTS[art].basic && f.stance !== art) {
+      f.stance = art;
+      f.combo = 0;
+    }
+    const ok = basic ? beginBasic(fight, f, c) : begin(fight, f, art, c, along);
+    f.buffer = ok ? null : { art, t: 0, along, basic };
+  };
+  const waiting = f.buffer;
+  if (waiting) {
+    waiting.t += dt;
+    if (waiting.t > RT_BUFFER) f.buffer = null;
+    else if (
+      waiting.basic ? beginBasic(fight, f, c) : begin(fight, f, waiting.art, c, waiting.along)
+    )
+      f.buffer = null;
+  }
+  if (c.dash && RT_ARTS[c.move].kind === 'dash') press(c.move, c.dashAlong);
+  if (c.shard) press('ice-shard', false);
+  if (c.ring) press('kindling-ring', false);
+  if (c.cut) press('crescent', false);
+  if (c.basic && f.stance) press(f.stance, false, true);
+  for (const cast of [f.cast, f.cast2]) {
+    if (!cast) continue;
     cast.aimX = c.aimX;
     cast.aimY = c.aimY;
     cast.t += dt;
     if (cast.t >= cast.windup) release(fight, f, cast);
   }
+}
+
+/**
+ * Starts the next swing of the held technique's basic string (R2b): free hands only (no windup going, no
+ * recovery, not mid-dodge unless the art casts on the move); no qi, focus or cooldown.
+ */
+function beginBasic(fight: RtFight, f: RtFighter, c: RtControls): boolean {
+  const id = f.stance;
+  const art = id ? RT_ARTS[id] : null;
+  if (!id || !art?.basic || f.cast || f.recover > 0 || (f.dash && !art.onTheMove)) return false;
+  // A ranged basic costs a little qi (Jan); the melee's is free.
+  const qi = (art.basic.qi ?? 0) * f.qiMax;
+  if (f.qi < qi) return false;
+  f.qi -= qi;
+  const k = f.combo % art.basic.swings.length;
+  const swing = art.basic.swings[k]!;
+  f.cast = { art: id, t: 0, windup: swing.windup, aimX: c.aimX, aimY: c.aimY, basic: k };
+  fight.events.push({ kind: 'windup', fighter: f.index, art: id });
+  return true;
 }
 
 /** A landing (Mountain Leap): every foe within the blast is struck and shoved out from it. */
@@ -897,7 +1114,7 @@ function stepShots(fight: RtFight, worldDt: number) {
       if (dx * dx + dy * dy > r * r) continue;
       const dealt = harm(fight, f, owner, s.power * owner.size);
       owner.hits++;
-      landStatus(f, owner, art, dealt);
+      if (!s.basic) landStatus(f, owner, art, dealt);
       knock(f, owner, s.power, s.vx, s.vy);
       const angle = Math.atan2(s.vy, s.vx);
       fight.events.push({
@@ -925,13 +1142,20 @@ function stepShots(fight: RtFight, worldDt: number) {
 const RUNE_DRAG = 4.2;
 
 /** The foes a ring hunts: those within reach of the caster, nearest first. */
-function ringFoes(fight: RtFight, f: RtFighter, reach: number): RtFighter[] {
+function ringFoes(
+  fight: RtFight,
+  f: RtFighter,
+  reach: number,
+  aimX: number,
+  aimY: number,
+): RtFighter[] {
   const out: RtFighter[] = [];
   for (const o of fight.fighters) {
     if (o.side === f.side || !o.alive || o.fled) continue;
     if ((o.x - f.x) ** 2 + (o.y - f.y) ** 2 <= reach * reach) out.push(o);
   }
-  out.sort((a, b) => (a.x - f.x) ** 2 + (a.y - f.y) ** 2 - ((b.x - f.x) ** 2 + (b.y - f.y) ** 2));
+  // The soft target first (R2b): the foes nearest the aim, the cursor for a player.
+  out.sort((a, b) => (a.x - aimX) ** 2 + (a.y - aimY) ** 2 - ((b.x - aimX) ** 2 + (b.y - aimY) ** 2));
   return out;
 }
 
@@ -951,6 +1175,11 @@ function stepRunes(fight: RtFight, worldDt: number) {
     const owner = fight.fighters[r.owner]!;
     const dt = worldDt * owner.tempo;
     r.t += dt;
+    if (!r.homing && !r.told && r.t >= r.go - ring.tell && r.target >= 0) {
+      // Its tell (R2b): a moment before it turns, it shows its mark.
+      r.told = true;
+      fight.events.push({ kind: 'tell', rune: i, target: r.target });
+    }
     if (!r.homing) {
       // Resting on the ring, riding along with its caster (where they stood if they have fallen).
       r.d = (r.v / RUNE_DRAG) * (1 - Math.exp(-RUNE_DRAG * r.t));
@@ -975,7 +1204,10 @@ function stepRunes(fight: RtFight, worldDt: number) {
     const top = ring.home * owner.reach;
     if (tgt && !r.committed) {
       const want = Math.atan2(tgt.y - r.y, tgt.x - r.x);
-      r.head = turnToward(r.head, want, ((ring.turn * Math.PI) / 180) * dt);
+      const rate =
+        (r.age <= ring.aimFor ? ring.aim : ring.turn) *
+        (1 + ring.masteryTurn * Math.min(1, Math.max(0, owner.mastery)));
+      r.head = turnToward(r.head, want, ((rate * Math.PI) / 180) * dt);
       // Once it bears on its foe from close in, it commits to that line: the moment to sidestep.
       let off = want - r.head;
       while (off > Math.PI) off -= Math.PI * 2;
@@ -990,35 +1222,107 @@ function stepRunes(fight: RtFight, worldDt: number) {
     // hull; a cultivator is a far smaller mark, and at full speed a rune would circle one it cannot turn onto.)
     const fuse = r.radius * ring.fuse + RT_BODY.radius;
     const struck = !!tgt && !tgt.dash && (tgt.x - r.x) ** 2 + (tgt.y - r.y) ** 2 <= fuse * fuse;
-    if (struck || r.age >= ring.life) {
-      // It erupts: every foe within the blast is struck and left burning.
-      r.popped = true;
-      r.active = false;
-      fight.events.push({ kind: 'pop', rune: i, x: r.x, y: r.y });
-      for (const f of fight.fighters) {
-        if (f.side === owner.side || !f.alive || f.fled || f.dash) continue;
-        const dx = f.x - r.x;
-        const dy = f.y - r.y;
-        const rr = r.radius + RT_BODY.radius;
-        if (dx * dx + dy * dy > rr * rr) continue;
-        const dealt = harm(fight, f, owner, r.power * owner.size);
-        owner.hits++;
-        landStatus(f, owner, art, dealt);
-        knock(f, owner, r.power, dx, dy);
-        const d = Math.hypot(dx, dy) || 1;
-        fight.events.push({
-          kind: 'hit',
-          fighter: f.index,
-          by: owner.index,
-          art: art.id,
-          x: f.x - (dx / d) * RT_BODY.radius,
-          y: f.y - (dy / d) * RT_BODY.radius,
-          angle: Math.atan2(dy, dx),
-          damage: dealt,
-          held: false,
-        });
-      }
+    if (struck || r.age >= ring.life) erupt(fight, r, i);
+  }
+}
+
+/** A rune erupts where it is: every foe within the blast is struck and left burning. */
+function erupt(fight: RtFight, r: RtRune, i: number) {
+  const art = RT_ARTS['kindling-ring'];
+  const owner = fight.fighters[r.owner]!;
+  r.popped = true;
+  r.active = false;
+  fight.events.push({ kind: 'pop', rune: i, x: r.x, y: r.y });
+  for (const f of fight.fighters) {
+    if (f.side === owner.side || !f.alive || f.fled || f.dash) continue;
+    const dx = f.x - r.x;
+    const dy = f.y - r.y;
+    const rr = r.radius + RT_BODY.radius;
+    if (dx * dx + dy * dy > rr * rr) continue;
+    const dealt = harm(fight, f, owner, r.power * owner.size);
+    owner.hits++;
+    landStatus(f, owner, art, dealt);
+    knock(f, owner, r.power, dx, dy);
+    const d = Math.hypot(dx, dy) || 1;
+    fight.events.push({
+      kind: 'hit',
+      fighter: f.index,
+      by: owner.index,
+      art: art.id,
+      x: f.x - (dx / d) * RT_BODY.radius,
+      y: f.y - (dy / d) * RT_BODY.radius,
+      angle: Math.atan2(dy, dx),
+      damage: dealt,
+      held: false,
+    });
+  }
+}
+
+/**
+ * Projectiles that meet clash (R2b, RT_CLASH): shots against opposing shots and runes. The heavier flies on,
+ * less what the lighter weighed; the lighter is gone (a rune erupts where it is cut, burning whoever is close).
+ */
+function clashes(fight: RtFight) {
+  const { shots, runes, fighters } = fight;
+  for (let i = 0; i < shots.length; i++) {
+    const a = shots[i]!;
+    if (!a.active) continue;
+    const oa = fighters[a.owner]!;
+    for (let j = i + 1; j < shots.length && a.active; j++) {
+      const b = shots[j]!;
+      if (!b.active) continue;
+      const ob = fighters[b.owner]!;
+      if (ob.side === oa.side) continue;
+      const r = a.radius + b.radius;
+      if ((a.x - b.x) ** 2 + (a.y - b.y) ** 2 > r * r) continue;
+      clash(fight, a, oa, b, ob);
     }
+    for (let j = 0; j < runes.length && a.active; j++) {
+      const n = runes[j]!;
+      if (!n.active) continue;
+      const on = fighters[n.owner]!;
+      if (on.side === oa.side) continue;
+      const r = a.radius + RT_CLASH.rune * on.reach;
+      if ((a.x - n.x) ** 2 + (a.y - n.y) ** 2 > r * r) continue;
+      clash(fight, a, oa, n, on, j);
+    }
+  }
+}
+
+/** One clash: a shot against a shot, or against a rune (with its index, for its eruption). */
+function clash(
+  fight: RtFight,
+  a: RtShot,
+  oa: RtFighter,
+  b: RtShot | RtRune,
+  ob: RtFighter,
+  rune = -1,
+) {
+  // A clash weighs power × size × the art's clash weight (a rune is heavy to cut, RT_ARTS clash).
+  const ka = RT_ARTS[a.art].clash ?? 1;
+  const kb = RT_ARTS[rune >= 0 ? 'kindling-ring' : (b as RtShot).art].clash ?? 1;
+  const wa = a.power * oa.size * ka;
+  const wb = b.power * ob.size * kb;
+  const x = (a.x + b.x) / 2;
+  const y = (a.y + b.y) / 2;
+  const bArt: RtArtId = rune >= 0 ? 'kindling-ring' : (b as RtShot).art;
+  // A rune that is cut erupts where it is, at the power it had (its blast still burns whoever is close).
+  const gone = (which: RtShot | RtRune) => {
+    if (which === b && rune >= 0) erupt(fight, b as RtRune, rune);
+    else which.active = false;
+  };
+  if (Math.abs(wa - wb) < 1e-9) {
+    gone(a);
+    gone(b);
+    fight.events.push({ kind: 'clash', x, y, broke: a.art, both: true });
+  } else if (wa > wb) {
+    a.power -= wb / (oa.size * ka);
+    gone(b);
+    fight.events.push({ kind: 'clash', x, y, broke: bArt, both: false });
+  } else {
+    b.power -= wa / (ob.size * kb);
+    gone(a);
+    fight.events.push({ kind: 'clash', x, y, broke: a.art, both: false });
   }
 }
 
@@ -1071,6 +1375,7 @@ export function stepFight(fight: RtFight, controls: readonly RtControls[], dt = 
   separate(fight);
   stepShots(fight, dt);
   stepRunes(fight, dt);
+  clashes(fight);
   settle(fight);
 }
 

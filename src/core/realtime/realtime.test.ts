@@ -7,12 +7,19 @@ import {
   rtArenaRadius,
   rtArtFor,
   rtSize,
+  rtSoftTarget,
   rtTempo,
   stepFight,
   type RtFighter,
 } from './fight.ts';
 import { runHeadless } from './run.ts';
-import { RT_ARTS, RT_FOCUS } from '../../content/realtime.ts';
+import {
+  RT_ARTS,
+  RT_ART_IDS,
+  RT_BUFFER,
+  RT_FEEL_R2,
+  RT_FOCUS,
+} from '../../content/realtime.ts';
 
 const duel = (seed: number, a = 'qi-condensation' as const, b = 'qi-condensation' as const) =>
   createFight(
@@ -266,16 +273,15 @@ describe('the real-time fight', () => {
     // Wind Step: a straight blink of its range, done within a few steps
     stepFight(fight, [{ ...none, dash: true, move: 'wind-step' }, none]);
     expect(me.dash?.art).toBe('wind-step');
-    // and while it lasts no other movement art starts
-    stepFight(fight, [{ ...none, dash: true, move: 'leap' }, none]);
-    expect(me.dash?.art).toBe('wind-step');
-    for (let i = 0; i < 10; i++) stepFight(fight, [none, none]);
-    expect(me.dash).toBeNull();
-    expect(me.x).toBeCloseTo(RT_ARTS['wind-step'].range, 0);
-    expect(me.y).toBeCloseTo(0, 5);
-    // Mountain Leap onto the foe: it lands and strikes
+    // and while it lasts no other movement art starts: the press waits in the buffer (R2b)
     const hp = foe.hp + foe.shield;
-    stepFight(fight, [{ ...none, dash: true, move: 'leap' }, none]);
+    stepFight(fight, [{ ...none, dash: true, move: 'leap', dashAlong: false }, none]);
+    expect(me.dash?.art).toBe('wind-step');
+    for (let i = 0; i < 10 && me.dash?.art !== 'leap'; i++) stepFight(fight, [none, none]);
+    // Wind Step ended where its range took it, and Mountain Leap follows on, onto the foe
+    expect(me.dash?.art).toBe('leap');
+    expect(me.dash!.x0).toBeCloseTo(RT_ARTS['wind-step'].range, 0);
+    expect(me.dash!.y0).toBeCloseTo(0, 5);
     let landed = false;
     for (let i = 0; i < 60; i++) {
       stepFight(fight, [none, none]);
@@ -309,5 +315,265 @@ describe('the real-time fight', () => {
     const aimed = go(false);
     expect(aimed.x).toBeGreaterThan(2.5);
     expect(Math.abs(aimed.y)).toBeLessThan(0.5);
+  });
+
+  describe('R2b, the feel pass', () => {
+    const pair = (seed: number, feel = RT_FEEL_R2) =>
+      createFight(
+        seed,
+        lineUp([
+          { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+          { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+        ]),
+        'ground',
+        feel,
+      );
+
+    it('buffers a press made mid-dodge and fires it when the hands are free', () => {
+      const fight = pair(21);
+      const me = fight.fighters[0]!;
+      const none = { ...noControls(), aimX: 0, aimY: 30 };
+      stepFight(fight, [{ ...none, dash: true, move: 'wind-step', dashAlong: false }, none]);
+      expect(me.dash?.art).toBe('wind-step');
+      // a cut pressed mid-dodge waits and follows the dodge
+      stepFight(fight, [{ ...none, cut: true }, none]);
+      expect(me.buffer?.art).toBe('crescent');
+      let wound = false;
+      for (let i = 0; i < 30 && !wound; i++) {
+        stepFight(fight, [none, none]);
+        wound = fight.events.some((e) => e.kind === 'windup' && e.fighter === 0);
+      }
+      expect(wound).toBe(true);
+      expect(me.buffer).toBeNull();
+    });
+
+    it('drops a buffered press after its window', () => {
+      const fight = pair(22);
+      const me = fight.fighters[0]!;
+      const none = noControls();
+      me.cooldowns[RT_ART_IDS.indexOf('kindling-ring')] = 2;
+      stepFight(fight, [{ ...none, ring: true }, none]);
+      expect(me.buffer?.art).toBe('kindling-ring');
+      for (let i = 0; i < Math.ceil(RT_BUFFER * 60) + 2; i++) stepFight(fight, [none, none]);
+      expect(me.buffer).toBeNull();
+      expect(me.cast).toBeNull();
+    });
+
+    it('holds a fighter in recovery after a cast, unless the art casts on the move', () => {
+      const run = (art: 'cut' | 'shard', recovery: boolean) => {
+        const fight = pair(23, { ...RT_FEEL_R2, recovery });
+        const me = fight.fighters[0]!;
+        const none = { ...noControls(), aimX: 0, aimY: 30 };
+        stepFight(fight, [{ ...none, [art]: true }, none]);
+        for (let i = 0; i < 60 && me.cast; i++) stepFight(fight, [none, none]);
+        return me.recover;
+      };
+      expect(run('cut', true)).toBeGreaterThan(0.05);
+      expect(run('shard', true)).toBe(0);
+      // with the switch off, no recovery (R2)
+      expect(run('cut', false)).toBe(0);
+    });
+
+    it('casts a second art beside a windup, paying more focus (simultaneous casting)', () => {
+      const fight = pair(24);
+      const me = fight.fighters[0]!;
+      const none = { ...noControls(), aimX: 0, aimY: 30 };
+      stepFight(fight, [{ ...none, shard: true }, none]);
+      const after1 = me.focus;
+      stepFight(fight, [{ ...none, cut: true }, none]);
+      expect(me.cast?.art).toBe('ice-shard');
+      expect(me.cast2?.art).toBe('crescent');
+      expect(me.focus - after1).toBeGreaterThan(RT_ARTS.crescent.focus + RT_FOCUS.simul - 0.02);
+      // no third at once: it waits
+      stepFight(fight, [{ ...none, ring: true }, none]);
+      expect(me.buffer?.art).toBe('kindling-ring');
+      const released: string[] = [];
+      for (let i = 0; i < 60; i++) {
+        stepFight(fight, [none, none]);
+        for (const e of fight.events)
+          if (e.kind === 'release' && e.fighter === 0) released.push(e.art);
+      }
+      expect(released).toEqual(expect.arrayContaining(['crescent', 'ice-shard']));
+    });
+
+    it('prices a dodge by its length on the switch', () => {
+      const byLength = { ...RT_FEEL_R2, dodgeByDistance: true };
+      const leap = rtArtFor(RT_ARTS.leap, 0, byLength).focus;
+      const step = rtArtFor(RT_ARTS['wind-step'], 0, byLength).focus;
+      expect(leap).toBeGreaterThan(step * 1.8);
+      expect(rtArtFor(RT_ARTS['wind-step'], 0).focus).toBe(RT_ARTS['wind-step'].focus);
+    });
+
+    it('lets a dodge break the lock of the runes hunting you, and shows a tell first', () => {
+      const run = (dodge: boolean) => {
+        const fight = pair(25);
+        const [me, foe] = fight.fighters as [RtFighter, RtFighter];
+        me.x = -5;
+        me.y = 0;
+        foe.x = 5;
+        foe.y = 0;
+        const none = noControls();
+        let tells = 0;
+        let struck = 0;
+        let dodged = false;
+        stepFight(fight, [{ ...none, aimX: foe.x, ring: true }, none]);
+        for (let i = 0; i < 60 * 4; i++) {
+          // the foe dodges once, as the first runes come home
+          const close = fight.runes.some(
+            (r) => r.active && r.homing && Math.hypot(r.x - foe.x, r.y - foe.y) < 4,
+          );
+          const go = dodge && close && !dodged;
+          if (go) dodged = true;
+          const fc = go
+            ? {
+                ...none,
+                aimX: foe.x,
+                aimY: foe.y + 7,
+                dash: true,
+                move: 'water-escape' as const,
+                dashAlong: false,
+              }
+            : none;
+          stepFight(fight, [none, fc]);
+          for (const e of fight.events) {
+            if (e.kind === 'tell') tells++;
+            if (e.kind === 'hit' && e.fighter === 1) struck++;
+          }
+        }
+        return { tells, struck };
+      };
+      const still = run(false);
+      expect(still.tells).toBe(RT_ARTS['kindling-ring'].ring!.runes);
+      expect(still.struck).toBeGreaterThanOrEqual(6);
+      expect(run(true).struck).toBeLessThan(still.struck / 2);
+    });
+
+    it('clashes projectiles: the heavier flies on, weakened; equals shatter both', () => {
+      const shoot = (a: 'cut' | 'shard', b: 'cut' | 'shard') => {
+        const fight = pair(27);
+        const [me, foe] = fight.fighters as [RtFighter, RtFighter];
+        me.x = -5;
+        me.y = 0;
+        foe.x = 5;
+        foe.y = 0;
+        const clashes: { broke: string; both: boolean }[] = [];
+        let hits = 0;
+        // the foe throws first; you answer as its shot comes near (a cut) or at once (a shard)
+        let mine = false;
+        for (let i = 0; i < 90; i++) {
+          const near = fight.shots.some(
+            (x) => x.active && x.owner === 1 && Math.hypot(x.x - me.x, x.y - me.y) < 8,
+          );
+          const go = !mine && (a === 'shard' ? i === 0 : near);
+          if (go) mine = true;
+          stepFight(fight, [
+            { ...noControls(), aimX: 10, aimY: 0, [a]: go },
+            { ...noControls(), aimX: -10, aimY: 0, [b]: i === 0 },
+          ]);
+          for (const e of fight.events) {
+            if (e.kind === 'clash') clashes.push({ broke: e.broke, both: e.both });
+            if (e.kind === 'hit') hits++;
+          }
+        }
+        return { clashes, hits };
+      };
+      // the cut (1.9) outweighs the shard (1.2): the shard breaks
+      const cutShard = shoot('cut', 'shard');
+      expect(cutShard.clashes[0]).toEqual({ broke: 'ice-shard', both: false });
+      // two shards of peers shatter each other and strike no one
+      const shards = shoot('shard', 'shard');
+      expect(shards.clashes[0]).toEqual({ broke: 'ice-shard', both: true });
+      expect(shards.hits).toBe(0);
+    });
+
+    it('lets a skilled AI beat R2s AI more often than not', () => {
+      let wins = 0;
+      for (let seed = 1; seed <= 10; seed++) {
+        const f = runHeadless(
+          createFight(
+            seed,
+            lineUp([
+              { realm: 'qi-condensation', stage: 5, count: 1, ai: true, mastery: 0, skill: 1 },
+              { realm: 'qi-condensation', stage: 5, count: 1, ai: true, mastery: 0, skill: 0.5 },
+            ]),
+          ),
+          200,
+        );
+        if (f.winner === 0) wins++;
+      }
+      expect(wins).toBeGreaterThanOrEqual(6);
+    });
+
+    it('plays the held technique’s basic string on the left button, and a spell leaves it held', () => {
+      const fight = pair(28);
+      const me = fight.fighters[0]!;
+      const none = { ...noControls(), aimX: 0, aimY: 30 };
+      const swings = () => {
+        const out: number[] = [];
+        for (let k = 0; k < 3; k++) {
+          stepFight(fight, [{ ...none, basic: true }, none]);
+          out.push(me.cast?.basic ?? -1);
+          for (let i = 0; i < 40 && (me.cast || me.recover > 0); i++) stepFight(fight, [none, none]);
+        }
+        return out;
+      };
+      // the sword string by default: cut, cut, thrust, at no qi and no focus
+      const qi = me.qi;
+      expect(swings()).toEqual([0, 1, 2]);
+      expect(me.qi).toBeGreaterThanOrEqual(qi);
+      expect(me.cooldowns.every((c) => c === 0)).toBe(true);
+      // pressing Ice Shard casts it and makes frost needles the basic
+      stepFight(fight, [{ ...none, shard: true }, none]);
+      expect(me.stance).toBe('ice-shard');
+      for (let i = 0; i < 60 && (me.cast || me.recover > 0); i++) stepFight(fight, [none, none]);
+      // the Kindling Ring is a spell only: it leaves the needles held
+      stepFight(fight, [{ ...none, ring: true }, none]);
+      expect(me.stance).toBe('ice-shard');
+      // a pause past the window starts the string over
+      for (let i = 0; i < 120; i++) stepFight(fight, [none, none]);
+      expect(me.combo).toBe(0);
+    });
+
+    it('links a finisher pressed in time off the string’s last swing', () => {
+      const run = (wait: number) => {
+        const fight = pair(29);
+        const me = fight.fighters[0]!;
+        const none = { ...noControls(), aimX: 0, aimY: 30 };
+        for (let k = 0; k < 3; k++) {
+          stepFight(fight, [{ ...none, basic: true }, none]);
+          for (let i = 0; i < 40 && (me.cast || me.recover > 0); i++) stepFight(fight, [none, none]);
+        }
+        for (let i = 0; i < wait; i++) stepFight(fight, [none, none]);
+        stepFight(fight, [{ ...none, cut: true }, none]);
+        return { linked: fight.events.some((e) => e.kind === 'link'), windup: me.cast?.windup ?? 0 };
+      };
+      const inTime = run(2);
+      const late = run(60);
+      expect(inTime.linked).toBe(true);
+      expect(late.linked).toBe(false);
+      expect(inTime.windup).toBeLessThan(late.windup * 0.5);
+    });
+
+    it('sends the ring to the soft target, the foe nearest the aim', () => {
+      const fight = createFight(
+        26,
+        lineUp([
+          { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+          { realm: 'qi-condensation', stage: 1, count: 2, ai: false, mastery: 0 },
+        ]),
+      );
+      const [me, near, far] = fight.fighters as [RtFighter, RtFighter, RtFighter];
+      me.x = 0;
+      me.y = 0;
+      near.x = 4;
+      near.y = 0;
+      far.x = 0;
+      far.y = 9;
+      const aim = { ...noControls(), aimX: 0, aimY: 8 };
+      expect(rtSoftTarget(fight.fighters, me, 0, 8)).toBe(far);
+      stepFight(fight, [{ ...aim, ring: true }, noControls(), noControls()]);
+      for (let i = 0; i < 30; i++) stepFight(fight, [aim, noControls(), noControls()]);
+      expect(fight.runes[0]!.target).toBe(far.index);
+    });
   });
 });

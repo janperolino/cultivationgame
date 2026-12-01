@@ -1,4 +1,4 @@
-// The real-time fight prototype's numbers (plan.md, R0): the arts, the arena and the movement, as
+﻿// The real-time fight prototype's numbers (plan.md, R0): the arts, the arena and the movement, as
 // data. Our own values, not Starsector's; the rules in src/core/realtime read them and nothing else.
 // Every number here is a first guess for the prototype and expects the stats rework Jan has planned.
 import type { RealmId } from './realms.ts';
@@ -31,8 +31,15 @@ export interface RtArt {
   focus: number;
   /** Seconds before it can be used again, counted from the release. */
   cooldown: number;
-  /** Seconds of windup before the release; a held art's least windup. */
+  /** Seconds of windup before the release. */
   windup: number;
+  /** The windup with R2b's faster-windups switch on (about 30% shorter). */
+  windupFast?: number;
+  /**
+   * Seconds after the release before the fighter can cast or dodge again (R2b, Jan: fast but intentional; a
+   * whiffed cast costs a beat). An art cast on the move skips it. Movement arts have none.
+   */
+  recovery?: number;
   /** Damage in units of the caster's size, before Attack ÷ Defense and protective qi. */
   power: number;
   /** Metres at Qi Condensation; the caster's reach scale multiplies it. */
@@ -66,6 +73,16 @@ export interface RtArt {
     home: number;
     turn: number;
     life: number;
+    /**
+     * As it turns to home it first aims itself at `aim` degrees a second for `aimFor` s (it starts on the far side
+     * of the ring), then tracks at `turn` (R2b: slow enough that a sidestep beats it).
+     */
+    aim: number;
+    aimFor: number;
+    /** Full mastery turns it this much faster, aiming and tracking (R2b, Jan: "improve homing a little"). */
+    masteryTurn: number;
+    /** Seconds before it turns to home that it shows it (R2b: a tell, a flare and a line toward its mark). */
+    tell: number;
     /** Metres (× reach) from its foe at which it stops turning and flies straight: the moment to sidestep. */
     commit: number;
     /** Its proximity fuse, as a share of its blast (plus the body). */
@@ -77,6 +94,36 @@ export interface RtArt {
    * strikes every foe within `radius` (× reach) at `power`.
    */
   dash?: { seconds: number; bend?: number; land?: boolean };
+  /**
+   * Its basic form (R2b, Jan: most techniques have one, some are spells only): pressing the technique's key
+   * casts it and makes it your basic; the left button then plays its string, one swing a press, the next if
+   * pressed within `window` s of the last, back to the first otherwise. No qi, no focus, no cooldown: the
+   * windups and recoveries are its rhythm. A swing flies as the art's kind (a cut, a bolt), its own numbers.
+   */
+  basic?: { name: string; window: number; swings: RtBasicSwing[]; qi?: number };
+  /**
+   * How heavy it is in a clash (RT_CLASH), times its power: 1 when unset. A rune is heavy for its small hit
+   * (R2b, Jan: one well-timed cut wiped a whole Kindling Ring), so a cut stops one, and a basic swing dents one.
+   */
+  clash?: number;
+  /**
+   * A finisher (R2b, Jan): this form, pressed in time right after its art's basic string ends (within the
+   * string's window after its last swing), links: its windup × `windup` and its power × `power`. Optional: the
+   * form still casts on its own any time.
+   */
+  finisher?: { windup: number; power: number };
+}
+
+/** One swing of a basic string, in the art's units (power in the caster's size, metres at Qi Condensation). */
+export interface RtBasicSwing {
+  power: number;
+  windup: number;
+  recovery: number;
+  range: number;
+  speed: number;
+  radius: number;
+  /** A cut's tilt off the aim, radians (a left cut, a right cut, a straight thrust). */
+  tilt?: number;
 }
 
 export const RT_ARTS: Record<RtArtId, RtArt> = {
@@ -88,15 +135,29 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     name: 'Iron Edge Sword',
     kind: 'crescent',
     element: 'metal',
-    qi: 0.03,
+    // The melee costs no qi (Jan, R2b): only focus.
+    qi: 0,
     focus: 0.12,
     cooldown: 0.55,
     windup: 0.18,
+    windupFast: 0.12,
+    recovery: 0.12,
     power: 1.9,
     range: 3.2,
     speed: 16,
     radius: 0.9,
     mastery: { cooldown: -0.35, windup: -0.3, power: 0.25, focus: -0.5 },
+    finisher: { windup: 0.35, power: 1.3 },
+    // Its basic: a sword string, cut, cut and a thrust that reaches further and hits harder (placeholders).
+    basic: {
+      name: 'Sword string',
+      window: 0.45,
+      swings: [
+        { power: 0.45, windup: 0.07, recovery: 0.1, range: 2.6, speed: 18, radius: 0.8, tilt: -0.3 },
+        { power: 0.45, windup: 0.07, recovery: 0.1, range: 2.6, speed: 18, radius: 0.8, tilt: 0.3 },
+        { power: 0.8, windup: 0.12, recovery: 0.22, range: 3.8, speed: 24, radius: 0.45, tilt: 0 },
+      ],
+    },
   },
   // Ice Shard (the new look, settled 11-12): the circle pulls tight, a cold muzzle burst, a shard
   // that breaks on the foe and leaves rime. 0.55 s windup, as Jan drew it out.
@@ -109,6 +170,8 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     focus: 0.15,
     cooldown: 0.9,
     windup: 0.55,
+    windupFast: 0.38,
+    recovery: 0.15,
     power: 1.2,
     range: 22,
     speed: 30,
@@ -116,6 +179,19 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     mastery: { cooldown: -0.4, windup: -0.35, power: 0.2, focus: -0.5 },
     chill: { slow: 0.25, seconds: 1.5 },
     onTheMove: true,
+    finisher: { windup: 0.35, power: 1.3 },
+    // Its basic: frost needles at range, quick and light (placeholders); the full shard is the one that chills.
+    basic: {
+      name: 'Frost needles',
+      window: 0.5,
+      // a ranged basic costs a little qi a needle, as a share of the pool (Jan: most ranged basics do)
+      qi: 0.005,
+      swings: [
+        { power: 0.2, windup: 0.06, recovery: 0.08, range: 16, speed: 36, radius: 0.18 },
+        { power: 0.2, windup: 0.06, recovery: 0.08, range: 16, speed: 36, radius: 0.18 },
+        { power: 0.3, windup: 0.1, recovery: 0.16, range: 18, speed: 40, radius: 0.22 },
+      ],
+    },
   },
   // Kindling Ring (the Studio's recipe look with its M9l homing, Jan's tuning of 11-12 and 11-13): runes
   // flung out to rest on a ring round the caster, then one after another each turns, homes into a foe and
@@ -133,19 +209,26 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     focus: 0.4,
     cooldown: 4,
     windup: 0.3,
+    windupFast: 0.22,
+    recovery: 0.3,
     power: 0.25,
     range: 18,
     speed: 0,
     radius: 1.6,
     mastery: { cooldown: -0.3, windup: -0.2, power: 0.25, focus: -0.5 },
     burn: { share: 0.5, seconds: 3 },
+    clash: 4,
     ring: {
       runes: 8,
       dist: 3.6,
       spread: 0.35,
       stagger: 0.09,
       home: 26,
-      turn: 360,
+      turn: 150,
+      aim: 540,
+      aimFor: 0.35,
+      masteryTurn: 0.3,
+      tell: 0.2,
       life: 2.2,
       commit: 5,
       fuse: 0.4,
@@ -218,10 +301,18 @@ export const RT_BODY = {
   radius: 0.45,
   /** Metres a second on foot. */
   walk: 6,
+  /** Faster feet (R2b's switch): metres a second on foot, and seconds to full speed. */
+  walkFast: 7.5,
+  accelFast: 0.08,
   /** Feet grow with reach to this power, so a higher realm can step out of a lower one's arts (R2 playtest). */
   walkReach: 0.5,
   /** Seconds to reach full speed from a stand. */
   accel: 0.12,
+  /**
+   * Vitality and Shield, each this many times the sheet's size (R0's white kit was ×10). R2b raised them so an
+   * even AI duel between peers lasts about 45 s (Jan, 2026-11-30: 30 s to a minute). Placeholders for ST4.
+   */
+  toughness: 12,
   /** Qi back each second, as a share of the pool: qi barely returns mid-fight (design § Combat). */
   qiRegen: 0.012,
 };
@@ -277,7 +368,64 @@ export const RT_FOCUS = {
   regen: 0.25,
   slow: 2.5,
   slowCost: 0.3,
+  /**
+   * Simultaneous casting (R2b, Jan's "multicast"): an art begun while another winds up pays this much more of
+   * the bar on top of its own focus. Two at once for now; how many, from the sheet (design § The stats overhaul).
+   */
+  simul: 0.15,
 };
+
+/**
+ * Input buffering (R2b): a press that can't act yet (mid-windup, mid-recovery, mid-dodge, cooling) waits this
+ * many of the fighter's seconds and fires on the first step it can. One slot: the last press wins.
+ */
+export const RT_BUFFER = 0.25;
+
+/**
+ * What a dodge costs on R2b's "by distance" switch (Jan, 2026-11-30): a base and a share of the bar for each
+ * metre of the art's length at Qi Condensation. The art decides the dodge's shape and its length, so its cost;
+ * the realm decides how far that length carries you (× reach) and how fast (its clock), for the same share of
+ * a bar that is the soul's at that realm. Wind Step 0.17, Water Escape 0.26, Mountain Leap 0.35.
+ */
+export const RT_DODGE_FOCUS = { base: 0.05, perMetre: 0.03 };
+
+/**
+ * R2b's switches (Jan was on the fence: feel them one at a time). Off is R2 as it was.
+ */
+export interface RtFeel {
+  /** A short recovery after a cast, unless the art casts on the move. */
+  recovery: boolean;
+  /** Windups about 30% shorter and faster feet. */
+  fast: boolean;
+  /** Dodges cost Focus by their length (RT_DODGE_FOCUS) rather than R2's light flat costs. */
+  dodgeByDistance: boolean;
+  /** How fast feet grow with realm: walking × reach ^ this (R2's 0.5; Jan: "maybe make it grow a little faster"). */
+  walkReach: number;
+}
+
+export const RT_FEEL_R2: RtFeel = {
+  recovery: false,
+  fast: false,
+  dodgeByDistance: false,
+  walkReach: RT_BODY.walkReach,
+};
+
+/** The dev screen's default since Jan's R2b playtest: the recovery, the faster pace and dodges by length on. */
+export const RT_FEEL_R2B: RtFeel = {
+  ...RT_FEEL_R2,
+  recovery: true,
+  fast: true,
+  dodgeByDistance: true,
+};
+
+/**
+ * Projectiles collide (R2b, Jan: "what's missing"). Two from opposing sides that meet clash: the heavier (its
+ * power × its caster's size) flies on, weakened by the lighter's weight, and the lighter is gone; equal, both
+ * go. So a cut slices through shards and runes, two shards shatter each other, and a higher realm's shot
+ * ploughs through a lower one's. `rune` is a rune's body for this, metres × its caster's reach (its blast is
+ * far wider).
+ */
+export const RT_CLASH = { rune: 0.35 };
 
 /** What an arena is called by the realm that sets it (the stronger fighter's). */
 export const RT_ARENA_NAMES: Partial<Record<RealmId, string>> & { default: string } = {

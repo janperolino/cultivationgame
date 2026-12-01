@@ -4,12 +4,19 @@
 // crowded, and stays off the edge. It thinks a few times a second, not every step, so it reacts
 // late the way a person does, and every choice rolls from the fighter's own seeded stream.
 import { RT_ARTS, RT_ART_IDS, RT_BODY } from '../../content/realtime.ts';
-import { rtNearestFoe, type RtControls, type RtFight, type RtFighter } from './fight.ts';
+import {
+  rtCanAfford,
+  rtNearestFoe,
+  type RtControls,
+  type RtFight,
+  type RtFighter,
+} from './fight.ts';
 
 const THINK = 0.2;
 const SHARD = RT_ART_IDS.indexOf('ice-shard');
 const RING = RT_ART_IDS.indexOf('kindling-ring');
 const DASH = RT_ART_IDS.indexOf('water-escape');
+const STEP = RT_ART_IDS.indexOf('wind-step');
 const CUT = RT_ART_IDS.indexOf('crescent');
 
 /** The shard in flight that will pass closest to f within its next half second, or null. */
@@ -29,6 +36,15 @@ function threat(
     const cy = s.y + s.vy * t - f.y;
     if (cx * cx + cy * cy < (s.radius + RT_BODY.radius + 0.6) ** 2) return s;
   }
+  // A rune homing on f and close (R2b): a dodge breaks its lock, so it is worth one.
+  for (const r of fight.runes) {
+    if (!r.active || !r.homing || r.committed || r.target !== f.index) continue;
+    const owner = fight.fighters[r.owner]!;
+    const vx = Math.cos(r.head) * r.spd;
+    const vy = Math.sin(r.head) * r.spd;
+    const d = Math.hypot(f.x - r.x, f.y - r.y);
+    if (d < r.spd * owner.tempo * 0.35 / f.tempo + r.radius) return { x: r.x, y: r.y, vx, vy };
+  }
   return null;
 }
 
@@ -39,7 +55,15 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   c.ring = false;
   c.dash = false;
   c.cut = false;
+  c.basic = false;
+  c.move = 'water-escape';
+  c.dashAlong = false;
   if (!f.alive || f.fled || f.dash) return;
+  // Skill (R2b's difficulty slider, 0 to 1; 0.5 is R2's AI): how slowly it thinks and reacts, how often it
+  // dodges, how true its aim and lead, and from 0.6 up the arts a sharper hand adds (a cut cast beside a
+  // shard's windup, Wind Step when Water Escape is cooling).
+  const skill = Math.min(1, Math.max(0, f.skill));
+  const slowness = 1.6 - 1.2 * skill;
   const foe = rtNearestFoe(fight.fighters, f);
   if (!foe) {
     c.moveX = 0;
@@ -55,9 +79,13 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
 
   // Aim with a lead on the foe's motion, roughened by the fighter's hand.
   const shardSpeed = RT_ARTS['ice-shard'].speed * f.reach;
-  const lead = Math.min(0.8, dist / shardSpeed);
-  c.aimX = foe.x + foe.vx * lead;
-  c.aimY = foe.y + foe.vy * lead;
+  const lead = Math.min(0.8, dist / shardSpeed) * Math.min(1, 0.4 + 1.2 * skill);
+  const ax = foe.x + foe.vx * lead - f.x;
+  const ay = foe.y + foe.vy * lead - f.y;
+  const ca = Math.cos(b.aimErr);
+  const sa = Math.sin(b.aimErr);
+  c.aimX = f.x + ax * ca - ay * sa;
+  c.aimY = f.y + ax * sa + ay * ca;
 
   const cutReach = RT_ARTS.crescent.range * f.reach;
 
@@ -65,12 +93,31 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   const shot = threat(fight, f);
   if (shot) {
     b.dodgeT += dt;
-    if (b.dodgeT > 0.12 + f.rng.next() * 0.15) {
+    if (b.dodgeT > (0.12 + f.rng.next() * 0.15) * slowness) {
       const side = shot.vx * (f.y - shot.y) - shot.vy * (f.x - shot.x) > 0 ? 1 : -1;
-      const px = (-shot.vy / Math.hypot(shot.vx, shot.vy)) * side;
-      const py = (shot.vx / Math.hypot(shot.vx, shot.vy)) * side;
-      if (f.cooldowns[DASH] === 0 && !f.cast && f.rng.next() < 0.5) {
+      let px = (-shot.vy / Math.hypot(shot.vx, shot.vy)) * side;
+      let py = (shot.vx / Math.hypot(shot.vx, shot.vy)) * side;
+      // Never dodge out over the edge (that is a retreat): take the other side instead.
+      const far = RT_ARTS['water-escape'].range * f.reach;
+      if (Math.hypot(f.x + px * far, f.y + py * far) > fight.radius * 0.9) {
+        px = -px;
+        py = -py;
+      }
+      const move =
+        f.cooldowns[DASH] === 0
+          ? 'water-escape'
+          : skill >= 0.6 && f.cooldowns[STEP] === 0
+            ? 'wind-step'
+            : null;
+      if (
+        move &&
+        !f.cast &&
+        f.recover === 0 &&
+        rtCanAfford(fight, f, move) &&
+        f.rng.next() < 0.2 + 0.6 * skill
+      ) {
         c.dash = true;
+        c.move = move;
         c.aimX = f.x + px * 6 * f.reach + ux * 2;
         c.aimY = f.y + py * 6 * f.reach + uy * 2;
         c.moveX = px;
@@ -85,7 +132,9 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
 
   b.think -= dt;
   if (b.think <= 0) {
-    b.think = THINK * (0.7 + f.rng.next() * 0.6);
+    b.think = THINK * (0.7 + f.rng.next() * 0.6) * slowness;
+    // (rolled only below R2's skill, so R2's AI rolls as it did)
+    if (skill < 0.5) b.aimErr = (f.rng.next() * 2 - 1) * (0.5 - skill) * 0.5;
     if (f.rng.next() < 0.12) b.strafe = -b.strafe;
     // Keep a shard's distance, or close for the cut when the foe is hurt or the shard is cooling.
     const wantCut = f.cooldowns[SHARD]! > 0.3 && f.rng.next() < 0.45;
@@ -105,8 +154,26 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
     b.moveX = mx;
     b.moveY = my;
 
+    // A sharp hand casts the cut beside a shard's windup when the foe is close (simultaneous casting).
+    if (
+      skill >= 0.6 &&
+      f.cast?.art === 'ice-shard' &&
+      !f.cast2 &&
+      f.cooldowns[CUT] === 0 &&
+      dist < cutReach * 1.3 &&
+      rtCanAfford(fight, f, 'crescent', 0.15)
+    )
+      c.cut = true;
     // Choose a cast.
-    if (!f.cast) {
+    if (
+      !f.cast &&
+      f.recover === 0 &&
+      dist < cutReach * 1.1 &&
+      (f.cooldowns[CUT]! > 0 || f.rng.next() < 0.4)
+    ) {
+      // Up close: the sword string (R2b), the AI's basic, often in place of the full cut.
+      c.basic = true;
+    } else if (!f.cast) {
       const ringReach = RT_ARTS['kindling-ring'].range * f.reach;
       if (f.cooldowns[RING] === 0 && dist < ringReach * 1.1 && f.rng.next() < 0.7) c.ring = true;
       else if (f.cooldowns[CUT] === 0 && dist < cutReach * 1.4) c.cut = true;
@@ -116,7 +183,13 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
         f.rng.next() < 0.75
       )
         c.shard = true;
-      else if (f.cooldowns[DASH] === 0 && dist > 14 * f.reach && f.rng.next() < 0.15) {
+      else if (
+        f.cooldowns[DASH] === 0 &&
+        f.recover === 0 &&
+        rtCanAfford(fight, f, 'water-escape', 0.3) &&
+        dist > 14 * f.reach &&
+        f.rng.next() < 0.15
+      ) {
         c.dash = true;
         c.aimX = f.x + ux * 7 * f.reach;
         c.aimY = f.y + uy * 7 * f.reach;

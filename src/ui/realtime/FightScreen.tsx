@@ -15,8 +15,10 @@ import {
   RT_ARENA_NAMES,
   RT_ARTS,
   RT_ART_IDS,
+  RT_FEEL_R2B,
   RT_MOVES,
   type RtArtId,
+  type RtFeel,
   type RtMap,
 } from '../../content/realtime.ts';
 import {
@@ -48,10 +50,16 @@ interface Setup {
   seed: number;
   /** Off: the foe stands still, a dummy to judge the looks on. */
   foeFights: boolean;
+  /** The AI's skill, 0 to 1 (R2b's difficulty slider; 0.5 is R2's AI). */
+  skill: number;
   /** How big the looks draw over the body's true scale. */
   lookScale: number;
   /** R2: the screen runs on your clock (a realm below crawls) or the world's (a realm above is a blur). */
   clock: 'mine' | 'world';
+  /** R2b's switches (RtFeel): off is R2 as it was, so each can be felt on its own. */
+  feel: RtFeel;
+  /** R2b: a few frames' freeze and a shake on a hit you deal or take, by its weight. */
+  impact: boolean;
 }
 
 const START: Setup = {
@@ -64,8 +72,11 @@ const START: Setup = {
   crowd: 30,
   seed: 1,
   foeFights: true,
+  skill: 0.5,
   lookScale: 1,
   clock: 'mine',
+  feel: RT_FEEL_R2B,
+  impact: true,
 };
 
 type Mode = { kind: 'duel' } | { kind: 'stress'; count: number };
@@ -185,7 +196,11 @@ function Launcher(props: {
       <p className="muted">
         WASD moves · mouse aims · hotbar: 1 crescent · 2 Ice Shard · 3 Kindling Ring · 4 Mountain
         Leap to the cursor · Space: the picked movement art, the way you're moving (wheel or Q/E
-        pick) · Alt: slow-down (spends focus) · Ctrl+wheel zooms · Esc leaves
+        pick) · Alt: slow-down (spends focus) · Ctrl+wheel zooms · Esc leaves. R2b: a press while
+        busy waits a quarter second and fires when it can; left click plays the basic of the
+        technique you last pressed (1 a sword string, 2 frost needles; 3 is a spell only), and
+        its key pressed right as the string ends links the full form as a finisher (faster, harder); an art pressed while another winds up is
+        cast beside it for extra focus; a dodge breaks the lock of runes homing on you
       </p>
       <RealmPick
         label="You"
@@ -232,6 +247,25 @@ function Launcher(props: {
         </span>
       </label>
       <label className="rt-field">
+        <span>Foe skill</span>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={s.skill}
+          onChange={(e) => set({ skill: Number(e.target.value) })}
+        />
+        <span className="rt-num">
+          {Math.round(s.skill * 100)}%
+          {s.skill < 0.5
+            ? ' · slower to react, dodges less, aims loosely'
+            : s.skill === 0.5
+              ? ' · R2’s AI'
+              : ` · reacts ${(1.6 - 1.2 * s.skill).toFixed(2)}× as slow, dodges ${Math.round((0.2 + 0.6 * s.skill) * 100)}% of the time${s.skill >= 0.6 ? ', casts a cut beside its shard, falls back on Wind Step' : ''}`}
+        </span>
+      </label>
+      <label className="rt-field">
         <span>Look size</span>
         <input
           type="range"
@@ -261,6 +295,7 @@ function Launcher(props: {
           {rtTempo(s.foeRealm, s.foeStage).toFixed(2)}
         </span>
       </label>
+      <FeelSwitches setup={s} onChange={props.onChange} />
       <div className="rt-actions">
         <button type="button" className="button" onClick={props.onDuel}>
           Fight
@@ -294,6 +329,76 @@ function Launcher(props: {
   );
 }
 
+/**
+ * R2b's switches (Jan was on the fence about the recovery, the faster windups and how dodges pay focus): each
+ * off is R2 as it was, so they can be felt one at a time (the first three on by default since Jan's playtest,
+ * RT_FEEL_R2B). Buffering, fair homing, the soft target and
+ * simultaneous casting are always on.
+ */
+function FeelSwitches(props: { setup: Setup; onChange(s: Setup): void }) {
+  const s = props.setup;
+  const feel = (patch: Partial<RtFeel>) => props.onChange({ ...s, feel: { ...s.feel, ...patch } });
+  const box = (label: string, on: boolean, set: (v: boolean) => void, says: string) => (
+    <label className="rt-field">
+      <span>{label}</span>
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+      <span className="rt-num">{says}</span>
+    </label>
+  );
+  return (
+    <>
+      <h3>Feel (R2b)</h3>
+      {box(
+        'Recovery',
+        s.feel.recovery,
+        (v) => feel({ recovery: v }),
+        s.feel.recovery
+          ? 'a beat after a cast (cut 0.12 s, Ring 0.3 s): no casting or dodging; Ice Shard casts on the move and skips it'
+          : 'off: free again the moment an art releases (R2)',
+      )}
+      {box(
+        'Faster',
+        s.feel.fast,
+        (v) => feel({ fast: v }),
+        s.feel.fast
+          ? 'windups about 30% shorter, feet 7.5 m/s and quicker off the mark'
+          : 'off: R2’s windups and feet (6 m/s)',
+      )}
+      {box(
+        'Dodge cost',
+        s.feel.dodgeByDistance,
+        (v) => feel({ dodgeByDistance: v }),
+        s.feel.dodgeByDistance
+          ? 'by length: Wind Step 0.17 of the bar, Water Escape 0.26, Mountain Leap 0.35, the same at every realm'
+          : 'off: R2’s light costs (Wind Step 0.05, Water Escape 0.1, Mountain Leap 0.12)',
+      )}
+      <label className="rt-field">
+        <span>Feet by realm</span>
+        <input
+          type="range"
+          min={0.3}
+          max={1}
+          step={0.05}
+          value={s.feel.walkReach}
+          onChange={(e) => feel({ walkReach: Number(e.target.value) })}
+        />
+        <span className="rt-num">
+          reach ^ {s.feel.walkReach.toFixed(2)}: ×{(2 ** s.feel.walkReach).toFixed(1)} at Foundation, ×
+          {(5 ** s.feel.walkReach).toFixed(1)} at Core (R2: ^0.50), on top of the clock
+        </span>
+      </label>
+      {box(
+        'Impact',
+        s.impact,
+        (v) => props.onChange({ ...s, impact: v }),
+        s.impact
+          ? 'hit-stop (3 to 8 frames) and a shake, by the hit’s weight, on hits you deal or take'
+          : 'off: no freeze, only the looks’ own kicks',
+      )}
+    </>
+  );
+}
+
 function makeFight(setup: Setup, mode: Mode): RtFight {
   if (mode.kind === 'stress') {
     const half = Math.floor(mode.count / 2);
@@ -306,6 +411,7 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
           count: half,
           ai: true,
           mastery: setup.mastery,
+          skill: setup.skill,
         },
         {
           realm: setup.youRealm,
@@ -313,9 +419,11 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
           count: mode.count - half,
           ai: true,
           mastery: setup.mastery,
+          skill: setup.skill,
         },
       ]),
       setup.map,
+      setup.feel,
     );
   }
   return createFight(
@@ -328,9 +436,11 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
         count: 1,
         ai: setup.foeFights,
         mastery: setup.mastery,
+        skill: setup.skill,
       },
     ]),
     setup.map,
+    setup.feel,
   );
 }
 
@@ -338,6 +448,12 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
  * The hotbar (R2 playtest, Jan: no binds, a bar of techniques, pills and the like on the number keys; two or
  * three bars to flip between come with the real hotbar, R6). A press casts; nothing is held.
  */
+/**
+ * Hit-stop by weight (R2b, Jan's pick: subtle). A hit's weight is its share of the target's Vitality and
+ * Shield; at `heavy` and over it freezes `heavyFrames` frames, the lightest `light`, straight between.
+ */
+const IMPACT = { light: 3, heavyFrames: 8, heavy: 0.08 };
+
 const HOTBAR: RtArtId[] = ['crescent', 'ice-shard', 'kindling-ring', 'leap'];
 const slotOf = (id: RtArtId) => String(HOTBAR.indexOf(id) + 1);
 
@@ -382,6 +498,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       shard: false,
       ring: false,
       dash: false,
+      basic: false,
       slow: false,
       // a movement art from the hotbar: to the cursor (Space's goes along your feet)
       hotMove: null as RtArtId | null,
@@ -446,6 +563,11 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       mouseY = ((e.clientY - rect.top) * app.screen.height) / rect.height;
     };
     const onMove = (e: MouseEvent) => toCanvas(e);
+    // The left button plays the basic of the technique you hold (R2b).
+    const onDown = (e: MouseEvent) => {
+      toCanvas(e);
+      if (e.button === 0) pressed.basic = true;
+    };
     // The wheel cycles the movement arts (R2 playtest); Ctrl and the wheel zoom.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -482,6 +604,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       }
       el.appendChild(app.canvas);
       app.canvas.addEventListener('mousemove', onMove);
+      app.canvas.addEventListener('mousedown', onDown);
       app.canvas.addEventListener('wheel', onWheel, { passive: false });
       app.canvas.addEventListener('contextmenu', noMenu);
       scene = new RtScene(app, mode.kind === 'stress' ? 12000 : 6000);
@@ -494,6 +617,18 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
 
       let acc = 0;
       let last = performance.now();
+      // Hit-stop (R2b): real seconds the fight stays frozen after a hit you deal or take, by its weight.
+      let stop = 0;
+      const impacts = (events: RtFight['events']) => {
+        if (me < 0 || !setup.impact) return;
+        for (const e of events) {
+          if (e.kind !== 'hit' || (e.fighter !== me && e.by !== me)) continue;
+          const t = fight.fighters[e.fighter]!;
+          const k = Math.min(1, e.damage / (t.hpMax + t.shieldMax) / IMPACT.heavy);
+          stop = Math.max(stop, (IMPACT.light + (IMPACT.heavyFrames - IMPACT.light) * k) / 60);
+          scene!.impact(k);
+        }
+      };
       /** True once __rtStep has taken the loop over: the frames are then stepped by hand only. */
       let manual = false;
       const tick = (now: number) => {
@@ -504,6 +639,11 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         last = now;
         acc += frameDt;
         const t0 = performance.now();
+        if (stop > 0) {
+          // Frozen: the fight and its looks hold; the camera's shake runs on, and presses wait.
+          stop -= frameDt;
+          acc = 0;
+        }
         while (acc >= RT_DT) {
           acc -= RT_DT;
           if (me >= 0) {
@@ -521,15 +661,23 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             c.dashAlong = !pressed.hotMove;
             pressed.hotMove = null;
             c.slow = pressed.slow;
+            c.basic = pressed.basic;
             pressed.cut = pressed.shard = pressed.ring = pressed.dash = pressed.slow = false;
+            pressed.basic = false;
           }
           worldDt = worldDtNow();
           thinkAll(fight, controls, worldDt);
           stepFight(fight, controls, worldDt);
           scene.onEvents(fight.events);
+          impacts(fight.events);
+          if (stop > 0) {
+            acc = 0;
+            break;
+          }
         }
         const t1 = performance.now();
-        scene.frame(frameDt * (worldDt / RT_DT), frameDt);
+        scene.mark = me >= 0 ? controls[me]! : null;
+        scene.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), frameDt);
         app.renderer.render(app.stage);
         const t2 = performance.now();
         stepT.push(t1 - t0);
@@ -603,7 +751,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       scene?.destroy();
       if (app.renderer) app.destroy(true, { children: true });
     };
-  }, [fight, mode, lookScale, setup.clock]);
+  }, [fight, mode, lookScale, setup.clock, setup.impact]);
 
   return (
     <div className="rt-fight">
@@ -694,6 +842,10 @@ function updateHud(el: HTMLElement, fight: RtFight, me: number) {
   setBar('.rt-me .rt-qi i', f.qi / f.qiMax);
   setBar('.rt-me .rt-focus i', f.focus);
   el.querySelector('.rt-me .rt-focus')?.classList.toggle('is-slowing', f.slowing);
+  // the technique whose basic the left button plays
+  el.querySelectorAll<HTMLElement>('.rt-slots:not(.rt-moves) .rt-slot').forEach((slot) =>
+    slot.classList.toggle('is-stance', slot.dataset.art === f.stance),
+  );
   RT_ART_IDS.forEach((id, i) => {
     // an art can sit in more than one place (Mountain Leap on the hotbar and among the movement arts)
     const cd = f.cooldowns[i]!;

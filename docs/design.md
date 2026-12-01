@@ -1756,7 +1756,7 @@ Designed 2026-11-30 with Jan, block by block; not built yet. Its build phases ar
 **The realm gap is three pieces**, each counted once (today a fight counts the step five times over, in hit chance, art base, Attack, Defense and HP, which nobody chose):
 
 1. **Size.** A realm up hits harder by the step and is tougher by the step: ×3.1 into Foundation, ×4.6 into Core Formation, ×6.7, ×10, ×14, ×22, ×31 and ×46, as now (Combat, Realms are sizes). The steps and the sizes stay.
-2. **Speed.** A realm up lives faster: it moves, casts and recovers on its realm's clock (R2's time dilation; ×1.5 a realm as the placeholder until R2 sets it).
+2. **Speed.** A realm up lives faster: it moves, casts and recovers on its realm's clock (R2's time dilation: ×2 a major realm and up to ×1.25 across its stages, R2's placeholder).
 3. **Protective qi.** A junior's hit that doesn't beat your guard does a twentieth or less (Combat, Protective qi).
 
 **The half-step is a stage.** Past a realm's peak sits the half-step 半步, exactly halfway through the jump to the next realm: Qi Condensation's layer 9 is 17.6, half-step Foundation 23.4, early Foundation 31. It is optional: a cultivator at the peak who keeps cultivating drifts into it in time, with no breakthrough check, and one who has the gate breaks through from the peak without it. So the world holds many people who sat at the half-step for years for want of a Foundation Pill. A line of the sheet lifted past the peak by a kit still reads "half-step" in the sheet's stage words.
@@ -1765,7 +1765,7 @@ Designed 2026-11-30 with Jan, block by block; not built yet. Its build phases ar
 
 | Fight | Target |
 |---|---|
-| An even duel, ordinary against ordinary | a minute or two (90 s as the model's middle) |
+| An even duel, ordinary against ordinary | 30 s to a minute (45 s as the model's middle; Jan, R2b, 2026-12-01: fast but intentional) |
 | The biggest single hit between equals | a third of toughness at most, so no one-blow kills |
 | Qi between equals | an ordinary casts about 60% of the fight, a chosen 70% |
 | One realm up, ordinary against ordinary | the junior lasts about 19 s against Foundation, 13 s against Core Formation, 9 s against Nascent Soul, and 6 s down to 1 s above; time to flee or burn a talisman, never to win |
@@ -1850,6 +1850,25 @@ A great-sect disciple at the peak beats an early ordinary of the next realm abou
 **Focus is the eighth line of the sheet, and the soul's** (from the R2 playtest, Jan's design): a mind bar beside Qi. Every cast fills it by the art's weight, a cast that would overfill it isn't made, and it empties by itself; the same bar pays for the slow-down, which quickens your own clock while it fills. Its size and refill come from the soul aspect and the Soul limb; how strong the slow-down is comes from the body, which has to keep up with what the mind sees. So qi fuels, the soul focuses and the body keeps up.
 
 **Traits are an art's own nodes** (Cultivation, Where manuals live: 1 to 6 by colour, waking at Comprehension, Mastery, Perfection and Origin), and they are where arts differ: casting on the move (a light art is born with it, others wake it), a second cast (multicast, each cast paying its Focus), a status, a wider cut. The R2 playtest's two open questions are answered as traits.
+
+**Arts in series, spells alone** (Jan, R2b, 2026-12-01; as the genre has it: a sword art's numbered forms 式, against single spells 法术 and divine abilities 神通). Most fighting arts are a line of forms; some techniques are genuinely spells.
+
+- **The basic string is an art's light forms.** Left click plays the held art's string, one swing a press, the next if pressed within the string's window, back to the first otherwise: a sword art's cut, cut, thrust; a frost art's needles. It has no cooldown and no Focus; a melee string costs no qi, and most ranged ones a little. Its windups and recoveries are its rhythm. Mastery lengthens it: a heavier final swing joins the end at a higher level.
+- **Heavy forms are their own hotbar entries.** Each form an art opens is a thing to slot, cast on its key with its own cooldown and Focus. Pressing any form of an art also makes that art's string the left button's. A spell or a divine ability is a single cast with no string and leaves the held art as it was.
+- **Finishers link off the string.** A form marked a finisher, pressed in time right as the string's last swing lands, links: a shorter windup and a harder hit (R2b's dev screen: windup ×0.35, power ×1.3). Pressed any other time it is the plain form. The first heavy form is a finisher by default.
+- **How many heavy forms by colour**, at least one: gray, white and green 1, blue 2, purple 3, gold 4, red 5, pristine 6. The first is known when the art is learned and the rest open at the mastery steps that wake its traits (Comprehension, Mastery, Perfection, Origin), so a better art gives more of everything and mastery is how you get it out. ST6 builds it.
+
+**Simultaneous casting** (Jan's "multicast" from the R2 playtest): an art begun while another winds up is cast beside it, paying a surcharge of the Focus bar on top of its own (R2b's dev screen: 0.15, two at once). How many at once comes from the sheet (Focus and Sense) when ST6 builds it. It sits beside the trait above, a second cast of one art, which stays a high-mastery trait for later.
+
+**How a real-time fight feels** (R2b, built in the dev screen with placeholder numbers; Jan's calls):
+
+- **Dodges pay Focus by their length**: a base and a share of the bar a metre of the art's length at Qi Condensation (dev screen: 0.05 and 0.03, so Wind Step 0.17, Water Escape 0.26, Mountain Leap 0.35). The art decides a dodge's shape, its length and so its cost; the realm decides how far that length carries you (× reach) and how fast (its clock), for the same share of a bar that is the soul's at that realm. So dodge spam comes from a build (light movement arts, mastery, a big bar), and a high realm's arts can grow as big as they like as long as its dodges grow with them. What makes one Water Escape better than another at the same realm is the art's own colour, mastery and traits.
+- **A short recovery after a cast**, no casting or dodging, unless the art casts on the move (dev screen: a cut 0.12 s, the Kindling Ring 0.3 s). Windups are about 30% shorter than R2's and feet faster; walking still grows only with about √reach, so at high realms you dodge rather than walk out of things.
+- **Input buffering**: a press that can't act yet waits a quarter second of the fighter's time and fires when it can; a newer press takes its place.
+- **Hit-stop and shake by weight**, a hit's share of the target's Vitality and Shield: a few frames to about eight, drawn on the screen only, on hits you deal or take.
+- **Fair homing**: a homing art gives a tell before it turns, aims itself quickly, then tracks slowly enough that a timed sidestep beats it; a dodge breaks the lock of everything homing on you or showing its tell; mastery turns it a little faster. No lock-on: a **soft target**, the foe nearest the cursor, is what homing and targeted arts seek.
+- **Projectiles clash.** Two from opposing sides that meet: the heavier (power × the caster's size × the art's clash weight) flies on, less the lighter's weight, and the lighter is gone; equal, both go. So a cut breaks a shard, two peer shards shatter, and a higher realm's arts plough through a lower one's. A homing rune is heavy for its small hit (×4), so one cut stops one rune, and a cut rune erupts where it is cut. Elements in a clash (water on fire) are for later.
+- **A foe's skill** is its reaction time, how often it dodges and how true it aims (the dev screen's slider); the world's NPCs will read it from who they are.
 
 **Pools and multipliers.** Everything adds points into Power, toughness (Vitality, Shield, armor), Qi or Focus. Five things multiply: protective qi, Speed, the element cycle (×1.25), a crit (×1.5), and the rule changes of keystones, capstones, traits and named treasures. Pills, talismans and arrays sit on top of the 100: a talisman is a hit of its own realm, and one pill effect and one ward hold at a time.
 

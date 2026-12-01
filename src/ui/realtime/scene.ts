@@ -8,7 +8,13 @@
 // draw in the mod's units, 22.2 u to a metre, inside the world's metres.
 import { Container, Graphics, Sprite, Texture, type Application } from 'pixi.js';
 import { RT_BODY } from '../../content/realtime.ts';
-import type { RtEvent, RtFight, RtFighter } from '../../core/realtime/fight.ts';
+import {
+  rtSoftTarget,
+  type RtControls,
+  type RtEvent,
+  type RtFight,
+  type RtFighter,
+} from '../../core/realtime/fight.ts';
 import { hashSeed, mulberry32 } from '../../core/rng.ts';
 import { Batch, Color, DETAIL, Particles, Shakes, U, drawInto, type Vec } from './ss/engine.ts';
 import { M } from './ss/motion.ts';
@@ -23,6 +29,12 @@ const SIDE_COLOURS = [
   { robe: 0x6b2730, trim: 0xd9a441, aura: new Color(255, 122, 106) },
 ];
 const SMOKE = new Color(42, 38, 34, 200);
+/** The soft target's mark under a foe's feet, and a rune's tell (R2b). */
+const MARK = new Color(255, 236, 200);
+const TELL = new Color(255, 170, 90);
+const TELL_SECONDS = 0.3;
+const CLASH = new Color(255, 240, 210);
+const LINK = new Color(255, 205, 110);
 
 interface Figure {
   root: Container;
@@ -59,6 +71,14 @@ export class RtScene implements LookWorld {
   readonly particles: Particles;
   private readonly shakes = new Shakes();
   private readonly kick: Vec = { x: 0, y: 0 };
+  /** R2b's hit shake, on real time so it runs through a hit-stop. */
+  private readonly impactShakes = new Shakes();
+  private readonly impactKick: Vec = { x: 0, y: 0 };
+  private realNow = 0;
+  /** The hands of the fighter followed, to mark its soft target (the foe nearest the cursor). */
+  mark: RtControls | null = null;
+  /** Runes showing their tell: which rune, at whom, and the seconds left. */
+  private tells: { rune: number; target: number; t: number }[] = [];
   private kits: Kit[] = [];
   private targets: Target[] = [];
   fight!: RtFight;
@@ -102,6 +122,10 @@ export class RtScene implements LookWorld {
     if (this.focus >= 0 && fighter !== this.focus && this.fight.fighters.length > 2) return;
     this.shakes.shake(this.now, amp * this.lookScale, dur);
   }
+  /** A hit's shake by its weight, 0 to 1 (R2b), in u: a nudge on a light hit, a jolt on a heavy one. */
+  impact(k: number) {
+    this.impactShakes.shake(this.realNow, 3 + 12 * k, 0.12 + 0.18 * k);
+  }
   target(index: number): Target {
     return this.targets[index]!;
   }
@@ -118,6 +142,8 @@ export class RtScene implements LookWorld {
     this.rand = mulberry32(hashSeed(`realtime-looks/${fight.seed >>> 0}`));
     this.particles.clear();
     this.shakes.clear();
+    this.impactShakes.clear();
+    this.tells = [];
     for (const f of this.figures) {
       f.root.destroy({ children: true });
       f.bars.destroy({ children: true });
@@ -203,6 +229,42 @@ export class RtScene implements LookWorld {
         const fig = this.figures[e.fighter];
         if (fig) fig.flash = 1;
       }
+      if (e.kind === 'tell') this.tells.push({ rune: e.rune, target: e.target, t: TELL_SECONDS });
+      if (e.kind === 'link') {
+        // A finisher linked off the string (R2b): a gold flash round the fighter.
+        const f = this.fight.fighters[e.fighter]!;
+        const at = { x: f.x * U, y: f.y * U };
+        this.particles.addHitParticle(at, null, 70 * Math.sqrt(f.reach), 1, 0.18, LINK);
+        for (let i = 0; i < 12; i++) {
+          const a = this.rand() * tau;
+          const sp = 80 + this.rand() * 80;
+          this.particles.addHitParticle(
+            at,
+            { x: Math.cos(a) * sp, y: Math.sin(a) * sp },
+            3 + this.rand() * 3,
+            1,
+            0.2 + this.rand() * 0.15,
+            LINK,
+          );
+        }
+      }
+      if (e.kind === 'clash') {
+        // Two projectiles meet (R2b): a burst of sparks where they struck.
+        const at = { x: e.x * U, y: e.y * U };
+        for (let i = 0; i < (e.both ? 14 : 9); i++) {
+          const a = this.rand() * tau;
+          const sp = 60 + this.rand() * 140;
+          this.particles.addHitParticle(
+            at,
+            { x: Math.cos(a) * sp, y: Math.sin(a) * sp },
+            3 + this.rand() * 4,
+            1,
+            0.15 + this.rand() * 0.2,
+            CLASH,
+          );
+        }
+        this.particles.addHitParticle(at, null, 30, 1, 0.12, CLASH);
+      }
       if (e.kind === 'fall') {
         const f = this.fight.fighters[e.fighter]!;
         const at = { x: f.x * U, y: f.y * U };
@@ -235,6 +297,9 @@ export class RtScene implements LookWorld {
     const fight = this.fight;
     if (!fight) return;
     this.now += dt;
+    this.realNow += realDt;
+    for (const t of this.tells) t.t -= dt * (fight.fighters[fight.runes[t.rune]?.owner ?? 0]?.tempo ?? 1);
+    this.tells = this.tells.filter((t) => t.t > 0);
     // every piece of every look in a duel; thinned evenly in a crowd (ss/engine.ts DETAIL)
     let fighting = 0;
     for (const f of fight.fighters) if (f.alive && !f.fled) fighting++;
@@ -252,12 +317,14 @@ export class RtScene implements LookWorld {
     drawInto(this.under);
     this.under.begin();
     this.drawAuras(fight);
+    this.drawMark(fight);
     for (const k of this.kits) for (const l of k.all) l.draw(1, true);
     this.under.end();
     drawInto(this.over);
     this.over.begin();
     for (const k of this.kits) for (const l of k.all) l.draw(1, false);
     this.particles.render(1);
+    this.drawTells(fight);
     this.over.end();
     drawInto(null);
   }
@@ -278,6 +345,28 @@ export class RtScene implements LookWorld {
         col,
         (0.18 + fig.flash * 0.4) * (f.dash ? this.kits[f.index]!.water.bodyAlpha() : 1),
       );
+    }
+  }
+
+  /** The soft target (R2b): a faint ring under the foe nearest your cursor, which your homing arts seek. */
+  private drawMark(fight: RtFight) {
+    const c = this.mark;
+    const me = fight.fighters[this.focus];
+    if (!c || !me || !me.alive) return;
+    const foe = rtSoftTarget(fight.fighters, me, c.aimX, c.aimY);
+    if (!foe) return;
+    const r = (RT_BODY.radius + 0.35) * this.figureScale() * U;
+    M.ring(foe.x * U, foe.y * U, 0, r, 1, r * 0.25, MARK, 0.35);
+  }
+
+  /** A rune's tell (R2b): just before it turns, it flares, so the fighter it hunts sees which rune and when. */
+  private drawTells(fight: RtFight) {
+    for (const t of this.tells) {
+      const r = fight.runes[t.rune];
+      const tgt = fight.fighters[t.target];
+      if (!r || !r.active || !tgt) continue;
+      const a = t.t / TELL_SECONDS;
+      M.blob(r.x * U, r.y * U, 40 * a + 10, 40 * a + 10, 0, TELL, 0.7 * a);
     }
   }
 
@@ -368,6 +457,10 @@ export class RtScene implements LookWorld {
     this.camY += (ty * wide - this.camY) * (this.camScale === want ? 1 : ease * 2);
     // The camera kick (Studio.shake): u in the world, a nudge of the view, never a freeze or a flash.
     this.shakes.offset(this.now, this.kick);
+    // R2b's hit shake on top, on real time.
+    this.impactShakes.offset(this.realNow, this.impactKick);
+    this.kick.x += this.impactKick.x;
+    this.kick.y += this.impactKick.y;
     this.world.scale.set(scale);
     this.world.position.set(
       W / 2 - (this.camX + this.kick.x / U) * scale,

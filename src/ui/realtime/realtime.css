@@ -282,3 +282,9 @@
 .rt-viewer-slider.is-moved > span:first-child {
   color: #d9a441;
 }
+
+/* The technique whose basic the left button plays (R2b). */
+.rt-slot.is-stance {
+  border-color: #f2c46d;
+  box-shadow: inset 0 -3px 0 #f2c46d;
+}
