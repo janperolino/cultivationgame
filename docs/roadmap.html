@@ -191,7 +191,7 @@ details.ms[open] summary::before{content:"▾"}
     <div class="call ai">
       <div class="k">Jan's call · 2026-11-30 · design.md › Decisions, The AI's place</div>
       <h3>The AI is an expansion, like a DLC</h3>
-      <p>The base game is complete without it, and a store release would have to be. A player who adds a key unlocks more on top: going in, talking with people in your own words, narration, and cards rewritten from what actually happened. Every system works first without the AI; the AI adds to it rather than filling a gap. Items below that lean on the AI carry a green <b style="color:var(--jade)">AI expansion</b> note.</p>
+      <p>The base game is complete without it, and a store release would have to be. A player who adds a key unlocks more on top: going in, talking with people in your own words, narration, and cards rewritten from what actually happened. Every system works first without the AI; the AI adds to it rather than filling a gap. Going in should be extra content, not just another way to do what the base game does (Jan, 2026-11-30). Items below that lean on the AI carry a green <b style="color:var(--jade)">AI expansion</b> note.</p>
       <div class="lands" data-lands="ai"></div>
     </div>
     <div class="call">
@@ -222,7 +222,7 @@ details.ms[open] summary::before{content:"▾"}
   </section>
 
   <section>
-    <div class="sec-head"><h2>Where the lines join</h2><p>The living world waits on four things from the other lines, plus the RS spike's numbers: RS is meant to land before its design starts. M7 doesn't wait on the living world; M8 comes last. Source: <span class="src">plan.md › Status, When the lines join, footnotes ¹ ² ³; The real-time line, RS</span>.</p></div>
+    <div class="sec-head"><h2>Where the lines join</h2><p>The living world waits on three things from the other lines, plus the RS spike's numbers: RS is meant to land before its design starts. P3.13 no longer blocks it or M7 (Jan, 2026-11-30, not yet in plan.md). M7 doesn't wait on the living world; M8 comes last. Source: <span class="src">plan.md › Status, When the lines join, footnotes ¹ ² ³; The real-time line, RS</span>.</p></div>
     <div class="join" id="join"></div>
   </section>
 
@@ -293,8 +293,8 @@ const ROAD = [
   {id:"p310", s:"later", t:"P3.10 The Ways", d:"Deeds earn Way points (Orthodox, Demonic, Buddhist) that buy tier 1–2 nodes.", src:"plan.md › M3's AI half, P3.10", needs:["N1–N8 deeds"]},
   {s:"later", t:"P3.11 Ruins, inheritances, the Realm of Mingled Blood", d:"Layered ruins, one-heir inheritances, a remnant soul's bait, a secret realm on a clock.", src:"plan.md › M3's AI half, P3.11"},
   {s:"later", t:"P3.12 The decks and rebirth", d:"The seclusion deck rewritten around real people and places; the next life at 12, remembering.", src:"plan.md › M3's AI half, P3.12", tags:["emergent"], ai:"The deck itself is base game. With a key, the AI rewrites cards from what actually happened."},
-  {id:"p313", s:"later", t:"P3.13 Tone and reliability pass", d:"Dark scenes rerun, JSON failure rate measured, a sameness check, the playbook played through.", src:"plan.md › M3's AI half, P3.13", ai:"This pass tests the AI, so it now polishes the expansion. plan.md still lists it as a need for M7 and the living world; whether the base game should wait on it is worth a look."},
-  {id:"m7", s:"later", t:"M7 Big moments", d:"Nascent Soul, tribulations, heart demons as a go-in scene. Expanded at its design session.", src:"plan.md › Status; design.md › Roadmap", needs:["Core Formation","P3.13"], ai:"Heart demons are planned as a go-in scene, which is now the expansion. The base game needs its own way through them."},
+  {id:"p313", s:"later", t:"P3.13 Tone and reliability pass", d:"Dark scenes rerun, JSON failure rate measured, a sameness check, the playbook played through.", src:"plan.md › M3's AI half, P3.13", ai:"This pass tests the AI, so it now polishes the expansion. Jan, 2026-11-30: it can wait, so M7 and the living world no longer wait on it. plan.md still lists it as their need until a design session updates it."},
+  {id:"m7", s:"later", t:"M7 Big moments", d:"Nascent Soul, tribulations, heart demons as a go-in scene. Expanded at its design session.", src:"plan.md › Status; design.md › Roadmap", needs:["Core Formation"], ai:"Heart demons are planned as a go-in scene, which is now the expansion. The base game needs its own way through them."},
  ]},
  {id:"main", name:"Main line", sub:"The top hub's own; carries the join", items:[
   {id:"gt", s:"next", t:"Design: Guild trade", d:"Guilds trading between markets and regions, caravans, the black market's raids and heat, auctions, taming and spirit fishing, hired hands, the other three origins.", src:"plan.md › Status, The main line", tags:["emergent","busymap"]},
@@ -327,7 +327,7 @@ const ROAD = [
 ];
 
 const JOIN = [
- {id:"lw", key:true, s:"later", t:"Design: the living world, then its phases", d:"First of all the busy map: groups you can see acting for their own goals. Then the events calendar, powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power.", src:"plan.md › When the lines join; design.md › Still to design, Before the living world", needs:["People and ties","Guild trade","P3.13","Atlas fill","RS's numbers"], tags:["emergent","busymap"]},
+ {id:"lw", key:true, s:"later", t:"Design: the living world, then its phases", d:"First of all the busy map: groups you can see acting for their own goals. Then the events calendar, powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power.", src:"plan.md › When the lines join; design.md › Still to design, Before the living world", needs:["People and ties","Guild trade","Atlas fill","RS's numbers"], tags:["emergent","busymap"]},
  {id:"m8", s:"later", t:"M8 Rebirth and friends", d:"Lifespan's end, rebirth and legacy with children as heirs; friends' access through OpenRouter sign-in, hosting and polish.", src:"plan.md › When the lines join; design.md › Roadmap", needs:["The living world"], ai:"Friends now play the base game with no key. The OpenRouter sign-in unlocks the expansion."},
  {id:"v1", s:"later", t:"After v1: multiplayer", d:"Friends as NPCs from exported snapshots, then co-op go-in sessions for 2–4 through a small room server. No shared world.", src:"plan.md › The outline, After v1", ai:"Co-op going in is part of the expansion; friends as NPCs isn't."},
 ];
@@ -346,7 +346,7 @@ const UNPLACED = [
   {t:"Canon pass", d:"Mark atlas entries canon as you read them, the Border Wilds first.", w:"Anytime. No home.", src:"design.md › Still to design, Anytime"},
  ]},
  {g:"The base game without the AI · design.md › Decisions, The AI's place", items:[
-  {id:"u-base", t:"A base-game way to do what going in does", d:"Today, with no key, going in is closed (\"Going in needs an OpenRouter key\") and trips run on the engine alone. Talking with someone in a scene, acting inside a place's doors and the fight inside a scene are reachable only through going in. Under the new call, each of these needs a base-game way, with the AI on top.", w:"No home. No phase says how yet.", src:"design.md › The AI's place; src/ui/goin.ts, SettingsScreen.tsx"},
+  {id:"u-base", t:"A base-game way to do what going in does", d:"Today, with no key, going in is closed (\"Going in needs an OpenRouter key\") and trips run on the engine alone. Talking with someone in a scene, acting inside a place's doors and the fight inside a scene are reachable only through going in. Each needs its own base-game way, so that going in becomes extra content rather than the only door to these acts.", w:"Jan, 2026-11-30: yes, this needs doing. The AI should be extra content on top, not a second way to do the same thing. No phase yet; a design session places it.", src:"design.md › The AI's place; src/ui/goin.ts, SettingsScreen.tsx; Jan's reply to this page"},
  ]},
  {g:"Before the living world · design.md › Still to design", items:[
   {id:"u-busy", t:"The busy map ◆", d:"Groups on the map with a goal, a route and a strength, meeting each other as well as you; what they do feeds prices, rumors and standing.", w:"Lands first in the living world's design.", src:"design.md › Before the living world; Decisions, World map"},
@@ -441,7 +441,7 @@ document.addEventListener("click", e => {
     rs:[200,200,"RS map spike","next · real-time line"],
     v1:[600,110,"After v1","multiplayer"],
   };
-  const E = [["n3","pt"],["pt","p310"],["p310","p313"],["p313","m7"],["core","m7"],["pt","lw"],["gt","lw"],["p313","lw"],["atlas","lw"],["lw","m8"],["m8","v1"],["rs","lw"]];
+  const E = [["n3","pt"],["pt","p310"],["p310","p313"],["core","m7"],["pt","lw"],["gt","lw"],["atlas","lw"],["lw","m8"],["m8","v1"],["rs","lw"]];
   const W=150,H=48;
   let s = `<svg viewBox="0 0 770 350" role="img" aria-label="Dependency graph from the lines to the living world, M7 and M8"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>`;
   E.forEach(([a,b])=>{const [x1,y1]=N[a],[x2,y2]=N[b];
