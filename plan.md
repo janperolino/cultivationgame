@@ -26,108 +26,52 @@ The rules live in `docs/design.md` and the world in `content/atlas/entries.json`
 
 ## Status
 
-**The lines at a glance** (planning, 2026-10-22, Jan's call: the lines side by side; the lists below keep the detail). Read down a column for a line's order; rows aren't dates. Bold is a design session; ✓ is done.
+**The lines at a glance** (planning, 2026-12-01, Jan's call: three lines in place of five, and the busy map pulled out of the living world as its own early layer, since trade, people and the fights in the game all stand on it). Read down a column for a line's order; rows aren't dates. Bold is a design session. The lines as they stood before are in `docs/plan-archive.md` (Status, the lines as they stood on 2026-12-01).
 
-| Friends' line         | Main line               | Side line          | Art line          |
-| --------------------- | ----------------------- | ------------------ | ----------------- |
-| ✓ P3.9 The road       | **Guild trade**         | **Core Formation** | ✓ A6 Places       |
-| ✓ **People and ties** | Trade phases            | Core phases        | ✓ A6.1 Rooms      |
-| ✓ P3.9b Places        | Trade checkpoint        | Atlas fill ¹       | A3.1 Cave         |
-| ✓ P3.9c Scene fights  |                         |                    | A9 Chronicle…     |
-| ✓ P3.9t Talk first    |                         |                    | A12 Intros        |
-| ✓ P3.9w World book    |                         |                    | F2 The haul       |
-| ✓ N1–N2 Who, the cast |                         |                    | A11 Content art   |
-| N3–N8 People          |                         |                    | A5.4, A7, A8, A10 |
-| People checkpoint     |                         |                    |                   |
-| P3.10 The Ways        |                         |                    |                   |
-| P3.11 Ruins           |                         |                    |                   |
-| P3.12 Decks, rebirth  |                         |                    |                   |
-| P3.13 Tone pass       |                         |                    |                   |
-| **M7** Big moments ²  |                         |                    |                   |
-| →                     | **The living world** ³  |                    |                   |
-|                       | Living world phases     |                    |                   |
-|                       | **M8** Rebirth, friends |                    |                   |
+| The fight line (the dev screen) | The core line (the game)            | Docs and art        |
+| ------------------------------- | ----------------------------------- | ------------------- |
+| RA1–RA7 Techniques as parts     | ST1–ST8 The stats overhaul          | **Core Formation**  |
+| R3 The view test ¹              | Stats checkpoint                    | Atlas fill ⁵        |
+| R4 The rig                      | **The busy map** ²                  | A5.5, A3.1, A9, A12 |
+| R5 Terrain and destruction      | Busy map phases, checkpoint         | F2, A11, A5.4       |
+| →                               | R6 Real-time in the game ³          | A7, A8, A10         |
+|                                 | N3–N8 People, checkpoint            |                     |
+|                                 | P3.10–P3.12 Ways, ruins, rebirth    |                     |
+|                                 | **Guild trade**, phases, checkpoint |                     |
+|                                 | Core Formation's phases             |                     |
+|                                 | **The living world**, phases ⁴      |                     |
+|                                 | **M7** Big moments ⁶                |                     |
+|                                 | **M8** Rebirth, friends             |                     |
 
-¹ Once the Border Wilds are solid. ² Needs Core Formation. ³ Needs People and ties, Guild trade and the atlas fill; the lines join here. (P3.13, the AI's tone pass, no longer holds up either: the AI is an expansion, Jan's call 2026-11-30.)
+¹ Can run beside RA1 to RA7, since it touches the view and not the rules. ² Its design session can be held any time, as docs; its phases wait for the stats checkpoint. ³ Needs R3 to R5, the stats checkpoint and the busy map, whose contacts open a fight; the fight line joins the core line here. ⁴ Needs People and ties, Guild trade and the atlas fill. ⁵ Once the Border Wilds are solid. ⁶ Needs Core Formation. After the busy map's checkpoint the order of People, P3.10 to P3.12, Guild trade and Core Formation's phases is Jan's pick at the time; the table gives the default.
+
+**How the lines run** (planning, 2026-12-01).
+
+- **The fight line** is the real-time fight in the dev screen (`?rt`), with placeholder numbers and no save change, one phase at a time. It can run in its own worktree beside the core line.
+- **The core line** is everything that changes the game's rules or the save. Strictly one phase at a time, so save migrations number in order and no sim is re-baselined twice.
+- **Docs and art** run beside both: design sessions one at a time on `main`, since they all edit `docs/design.md`; one session on `entries.json` at a time; the art backlog whenever Jan takes it up.
+- A worktree session edits only its own phase's lines here (its Status tick, its spec, its Log entry); whoever merges second pulls `main` first and reconciles Status.
+- The Log keeps its old headings: the fight line logs under Real-time line, the core line under Main line, docs and art under Side line.
+- The AI is an expansion (Jan's call, 2026-11-30), so nothing on the core line waits for it. Its one open phase, P3.13, is listed under Docs and art.
+
+**Done** (one line each; the specs and full Log entries are in `docs/plan-archive.md`):
 
 - [x] P0.1–P2.9 and D2 to D2.2 (M0 to M2: setup, the idle core, combat and the screens)
 - [x] D3 and P3.1–P3.7 (M3's first half: the atlas as data, three paths, the resolver, people, catalogs and shops, the travel map, places and encounters)
 - [x] A1–A5.3 (the art overhaul's first half: the stage, the shell and kit, Cultivate, Routine, the Map, the world at scale, places painted into the map)
-
-Built bottom-up from here (planning, 2026-10-18, Jan's call): what other systems read comes first, each layer is built thin (the least the later layers need) and ends with a play session on the dev console before the next starts. A layer's design session expands it into phases on this list. Since 2026-10-20 three lines run at once (Status): the crafts, the friends' line (the opening redone, then M3's AI half, ahead of the living world) and a side line (P3.8, Core Formation's design, the atlas fill).
-
 - [x] E1–E5 with their designs and the economy's play checkpoint (the economy layer)
 - [x] O1–O5 with their design, play checkpoint and fixes (the organizations layer)
 - [x] C1–C3 with the realm gap's design (protective qi, arts that strike many, the realm gap built)
 - [x] D4 Design: crafts, then M4's phases and a play checkpoint
-
-**Three lines at once** (planning, 2026-10-20, Jan's call: something to show friends soon without stopping the crafts). Each line runs one phase at a time from its own hub; the lines join at the living world. Whoever merges second pulls `main` first, renumbers its save migration and reconciles Status (each line logs under its own heading in the Log); a K phase that starts after the opening lands reruns `npm run sim -- craft` on the new clock, with the opening's rule (design § Character creation and the first hour, What the faster clock moves): craft mastery anchored to the attended crafter, its batch thresholds near 3, 12, 35 and 85, and a seat's contribution against an attended realm. Since 2026-10-22 (the living world split, Jan's call) the K line's slot is the main line, the top hub's own, and the lines join at the living world's design there; the table at the top of Status shows them side by side.
-
-*The K line* (the crafts hub):
-
 - [x] K1–K12 and the crafts play checkpoint (the K line, closed 2026-10-21)
+- [x] The opening redone and built, Fights you play, and going in: P3.8 GLM roles, P3.9 the road, P3.9b places and people, P3.9c the fight inside the scene, P3.9t talk first, P3.9w the world book (the friends' line, to save v56)
+- [x] Design: People and ties, N1 Who acts and N2 The regional cast (save v58)
+- [x] F1 The feel pass, S1 and S1.1 Sound, A6 Places and shops, A6.1 Rooms
+- [x] R0 to R2c (the real-time fight prototype, the four looks, realm speed and scale, the two feel passes with duel records) and RS, the busy-map spike, measured
+- [x] Design: the combat overhaul, widened to the whole stat system (design § The stats overhaul)
 
-*The main line* (the top hub's own since 2026-10-22, in the K line's slot; it also paces the friends' and art lines, and carries the lines' join):
+*The fight line* (Jan's call, 2026-11-18: the Starsector mod and Severed Heaven become one game; Severed Heaven stays the game, in TypeScript, and takes the mod's real-time fights; then a living world map where groups visibly move, big battles, and a desktop .exe with a main menu). In the dev screen with placeholder numbers, since the stats overhaul sets the real ones; the fights move into the game at R6, on the core line. The map of everything that feeds a fight today is the artifact "What decides a fight" (https://claude.ai/artifact/WAMnFnmGYiVid1ACUeyr75).
 
-- [ ] Design: Guild trade (guilds trading between markets and regions, caravans, the black market's raids and heat, auctions and appraisal, beast taming and spirit fishing, standing orders and hired hands, the other three origins; it reads K12's commissions rather than adding its own)
-- [ ] Guild trade: its phases and play checkpoint (expanded at its design session)
-
-*The friends' line* (a fast opening, then going in; M3's AI half moved ahead of the living world):
-
-- [x] Design: the opening redone
-- [x] Fights you play
-- [x] The opening, built: the clock, the journal and the guides
-- [x] The opening, built: the chains, the rogue and the knobs (four quests a start, the road to Foundation left to the world with a card at layer 9, Jan's call in its talk; the rogue's first work, day hires and own way; the opening's places in the atlas; save v52)
-- [x] P3.9 Going in: the road (with the opening, the friends' build: go-in on each friend's own OpenRouter key until M8; split in three in its planning, 2026-10-21, Jan's call; the talk's four blocks as proposed, Jan's yes; save v55)
-- [x] Design: People and ties (eight blocks with Jan, each committed as it settled; expanded into N1 to N8 and a play checkpoint, below, Jan's yes)
-- [x] P3.9b Going in: places and people (with People and ties' acts in mind, its spec's note; the talk's three blocks with Jan's edits: no crowd slots, faces made when engaged, realms by one general rule, a city alive at night, a body found by how it was hidden; save v56)
-- [x] P3.9c The fight inside the scene (after K12, so the fight changes don't meet; the talk's four blocks as proposed with a mockup, Jan's picks: an act beyond you plays as the closest legal action, the law fights whoever started it; no save change)
-- [x] P3.9t Going in: talk first (after Jan's playtest of P3.9b; plain talk stays talk, the engine only when you reach; planned and built in one session, Jan's call; no save change)
-- [x] P3.9w Going in: the world book (right after P3.9t, Jan's call; no save change)
-
-*People and ties* (after P3.9c, before P3.10, so the Ways can count oaths, gifts and betrayals as deeds; specs under The layers, People and ties):
-
-- [x] N1 Who acts (the talk's five blocks as proposed, Jan's picks: the purse pays its own hall a point a low, no black markets for the cast; save v57)
-- [x] N2 The regional cast (the talk's four blocks as proposed, Jan taking Claude's suggestions on the four questions; save v58)
-- [ ] N3 Seeing the cast
-- [ ] N4 Ties by kind and the person's page
-- [ ] N5 Courting and the dao companion
-- [ ] N6 Sworn siblings, master and disciple
-- [ ] N7 Gifts, letters and the people deck
-- [ ] N8 Writing a manual
-- [ ] The people and ties play checkpoint
-
-- [ ] P3.10 The Ways
-- [ ] P3.11 Ruins, inheritances and the Realm of Mingled Blood
-- [ ] P3.12 The decks and rebirth (the seclusion deck rewritten and the next life; its opening half moved to The opening, built)
-- [ ] P3.13 Tone and reliability pass
-- [ ] M7 Big moments: expanded into phases at its design session (after Core Formation; it reads Core and, with the AI expansion, the go-in scene, not the living world; heart demons need a base-game way through too)
-
-*The side line* (docs, art and code apart from the other two; A5.4 from the art backlog whenever there's ChatGPT time):
-
-- [x] P3.8 GLM roles
-- [ ] Design: Core Formation, its own layer (Jan's call in D4; design § Still to design, Before crafts: tier 3 chapters, the Core-Forming Pill brewed, and breakthrough pills as supplements a genius can do without; after the opening's design, since its pacing continues the new clock)
-- [ ] The atlas fill: the other continents, on A5.2's pattern (after K6, which writes `crafts` on the atlas's guilds; one session on `entries.json` at a time)
-
-*The real-time line* (Jan's call, 2026-11-18: the Starsector mod and Severed Heaven become one game; Severed Heaven stays the game, in TypeScript, and takes the mod's real-time fights; then a living world map where groups visibly move, big battles, and a desktop .exe with a main menu):
-
-- [x] R0 The real-time fight prototype (a dev-only screen, console `rt` or `?rt`: you against one foe, WASD and the mouse, the held crescent, Ice Shard, the Kindling Ring and Water Escape, the arena growing with realm, a stress test with a frame-time readout; the turn-based fights stay as the auto-resolve; no save change)
-- [x] R1 The four looks as good as Starsector's (the mod's Technique Studio brought over: its engine stand-in on PixiJS, Iron Edge Sword for the crescent, Ice Shard, the homing Kindling Ring, Water Escape, with Jan's saved sliders; a dev-only look viewer; built 2026-11-18; Jan called the looks basically fine, then after a closer playtest, 2026-11-30, far from his vision: Log, Real-time line)
-
-Planned 2026-11-30 after Jan's playtest (Jan's yes to the order). R2 to R5 are in the dev screen with placeholder numbers, since the combat overhaul sets the real ones; the fights move into the game only after it. The map of everything that feeds a fight today is the artifact "What decides a fight" (https://claude.ai/artifact/WAMnFnmGYiVid1ACUeyr75).
-
-- [x] R2 Realm speed and scale (built 2026-11-30 as a small feel spike in this planning session, Jan's call; Jan: "time dilation is the biggest way to show the difference in strength", and scale, "dramatic"). Each fighter lives on its realm's clock (moving, casting, winding up and recovering at its rate), and the screen runs on yours, so a realm up is a blur and a realm down crawls (the mod's dilation from Core Formation, ×1.15 to ×3.5, as the floor, far stronger here); layers shift it a little. Techniques, reach, knockback and the arena grow dramatically with realm while bodies stay human-sized, so a Foundation crescent dwarfs a Qi Condensation one. Protective qi stays. Talk through first: how big a jump a realm (×2 a realm puts Core against Qi Condensation at ×4); whether dilation stands in for part of the stat gap for now; what a weaker fighter can still do (flee, a talisman, hold out); the sky map.
-- [x] R2b The feel pass (built 2026-12-01, Jan's calls in the Log; it grew collision, a foe's skill, basics, forms and finishers in play; design § The stats overhaul, Arts in series and How a real-time fight feels) (Jan, after R2's playtest: fast-paced but intentional, "not just dodge spam"; the realm gap sets the genre, a power fantasy below, a duel among peers, souls-like above). Dodges pay Focus (so dodge spam comes from a build); a short recovery after a release, skipped by an art cast on the move; input buffering (a press during a windup or recovery queues the next); hit-stop (a few frames' freeze on a hit, longer on a heavy one, the hit lag R1 left) and screen shake by weight; somewhat shorter windups and faster feet, measured against a peer duel of 30 s to a minute (Jan's lean, against the overhaul's 90 s); the Kindling Ring's homing made fair (a dodge breaks a rune's lock, a slower turn a sidestep beats, a tell before it turns); a soft target (the foe nearest the cursor for homing and targeted arts) instead of a lock-on. Placeholder numbers in the dev screen, like R2; the overhaul sets the real ones.
-- [x] R2c The feel pass, second round (built 2026-12-01, Jan's calls in the Log; planned 2026-12-01 from Jan's playtest with a friend and a second opinion on R2b; switches on the launcher as in R2b, turned on by default once Jan has played them; placeholder numbers, the overhaul's ST6 sets the real ones). The second opinion's read: R2b's "intentional" rests on Focus and the recovery, and the code mostly gets round both (a free string and a 0.12-Focus finisher never fill the bar, Wind Step at its cooldown about matches the refill, a whole dash is untouchable, a windup re-aims until it releases, a dodge cancels any windup and a hit never interrupts one), and the 45 s duel was tuned on the AI's misses.
-  - **Commitment.** Poise: a hit worth more than about 8% of toughness breaks off a windup that isn't cast on the move (design § The stats overhaul, Combos come from rules: stagger is earth's status, the general case comes later). A windup's aim locks about 60% of the way in, so a tell shows where it lands; a dodge breaks off only the first half of a windup. A dash is untouchable only in its middle, and Mountain Leap can be hit as it lands.
-  - **Homing without the lock-break** (Jan: a dodge breaking the lock was too good; homing is a real thing for cultivators, so find the balance elsewhere): keep the tell, the quick aim and the slow tracking; the counters are your speed, a sidestep as it commits, cutting runes far out (they erupt where cut), terrain later (R5) and a Sense trait later.
-  - **Clashes that stagger, and a deflect** (Jan: slashes clashing in the same general range should stagger; higher realms' basics break nothing, is that meant?). Two hits within about 25% of each other's weight both break and both casters stagger briefly, a parry exchange (no QTE). A basic swing landing just as a projectile reaches you deflects it back whatever its weight, from your realm or below: the free string becomes a skill tool rather than a weak cut.
-  - **Basics that move and pay** (Jan: the sword "just swings in place"). Each swing of a string steps you forward, the thrust a longer lunge. Melee hits give back a little Focus (or qi), so getting in close pays for techniques (Hyper Light Drifter's and Death's Door's loop). The loops checked against the Focus bar: the refill paused about 0.4 s after a spend, and the string, finisher and Wind Step loops measured until each fills it; and the overhaul's "a flurry or a crowd fills your Focus" tried (being hit fills it a little), with the Shield refilling from Qi as the overhaul says.
-  - **Hit areas match the looks** at every realm (Jan: the scaled-up Ice Shard; its hit area grows with √reach while its look grows with the full reach).
-  - **The realm gap a little lighter** (a switch; Jan: Foundation 1 doesn't quite one-shot Qi Condensation 9, and he likes that the junior barely dents the shield, a sliver; lighter, since Foundation against several is more doable now): the junior lasting toward the overhaul's target (19 s against Foundation; the R2b sim has 8 s), the sliver kept; Foundation against a crowd checked. A realm up stays a time to flee (design § The stats overhaul, How a real-time fight feels).
-  - **Duel records** (Jan: a playtest with a friend gave valuable info). Every fight records its setup, seed, inputs and a summary (length, hits, dodges, Focus spent, clashes); the end screen copies it for Discord or saves a file, and the launcher loads one to replay. No backend, so nothing sends by itself; a Discord webhook would sit in the public build for anyone to spam, so it waits for a private build if Jan wants it. Toughness retuned on Jan's and friends' duels against the AI at skill 0.5 and 0.75, not on AI against AI.
-  - Talk through first: the poise threshold and the stagger's length, the deflect's window, what melee gives back and how much, how much lighter the realm gap, the record's format.
-  - Done when: each switch plays in the dev screen and is measured in `npm run sim -- realtime`; a duel record copies, saves and replays; Jan has played it with a friend and shared records; `npm test`, `npm run lint` and `npm run build` pass.
 - [ ] RA1 to RA7, Techniques as parts (planned 2026-12-01 after R2c's playtest; design § Techniques as parts, which every one of these reads first. Jan: more techniques are needed to judge the feel, the AI must read whatever kit it has, and making techniques should be a big part of the game. In the dev screen with placeholder numbers, like R2; ST6 sets the real ones. One at a time, in order; R3 can run beside them, since it touches the view and not the rules.) The parts were read off the Starsector mod's library (`C:\Program Files (x86)\Fractal Softworks\Starsector\mods\jlaxionships-main`: `data/config/jlax/techniques.json`, `arts.json`, `tech_budget.json`, and each look in `docs/atlas/fam_*.js`), and the scan's table is in the planning session's shared notes (`technique-parts-scan.md`).
   - [ ] RA1 The parts shape
   - [ ] RA2 The melee set
@@ -160,7 +104,9 @@ Planned 2026-11-30 after Jan's playtest (Jan's yes to the order). R2 to R5 are i
 - [ ] R3 The view test: the same fight top-down and at an angled three-quarter 2.5D (Jan's first reference Warm Snow; Tale of Immortal's look is the one to avoid), with height on the ground (a rock, a cliff, a hill) so a fall, a jump and a toppling hill read. A spike, not a build: Jan picks one, or keeps looking for references. Before the rig and terrain, which both hang on the view.
 - [ ] R4 The rig: the mod's cultivator figure (the cloth rig's robe panels and hair, the arm rig holding the sword at shoulder and elbow, the Dharma Avatar behind), or something better, in R3's view; the mod's `docs/design/art.md` and `docs/cloth-rig.html` as the reference, original art. With it, the aura that stands for a figure from far out (Jan's call, 2026-12-01; design § The stats overhaul, The fight map at scale): it grows with the realm, and zoomed out far enough it is the symbol, maybe with the Dharma Avatar.
 - [ ] R5 Terrain and destruction (Jan: "one of the most important parts"): terrain that affects a fight, and that breaks. Rocks, cliffs and hills crack, shatter and topple by the hitter's realm on design § Scale of destruction (Qi Condensation shatters boulders, Foundation cracks a hill, Core Formation splits one); a fighter knocked into a mountain crushes it; scars from Core up stay on the world map ("Scars stay"). Fire spreading through grass and water putting it out belong here too. Talk through first: terrain by scale (design § The stats overhaul, The fight map at scale: an object on the map is what the strongest fighter there can break).
-- [x] Design: the combat overhaul, widened at Jan's word to the whole stat system (2026-11-30, five blocks with Jan, each committed as it settled; design § The stats overhaul). Settled: the realm gap as size, speed and protective qi, each counted once; the half-step as an optional stage; fight targets (a duel of a minute or two); flat points a realm and an ordinary's budget by source, with Fortune the sixth share; an eight-line sheet (Vitality, Qi, Shield, Power, Guard, Speed, Sense, Focus) with armor a second bar that bites; colours for what you are and know, grade and quality for what is made; one cultivation bar with a method's lean over three aspects; one cultivation tree; mastery opening an art, Focus and traits; combos from rules. It answers the R2 playtest's open list: casting on the move and multicast are traits, Focus is the soul's line, and the slow-down's strength reads the body.
+
+*The core line* (the game's rules and the save; one phase at a time, in this order unless a footnote above says otherwise):
+
 - [ ] The stats overhaul, built: ST1 to ST8 and a play checkpoint, before R6 (specs under The layers, The stats overhaul). One at a time, in order; each migrates the save and re-baselines the sims it touches.
   - [ ] ST1 The model as the game's own functions
   - [ ] ST2 One cultivation bar and the lean
@@ -171,29 +117,37 @@ Planned 2026-11-30 after Jan's playtest (Jan's yes to the order). R2 to R5 are i
   - [ ] ST7 The cultivation tree and the Daos in flat points
   - [ ] ST8 Statuses that react, and the world on kits
   - [ ] The stats play checkpoint
+- [ ] Design: the busy map, its own layer (Jan's call, 2026-12-01; sketched under The layers, The busy map; design § Decisions, World map): groups you can see on the map, each with a goal, a route and a strength, built thin so People and ties, Guild trade, R6 and the living world put their own on it
+- [ ] The busy map: its phases and play checkpoint (expanded at its design session)
 - [ ] R6 and on, Real-time in the game, its phases expanded at its talk: where real-time fights replace or sit beside the turn-based ones (encounters, scene fights; the turn-based engine stays the auto-resolve for fights while away), the hotbar (Jan, after R2: no fixed binds; the number keys cast whatever sits on the bar, techniques, pills, consumables and the like, with two bars to flip between and maybe three later; the dev screen already casts from 1 to 4), the arena-fit camera against Starsector's follow camera, the fight map sized by the strongest fighter's realm so the busy world map's contacts open one (design § Decisions, World map; § The stats overhaul, The fight map at scale: a window on the place, a street at Qi Condensation and the whole city at a realm high enough, figures read by their auras from far out, the edge as fleeing), and leftovers from R1 (the looks redrawn for the ground, the Kindling Ring's ground scorch, the crescent's 0.07 s hit lag).
-- [x] RS The busy-map spike (built and measured 2026-11-30; the numbers are in the Log; Jan's call, 2026-11-30: performance and the simulation's ceiling are his biggest worry; design § Decisions, Engine and World map). A dev-only screen (console or `?map-spike`) that proves the web can carry a busy map before the living world is designed:
-  - About 5,000 groups on a map the size of a region, each with a goal (travel between places, patrol, hunt, wander), stored as number arrays in a `SharedArrayBuffer` and simulated in a Web Worker.
-  - Levels of detail: full ticks near the camera, scheduled travel far away, a coarse catch-up for time away.
-  - Groups meet each other and resolve the meeting by a stub rule.
-  - PixiJS drawing them, ideally from an `OffscreenCanvas` worker.
-  - A readout splitting simulation tick, drawing and the whole frame, plus a slider for the group count, and a headless `npm run sim -- mapspike` for catch-up speed.
-  - Done when Jan has run it on his PC and the numbers are in the Log: groups at 60 fps with headroom, catch-up time for 8 hours away, and whether WebAssembly or more workers would be needed. Throwaway code under a dev folder; no save change.
+- [ ] People and ties, N3 to N8 and its play checkpoint (specs under The layers, People and ties; N3's talk settles how the cast shows on the busy map):
+  - [ ] N3 Seeing the cast
+  - [ ] N4 Ties by kind and the person's page
+  - [ ] N5 Courting and the dao companion
+  - [ ] N6 Sworn siblings, master and disciple
+  - [ ] N7 Gifts, letters and the people deck
+  - [ ] N8 Writing a manual
+  - [ ] The people and ties play checkpoint
+- [ ] P3.10 The Ways
+- [ ] P3.11 Ruins, inheritances and the Realm of Mingled Blood
+- [ ] P3.12 The decks and rebirth (the seclusion deck rewritten and the next life; its opening half moved to The opening, built)
+- [ ] Design: Guild trade (guilds trading between markets and regions, caravans, the black market's raids and heat, auctions and appraisal, beast taming and spirit fishing, standing orders and hired hands, the other three origins; it reads K12's commissions rather than adding its own)
+- [ ] Guild trade: its phases and play checkpoint (expanded at its design session)
+- [ ] Core Formation: its phases (expanded at its design session, under Docs and art)
+- [ ] Design: the living world, then its phases and a play checkpoint (on the busy map, built above: the events calendar, the powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power; design § The main goal: emergent play; once People and ties, Guild trade and the atlas fill are in)
+- [ ] M7 Big moments: expanded into phases at its design session (after Core Formation; it reads Core and, with the AI expansion, the go-in scene, not the living world; heart demons need a base-game way through too)
+- [ ] M8 Rebirth and friends: expanded into phases at its design session (last)
 
-*When the lines join:*
+*Docs and art* (beside both lines):
 
-- [ ] Design: the living world, then its phases and a play checkpoint (first of all **the busy map**: groups you can see on the map acting for their own goals, like Starsector's fleets, Jan's call 2026-11-30, design § Decisions, World map, and § The main goal: emergent play; then the events calendar, the powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power; on the main line, once People and ties, Guild trade and the atlas fill are in)
-- [ ] M8 Rebirth and friends: expanded into phases at its design session (last, on the main line)
+- [ ] Design: Core Formation, its own layer (Jan's call in D4; design § Still to design, Before crafts: tier 3 chapters, the Core-Forming Pill brewed, and breakthrough pills as supplements a genius can do without; after the opening's design, since its pacing continues the new clock)
+- [ ] The atlas fill: the other continents, on A5.2's pattern (after K6, which writes `crafts` on the atlas's guilds; one session on `entries.json` at a time)
+- [ ] P3.13 Tone and reliability pass (the AI expansion's; code, but it holds nothing up and can run whenever Jan wants it)
 
 **Backlog: the art overhaul's rest.** Painted now, leaving room for later features; a new screen is built in the kit by its phase and painted by an A phase whenever Jan takes it up. A5.4 can trickle alongside anything, since it is mostly Jan's ChatGPT time.
 
 In this order (planning, 2026-10-21, Jan's call: the first hour's art, sound and feel first; the feel pass brought forward from M8, and the whole of it kept here in the art overhaul, apart from the lines):
 
-- [x] F1 The feel pass
-- [x] S1 The sound layer
-- [x] S1.1 Sound, the second pass (from Jan's K12/S1 playtest: fewer retro sounds, qi and the breakthrough's charge, the quests' chimes, and a page to pick sounds on)
-- [x] A6 Places and shops: the place kinds (moved up after S1.1, Jan's call, 2026-10-22; a layout for each kind of place, settled in the place layouts talk; its banners and door sheets painted ahead as Jan's ChatGPT time allows, the places near the starts first)
-- [x] A6.1 Rooms: a layout for each kind of door, under the place's banner (split from A6 in the place layouts talk, Jan's call)
 - [ ] A5.5 The wild land painted (P3.9b's 38 Border Wilds wild-land paintings, put on the art line by Jan, 2026-10-22; trickles like A5.4 and A11, Jan's Codex time)
 - [ ] A3.1 The cave repainted
 - [ ] A9 Chronicle, Settings, creation and Combat (with the journal and the guides)
@@ -227,6 +181,7 @@ Built bottom-up since 2026-10-18 (Jan's call): what other systems read is built 
 - **Organizations, thin** (design § Professions, people and powers). Reads P3.4's people and standing, P3.4b's thin membership and the economy. Read by jobs (a job is a post), crafts (alchemy shops and refiners as a power's), trade (the merchant guilds) and the AI half's scenes. From M5: one skeleton for sects, clans, guilds and factions, the atlas's powers tagged by type, ranks, posts and contribution, and P3.5's sect shops priced in contribution. Its design session took D5's organization half and folded in P3.7b's jobs as O4 (2026-10-19, Jan's call); its phase specs (O1 to O5), play checkpoint and fixes are in `docs/plan-archive.md`.
 - **Crafts: M4** (D4 settled it, 2026-10-20; K1 to K12 are built, their specs in `docs/plan-archive.md`, and the play checkpoint is below). Reads the economy and organizations. Read by trade (what moves between markets) and the AI half (crafting in scenes).
 - **The atlas fill: the other continents** (`content/atlas/README.md`; A5.2 filled the Morning Star Continent, its 133 entries the pattern, with How things connect in hand and cheaper agents a region at a time). Read by the living world's long travel. It runs on the side line after K6, one session on `entries.json` at a time.
+- **The busy map** (planning, 2026-12-01, Jan's call: pulled out of the living world, since it is what the other layers read; a design session first, on the core line after the stats overhaul). Reads the atlas's places and roads, the regional cast (N2), organizations, the economy's markets and RS's spike for how it runs. Read by People and ties from N3 (the cast seen where they are), Guild trade (caravans and raiders as groups), R6 (a contact opens a fight map) and the living world (events as things groups do). Sketched under The busy map, below.
 - **People and ties** (the split, 2026-10-22; a design session first, on the friends' line before P3.9b). Reads people records, the resolver's acts and opinion, organizations and P3.9b's scenes. Read by the Ways (deeds), the living world (the cast's lives) and M8 (children as heirs). The rules that take who acts (the ~40 that read `s.player`, Open questions), the regional cast that lives on its own (aging, death, climbing, a season's event), ties by kind and the acts each opens (courting and the dao companion, sworn siblings' oath, master and disciple teaching with the master tie and tutelage as lectures, a rival's challenge), gifts read through the tie, letters, the person's page with its full row of acts, writing a manual, and the people deck. Its design session (2026-10-22) expanded it into N1 to N8 and a play checkpoint (People and ties, below).
 - **Guild trade** (the split, 2026-10-22; a design session first, on the main line now the crafts are closed). Reads the economy, organizations and the crafts (K12's commissions, what shops brew). Read by the living world. Your own trade is the economy's; this is the merchant guilds as powers, caravans moving the economy's supplies from market to market and region to region, competing prices, the black market's raids and heat, auctions and appraisal, beast taming and spirit fishing, standing orders and hired hands, and the other three origins (the beast-ranch child, the merchant's child and the smuggler's ward, whose systems all land here).
 - **The living world** (the split, 2026-10-22; where the lines join, on the main line). Reads People and ties, Guild trade, the AI half's scenes and the atlas fill. The events calendar (tournaments, sect contests, secret-realm openings), the powers' events and sect wars, rumors and headlines into person logs, the world deck and the world coming to you for your name, lasting changes to places, sects' resource nodes, map tiers and long travel with the flying boat, and founding your own power with steward's reports. M7 doesn't wait on it (Status); M8 follows it.
@@ -265,6 +220,15 @@ Expanded 2026-11-30 from its design (design § The stats overhaul; Jan's yes). E
 - **ST8 Statuses that react, and the world on kits.** Statuses on every hit with build-up, the reactions as data on the element cycle, keystones, traits and treasures as triggers and effects, the cap on one hit; the threats (immunities, soul attackers, heavy armor) in the beast and people tables; pedigrees rolled as kits that land on the design's targets, so NPC groups resolve on the same sheet. The fight sim holds the fighting-up rows and the peers' rows.
 - **The stats play checkpoint.** Jan plays a life to Foundation and a set of fights on the dev console; the half-toughness cap, the duel's length and the genius rows are judged there, and the sliders moved. Then R6.
 
+
+### The busy map
+
+Not designed yet: a sketch from planning, 2026-12-01, for its design session to settle and expand into phases here. Thin, as every layer: the least the layers after it need.
+
+- **What it is** (design § Decisions, World map; § Still to design, Before the living world, The busy map; RS's numbers in the Log, Real-time line). Groups you can see on the world map, each a record of who is in it, its kind, its goal, its route and its strength, moving at the levels of detail RS proved (full ticks near you, scheduled legs far away, a coarse catch-up for time away), seeded, with a meeting between groups resolved by rule and a meeting with you an encounter.
+- **Thin means** the kinds the rules already have: the cast's notables travelling between where N2 puts them, patrols in a power's sphere, beasts in their ranges, the caravans a town already runs. No new economy. Caravans that carry stock, and raiders, are Guild trade's; wars and events are the living world's.
+- **Talk through first:** which kinds are in the thin layer; how the idle clock and a group's speed meet (a day is ten real seconds); what shows through the fog and inside your sight ring; what a meeting is before R6 (a card and the auto-resolve) and after it (a fight map); how the road's seeded encounters and N2's "where they are" become groups without rolling twice; what the save keeps and what is re-derived from seeds; the worker and shared-array set-up against `src/core` never touching the browser; time away.
+- **Done when** is set by its design session.
 
 ### M3's AI half
 
@@ -485,6 +449,7 @@ Since the three lines (2026-10-20), each line adds its entries under its own hea
 
 ### Main line
 
+- 2026-12-01, planning: the lines redrawn (Jan: the busy map belongs under trade and people, not at the end; "I feel a little messy"). Three lines in place of five: the fight line (RA1 to RA7, R3 to R5, in the dev screen), the core line (everything that changes the rules or the save, one phase at a time: the stats overhaul, the busy map, R6, People and ties, P3.10 to P3.12, Guild trade, Core Formation's phases, the living world, M7, M8) and docs and art beside them. The busy map is its own early layer with a design session of its own, sketched under The layers; the living world keeps the calendar, the powers' events, rumors and lasting changes, as things groups do. P3.13 is the AI expansion's and holds nothing up. Status's finished phases became one line each, their specs moved verbatim to `docs/plan-archive.md`. `docs/roadmap.html` still shows the old lines. Nothing was built.
 - 2026-10-22, planning: the living world split in three (Jan's call, talked through with the top hub). People and ties (the rules that take who acts, the regional cast, ties by kind and their acts, gifts, letters, the people deck) runs on the friends' line, its design before P3.9b and its phases after P3.9c, before P3.10; Guild trade (caravans, the black market, auctions and appraisal, taming and fishing, standing orders, the other three origins) opens the main line, the K line's slot, now; the living world (the calendar, powers' events, rumors, the world deck, lasting changes, long travel, founding) is where the lines join. M7 moves off the living world's queue to after Core Formation and P3.13; M8 stays last. Status opens with a table of the lines side by side (Jan's ask). This session is the top hub over the lines.
 
 ### K line
