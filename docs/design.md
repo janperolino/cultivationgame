@@ -1790,6 +1790,34 @@ Pills, talismans and formations sit outside the 100: they are temporary and add 
 
 **Your foundation compounds, by carrying.** The cultivation share is the ordinary's times your foundation's quality at that realm, which is what you built it with: the method that climbed it and the grade you broke in at, from ×0.7 (a gray method, a flawed grade) through ×1 (white, ordinary), ×1.5 (blue, superior) and ×2.5 (gold, perfect) to ×3.5 (red, heavenly). Each new realm's quality is 70% what you build there and 30% what you carried in. A heavenly Foundation on a gold scripture (×2.5) then an ordinary Core Formation stands at ×1.45 there; a genius at every realm stays ×2.5; a flawed Foundation (×0.7) drags a gold Core Formation from ×2.5 to ×1.96 until a re-refining pill. Carried, never multiplied, so it cannot run away. (Today a fight reads the latest grade alone and the method's mark as a fading average.)
 
+**The sheet** is seven lines, one meaning each, built for real-time first (Jan's yes, 2026-11-30):
+
+| Line | What it is | Fed mainly by |
+|---|---|---|
+| **Vitality** | the body's points; at zero you fall | the body ladder, the Body tree |
+| **Qi** | the pool that arts and movement spend | the qi ladder, the method, the Qi tree |
+| **Shield** | the qi around you: a bar that takes hits first and refills from Qi | the qi ladder, the shield art |
+| **Power** | how hard you hit, one line for each path you fight with: qi, body, soul | that ladder, the art, the weapon, the Daos |
+| **Guard** | the wall: the size a hit must beat or it only scratches (protective qi) | your realm, the hardening art, armor |
+| **Speed** | your clock: moving, casting, recovering | your realm, the movement art, a few nodes |
+| **Sense** | the soul's reach: seeing hidden realms and foes, resisting pressure and illusions, how many swords you steer and how well your arts track | the soul ladder, the Soul tree |
+
+Two small rates sit beside them: a resist for each damage type, and crit.
+
+- **Armor is a second bar with its own toughness** (Jan's call): flat points between the Shield and Vitality, which wear and are mended as now, and while it stands it takes a flat bite off every hit that reaches it, so many small hits do little and one heavy blow goes through. A flurry and a heavy blow are different tools against it.
+- **Each path has a job.** Qi shields and casts: Qi, Shield, qi Power. Body absorbs and strikes: Vitality, body Power, a share of Guard. Soul senses and steers: Sense and soul Power; soul damage skips the Shield and armor, and Sense is what resists it.
+- **What goes.** Accuracy and Evasion: in real-time you aim and dodge, and the auto-resolve works a hit chance out of Speed and Sense. Defense as a divider: toughness is points, and Guard is only the wall against weaker hits. The doubles: hold, harm, technique power beside harm, three hit stats. The four speed models: turn order, tempo, fleeing and walking all read Speed. Agility as a birth attribute folds into Speed; Fortune and Aptitude stay.
+- **One meaning a name.** Guard is the wall's number. Shield is the qi bar. A ward is any temporary extra bar from a talisman or an array. Reach is how far an art strikes, in metres.
+
+**Colours for what you are and know, grade and quality for what is made** (Jan's call, 2026-11-30; it replaces "one rarity scale for everything" for items). Talents, spirit roots, methods and techniques keep the colours, gray to pristine: they say how good the thing is, and lean least on realm. Made things lose them:
+
+- **Gear has a grade that spans two realms**, as in Mortal's Journey: Dharma tool 法器 (Qi Condensation and Foundation), Dharma treasure 法宝 (Core Formation and Nascent Soul), Spirit treasure 灵宝 (Deity Transformation and Void Refinement), Heaven-reaching treasure 通天灵宝 (Body Integration and Mahayana), Profound heaven treasure 玄天之宝 (Tribulation Transcendence).
+- **One quality ladder of five for everything made**: crude, common, fine, superior, perfect. On gear it says where in the grade's two realms the piece's numbers sit: crude below the first realm's ordinary, common at it, fine at the half-step, superior at the second realm's ordinary and perfect at the second realm's peak. A Dharma sword is 12, 15, 35, 46 and 100 points, against a Qi Condensation ordinary's 15.
+- **Pills** keep a level a realm and take the five qualities: crude to superior sit inside the realm's share (×0.7, ×1, ×1.3, ×1.7) and a perfect pill equals the next realm's common one; better quality is also cleaner (toxicity).
+- **Herbs** belong to a realm by species, and age says where in it a herb sits (young, ten-year, hundred-year, thousand-year; Spirit farming, Herb age). A bundle stacks by species and age. A herb's colour, if it keeps one, means only how rare the species is, never its strength. Better seeds raise the cap, the yield or the species.
+- **Talismans and formations**: a realm and a quality on the same ladder, balanced later.
+- The few red and pristine items become named treasures placed by hand, as they already were. Crafting, shops and loot roll a quality where they rolled a colour, and prices follow grade and quality.
+
 ## Combat: rules underneath, free text on top
 
 Combat is turn-based code you can play with buttons; typed free text is a layer on top, not a separate system. Letting GLM run fights alone was ruled out: it favors whoever writes best, loses track of HP over long fights, and can't be balance-tested.
