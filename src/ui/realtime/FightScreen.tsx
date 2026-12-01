@@ -20,6 +20,7 @@ import {
   arenaRealm,
   createFight,
   lineUp,
+  rtTempo,
   stepFight,
   type RtControls,
   type RtFight,
@@ -45,6 +46,8 @@ interface Setup {
   foeFights: boolean;
   /** How big the looks draw over the body's true scale. */
   lookScale: number;
+  /** R2: the screen runs on your clock (a realm below crawls) or the world's (a realm above is a blur). */
+  clock: 'mine' | 'world';
 }
 
 const START: Setup = {
@@ -58,6 +61,7 @@ const START: Setup = {
   seed: 1,
   foeFights: true,
   lookScale: 1,
+  clock: 'mine',
 };
 
 type Mode = { kind: 'duel' } | { kind: 'stress'; count: number };
@@ -236,6 +240,25 @@ function Launcher(props: {
           ×{s.lookScale.toFixed(1)} of the mod&apos;s own size (effects only; hit areas stay true)
         </span>
       </label>
+      <label className="rt-field">
+        <span>Clock</span>
+        <select
+          value={s.clock}
+          onChange={(e) => set({ clock: e.target.value as Setup['clock'] })}
+        >
+          <option value="mine">Mine</option>
+          <option value="world">The world&apos;s</option>
+        </select>
+        <span className="rt-num">
+          {s.clock === 'mine'
+            ? 'the screen runs at your realm’s speed'
+            : 'the screen runs at one world second a second'}
+          {' · you ×'}
+          {rtTempo(s.youRealm, s.youStage).toFixed(2)}
+          {', foe ×'}
+          {rtTempo(s.foeRealm, s.foeStage).toFixed(2)}
+        </span>
+      </label>
       <div className="rt-actions">
         <button type="button" className="button" onClick={props.onDuel}>
           Fight
@@ -332,7 +355,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
   const arenaName = RT_ARENA_NAMES[arenaRealm(fight)] ?? RT_ARENA_NAMES.default;
   const title =
     mode.kind === 'duel'
-      ? `${arenaName} · ${Math.round(fight.radius * 2)} m across · you ${realmName(setup.youRealm)} ${setup.youStage} vs ${realmName(setup.foeRealm)} ${setup.foeStage}`
+      ? `${arenaName} · ${Math.round(fight.radius * 2)} m across · you ${realmName(setup.youRealm)} ${setup.youStage} (×${fight.fighters[0]!.tempo.toFixed(2)}) vs ${realmName(setup.foeRealm)} ${setup.foeStage} (×${fight.fighters[1]!.tempo.toFixed(2)}) · ${setup.clock === 'mine' ? 'your clock' : 'the world’s clock'}`
       : `Stress test · ${fight.fighters.length} fighters · ${arenaName}, ${Math.round(fight.radius * 2)} m across`;
 
   useEffect(() => {
@@ -343,6 +366,10 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     const app = new Application();
     const controls = controlsFor(fight);
     const me = mode.kind === 'duel' ? 0 : -1;
+    // R2: on your clock the world advances 1 ÷ your tempo of a second for each of yours, so you move as
+    // ever and a realm below you crawls; still a fixed step a frame, so a seed replays.
+    const worldDt =
+      RT_DT / (me >= 0 && setup.clock === 'mine' ? fight.fighters[me]!.tempo : 1);
 
     // Input: keys held, presses waiting for the next step, the mouse on the canvas.
     const keys = new Set<string>();
@@ -456,12 +483,12 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             c.dash = pressed.dash;
             pressed.shard = pressed.ring = pressed.dash = false;
           }
-          thinkAll(fight, controls, RT_DT);
-          stepFight(fight, controls);
+          thinkAll(fight, controls, worldDt);
+          stepFight(fight, controls, worldDt);
           scene.onEvents(fight.events);
         }
         const t1 = performance.now();
-        scene.frame(frameDt);
+        scene.frame(frameDt * (worldDt / RT_DT), frameDt);
         app.renderer.render(app.stage);
         const t2 = performance.now();
         stepT.push(t1 - t0);
@@ -506,11 +533,11 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         manual = true;
         for (let i = 0; i < n; i++) {
           if (me >= 0) Object.assign(controls[me]!, hands);
-          thinkAll(fight, controls, RT_DT);
-          stepFight(fight, controls);
+          thinkAll(fight, controls, worldDt);
+          stepFight(fight, controls, worldDt);
           scene.onEvents(fight.events);
           if (me >= 0) Object.assign(controls[me]!, { shard: false, ring: false, dash: false });
-          scene.frame(RT_DT);
+          scene.frame(worldDt, RT_DT);
         }
         app.renderer.render(app.stage);
         return { time: fight.time, me: fight.fighters[0], foe: fight.fighters[1] };
@@ -526,7 +553,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       scene?.destroy();
       if (app.renderer) app.destroy(true, { children: true });
     };
-  }, [fight, mode, lookScale]);
+  }, [fight, mode, lookScale, setup.clock]);
 
   return (
     <div className="rt-fight">

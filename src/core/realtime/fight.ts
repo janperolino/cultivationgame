@@ -12,6 +12,8 @@ import {
   RT_ARTS,
   RT_ART_IDS,
   RT_BODY,
+  RT_CLOCK,
+  RT_KNOCK,
   RT_SCALE,
   type RtArt,
   type RtArtId,
@@ -101,8 +103,13 @@ export interface RtFighter {
   ai: boolean;
   /** The sheet's size at this realm and stage. */
   size: number;
-  /** Speed, range and the arena's share of this fighter: (size ÷ 10) ^ RT_SCALE.reach. */
+  /** Range, art size, flight and the arena's share of this fighter: (size ÷ 10) ^ RT_SCALE.reach. */
   reach: number;
+  /** The fighter's clock (R2): its own seconds to a world second (RT_CLOCK). */
+  tempo: number;
+  /** Knockback velocity in metres a world second, bleeding off (RT_KNOCK). */
+  kx: number;
+  ky: number;
   x: number;
   y: number;
   vx: number;
@@ -242,6 +249,14 @@ export function rtSize(id: RealmId, stage: number): number {
 
 export const rtReach = (size: number) => (size / 10) ** RT_SCALE.reach;
 
+/** A realm and stage's clock (R2): ×perRealm a major realm, up to ×(1 + stages) across its stages. */
+export function rtTempo(id: RealmId, stage: number): number {
+  const stages = realm(id).stages;
+  const s = Math.min(Math.max(stage, 1), stages);
+  const climb = stages > 1 ? (s - 1) / (stages - 1) : 0;
+  return RT_CLOCK.perRealm ** realmIndex(id) * (1 + RT_CLOCK.stages * climb);
+}
+
 /** The arena's radius in metres, set by the strongest fighter. */
 export function rtArenaRadius(sizes: readonly number[]): number {
   const top = Math.max(10, ...sizes);
@@ -276,6 +291,9 @@ export function createFight(
       ai: s.ai,
       size,
       reach: rtReach(size),
+      tempo: rtTempo(s.realm, s.stage),
+      kx: 0,
+      ky: 0,
       x: s.x,
       y: s.y,
       vx: 0,
@@ -405,6 +423,18 @@ function harm(fight: RtFight, target: RtFighter, by: RtFighter, raw: number): nu
     fight.events.push({ kind: 'fall', fighter: target.index });
   }
   return dealt;
+}
+
+/** Shoves a target from a hit along (ux, uy): harder from a bigger, stronger hitter (RT_KNOCK). */
+function knock(target: RtFighter, by: RtFighter, power: number, ux: number, uy: number) {
+  if (!target.alive || target.dash) return;
+  const len = Math.hypot(ux, uy) || 1;
+  const v = Math.min(
+    RT_KNOCK.most,
+    RT_KNOCK.speed * power * by.reach * (by.size / target.size) ** RT_KNOCK.ratio,
+  );
+  target.kx += (ux / len) * v;
+  target.ky += (uy / len) * v;
 }
 
 function spendQi(f: RtFighter, art: RtArt): boolean {
@@ -640,7 +670,9 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
   }
 }
 
-function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
+function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: number) {
+  // Everything the fighter does runs on its own clock (R2); knockback runs on the world's.
+  const dt = worldDt * f.tempo;
   for (let i = 0; i < f.cooldowns.length; i++) f.cooldowns[i] = Math.max(0, f.cooldowns[i]! - dt);
   f.qi = Math.min(f.qiMax, f.qi + RT_BODY.qiRegen * f.qiMax * dt);
   if (f.chillT > 0) f.chillT -= dt;
@@ -671,6 +703,7 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
       f.vx *= 0.35;
       f.vy *= 0.35;
     }
+    f.kx = f.ky = 0;
     return;
   }
 
@@ -691,12 +724,29 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
     my /= ml;
   }
   const slow = (f.cast ? 0.55 : 1) * (f.chillT > 0 ? 1 - f.chillSlow : 1);
-  const top = RT_BODY.walk * f.reach * slow;
+  const top = RT_BODY.walk * slow;
   const k = Math.min(1, dt / RT_BODY.accel);
   f.vx += (mx * top - f.vx) * k;
   f.vy += (my * top - f.vy) * k;
   f.x += f.vx * dt;
   f.y += f.vy * dt;
+
+  // Knockback: hurled on the world's clock, bleeding off; hurled into the edge, it stops there.
+  if (f.kx !== 0 || f.ky !== 0) {
+    f.x += f.kx * worldDt;
+    f.y += f.ky * worldDt;
+    const bleed = Math.exp(-RT_KNOCK.drag * worldDt);
+    f.kx *= bleed;
+    f.ky *= bleed;
+    const knocked = Math.hypot(f.kx, f.ky) > 0.5;
+    if (!knocked) f.kx = f.ky = 0;
+    const d = Math.hypot(f.x, f.y);
+    if (knocked && d > fight.radius) {
+      f.x *= fight.radius / d;
+      f.y *= fight.radius / d;
+      f.kx = f.ky = 0;
+    }
+  }
 
   // The edge: a fighter who walks out of the arena has retreated.
   if (Math.hypot(f.x, f.y) > fight.radius + RT_BODY.radius) {
@@ -741,11 +791,13 @@ function landStatus(target: RtFighter, by: RtFighter, art: RtArt, dealt: number)
   }
 }
 
-function stepShots(fight: RtFight, dt: number) {
+function stepShots(fight: RtFight, worldDt: number) {
   for (const s of fight.shots) {
     if (!s.active) continue;
-    s.t += dt;
+    // What a fighter throws flies on its clock (R2).
     const owner = fight.fighters[s.owner]!;
+    const dt = worldDt * owner.tempo;
+    s.t += dt;
     const art = RT_ARTS[s.art];
     if (art.kind === 'crescent') {
       // A crescent flies out and slows as its cut finishes.
@@ -767,6 +819,7 @@ function stepShots(fight: RtFight, dt: number) {
       const dealt = harm(fight, f, owner, s.power * owner.size);
       owner.hits++;
       landStatus(f, owner, art, dealt);
+      knock(f, owner, s.power, s.vx, s.vy);
       const angle = Math.atan2(s.vy, s.vx);
       fight.events.push({
         kind: 'hit',
@@ -810,14 +863,15 @@ const turnToward = (head: number, want: number, most: number) => {
   return head + Math.max(-most, Math.min(most, d));
 };
 
-function stepRunes(fight: RtFight, dt: number) {
+function stepRunes(fight: RtFight, worldDt: number) {
   const art = RT_ARTS['kindling-ring'];
   const ring = art.ring!;
   for (let i = 0; i < fight.runes.length; i++) {
     const r = fight.runes[i]!;
     if (!r.active) continue;
-    r.t += dt;
     const owner = fight.fighters[r.owner]!;
+    const dt = worldDt * owner.tempo;
+    r.t += dt;
     if (!r.homing) {
       // Resting on the ring, riding along with its caster (where they stood if they have fallen).
       r.d = (r.v / RUNE_DRAG) * (1 - Math.exp(-RUNE_DRAG * r.t));
@@ -867,6 +921,7 @@ function stepRunes(fight: RtFight, dt: number) {
         const dealt = harm(fight, f, owner, r.power * owner.size);
         owner.hits++;
         landStatus(f, owner, art, dealt);
+        knock(f, owner, r.power, dx, dy);
         const d = Math.hypot(dx, dy) || 1;
         fight.events.push({
           kind: 'hit',

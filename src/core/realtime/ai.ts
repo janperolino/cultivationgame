@@ -32,7 +32,9 @@ function threat(
   return null;
 }
 
-export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
+export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: number) {
+  // It thinks and reacts on its own clock (R2): a realm up thinks faster too.
+  const dt = worldDt * f.tempo;
   c.shard = false;
   c.ring = false;
   c.dash = false;

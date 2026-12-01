@@ -227,7 +227,11 @@ export class RtScene implements LookWorld {
     }
   }
 
-  frame(dt: number) {
+  /**
+   * Draws a frame: dt in world seconds (the looks and particles), realDt in the player's seconds (the
+   * camera's easing), which differ when the screen runs on your clock (R2).
+   */
+  frame(dt: number, realDt = dt) {
     const fight = this.fight;
     if (!fight) return;
     this.now += dt;
@@ -236,9 +240,13 @@ export class RtScene implements LookWorld {
     for (const f of fight.fighters) if (f.alive && !f.fled) fighting++;
     DETAIL.k = fighting <= 6 ? 1 : Math.max(0.15, Math.sqrt(6 / fighting));
     this.particles.step(dt);
-    for (const k of this.kits) for (const l of k.all) l.step(dt);
+    // Each fighter's looks play on its own clock (R2), as its rules do.
+    this.kits.forEach((k, i) => {
+      const kdt = dt * (fight.fighters[i]?.tempo ?? 1);
+      for (const l of k.all) l.step(kdt);
+    });
     this.drawFigures(fight, dt);
-    this.camera(fight, dt);
+    this.camera(fight, realDt);
     if (!this.over.ready) return;
     // the looks, under the figures and over them
     drawInto(this.under);
@@ -342,7 +350,9 @@ export class RtScene implements LookWorld {
           foe = o;
         }
       }
-      const room = 7 * me.reach;
+      // Human scale (R2): the room round you is the same at every realm, so a higher realm's arts
+      // reach off the screen rather than the view zooming out to make them look the same.
+      const room = 7;
       const half = foe ? Math.max(room * 1.4, Math.sqrt(bd) / 2 + room) : room * 1.4;
       tx = foe ? (me.x + foe.x) / 2 : me.x;
       ty = foe ? (me.y + foe.y) / 2 : me.y;

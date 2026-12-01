@@ -7,6 +7,7 @@ import {
   rtArenaRadius,
   rtArtFor,
   rtSize,
+  rtTempo,
   stepFight,
   type RtFighter,
 } from './fight.ts';
@@ -135,5 +136,61 @@ describe('the real-time fight', () => {
     );
     runHeadless(fight, 20);
     expect(fight.fighters.reduce((s, f) => s + f.casts, 0)).toBeGreaterThan(100);
+  });
+
+  it('runs each fighter on its realm clock (R2)', () => {
+    expect(rtTempo('qi-condensation', 1)).toBe(1);
+    expect(rtTempo('qi-condensation', 9)).toBeCloseTo(1.25);
+    expect(rtTempo('foundation-establishment', 1)).toBe(2);
+    expect(rtTempo('core-formation', 1)).toBe(4);
+    // a realm up walks twice as far in a world second
+    const fight = createFight(
+      3,
+      lineUp([
+        { realm: 'foundation-establishment', stage: 1, count: 1, ai: false, mastery: 0 },
+        { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+      ]),
+    );
+    const [a, b] = fight.fighters as [RtFighter, RtFighter];
+    const ya = a.y;
+    const yb = b.y;
+    const walk = { ...noControls(), moveY: 1 };
+    for (let i = 0; i < 60; i++) stepFight(fight, [walk, walk]);
+    // about twice (its feet also gather speed twice as fast)
+    const ratio = (a.y - ya) / (b.y - yb);
+    expect(ratio).toBeGreaterThan(1.9);
+    expect(ratio).toBeLessThan(2.3);
+  });
+
+  it('hurls a weaker fighter much further than a peer (R2 knockback)', () => {
+    const slide = (realm: 'qi-condensation' | 'core-formation') => {
+      const fight = createFight(
+        5,
+        lineUp([
+          { realm, stage: 1, count: 1, ai: false, mastery: 0 },
+          { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+        ]),
+      );
+      const [a, b] = fight.fighters as [RtFighter, RtFighter];
+      // stand them close, then a bare cut
+      a.x = -1;
+      a.y = 0;
+      b.x = 1.5;
+      b.y = 0;
+      // a dummy that can't fall, so only the shove is measured
+      b.hp = b.hpMax = 1e12;
+      const x0 = b.x;
+      const cut = { ...noControls(), hold: true, aimX: 10, aimY: 0 };
+      const none = noControls();
+      for (let i = 0; i < 240; i++) {
+        stepFight(fight, [i < 15 ? cut : { ...none, aimX: 10 }, none]);
+        if (!b.alive) break;
+      }
+      return b.x - x0;
+    };
+    const peer = slide('qi-condensation');
+    const core = slide('core-formation');
+    expect(peer).toBeGreaterThan(0.3);
+    expect(core).toBeGreaterThan(peer * 5);
   });
 });

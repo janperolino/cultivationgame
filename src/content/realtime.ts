@@ -155,15 +155,43 @@ export const RT_BODY = {
 };
 
 /**
- * How a realm shows on the ground. Reach (speed, range, arena) grows with the sheet's size to these
- * powers, so a Core Formation cultivator crosses a valley as a Qi Condensation one crosses a yard.
+ * How a realm shows on the ground (R2, Jan: the realm gap shows as scale, "dramatic"). Reach (an art's
+ * range, size and flight, a dash's length, the arena) grows with the sheet's size to these powers, so a
+ * Foundation cut is about twice a Qi Condensation one and a Core Formation cut about five times; bodies stay
+ * human-sized and walking speed comes from the clock (RT_CLOCK), not from reach.
  */
 export const RT_SCALE = {
-  /** Reach scale = (size ÷ 10) ^ reach. 1 at Qi Condensation, ×1.5 at Foundation, ×2.5 at Core. */
-  reach: 0.35,
+  /** Reach scale = (size ÷ 10) ^ reach. 1 at Qi Condensation, ×2 at Foundation, ×5 at Core. */
+  reach: 0.6,
   /** Arena radius = base × (size ÷ 10) ^ arena, read from the stronger fighter. */
   arenaBase: 20,
   arena: 0.6,
+};
+
+/**
+ * Each realm's clock (R2, Jan: "time dilation is the biggest way to show the difference in strength"). A
+ * fighter lives at its tempo: it moves, winds up, cools down, regains qi and shakes off a chill that much
+ * faster, and what it throws flies on its time. Tempo = perRealm ^ (realm index) × (1 + stages × the climb
+ * through the realm), so Qi Condensation 1 is ×1, its peak ×1.25, Foundation 1 ×2 and Core 1 ×4. The
+ * screen can run on your clock, so you move as ever and a realm below you crawls. Placeholders until the
+ * combat overhaul (plan.md).
+ */
+export const RT_CLOCK = {
+  perRealm: 2,
+  stages: 0.25,
+};
+
+/**
+ * Knockback (R2): a hit shoves its target at speed × the art's power × the hitter's reach × (the
+ * hitter's size ÷ the target's) ^ ratio metres a second, at most `most`, bleeding off at `drag` a second.
+ * Among peers a crescent shoves about a metre; Core Formation hurls Qi Condensation across the valley. A
+ * fighter hurled into the arena's edge stops there (it is not a retreat). Terrain to smash into is R5's.
+ */
+export const RT_KNOCK = {
+  speed: 4,
+  ratio: 0.5,
+  most: 200,
+  drag: 8,
 };
 
 /** What an arena is called by the realm that sets it (the stronger fighter's). */

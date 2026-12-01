@@ -219,12 +219,13 @@ export abstract class Look {
     return knob(this.id, name, def, min, max, o);
   }
   /**
-   * A big slider (Studio.big). Overall size also grows with the caster's realm, as range and speed do: by the
-   * square root of its reach, so a Core Formation fighter's look is bigger without filling the valley.
+   * A big slider (Studio.big). Overall size also grows with the caster's realm, as range and speed do, in
+   * full since R2 (Jan: the scale should be "dramatic"), so a Core Formation fighter's look is about five
+   * times a Qi Condensation one's.
    */
   big(name: BigName) {
     const v = bigKnob(this.id, name).value;
-    return name === 'size' ? v * Math.sqrt(this.fighter.reach) * this.w.lookScale : v;
+    return name === 'size' ? v * this.fighter.reach * this.w.lookScale : v;
   }
   R() {
     return this.w.rnd();
