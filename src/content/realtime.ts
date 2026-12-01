@@ -57,6 +57,10 @@ export interface RtArt {
     home: number;
     turn: number;
     life: number;
+    /** Metres (× reach) from its foe at which it stops turning and flies straight: the moment to sidestep. */
+    commit: number;
+    /** Its proximity fuse, as a share of its blast (plus the body). */
+    fuse: number;
   };
   /** Dashes: seconds in the flow, untouchable throughout. */
   dash?: { seconds: number };
@@ -119,7 +123,17 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     radius: 1.6,
     mastery: { cooldown: -0.3, windup: -0.2, power: 0.25 },
     burn: { share: 0.5, seconds: 3 },
-    ring: { runes: 8, dist: 3.6, spread: 0.35, stagger: 0.09, home: 26, turn: 360, life: 2.2 },
+    ring: {
+      runes: 8,
+      dist: 3.6,
+      spread: 0.35,
+      stagger: 0.09,
+      home: 26,
+      turn: 360,
+      life: 2.2,
+      commit: 5,
+      fuse: 0.4,
+    },
   },
   // Water Escape (the movement art, "how smooth the water escape"): a curved flow toward the aim,
   // bending the way you were moving, untouchable all the way.
@@ -148,6 +162,8 @@ export const RT_BODY = {
   radius: 0.45,
   /** Metres a second on foot. */
   walk: 6,
+  /** Feet grow with reach to this power, so a higher realm can step out of a lower one's arts (R2 playtest). */
+  walkReach: 0.5,
   /** Seconds to reach full speed from a stand. */
   accel: 0.12,
   /** Qi back each second, as a share of the pool: qi barely returns mid-fight (design § Combat). */
@@ -158,7 +174,7 @@ export const RT_BODY = {
  * How a realm shows on the ground (R2, Jan: the realm gap shows as scale, "dramatic"). Reach (an art's
  * range, size and flight, a dash's length, the arena) grows with the sheet's size to these powers, so a
  * Foundation cut is about twice a Qi Condensation one and a Core Formation cut about five times; bodies stay
- * human-sized and walking speed comes from the clock (RT_CLOCK), not from reach.
+ * human-sized, and feet grow only with √reach (RT_BODY.walkReach) on top of the clock (RT_CLOCK).
  */
 export const RT_SCALE = {
   /** Reach scale = (size ÷ 10) ^ reach. 1 at Qi Condensation, ×2 at Foundation, ×5 at Core. */

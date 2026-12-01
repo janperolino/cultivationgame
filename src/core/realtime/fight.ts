@@ -186,6 +186,8 @@ export interface RtRune {
   spd: number;
   age: number;
   target: number;
+  /** Within `commit` metres of its foe it stops turning and flies on straight (R2 playtest: dodgeable). */
+  committed: boolean;
   radius: number;
   power: number;
   popped: boolean;
@@ -479,6 +481,7 @@ function obtainRune(fight: RtFight): number {
     v: 0,
     go: 0,
     homing: false,
+    committed: false,
     head: 0,
     spd: 0,
     age: 0,
@@ -648,6 +651,7 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
         v: (want * RUNE_DRAG) / (1 - Math.exp(-RUNE_DRAG * go)),
         go,
         homing: false,
+        committed: false,
         head: a,
         spd: 0,
         age: 0,
@@ -724,7 +728,7 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     my /= ml;
   }
   const slow = (f.cast ? 0.55 : 1) * (f.chillT > 0 ? 1 - f.chillSlow : 1);
-  const top = RT_BODY.walk * slow;
+  const top = RT_BODY.walk * f.reach ** RT_BODY.walkReach * slow;
   const k = Math.min(1, dt / RT_BODY.accel);
   f.vx += (mx * top - f.vx) * k;
   f.vy += (my * top - f.vy) * k;
@@ -894,18 +898,22 @@ function stepRunes(fight: RtFight, worldDt: number) {
       r.target = next ? next.index : -1;
     }
     const top = ring.home * owner.reach;
-    if (tgt)
-      r.head = turnToward(
-        r.head,
-        Math.atan2(tgt.y - r.y, tgt.x - r.x),
-        ((ring.turn * Math.PI) / 180) * dt,
-      );
+    if (tgt && !r.committed) {
+      const want = Math.atan2(tgt.y - r.y, tgt.x - r.x);
+      r.head = turnToward(r.head, want, ((ring.turn * Math.PI) / 180) * dt);
+      // Once it bears on its foe from close in, it commits to that line: the moment to sidestep.
+      let off = want - r.head;
+      while (off > Math.PI) off -= Math.PI * 2;
+      while (off < -Math.PI) off += Math.PI * 2;
+      const near = (tgt.x - r.x) ** 2 + (tgt.y - r.y) ** 2 < (ring.commit * owner.reach) ** 2;
+      if (near && Math.abs(off) < 0.2) r.committed = true;
+    }
     r.spd = Math.min(top, r.spd + (top / 0.4) * dt);
     r.x += Math.cos(r.head) * r.spd * dt;
     r.y += Math.sin(r.head) * r.spd * dt;
     // A proximity fuse: it erupts once its foe is well inside its blast. (The Studio's runes struck a frigate's
     // hull; a cultivator is a far smaller mark, and at full speed a rune would circle one it cannot turn onto.)
-    const fuse = r.radius * 0.75 + RT_BODY.radius;
+    const fuse = r.radius * ring.fuse + RT_BODY.radius;
     const struck = !!tgt && !tgt.dash && (tgt.x - r.x) ** 2 + (tgt.y - r.y) ** 2 <= fuse * fuse;
     if (struck || r.age >= ring.life) {
       // It erupts: every foe within the blast is struck and left burning.

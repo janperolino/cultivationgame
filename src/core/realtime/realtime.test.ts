@@ -143,7 +143,7 @@ describe('the real-time fight', () => {
     expect(rtTempo('qi-condensation', 9)).toBeCloseTo(1.25);
     expect(rtTempo('foundation-establishment', 1)).toBe(2);
     expect(rtTempo('core-formation', 1)).toBe(4);
-    // a realm up walks twice as far in a world second
+    // a realm up walks its tempo (×2) times its feet (√reach, ×1.4) as far in a world second
     const fight = createFight(
       3,
       lineUp([
@@ -156,10 +156,10 @@ describe('the real-time fight', () => {
     const yb = b.y;
     const walk = { ...noControls(), moveY: 1 };
     for (let i = 0; i < 60; i++) stepFight(fight, [walk, walk]);
-    // about twice (its feet also gather speed twice as fast)
+    // about 2.8 (its feet also gather speed twice as fast)
     const ratio = (a.y - ya) / (b.y - yb);
-    expect(ratio).toBeGreaterThan(1.9);
-    expect(ratio).toBeLessThan(2.3);
+    expect(ratio).toBeGreaterThan(2.7);
+    expect(ratio).toBeLessThan(3.2);
   });
 
   it('hurls a weaker fighter much further than a peer (R2 knockback)', () => {
