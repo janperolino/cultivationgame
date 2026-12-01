@@ -759,6 +759,22 @@ function FeelSwitches(props: { setup: Setup; onChange(s: Setup): void }) {
           ? 'a hit counts the hitter’s size once, and each realm’s clock is ×1.75 (protective qi as ever)'
           : 'off: size counted twice, ×2 a realm (R2)',
       )}
+      {box(
+        'Aim snap',
+        s.feel.aimSnap,
+        (v) => feel({ aimSnap: v }),
+        s.feel.aimSnap
+          ? 'your cuts and bolts turn onto a foe within 12° of your aim as they leave your hand'
+          : 'off: they go exactly where you aim',
+      )}
+      {box(
+        'Aim bend',
+        s.feel.aimBend,
+        (v) => feel({ aimBend: v }),
+        s.feel.aimBend
+          ? 'your bolts bend very slightly (15°/s) toward a foe just ahead of them'
+          : 'off: your bolts fly dead straight',
+      )}
     </>
   );
 }

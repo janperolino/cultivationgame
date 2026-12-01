@@ -742,6 +742,13 @@ export const RT_POISE = {
   safe: [0.2, 0.8] as [number, number],
 };
 
+/**
+ * Aim help (RtFeel.aimSnap, aimBend), placeholders. Snap: at release, an attack with no homing of its own turns onto the
+ * foe whose bearing is nearest its aim, if within `snap` degrees and its reach (× `reachSlack`). Bend: a bolt turns at
+ * most `bend` degrees a second of its caster's toward a foe within `bendCone` degrees ahead of it, never past it.
+ */
+export const RT_ASSIST = { snap: 12, reachSlack: 1.15, bend: 15, bendCone: 20 };
+
 /** R2c's lunge: a basic swing's step (RtBasicSwing.step) is covered in this many of the fighter's seconds. */
 export const RT_LUNGE_SECONDS = 0.1;
 
@@ -792,6 +799,12 @@ export interface RtFeel {
   trueAreas: boolean;
   /** The lighter realm gap: a hit counts the hitter's size once (the overhaul's rule) and the clock is ×1.75 a realm. */
   lighterGap: boolean;
+  // Aim help (after RA1, Jan: "very very slight homing" on attacks that don't home), for a fighter that has it
+  // (RtFighterSpec.assist: the player in a duel; the AI aims for itself). RT_ASSIST has the numbers.
+  /** At release, a cut, thrust or bolt turns onto the foe nearest its aim within a narrow cone (Hades' kind of help). */
+  aimSnap: boolean;
+  /** A bolt bends very slightly in flight toward a foe just ahead of it (Halo's and Destiny's bullet magnetism). */
+  aimBend: boolean;
 }
 
 export const RT_FEEL_R2: RtFeel = {
@@ -808,6 +821,8 @@ export const RT_FEEL_R2: RtFeel = {
   gather: false,
   trueAreas: false,
   lighterGap: false,
+  aimSnap: false,
+  aimBend: false,
 };
 
 /** R2b's feel as Jan kept it: the recovery, the faster pace and dodges by length on. */
@@ -829,6 +844,8 @@ export const RT_FEEL_R2C: RtFeel = {
   gather: true,
   trueAreas: true,
   lighterGap: true,
+  aimSnap: true,
+  aimBend: true,
 };
 
 /**

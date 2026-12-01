@@ -238,3 +238,43 @@ describe('RA1: a new art is data', () => {
     for (const id of RT_ART_IDS) expect(rules).not.toContain(`RT_ARTS.${id}`);
   });
 });
+
+describe('aim help (after RA1)', () => {
+  /** You at the left, a still foe 12 m off; you aim `off` degrees wide of it and press Ice Shard (slot 2). */
+  const shoot = (feel: typeof RT_FEEL_R2C, off: number, assist = true) => {
+    const fight = createFight(
+      4,
+      lineUp([
+        { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0, assist },
+        { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+      ]),
+      'ground',
+      feel,
+    );
+    const [me, foe] = fight.fighters as [RtFighter, RtFighter];
+    me.x = -6;
+    me.y = 0;
+    foe.x = 6;
+    foe.y = 0;
+    const a = (off * Math.PI) / 180;
+    const at = { ...noControls(), aimX: me.x + Math.cos(a) * 12, aimY: me.y + Math.sin(a) * 12 };
+    const seen = steps(fight, 90, (i) => [{ ...at, press: i === 0 ? [1] : [] }, noControls()]);
+    return seen.some((e) => e.kind === 'hit' && e.art === 'ice-shard' && e.fighter === foe.index);
+  };
+  const off = { ...RT_FEEL_R2C, aimSnap: false, aimBend: false };
+
+  it('snaps a shot aimed just wide onto the foe, and not one aimed well wide', () => {
+    expect(shoot(off, 8)).toBe(false);
+    expect(shoot({ ...off, aimSnap: true }, 8)).toBe(true);
+    expect(shoot({ ...off, aimSnap: true }, 25)).toBe(false);
+    // only for a fighter that has it
+    expect(shoot({ ...off, aimSnap: true }, 8, false)).toBe(false);
+  });
+
+  it('bends a bolt very slightly toward a foe just ahead', () => {
+    // 4° wide misses a foe 12 m off; bent at 15°/s over its flight it lands
+    expect(shoot(off, 4)).toBe(false);
+    expect(shoot({ ...off, aimBend: true }, 4)).toBe(true);
+    expect(shoot({ ...off, aimBend: true }, 15)).toBe(false);
+  });
+});

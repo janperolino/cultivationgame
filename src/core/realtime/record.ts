@@ -55,6 +55,8 @@ export function createDuel(s: RtDuelSetup): RtFight {
         ai: false,
         mastery: s.mastery,
         ...(s.bar ? { bar: s.bar } : {}),
+        // aim help is yours; it acts only on the feel's switches (RtFeel.aimSnap, aimBend)
+        assist: true,
       },
       {
         realm: s.foeRealm,

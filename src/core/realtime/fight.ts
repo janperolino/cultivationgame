@@ -14,6 +14,7 @@
 import { Rng, hashSeed } from '../rng.ts';
 import {
   RT_ARTS,
+  RT_ASSIST,
   RT_BAR,
   RT_BODY,
   RT_CLOCK,
@@ -67,6 +68,8 @@ export interface RtFighterSpec {
   skill?: number;
   /** Its bar (RT_BAR_SLOTS slots); RT_BAR when unset. */
   bar?: readonly (RtSlot | null)[];
+  /** Aim help on its attacks (RtFeel.aimSnap, aimBend): the player's in a duel. */
+  assist?: boolean;
 }
 
 /** One fighter's hands for a step: what the keys and mouse say, or what the AI decided. */
@@ -154,6 +157,8 @@ export interface RtFighter {
   ai: boolean;
   /** The AI's skill, 0 to 1 (0.5 is R2's AI). */
   skill: number;
+  /** Aim help on its attacks (RtFeel.aimSnap, aimBend). */
+  assist: boolean;
   /** The sheet's size at this realm and stage. */
   size: number;
   /** Range, art size, flight and the arena's share of this fighter: (size ÷ 10) ^ RT_SCALE.reach. */
@@ -489,6 +494,7 @@ export function createFight(
       mastery: s.mastery,
       ai: s.ai,
       skill: s.skill ?? 0.5,
+      assist: s.assist ?? false,
       size,
       reach: rtReach(size),
       tempo: rtTempo(s.realm, s.stage, feel),
@@ -581,6 +587,8 @@ export function lineUp(
     skill?: number;
     /** The first fighter's bar (the player's, in a duel); the rest keep RT_BAR. */
     bar?: readonly (RtSlot | null)[];
+    /** Aim help for the first fighter (the player's, in a duel). */
+    assist?: boolean;
   }[],
 ): RtFighterSpec[] {
   const sizes = sides.map((s) => rtSize(s.realm, s.stage));
@@ -602,6 +610,7 @@ export function lineUp(
         mastery: side.mastery,
         ...(side.skill !== undefined ? { skill: side.skill } : {}),
         ...(side.bar && k === 0 ? { bar: side.bar } : {}),
+        ...(side.assist && k === 0 ? { assist: true } : {}),
         ai: side.ai || k > 0,
         x: dir * radius * (0.35 + row * 0.08),
         y: cols > 1 ? (col / (cols - 1) - 0.5) * spread : 0,
@@ -955,7 +964,11 @@ function startDash(
 function release(fight: RtFight, f: RtFighter, cast: RtCast) {
   const art = rtArtOf(fight, cast.art);
   const form = castForm(fight, cast);
-  const angle = Math.atan2(cast.aimY - f.y, cast.aimX - f.x);
+  let angle = Math.atan2(cast.aimY - f.y, cast.aimX - f.x);
+  // Aim help: what flies straight from the body turns onto a foe just off its aim.
+  const lead = form.parts[0]!;
+  if (fight.feel.aimSnap && f.assist && rtFlies(lead.delivery) && 'range' in lead)
+    angle = snapAim(fight, f, angle, lead.range * f.reach * RT_ASSIST.reachSlack + RT_BODY.radius);
   f.facing = angle;
   if (f.cast === cast) {
     f.cast = f.cast2;
@@ -1052,6 +1065,61 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
       hold: 0,
     });
   } else throw new Error(`A form that opens with a ${first.delivery} isn't run yet.`);
+}
+
+/** Signed shortest turn from angle a to angle b, radians. */
+function turnOff(a: number, b: number): number {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+/** Aim help at release (RT_ASSIST.snap): the bearing of the foe nearest the aim within the cone and reach, or the aim. */
+function snapAim(fight: RtFight, f: RtFighter, angle: number, reach: number): number {
+  const cone = (RT_ASSIST.snap * Math.PI) / 180;
+  let best = angle;
+  let off = cone;
+  for (const o of fight.fighters) {
+    if (o.side === f.side || !o.alive || o.fled) continue;
+    const dx = o.x - f.x;
+    const dy = o.y - f.y;
+    if (dx * dx + dy * dy > reach * reach) continue;
+    const bearing = Math.atan2(dy, dx);
+    const d = Math.abs(turnOff(angle, bearing));
+    if (d <= off) {
+      off = d;
+      best = bearing;
+    }
+  }
+  return best;
+}
+
+/** Aim help in flight (RT_ASSIST.bend): a bolt turns a little toward the foe nearest its line ahead, never past it. */
+function bendBolt(fight: RtFight, s: RtBody, owner: RtFighter, dt: number) {
+  const speed = Math.hypot(s.vx, s.vy);
+  if (speed === 0) return;
+  const head = Math.atan2(s.vy, s.vx);
+  const left = speed * Math.max(0, s.life - s.t);
+  const cone = (RT_ASSIST.bendCone * Math.PI) / 180;
+  let want = 0;
+  let off = cone;
+  for (const o of fight.fighters) {
+    if (o.side === owner.side || !o.alive || o.fled) continue;
+    const dx = o.x - s.x;
+    const dy = o.y - s.y;
+    if (dx * dx + dy * dy > left * left) continue;
+    const d = turnOff(head, Math.atan2(dy, dx));
+    if (Math.abs(d) <= off) {
+      off = Math.abs(d);
+      want = d;
+    }
+  }
+  if (want === 0) return;
+  const most = ((RT_ASSIST.bend * Math.PI) / 180) * dt;
+  const turned = head + Math.max(-most, Math.min(most, want));
+  s.vx = Math.cos(turned) * speed;
+  s.vy = Math.sin(turned) * speed;
 }
 
 /** A body's drag while it is flung out to its orbit, a second (the Studio's mana burst: 4.2). */
@@ -1457,6 +1525,7 @@ function stepFlyer(fight: RtFight, s: RtBody, i: number, worldDt: number) {
     s.x += s.vx * dt * slow;
     s.y += s.vy * dt * slow;
   } else {
+    if (fight.feel.aimBend && owner.assist && part.delivery === 'bolt') bendBolt(fight, s, owner, dt);
     s.x += s.vx * dt;
     s.y += s.vy * dt;
   }

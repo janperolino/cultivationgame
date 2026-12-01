@@ -8,7 +8,6 @@
 // draw in the mod's units, 22.2 u to a metre, inside the world's metres.
 import { Container, Graphics, Sprite, Texture, type Application } from 'pixi.js';
 import { RT_ARTS, RT_BODY, type RtArtId, type RtElement } from '../../content/realtime.ts';
-import { rtFormRange } from '../../core/realtime/parts.ts';
 import {
   rtSoftTarget,
   type RtControls,
@@ -36,8 +35,7 @@ const TELL = new Color(255, 170, 90);
 const TELL_SECONDS = 0.3;
 const CLASH = new Color(255, 240, 210);
 const LINK = new Color(255, 205, 110);
-/** R2c: a windup's locked aim (its tell), a windup broken off by a hit, a fighter reeling. */
-const LOCK = new Color(255, 120, 90);
+/** R2c: a windup broken off by a hit, a fighter reeling. */
 const BREAK = new Color(255, 250, 235);
 /** The arts with looks of their own (ss/); any other is drawn plain, by its element (plainLook). */
 const LOOKED = new Set<string>(['crescent', 'ice-shard', 'kindling-ring']);
@@ -378,6 +376,7 @@ export class RtScene implements LookWorld {
     this.over.begin();
     for (const k of this.kits) for (const l of k.all) l.draw(1, false);
     this.drawPlain(fight);
+    this.drawCharges(fight);
     this.particles.render(1);
     this.drawTells(fight);
     this.over.end();
@@ -385,23 +384,11 @@ export class RtScene implements LookWorld {
   }
 
   /**
-   * The arts with no look of their own yet (Ember Bolt, Blood Drop Needle): a windup's glow growing on the caster, and
-   * in flight a bright body with a streak behind it, in the element's colour. A stand-in until their delivery's look
+   * The arts with no look of their own yet (Ember Bolt, Blood Drop Needle): in flight a bright body with a streak
+   * behind it, in the element's colour (every windup's charge is drawCharges'). A stand-in until their delivery's look
    * kit is skinned by element (design § Techniques as parts, Looks are built from parts too).
    */
   private drawPlain(fight: RtFight) {
-    for (const f of fight.fighters) {
-      if (!f.alive || f.fled) continue;
-      for (const c of [f.cast, f.cast2]) {
-        if (!c || LOOKED.has(c.art)) continue;
-        const u = Math.min(1, c.t / Math.max(0.01, c.windup));
-        const r = (8 + 22 * u) * Math.sqrt(f.reach);
-        const a = f.facing;
-        const x = (f.x + Math.cos(a) * (RT_BODY.radius + 0.4)) * U;
-        const y = (f.y + Math.sin(a) * (RT_BODY.radius + 0.4)) * U;
-        M.blob(x, y, r, r, 0, plainColour(c.art), 0.35 + 0.5 * u);
-      }
-    }
     for (const b of fight.bodies) {
       if (!b.active || LOOKED.has(b.art)) continue;
       const col = plainColour(b.art);
@@ -419,6 +406,33 @@ export class RtScene implements LookWorld {
       );
       M.blob(b.x * U, b.y * U, r * 2.2, r * 2.2, 0, col, 0.9);
       M.blob(b.x * U, b.y * U, r, r, 0, Color.WHITE, 0.9);
+    }
+  }
+
+  /**
+   * Every windup's charge (after RA1, Jan: windups "more obvious instead of instant", in place of the locked-aim
+   * line): a ring closing in on the caster as the windup runs out and a glow building at the hand, in the art's
+   * element's colour, brightest just before the release. A basic swing's windup is too short to show one.
+   */
+  private drawCharges(fight: RtFight) {
+    for (const f of fight.fighters) {
+      if (!f.alive || f.fled) continue;
+      for (const c of [f.cast, f.cast2]) {
+        if (!c || c.basic !== undefined) continue;
+        const u = Math.min(1, c.t / Math.max(0.01, c.windup));
+        const col = plainColour(c.art);
+        const k = Math.sqrt(f.reach) * this.figureScale();
+        const body = RT_BODY.radius * U * k;
+        // the closing ring: wide at the start, on the body at the release
+        M.ring(f.x * U, f.y * U, 0, body * (1.2 + 2.6 * (1 - u)), 1, 3 + 3 * u, col, 0.25 + 0.6 * u);
+        // the glow at the hand
+        const r = (10 + 26 * u) * k;
+        const a = f.facing;
+        const x = (f.x + Math.cos(a) * (RT_BODY.radius + 0.4)) * U;
+        const y = (f.y + Math.sin(a) * (RT_BODY.radius + 0.4)) * U;
+        M.blob(x, y, r, r, 0, col, 0.3 + 0.6 * u * u);
+        if (u > 0.85) M.blob(x, y, r * 0.45, r * 0.45, 0, Color.WHITE, (u - 0.85) / 0.15);
+      }
     }
   }
 
@@ -461,25 +475,8 @@ export class RtScene implements LookWorld {
       const a = t.t / TELL_SECONDS;
       M.blob(r.x * U, r.y * U, 40 * a + 10, 40 * a + 10, 0, TELL, 0.7 * a);
     }
-    // R2c: a locked windup shows where it will land, a line along its aim that brightens as it comes.
-    for (const l of this.locks) {
-      const f = fight.fighters[l.fighter];
-      if (!f) continue;
-      const art = RT_ARTS[l.art as RtArtId];
-      const len = Math.min(art ? rtFormRange(art.forms[0]!) : 6, 6) * f.reach;
-      const u = 1 - l.t / l.left;
-      const x0 = f.x + Math.cos(l.angle) * RT_BODY.radius;
-      const y0 = f.y + Math.sin(l.angle) * RT_BODY.radius;
-      M.seg(
-        x0 * U,
-        y0 * U,
-        (x0 + Math.cos(l.angle) * len) * U,
-        (y0 + Math.sin(l.angle) * len) * U,
-        3 + 3 * u,
-        LOCK,
-        0.25 + 0.45 * u,
-      );
-    }
+    // (R2c's locked-aim line is no longer drawn, Jan: "bad and ugly"; the lock is still the rules', and each windup
+    // shows its charge instead, drawCharges)
   }
 
   /** Figures keep a least size on screen, so a Core Formation valley still shows who is where. */
