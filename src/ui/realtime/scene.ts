@@ -7,7 +7,7 @@
 // (ss/iceShard.ts), the Kindling Ring with its homing runes (ss/kindling.ts) and Water Escape (ss/water.ts). They
 // draw in the mod's units, 22.2 u to a metre, inside the world's metres.
 import { Container, Graphics, Sprite, Texture, type Application } from 'pixi.js';
-import { RT_ARTS, RT_BODY, type RtArtId } from '../../content/realtime.ts';
+import { RT_ARTS, RT_BODY, type RtArtId, type RtElement } from '../../content/realtime.ts';
 import { rtFormRange } from '../../core/realtime/parts.ts';
 import {
   rtSoftTarget,
@@ -39,6 +39,18 @@ const LINK = new Color(255, 205, 110);
 /** R2c: a windup's locked aim (its tell), a windup broken off by a hit, a fighter reeling. */
 const LOCK = new Color(255, 120, 90);
 const BREAK = new Color(255, 250, 235);
+/** The arts with looks of their own (ss/); any other is drawn plain, by its element (plainLook). */
+const LOOKED = new Set<string>(['crescent', 'ice-shard', 'kindling-ring']);
+const ELEMENT_COLOURS: Record<RtElement, Color> = {
+  metal: new Color(220, 228, 240),
+  water: new Color(140, 210, 255),
+  fire: new Color(255, 140, 60),
+  wind: new Color(190, 255, 210),
+  earth: new Color(210, 170, 110),
+  qi: new Color(230, 60, 80),
+};
+const plainColour = (art: string) =>
+  ELEMENT_COLOURS[RT_ARTS[art as RtArtId]?.element ?? 'qi'] ?? Color.WHITE;
 
 interface Figure {
   root: Container;
@@ -309,6 +321,18 @@ export class RtScene implements LookWorld {
           );
         }
       }
+      // an art drawn plain: a flash where it lands
+      if (e.kind === 'hit' && !LOOKED.has(e.art)) {
+        const f = this.fight.fighters[e.by];
+        this.particles.addHitParticle(
+          { x: e.x * U, y: e.y * U },
+          null,
+          40 * Math.sqrt(f?.reach ?? 1),
+          1,
+          0.2,
+          plainColour(e.art),
+        );
+      }
       for (const k of this.kits) {
         k.iron.onEvent(e);
         k.shard.onEvent(e);
@@ -353,10 +377,49 @@ export class RtScene implements LookWorld {
     drawInto(this.over);
     this.over.begin();
     for (const k of this.kits) for (const l of k.all) l.draw(1, false);
+    this.drawPlain(fight);
     this.particles.render(1);
     this.drawTells(fight);
     this.over.end();
     drawInto(null);
+  }
+
+  /**
+   * The arts with no look of their own yet (Ember Bolt, Blood Drop Needle): a windup's glow growing on the caster, and
+   * in flight a bright body with a streak behind it, in the element's colour. A stand-in until their delivery's look
+   * kit is skinned by element (design § Techniques as parts, Looks are built from parts too).
+   */
+  private drawPlain(fight: RtFight) {
+    for (const f of fight.fighters) {
+      if (!f.alive || f.fled) continue;
+      for (const c of [f.cast, f.cast2]) {
+        if (!c || LOOKED.has(c.art)) continue;
+        const u = Math.min(1, c.t / Math.max(0.01, c.windup));
+        const r = (8 + 22 * u) * Math.sqrt(f.reach);
+        const a = f.facing;
+        const x = (f.x + Math.cos(a) * (RT_BODY.radius + 0.4)) * U;
+        const y = (f.y + Math.sin(a) * (RT_BODY.radius + 0.4)) * U;
+        M.blob(x, y, r, r, 0, plainColour(c.art), 0.35 + 0.5 * u);
+      }
+    }
+    for (const b of fight.bodies) {
+      if (!b.active || LOOKED.has(b.art)) continue;
+      const col = plainColour(b.art);
+      const sp = Math.hypot(b.vx, b.vy) || 1;
+      const len = Math.min(1.6, sp * 0.04);
+      const r = Math.max(b.radius, 0.12) * U;
+      M.seg(
+        b.x * U,
+        b.y * U,
+        (b.x - (b.vx / sp) * len) * U,
+        (b.y - (b.vy / sp) * len) * U,
+        r * 1.2,
+        col,
+        0.55,
+      );
+      M.blob(b.x * U, b.y * U, r * 2.2, r * 2.2, 0, col, 0.9);
+      M.blob(b.x * U, b.y * U, r, r, 0, Color.WHITE, 0.9);
+    }
   }
 
   /** The aura: soft light under a living fighter, its side's colour. */

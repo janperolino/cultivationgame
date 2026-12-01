@@ -10,7 +10,14 @@ import type { RealmId } from './realms.ts';
 
 /** The prototype's library. The rules take any id: a fight can carry arts that aren't here (RtFight.arts). */
 export type RtArtId =
-  'crescent' | 'ice-shard' | 'kindling-ring' | 'water-escape' | 'wind-step' | 'leap';
+  | 'crescent'
+  | 'ice-shard'
+  | 'ember-bolt'
+  | 'blood-drop-needle'
+  | 'kindling-ring'
+  | 'water-escape'
+  | 'wind-step'
+  | 'leap';
 
 /**
  * What a level of mastery buys, as a share at full mastery (0 to 1 on the launcher's slider):
@@ -65,7 +72,8 @@ export type RtDelivery =
   | 'ward'
   | 'dash';
 
-export type RtElement = 'metal' | 'water' | 'fire' | 'wind' | 'earth';
+/** `qi`: plain qi, no element (the mod's "plain qi" arts). */
+export type RtElement = 'metal' | 'water' | 'fire' | 'wind' | 'earth' | 'qi';
 
 /** What a part's hit carries (design: the payload), on the part that lands it. */
 export interface RtPayload {
@@ -390,6 +398,102 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
         },
       ],
     },
+  },
+  // Ember Bolt (the mod's starting fire bolt, Qi Condensation white; Jan after RA1: more of the starting arts): Ice
+  // Shard's kin in fire, a quicker windup and a longer cooldown, landing a burn in place of a chill; a spell with a light
+  // basic, sparks. Data only, numbers scaled from the mod's (cast 0.35, cooldown 1.4, range 600 → 24 m) as Ice Shard's
+  // were, power a first guess beside Ice Shard's. No look of its own yet: the scene draws it plain.
+  'ember-bolt': {
+    id: 'ember-bolt',
+    name: 'Ember Bolt',
+    class: 'spell-light',
+    element: 'fire',
+    tags: ['spell'],
+    mastery: { cooldown: -0.4, windup: -0.35, power: 0.2, focus: -0.5 },
+    forms: [
+      {
+        qi: 0.025,
+        focus: 0.15,
+        cooldown: 1.4,
+        windup: 0.35,
+        windupFast: 0.25,
+        recovery: 0.12,
+        finisher: { windup: 0.35, power: 1.3 },
+        parts: [
+          {
+            delivery: 'bolt',
+            power: 1.3,
+            range: 24,
+            speed: 32,
+            radius: 0.3,
+            burn: { share: 0.4, seconds: 2 },
+          },
+        ],
+      },
+    ],
+    // Its basic: sparks, quick and light, as Ice Shard's needles (the full bolt is the one that burns).
+    basic: {
+      name: 'Ember sparks',
+      window: 0.5,
+      forms: [
+        {
+          qi: 0.005,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.06,
+          recovery: 0.08,
+          parts: [{ delivery: 'bolt', power: 0.2, range: 16, speed: 38, radius: 0.16 }],
+        },
+        {
+          qi: 0.005,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.06,
+          recovery: 0.08,
+          parts: [{ delivery: 'bolt', power: 0.2, range: 16, speed: 38, radius: 0.16 }],
+        },
+        {
+          qi: 0.005,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.1,
+          recovery: 0.16,
+          parts: [{ delivery: 'bolt', power: 0.3, range: 18, speed: 42, radius: 0.2 }],
+        },
+      ],
+    },
+  },
+  // Blood Drop Needle (the mod's demonic starting needle, Qi Condensation white, plain qi): a long, committed windup
+  // (1.5 s, the mod's cast) for one fast needle that hits hard and bleeds, a spell with no string. Its aim locks 60% in
+  // (R2c), so it is read and dodged; landing it is the reward. Data only, numbers scaled from the mod's (cooldown 2.15,
+  // range 600 → 24 m), power a first guess. No look of its own yet: the scene draws it plain.
+  'blood-drop-needle': {
+    id: 'blood-drop-needle',
+    name: 'Blood Drop Needle',
+    class: 'spell',
+    element: 'qi',
+    tags: ['spell', 'demonic'],
+    mastery: { cooldown: -0.3, windup: -0.35, power: 0.25, focus: -0.5 },
+    forms: [
+      {
+        qi: 0.04,
+        focus: 0.25,
+        cooldown: 2.15,
+        windup: 1.5,
+        windupFast: 1.05,
+        recovery: 0.25,
+        parts: [
+          {
+            delivery: 'bolt',
+            power: 2.6,
+            range: 24,
+            speed: 44,
+            radius: 0.2,
+            burn: { share: 0.6, seconds: 3 },
+          },
+        ],
+      },
+    ],
   },
   // Kindling Ring (the Studio's recipe look with its M9l homing, Jan's tuning of 11-12 and 11-13), an orbit, then
   // seekers, then a blast where each strikes: runes flung out to rest on a ring round the caster, then one after

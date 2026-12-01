@@ -106,10 +106,10 @@ describe('RA1: records', () => {
   });
 });
 
-/** A seventh art, a fire bolt: an existing delivery and payload, as data only. */
-const EMBER: RtArt = {
-  id: 'ember-bolt',
-  name: 'Ember Bolt',
+/** An art the library doesn't have, a fire dart: an existing delivery and payload, as data only. */
+const CINDER: RtArt = {
+  id: 'cinder-dart',
+  name: 'Cinder Dart',
   class: 'spell',
   element: 'fire',
   tags: ['spell'],
@@ -182,21 +182,21 @@ function pair(apart: number, bar: typeof RT_BAR, arts: Record<string, RtArt>, fo
 describe('RA1: a new art is data', () => {
   it('casts a seventh art from a slot, with no rule written for it', () => {
     const bar = [...RT_BAR];
-    bar[4] = { art: 'ember-bolt', form: 0 };
-    const { fight, me, foe } = pair(10, bar, { ...RT_ARTS, 'ember-bolt': EMBER });
+    bar[4] = { art: 'cinder-dart', form: 0 };
+    const { fight, me, foe } = pair(10, bar, { ...RT_ARTS, 'cinder-dart': CINDER });
     const at = { ...noControls(), aimX: foe.x, aimY: foe.y };
     const before = foe.hp + foe.shield;
     const seen = steps(fight, 60, (i) => [{ ...at, press: i === 0 ? [4] : [] }, noControls()]);
-    expect(seen.some((e) => e.kind === 'release' && e.art === 'ember-bolt')).toBe(true);
+    expect(seen.some((e) => e.kind === 'release' && e.art === 'cinder-dart')).toBe(true);
     expect(
-      seen.some((e) => e.kind === 'hit' && e.art === 'ember-bolt' && e.fighter === foe.index),
+      seen.some((e) => e.kind === 'hit' && e.art === 'cinder-dart' && e.fighter === foe.index),
     ).toBe(true);
     // its payload landed: a hit, then the burn it carries
     expect(foe.burnT).toBeGreaterThan(0);
     expect(foe.hp + foe.shield).toBeLessThan(before);
-    expect(me.cooldowns['ember-bolt/0']).toBeGreaterThan(0);
+    expect(me.cooldowns['cinder-dart/0']).toBeGreaterThan(0);
     // its tags come off its parts and payload
-    expect(rtTags(EMBER)).toEqual(expect.arrayContaining(['spell', 'fire', 'bolt', 'burn']));
+    expect(rtTags(CINDER)).toEqual(expect.arrayContaining(['spell', 'fire', 'bolt', 'burn']));
   });
 
   it('runs a chain as data: a bolt, then a blast where it lands', () => {
@@ -216,6 +216,21 @@ describe('RA1: a new art is data', () => {
     expect(hits.some((e) => e.kind === 'hit' && e.fighter === other.index)).toBe(true);
     expect(seen.some((e) => e.kind === 'pop')).toBe(true);
   });
+
+  it.each(['ember-bolt', 'blood-drop-needle'] as const)(
+    'casts the starting art %s from a slot and lands its burn',
+    (id) => {
+      const bar = [...RT_BAR];
+      bar[4] = { art: id, form: 0 };
+      const { fight, foe } = pair(10, bar, RT_ARTS);
+      const at = { ...noControls(), aimX: foe.x, aimY: foe.y };
+      const seen = steps(fight, 150, (i) => [{ ...at, press: i === 0 ? [4] : [] }, noControls()]);
+      expect(seen.some((e) => e.kind === 'hit' && e.art === id && e.fighter === foe.index)).toBe(
+        true,
+      );
+      expect(foe.burnT).toBeGreaterThan(0);
+    },
+  );
 
   it('names no technique in the rules', () => {
     const rules = readFileSync(new URL('./fight.ts', import.meta.url), 'utf8');
