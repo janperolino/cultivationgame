@@ -1,7 +1,8 @@
 // The real-time fight prototype's screen (plan.md, R0): a launcher, then the PixiJS canvas with a
 // thin HUD over it. Dev builds only, opened by the console's `rt` or ?rt. WASD moves, the mouse
-// aims, the left button held swings the crescent, the right button casts Ice Shard, Q the Kindling
-// Ring and Space (or Shift) flows away with Water Escape. Esc leaves the fight. The wheel zooms.
+// aims, and the hotbar's number keys cast (1 the crescent, 2 Ice Shard, 3 the Kindling Ring, 4 flows
+// away with Water Escape, which breaks off a windup unless that art casts on the move); Alt toggles the
+// slow-down, which spends focus. Esc leaves the fight. The wheel zooms.
 //
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
@@ -20,6 +21,7 @@ import {
   arenaRealm,
   createFight,
   lineUp,
+  rtTempo,
   stepFight,
   type RtControls,
   type RtFight,
@@ -45,6 +47,8 @@ interface Setup {
   foeFights: boolean;
   /** How big the looks draw over the body's true scale. */
   lookScale: number;
+  /** R2: the screen runs on your clock (a realm below crawls) or the world's (a realm above is a blur). */
+  clock: 'mine' | 'world';
 }
 
 const START: Setup = {
@@ -58,6 +62,7 @@ const START: Setup = {
   seed: 1,
   foeFights: true,
   lookScale: 1,
+  clock: 'mine',
 };
 
 type Mode = { kind: 'duel' } | { kind: 'stress'; count: number };
@@ -175,8 +180,8 @@ function Launcher(props: {
     <section className="rt-launcher panel" aria-label="Real-time fight prototype">
       <h2>Real-time fight (prototype)</h2>
       <p className="muted">
-        WASD moves · mouse aims · hold left button: crescent · right button: Ice Shard · Q: Kindling
-        Ring · Space: Water Escape · wheel zooms · Esc leaves
+        WASD moves · mouse aims · hotbar: 1 crescent · 2 Ice Shard · 3 Kindling Ring · 4 Water
+        Escape · Alt: slow-down (spends focus) · wheel zooms · Esc leaves
       </p>
       <RealmPick
         label="You"
@@ -234,6 +239,22 @@ function Launcher(props: {
         />
         <span className="rt-num">
           ×{s.lookScale.toFixed(1)} of the mod&apos;s own size (effects only; hit areas stay true)
+        </span>
+      </label>
+      <label className="rt-field">
+        <span>Clock</span>
+        <select value={s.clock} onChange={(e) => set({ clock: e.target.value as Setup['clock'] })}>
+          <option value="mine">Mine</option>
+          <option value="world">The world&apos;s</option>
+        </select>
+        <span className="rt-num">
+          {s.clock === 'mine'
+            ? 'the screen runs at your realm’s speed'
+            : 'the screen runs at one world second a second'}
+          {' · you ×'}
+          {rtTempo(s.youRealm, s.youStage).toFixed(2)}
+          {', foe ×'}
+          {rtTempo(s.foeRealm, s.foeStage).toFixed(2)}
         </span>
       </label>
       <div className="rt-actions">
@@ -309,12 +330,12 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
   );
 }
 
-const SLOT_KEYS: Record<RtArtId, string> = {
-  crescent: 'LMB',
-  'ice-shard': 'RMB',
-  'kindling-ring': 'Q',
-  'water-escape': 'Space',
-};
+/**
+ * The hotbar (R2 playtest, Jan: no binds, a bar of techniques, pills and the like on the number keys; two or
+ * three bars to flip between come with the real hotbar, R6). A press casts; nothing is held.
+ */
+const HOTBAR: RtArtId[] = ['crescent', 'ice-shard', 'kindling-ring', 'water-escape'];
+const slotOf = (id: RtArtId) => String(HOTBAR.indexOf(id) + 1);
 
 function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(): void }) {
   const host = useRef<HTMLDivElement>(null);
@@ -332,7 +353,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
   const arenaName = RT_ARENA_NAMES[arenaRealm(fight)] ?? RT_ARENA_NAMES.default;
   const title =
     mode.kind === 'duel'
-      ? `${arenaName} · ${Math.round(fight.radius * 2)} m across · you ${realmName(setup.youRealm)} ${setup.youStage} vs ${realmName(setup.foeRealm)} ${setup.foeStage}`
+      ? `${arenaName} · ${Math.round(fight.radius * 2)} m across · you ${realmName(setup.youRealm)} ${setup.youStage} (×${fight.fighters[0]!.tempo.toFixed(2)}) vs ${realmName(setup.foeRealm)} ${setup.foeStage} (×${fight.fighters[1]!.tempo.toFixed(2)}) · ${setup.clock === 'mine' ? 'your clock' : 'the world’s clock'}`
       : `Stress test · ${fight.fighters.length} fighters · ${arenaName}, ${Math.round(fight.radius * 2)} m across`;
 
   useEffect(() => {
@@ -343,30 +364,56 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     const app = new Application();
     const controls = controlsFor(fight);
     const me = mode.kind === 'duel' ? 0 : -1;
+    // R2: on your clock the world advances 1 ÷ your tempo of a second for each of yours, so you move as
+    // ever and a realm below you crawls; still a fixed step a frame, so a seed replays. Your tempo is read
+    // each step, as the slow-down (Alt, RT_FOCUS) quickens it.
+    const worldDtNow = () =>
+      RT_DT / (me >= 0 && setup.clock === 'mine' ? fight.fighters[me]!.tempo : 1);
+    let worldDt = worldDtNow();
 
     // Input: keys held, presses waiting for the next step, the mouse on the canvas.
     const keys = new Set<string>();
-    const pressed = { shard: false, ring: false, dash: false };
-    let hold = false;
+    const pressed = { cut: false, shard: false, ring: false, dash: false, slow: false };
     let mouseX = 0;
     let mouseY = 0;
+    // Read by the physical key (e.code), so Alt or a layout can't change what a key is between its press
+    // and its release (a release that doesn't match left you walking on, Jan's playtest).
+    const keyName = (e: KeyboardEvent) => {
+      const code = e.code;
+      if (code.startsWith('Key')) return code.slice(3).toLowerCase();
+      if (code.startsWith('Digit')) return code.slice(5);
+      if (code.startsWith('Numpad') && /\d$/.test(code)) return code.slice(6);
+      if (code === 'AltLeft' || code === 'AltRight') return 'alt';
+      return e.key.toLowerCase();
+    };
     const onKey = (down: boolean) => (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
+      const k = keyName(e);
       if (down && k === 'escape') {
         back.current();
         return;
       }
-      if (['w', 'a', 's', 'd', 'q', ' ', 'shift'].includes(k)) e.preventDefault();
+      const slot = HOTBAR[Number(k) - 1];
+      if (['w', 'a', 's', 'd', 'alt'].includes(k) || slot) e.preventDefault();
       if (down) {
-        if (k === 'q' && !keys.has(k)) pressed.ring = true;
-        if ((k === ' ' || k === 'shift') && !keys.has(k)) pressed.dash = true;
+        if (k === 'alt' && !keys.has(k)) pressed.slow = true;
+        if (slot && !keys.has(k)) {
+          if (slot === 'crescent') pressed.cut = true;
+          if (slot === 'ice-shard') pressed.shard = true;
+          if (slot === 'kindling-ring') pressed.ring = true;
+          if (slot === 'water-escape') pressed.dash = true;
+        }
         keys.add(k);
       } else keys.delete(k);
     };
     const down = onKey(true);
     const up = onKey(false);
+    // A page that loses the keyboard (Alt can hand it to the browser's or app's menu) never hears the
+    // releases: let go of everything then.
+    const letGo = () => keys.clear();
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
+    window.addEventListener('blur', letGo);
+    document.addEventListener('visibilitychange', letGo);
 
     let scene: RtScene | null = null;
     const toCanvas = (e: MouseEvent) => {
@@ -375,14 +422,6 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       mouseY = ((e.clientY - rect.top) * app.screen.height) / rect.height;
     };
     const onMove = (e: MouseEvent) => toCanvas(e);
-    const onDown = (e: MouseEvent) => {
-      toCanvas(e);
-      if (e.button === 0) hold = true;
-      if (e.button === 2) pressed.shard = true;
-    };
-    const onUp = (e: MouseEvent) => {
-      if (e.button === 0) hold = false;
-    };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       if (scene)
@@ -417,8 +456,6 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       }
       el.appendChild(app.canvas);
       app.canvas.addEventListener('mousemove', onMove);
-      app.canvas.addEventListener('mousedown', onDown);
-      window.addEventListener('mouseup', onUp);
       app.canvas.addEventListener('wheel', onWheel, { passive: false });
       app.canvas.addEventListener('contextmenu', noMenu);
       scene = new RtScene(app, mode.kind === 'stress' ? 12000 : 6000);
@@ -450,18 +487,20 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             const aim = scene.toWorld(mouseX, mouseY);
             c.aimX = aim.x;
             c.aimY = aim.y;
-            c.hold = hold;
+            c.cut = pressed.cut;
             c.shard = pressed.shard;
             c.ring = pressed.ring;
             c.dash = pressed.dash;
-            pressed.shard = pressed.ring = pressed.dash = false;
+            c.slow = pressed.slow;
+            pressed.cut = pressed.shard = pressed.ring = pressed.dash = pressed.slow = false;
           }
-          thinkAll(fight, controls, RT_DT);
-          stepFight(fight, controls);
+          worldDt = worldDtNow();
+          thinkAll(fight, controls, worldDt);
+          stepFight(fight, controls, worldDt);
           scene.onEvents(fight.events);
         }
         const t1 = performance.now();
-        scene.frame(frameDt);
+        scene.frame(frameDt * (worldDt / RT_DT), frameDt);
         app.renderer.render(app.stage);
         const t2 = performance.now();
         stepT.push(t1 - t0);
@@ -506,11 +545,19 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         manual = true;
         for (let i = 0; i < n; i++) {
           if (me >= 0) Object.assign(controls[me]!, hands);
-          thinkAll(fight, controls, RT_DT);
-          stepFight(fight, controls);
+          worldDt = worldDtNow();
+          thinkAll(fight, controls, worldDt);
+          stepFight(fight, controls, worldDt);
           scene.onEvents(fight.events);
-          if (me >= 0) Object.assign(controls[me]!, { shard: false, ring: false, dash: false });
-          scene.frame(RT_DT);
+          if (me >= 0)
+            Object.assign(controls[me]!, {
+              cut: false,
+              shard: false,
+              ring: false,
+              dash: false,
+              slow: false,
+            });
+          scene.frame(worldDt, RT_DT);
         }
         app.renderer.render(app.stage);
         return { time: fight.time, me: fight.fighters[0], foe: fight.fighters[1] };
@@ -522,11 +569,12 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       cancelAnimationFrame(raf);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('blur', letGo);
+      document.removeEventListener('visibilitychange', letGo);
       scene?.destroy();
       if (app.renderer) app.destroy(true, { children: true });
     };
-  }, [fight, mode, lookScale]);
+  }, [fight, mode, lookScale, setup.clock]);
 
   return (
     <div className="rt-fight">
@@ -554,12 +602,15 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
               <div className="rt-bar rt-qi">
                 <i />
               </div>
+              <div className="rt-bar rt-focus">
+                <i />
+              </div>
             </div>
             <div className="rt-slots">
-              {RT_ART_IDS.map((id) => (
+              {HOTBAR.map((id) => (
                 <div key={id} className="rt-slot" data-art={id}>
                   <i />
-                  <b>{SLOT_KEYS[id]}</b>
+                  <b>{slotOf(id)}</b>
                   <span>{RT_ARTS[id].name}</span>
                 </div>
               ))}
@@ -599,6 +650,8 @@ function updateHud(el: HTMLElement, fight: RtFight, me: number) {
   setBar('.rt-me .rt-hp i', f.hp / f.hpMax);
   setBar('.rt-me .rt-shield i', f.shield / f.shieldMax);
   setBar('.rt-me .rt-qi i', f.qi / f.qiMax);
+  setBar('.rt-me .rt-focus i', f.focus);
+  el.querySelector('.rt-me .rt-focus')?.classList.toggle('is-slowing', f.slowing);
   RT_ART_IDS.forEach((id, i) => {
     const slot = el.querySelector<HTMLElement>(`.rt-slot[data-art="${id}"] i`);
     if (!slot) return;

@@ -15,6 +15,8 @@ export interface RtMasteryScaling {
   cooldown: number;
   windup: number;
   power: number;
+  /** Focus it costs (Jan: "mastery reduces focus loss"). */
+  focus: number;
 }
 
 export interface RtArt {
@@ -24,6 +26,8 @@ export interface RtArt {
   element: 'metal' | 'water' | 'fire';
   /** Qi spent, as a share of the caster's pool. */
   qi: number;
+  /** Focus spent, as a share of the bar (RT_FOCUS): the heavier the art, the more. */
+  focus: number;
   /** Seconds before it can be used again, counted from the release. */
   cooldown: number;
   /** Seconds of windup before the release; a held art's least windup. */
@@ -41,8 +45,12 @@ export interface RtArt {
   chill?: { slow: number; seconds: number };
   /** A hit burns: the hit's share dealt again over these seconds. */
   burn?: { share: number; seconds: number };
-  /** Held arts: the longest hold, in seconds, and how much a full hold adds to power and reach. */
-  hold?: { max: number; power: number; reach: number };
+  /**
+   * Cast on the move: it can be begun mid-dodge, and a dodge doesn't break off its windup (R2 playtest,
+   * Jan: a dodge cancels a cast, but some arts should be castable while dodging). A placeholder flag: what
+   * decides it (the art's kind, its grade, mastery, a movement art's own trait) is the combat overhaul's.
+   */
+  onTheMove?: boolean;
   /**
    * Ring arts (R1, Jan: homing, as the Studio's Kindling Ring): the runes flung out to rest on a ring `dist`
    * metres round the caster, each hanging `spread` s plus `stagger` s per rune before it turns and homes into
@@ -57,14 +65,18 @@ export interface RtArt {
     home: number;
     turn: number;
     life: number;
+    /** Metres (× reach) from its foe at which it stops turning and flies straight: the moment to sidestep. */
+    commit: number;
+    /** Its proximity fuse, as a share of its blast (plus the body). */
+    fuse: number;
   };
   /** Dashes: seconds in the flow, untouchable throughout. */
   dash?: { seconds: number };
 }
 
 export const RT_ARTS: Record<RtArtId, RtArt> = {
-  // The held crescent (the mod's held swings, settled 11-16 to 11-18): hold to wind up, release to
-  // cut. A longer hold cuts wider and further; every swing is seeded, so no two are alike. Drawn as
+  // The crescent (the mod's swings, settled 11-16 to 11-18; no longer held since the R2 playtest, Jan:
+  // "lets not do holding"): a press winds up and cuts; every swing is seeded, so no two are alike. Drawn as
   // Iron Edge Sword's steel cut (R1, Jan's pick: its reach and cooldown fit these numbers best).
   crescent: {
     id: 'crescent',
@@ -72,14 +84,14 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     kind: 'crescent',
     element: 'metal',
     qi: 0.03,
+    focus: 0.12,
     cooldown: 0.55,
     windup: 0.18,
     power: 1.9,
     range: 3.2,
     speed: 16,
     radius: 0.9,
-    mastery: { cooldown: -0.35, windup: -0.3, power: 0.25 },
-    hold: { max: 0.9, power: 1.2, reach: 0.8 },
+    mastery: { cooldown: -0.35, windup: -0.3, power: 0.25, focus: -0.5 },
   },
   // Ice Shard (the new look, settled 11-12): the circle pulls tight, a cold muzzle burst, a shard
   // that breaks on the foe and leaves rime. 0.55 s windup, as Jan drew it out.
@@ -89,14 +101,16 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     kind: 'bolt',
     element: 'water',
     qi: 0.025,
+    focus: 0.15,
     cooldown: 0.9,
     windup: 0.55,
     power: 1.2,
     range: 22,
     speed: 30,
     radius: 0.35,
-    mastery: { cooldown: -0.4, windup: -0.35, power: 0.2 },
+    mastery: { cooldown: -0.4, windup: -0.35, power: 0.2, focus: -0.5 },
     chill: { slow: 0.25, seconds: 1.5 },
+    onTheMove: true,
   },
   // Kindling Ring (the Studio's recipe look with its M9l homing, Jan's tuning of 11-12 and 11-13): runes
   // flung out to rest on a ring round the caster, then one after another each turns, homes into a foe and
@@ -111,15 +125,26 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     kind: 'ring',
     element: 'fire',
     qi: 0.1,
+    focus: 0.4,
     cooldown: 4,
     windup: 0.3,
     power: 0.25,
     range: 18,
     speed: 0,
     radius: 1.6,
-    mastery: { cooldown: -0.3, windup: -0.2, power: 0.25 },
+    mastery: { cooldown: -0.3, windup: -0.2, power: 0.25, focus: -0.5 },
     burn: { share: 0.5, seconds: 3 },
-    ring: { runes: 8, dist: 3.6, spread: 0.35, stagger: 0.09, home: 26, turn: 360, life: 2.2 },
+    ring: {
+      runes: 8,
+      dist: 3.6,
+      spread: 0.35,
+      stagger: 0.09,
+      home: 26,
+      turn: 360,
+      life: 2.2,
+      commit: 5,
+      fuse: 0.4,
+    },
   },
   // Water Escape (the movement art, "how smooth the water escape"): a curved flow toward the aim,
   // bending the way you were moving, untouchable all the way.
@@ -129,13 +154,14 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     kind: 'dash',
     element: 'water',
     qi: 0.06,
+    focus: 0.1,
     cooldown: 2.2,
     windup: 0,
     power: 0,
     range: 7,
     speed: 0,
     radius: 0,
-    mastery: { cooldown: -0.4, windup: 0, power: 0 },
+    mastery: { cooldown: -0.4, windup: 0, power: 0, focus: -0.5 },
     dash: { seconds: 0.38 },
   },
 };
@@ -148,6 +174,8 @@ export const RT_BODY = {
   radius: 0.45,
   /** Metres a second on foot. */
   walk: 6,
+  /** Feet grow with reach to this power, so a higher realm can step out of a lower one's arts (R2 playtest). */
+  walkReach: 0.5,
   /** Seconds to reach full speed from a stand. */
   accel: 0.12,
   /** Qi back each second, as a share of the pool: qi barely returns mid-fight (design § Combat). */
@@ -155,15 +183,56 @@ export const RT_BODY = {
 };
 
 /**
- * How a realm shows on the ground. Reach (speed, range, arena) grows with the sheet's size to these
- * powers, so a Core Formation cultivator crosses a valley as a Qi Condensation one crosses a yard.
+ * How a realm shows on the ground (R2, Jan: the realm gap shows as scale, "dramatic"). Reach (an art's
+ * range, size and flight, a dash's length, the arena) grows with the sheet's size to these powers, so a
+ * Foundation cut is about twice a Qi Condensation one and a Core Formation cut about five times; bodies stay
+ * human-sized, and feet grow only with √reach (RT_BODY.walkReach) on top of the clock (RT_CLOCK).
  */
 export const RT_SCALE = {
-  /** Reach scale = (size ÷ 10) ^ reach. 1 at Qi Condensation, ×1.5 at Foundation, ×2.5 at Core. */
-  reach: 0.35,
+  /** Reach scale = (size ÷ 10) ^ reach. 1 at Qi Condensation, ×2 at Foundation, ×5 at Core. */
+  reach: 0.6,
   /** Arena radius = base × (size ÷ 10) ^ arena, read from the stronger fighter. */
   arenaBase: 20,
   arena: 0.6,
+};
+
+/**
+ * Each realm's clock (R2, Jan: "time dilation is the biggest way to show the difference in strength"). A
+ * fighter lives at its tempo: it moves, winds up, cools down, regains qi and shakes off a chill that much
+ * faster, and what it throws flies on its time. Tempo = perRealm ^ (realm index) × (1 + stages × the climb
+ * through the realm), so Qi Condensation 1 is ×1, its peak ×1.25, Foundation 1 ×2 and Core 1 ×4. The
+ * screen can run on your clock, so you move as ever and a realm below you crawls. Placeholders until the
+ * combat overhaul (plan.md).
+ */
+export const RT_CLOCK = {
+  perRealm: 2,
+  stages: 0.25,
+};
+
+/**
+ * Knockback (R2): a hit shoves its target at speed × the art's power × the hitter's reach × (the
+ * hitter's size ÷ the target's) ^ ratio metres a second, at most `most`, bleeding off at `drag` a second.
+ * Among peers a crescent shoves about a metre; Core Formation hurls Qi Condensation across the valley. A
+ * fighter hurled into the arena's edge stops there (it is not a retreat). Terrain to smash into is R5's.
+ */
+export const RT_KNOCK = {
+  speed: 4,
+  ratio: 0.5,
+  most: 200,
+  drag: 8,
+};
+
+/**
+ * Focus (R2 playtest, Jan): the mind's bar beside qi. Every cast fills it by the art's `focus` (less with
+ * mastery); a cast that would overfill it can't be made; it empties at `regen` of the bar a second of the
+ * fighter's own time. It doubles as the slow-down: toggled on, the fighter's clock runs `slow` times faster
+ * (on your clock, the world slows to 1 ÷ slow) while the bar fills at `slowCost` a second, ending when full.
+ * Placeholders: the bar's size, its regen and the slow are for the overhaul's soul, mind and body lines.
+ */
+export const RT_FOCUS = {
+  regen: 0.25,
+  slow: 2.5,
+  slowCost: 0.3,
 };
 
 /** What an arena is called by the realm that sets it (the stronger fighter's). */

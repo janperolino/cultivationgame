@@ -32,16 +32,18 @@ function threat(
   return null;
 }
 
-export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
+export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: number) {
+  // It thinks and reacts on its own clock (R2): a realm up thinks faster too.
+  const dt = worldDt * f.tempo;
   c.shard = false;
   c.ring = false;
   c.dash = false;
+  c.cut = false;
   if (!f.alive || f.fled || f.dash) return;
   const foe = rtNearestFoe(fight.fighters, f);
   if (!foe) {
     c.moveX = 0;
     c.moveY = 0;
-    c.hold = false;
     return;
   }
   const b = f.brain;
@@ -57,11 +59,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, dt: number)
   c.aimX = foe.x + foe.vx * lead;
   c.aimY = foe.y + foe.vy * lead;
 
-  // A crescent held: let go once the foe is in reach or the hold is long enough.
   const cutReach = RT_ARTS.crescent.range * f.reach;
-  if (f.cast?.art === 'crescent') {
-    c.hold = !(dist < cutReach * 1.4 && f.cast.t > f.cast.windup + 0.15) && f.cast.t < 0.7;
-  } else c.hold = false;
 
   // A shard coming: flow out of it if the dash is ready, else step aside (after a reaction delay).
   const shot = threat(fight, f);
@@ -111,7 +109,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, dt: number)
     if (!f.cast) {
       const ringReach = RT_ARTS['kindling-ring'].range * f.reach;
       if (f.cooldowns[RING] === 0 && dist < ringReach * 1.1 && f.rng.next() < 0.7) c.ring = true;
-      else if (f.cooldowns[CUT] === 0 && dist < cutReach * 1.6) c.hold = true;
+      else if (f.cooldowns[CUT] === 0 && dist < cutReach * 1.4) c.cut = true;
       else if (
         f.cooldowns[SHARD] === 0 &&
         dist < RT_ARTS['ice-shard'].range * f.reach &&

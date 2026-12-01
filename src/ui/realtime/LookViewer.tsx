@@ -5,7 +5,6 @@
 // slider moves every caster's look in the fight too, until the page is reloaded.
 import { useEffect, useRef, useState } from 'react';
 import { Application } from 'pixi.js';
-import { RT_ARTS } from '../../content/realtime.ts';
 import {
   RT_DT,
   createFight,
@@ -33,7 +32,7 @@ const PICKS: Pick[] = [
   {
     look: 'iron-edge',
     name: 'Iron Edge Sword',
-    note: 'The held crescent: held for the Hold slider, then cut. Forehand and backhand by turns, no two alike.',
+    note: 'The crescent: a windup, then the cut. Forehand and backhand by turns, no two alike.',
   },
   {
     look: 'ice-shard',
@@ -54,14 +53,13 @@ const PICKS: Pick[] = [
 const SPEEDS = [1, 0.5, 0.25, 0.1];
 
 /** One rotation's script: what the caster's hands do at seconds t into it, and how long a rotation lasts. */
-function hands(look: LookId, t: number, c: RtControls, f: RtFight, hold: number, flip: boolean) {
+function hands(look: LookId, t: number, c: RtControls, f: RtFight, flip: boolean) {
   const me = f.fighters[0]!;
   const foe = f.fighters[1]!;
   c.aimX = foe.x;
   c.aimY = foe.y;
-  c.hold = false;
-  c.shard = c.ring = c.dash = false;
-  if (look === 'iron-edge') c.hold = t < RT_ARTS.crescent.windup + hold;
+  c.cut = c.shard = c.ring = c.dash = false;
+  if (look === 'iron-edge') c.cut = t < RT_DT * 1.5;
   else if (look === 'ice-shard') c.shard = t < RT_DT * 1.5;
   else if (look === 'kindling-ring') c.ring = t < RT_DT * 1.5;
   else if (look === 'water-escape' && t < RT_DT * 1.5) {
@@ -81,7 +79,7 @@ const ROTATION: Record<LookId, number> = {
 
 export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
   const host = useRef<HTMLDivElement>(null);
-  // a link can open it on a look and a moment: ?rt&look=kindling-ring&dist=8&hold=0.5&at=1.2 (paused there)
+  // a link can open it on a look and a moment: ?rt&look=kindling-ring&dist=8&at=1.2 (paused there)
   const [url] = useState(() => new URLSearchParams(location.search));
   const num = (k: string, d: number) => (url.has(k) ? Number(url.get(k)) || d : d);
   const [pick, setPick] = useState<LookId>(
@@ -90,15 +88,13 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
   const [speed, setSpeed] = useState(1);
   const [paused, setPaused] = useState(() => url.has('at'));
   const [dist, setDist] = useState(() => num('dist', 6));
-  const [hold, setHold] = useState(() => num('hold', 0.5));
   const [, setTick] = useState(0);
-  const live = useRef({ pick, speed, paused, dist, hold, step: 0, restart: 0 });
+  const live = useRef({ pick, speed, paused, dist, step: 0, restart: 0 });
   useEffect(() => {
     live.current.pick = pick;
     live.current.speed = speed;
     live.current.paused = paused;
     live.current.dist = dist;
-    live.current.hold = hold;
   });
 
   useEffect(() => {
@@ -168,7 +164,7 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
       }
       for (let i = 0; i < me.cooldowns.length; i++)
         me.cooldowns[i] = Math.min(me.cooldowns[i]!, Math.max(0, ROTATION[L.pick] - t - 0.05));
-      hands(L.pick, t, controls[0]!, fight, L.hold, rot % 2 === 1);
+      hands(L.pick, t, controls[0]!, fight, rot % 2 === 1);
       stepFight(fight, controls);
       fight.winner = -1;
       scene!.onEvents(fight.events);
@@ -318,17 +314,6 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
           value={dist}
           onChange={setDist}
         />
-        {pick === 'iron-edge' && (
-          <Slider
-            label="Hold (the rules: up to 0.9 s)"
-            unit="s"
-            min={0}
-            max={0.9}
-            step={0.05}
-            value={hold}
-            onChange={setHold}
-          />
-        )}
         <h3>The big sliders</h3>
         {knobs
           .filter((k) => k.big)

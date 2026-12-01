@@ -7,11 +7,12 @@ import {
   rtArenaRadius,
   rtArtFor,
   rtSize,
+  rtTempo,
   stepFight,
   type RtFighter,
 } from './fight.ts';
 import { runHeadless } from './run.ts';
-import { RT_ARTS } from '../../content/realtime.ts';
+import { RT_ARTS, RT_FOCUS } from '../../content/realtime.ts';
 
 const duel = (seed: number, a = 'qi-condensation' as const, b = 'qi-condensation' as const) =>
   createFight(
@@ -135,5 +136,116 @@ describe('the real-time fight', () => {
     );
     runHeadless(fight, 20);
     expect(fight.fighters.reduce((s, f) => s + f.casts, 0)).toBeGreaterThan(100);
+  });
+
+  it('runs each fighter on its realm clock (R2)', () => {
+    expect(rtTempo('qi-condensation', 1)).toBe(1);
+    expect(rtTempo('qi-condensation', 9)).toBeCloseTo(1.25);
+    expect(rtTempo('foundation-establishment', 1)).toBe(2);
+    expect(rtTempo('core-formation', 1)).toBe(4);
+    // a realm up walks its tempo (×2) times its feet (√reach, ×1.4) as far in a world second
+    const fight = createFight(
+      3,
+      lineUp([
+        { realm: 'foundation-establishment', stage: 1, count: 1, ai: false, mastery: 0 },
+        { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+      ]),
+    );
+    const [a, b] = fight.fighters as [RtFighter, RtFighter];
+    const ya = a.y;
+    const yb = b.y;
+    const walk = { ...noControls(), moveY: 1 };
+    for (let i = 0; i < 60; i++) stepFight(fight, [walk, walk]);
+    // about 2.8 (its feet also gather speed twice as fast)
+    const ratio = (a.y - ya) / (b.y - yb);
+    expect(ratio).toBeGreaterThan(2.7);
+    expect(ratio).toBeLessThan(3.2);
+  });
+
+  it('hurls a weaker fighter much further than a peer (R2 knockback)', () => {
+    const slide = (realm: 'qi-condensation' | 'core-formation') => {
+      const fight = createFight(
+        5,
+        lineUp([
+          { realm, stage: 1, count: 1, ai: false, mastery: 0 },
+          { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+        ]),
+      );
+      const [a, b] = fight.fighters as [RtFighter, RtFighter];
+      // stand them close, then a bare cut
+      a.x = -1;
+      a.y = 0;
+      b.x = 1.5;
+      b.y = 0;
+      // a dummy that can't fall, so only the shove is measured
+      b.hp = b.hpMax = 1e12;
+      const x0 = b.x;
+      const cut = { ...noControls(), cut: true, aimX: 10, aimY: 0 };
+      const none = noControls();
+      for (let i = 0; i < 240; i++) {
+        stepFight(fight, [i === 0 ? cut : { ...none, aimX: 10 }, none]);
+        if (!b.alive) break;
+      }
+      return b.x - x0;
+    };
+    const peer = slide('qi-condensation');
+    const core = slide('core-formation');
+    expect(peer).toBeGreaterThan(0.3);
+    expect(core).toBeGreaterThan(peer * 5);
+  });
+
+  it('breaks off a windup with a dodge, unless the art casts on the move (R2 playtest)', () => {
+    const go = (first: 'cut' | 'shard') => {
+      const fight = createFight(
+        9,
+        lineUp([
+          { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+          { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+        ]),
+      );
+      const me = fight.fighters[0]!;
+      const none = { ...noControls(), aimX: 0, aimY: 30 };
+      const kinds: string[] = [];
+      for (let i = 0; i < 90; i++) {
+        const c = { ...none, [first]: i === 0, dash: i === 3 };
+        stepFight(fight, [c, none]);
+        for (const e of fight.events)
+          if ('fighter' in e && e.fighter === me.index) kinds.push(e.kind);
+      }
+      return kinds;
+    };
+    // the crescent can't be cut mid-flow: the dodge breaks it off and it never lands
+    expect(go('cut')).toEqual(['windup', 'cancel', 'dash']);
+    // Ice Shard casts on the move: its windup runs on through the flow and it flies
+    expect(go('shard')).toEqual(['windup', 'dash', 'release']);
+  });
+
+  it('spends focus on each cast and slows the world while focus lasts (R2 playtest)', () => {
+    const fight = createFight(
+      11,
+      lineUp([
+        { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+        { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+      ]),
+    );
+    const me = fight.fighters[0]!;
+    const none = { ...noControls(), aimX: 30, aimY: 0 };
+    // a full bar refuses a cast
+    me.focus = 0.95;
+    stepFight(fight, [{ ...none, ring: true }, none]);
+    expect(me.cast).toBeNull();
+    // an empty one takes it, and fills by the art's focus
+    me.focus = 0;
+    stepFight(fight, [{ ...none, ring: true }, none]);
+    expect(me.cast?.art).toBe('kindling-ring');
+    expect(me.focus).toBeCloseTo(RT_ARTS['kindling-ring'].focus, 1);
+    // the slow-down quickens the clock until the bar is full, then ends
+    me.focus = 0;
+    stepFight(fight, [{ ...none, slow: true }, none]);
+    expect(me.slowing).toBe(true);
+    expect(me.tempo).toBeCloseTo(me.baseTempo * RT_FOCUS.slow);
+    for (let i = 0; i < 600 && me.slowing; i++) stepFight(fight, [none, none]);
+    expect(me.slowing).toBe(false);
+    expect(me.tempo).toBe(me.baseTempo);
   });
 });
