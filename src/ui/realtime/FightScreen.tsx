@@ -790,7 +790,8 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
       setup.feel,
     );
   }
-  return createDuel(mode.kind === 'replay' ? mode.record.setup : setup);
+  // the duel's settings as a record keeps them, your Loadout's bar among them
+  return createDuel(mode.kind === 'replay' ? mode.record.setup : duelSetup(setup));
 }
 
 /** The duel settings a record keeps, out of the launcher's. */
