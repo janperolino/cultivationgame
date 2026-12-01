@@ -325,6 +325,7 @@ Builds fall out on their own: the Demonic Way plus Sword techniques is a demonic
 - A technique's next chapter needs the one before at Comprehension, and starts below it: one mastery level down, or two if the new chapter is of a higher rarity, never below Glimpse. The old chapter stays known and usable.
 - A method's chapters follow the same rule through the method's own mastery: the next chapter starts one level below the old one, two if it is rarer, and a method of a new line starts at Glimpse. The bar is never touched. A fresh method runs at little more than half speed and a deep one above full (Mastery below), so leaving a method costs more the deeper you were: staying in your sect's line pays, and a stolen demonic method has a real price.
 - Kinship: two different lines that share a Dao and a form, two sword thrusts say, speed each other's practice by about a quarter while a kin sits at Comprehension or above, without carrying mastery over.
+- **A better art spans more realms** (Jan's call, 2026-12-01). What lets an art fight up is that it uses something of the next realm, a principle or a concept, in the realm below (The stats overhaul, Fighting up is holding something of the next realm), and an art that reaches that far naturally has a chapter for that realm too. So a line's length follows its colour: gray, white and green arts are one chapter, most blue arts two, purple two or three, gold three, red four or more, and a pristine art climbs as far as its author did. A first value for each, set when the arts are rebuilt (Techniques as parts). And its mastery spans them: **Perfection needs the art's second chapter and Origin its last**, so a one-chapter art can be brought to Origin in its own realm, while a gold art is perfected only a realm or two after it was learned, as the novels have it.
 
 **Manuals are nodes the world gives you.** Trees are yours and grow by realm; manuals are found, bought, inherited, written or stolen. A manual is anything learnable that carries nodes, one mechanical kind with a `nodes` list, from a single node to a small external tree with its own branches, requirements between its nodes, a capstone, and chapters per realm tier like a method's, the next chapter coming from a sect by contribution, rank or a master's favor, or from the world. The fiction supplies the size and the name, never a new mechanic: a *Formula* (口诀) is one or two nodes; a *Style* bundles craft nodes onto a craft Dao, *Clear Fire Sect's Alchemy Style*, and holds the sect's own recipes as nodes, so its pills are brewed by nobody else without stealing the manual; an *Art* is a technique and its nodes, which wake as the technique masters; a *Method* a ladder and its nodes, unsealed by mastery rather than realm; a *Scripture* (经) a big gold or red bundle; an *Inheritance* a ruin's or dead master's whole tree. Manual nodes cost insight like any node, by rarity, with requirements where they make sense. Hold two styles and both count: a cultivator who has read a hundred manuals should feel it, so there is no slot limit, small effects add without limit on the same stat, and multipliers and rule changes come only from purple up and go through the fighting-up ledger with gear and nodes, so the ledger stays the one place that caps a build. A white formula is +5% qi gain; a gold scripture changes how overfill works. Every manual is written by hand, a place at a time (Catalogs by place). Manuals and trees never unlock each other: trees link to trees, and a manual is self-contained. *Write a manual* turns any knowledge you hold, nodes or recipes, into a manual item to teach, sell or lose.
 
@@ -1921,6 +1922,89 @@ A great-sect disciple at the peak beats an early ordinary of the next realm abou
 | Sum | about 80 | 130 | about 155 |
 
 **What the overhaul clears** from the map of what feeds a fight ("What decides a fight", 2026-11-30): the five bugs go with the formulas they lived in (harm twice on physical techniques, bare hands never degrading, body and soul arts scaled by qi purity, the basic strike outgrowing tier-1 arts, weakened missing floored ladders); the four speed models are Speed; the doubles are single lines; guard, shield, ward and reach mean one thing each; the lines nothing read have jobs (soul defense and perception are Sense, regeneration is the Shield's and Vitality's refill); wounds take points off the same sheet in a fight as outside one; realm pressure is Sense against the realm above; and real-time and the auto-resolve read one sheet.
+
+## Techniques as parts
+
+Designed 2026-12-01 with Jan, after R2c's playtest; not built yet. Its build phases are in `plan.md` (the real-time line, RA1 to RA7). Jan's reasons: six placeholder arts are too few to judge how the real-time fight feels; the AI is hand-written for those six and has to read whatever kit it is given; and making techniques should be a big part of the game, for the player and for whoever fills the world with content. One answer covers all three: **a technique is data built from a small set of parts**, which the engine runs, the AI reads, a generator fills and a player edits.
+
+**Where the parts come from.** The Starsector mod's library (Jlaxion Ships, parked 2026-11-30: 133 techniques, 13 movement arts and a damage budget) was taken apart for this. Most of its techniques are already recombinations of a few shapes, written one field at a time, so the same idea has several names there. This section names one vocabulary. The mod's techniques come over as the real-time library, a set at a time, each with its Studio look; the 66 turn-based techniques in `src/content/techniques.ts` are placeholders and stay as they are until real-time moves into the game (plan.md, Open questions).
+
+**The shape.** A technique is an identity (name, line and chapter, colour, realm, tags), a class, and its forms. A form is what one press does: a chain of one to three parts, each with its numbers, and the form's costs and timing (qi, Focus, cooldown, windup, recovery, clash weight). A basic string is a list of light forms. A chain says what follows what: the Kindling Ring is an orbit of eight, then seekers, then a blast where each strikes; Great Sun Fireball is a bolt, then a blast; Mountain Leap is a dash, then a burst.
+
+**Deliveries**, what a part is:
+
+| Part | What it is | From the mod |
+|---|---|---|
+| cut | an arc swept from the body | every held sword |
+| thrust | a narrow line from the body, with a lunge | Star-Piercing Edge's third swing |
+| strike | a point-blank fist or palm, short and heavy | Iron Fist, Mountain Palm |
+| bolt | flies straight and hits the first thing | Ember Bolt, Ice Shard |
+| volley | several bolts: a fan, a row, one after another | Ice Needle Rain |
+| seeker | a shot that homes, with a tell (How a real-time fight feels, Fair homing) | Fox Fire Orbs' darts |
+| orbit | formed round or behind the caster, held, then loosed | the Kindling Ring, Falling Leaf Swords |
+| wave | a wide front that travels and passes through | a held sword's crescent, Azure Tide |
+| blast | an area where something lands | Great Sun Fireball |
+| burst | an area round the caster | Heavy Earth Pull |
+| beam | a line that lands at once, held or pulsed | Spirit Thread |
+| zone | an area that stays and acts over time | Red Lotus Seeds, Blazing Comet's patch |
+| roamer | a long body that swims through foes | Ink Serpent |
+| summon | something that stays and fights beside you | flying swords, floating orbs |
+| mark | left on the foe, to burst or bite later | Great Iron Pillar, Echoing Palm |
+| ward | a temporary bar round you (The sheet, One meaning a name) | Verdant Barrier |
+| dash | a move; a charge is a dash that hits along its path | Water Escape, Mountain Ram |
+
+**Modifiers** change how a part behaves: homing, pierce (and what each further foe keeps), chain, count and spread, a curved path, one foe each, intercepting shots, knockback, pull, delay, sweep, cast on the move, lingering. **Payload** is what a hit carries: its power, its element and that element's status (Combos come from rules), its clash weight, and for a soul art that it skips the Shield.
+
+**Tags are the words everything else refers to.** Each technique carries the tags its parts and payload give it (sword, fist, fire, bolt, homing, area, summon) and any its author adds (demonic, a sect's name). Nothing reads a technique's name or id: a Dao's points go to arts with its tag, kinship is shared tags, a trait or a keystone triggers on a tag ("sword arts cast twice on a staggered foe"), the AI computes its features from the parts, an epiphany comes from an experience that shares a tag, and the library screen filters by them.
+
+**Which techniques get a basic string and forms** (Arts in series, spells alone, above, sorted over the mod's library):
+
+| Class | What it gets | The mod's count |
+|---|---|---|
+| A series 式: weapon and fist arts | a basic string, heavy forms by colour, a finisher | 27 |
+| A spell with a light basic: quick small shots | a light string that costs a little qi, and the full cast | 3 |
+| A spell 法术 or divine ability 神通 | one cast, no string | 70 |
+| A sustained summon: orbs and the like | cast once, then it fights by itself while it lasts | 10 |
+| Flying swords | steered (plan.md, Open questions: the river, commands, the formation) | 15 |
+| A passive body or guard art | never cast; it feeds the sheet | 8 |
+| A movement art | a dash, no string | 13 |
+
+The mod had strings without the name: Three Strokes Sword's authored combo (a diagonal, the reverse, a wide finisher at ×1.3), Star-Piercing Edge's thrust on every third swing, Iron Fist's left and right. Those are the model for a string as data. It has no spear, sabre or soul art; those are written new on the same parts.
+
+**Three ways an art is made**, on one shape:
+
+- **Generated** (mostly white to blue): a template, an element and up to two modifiers under the budget, named by rule. Sects, wandering cultivators, shops and loot are filled this way, each from its own seed (a sect and its founding, a ruin and its era), so the same world always holds the same arts.
+- **Authored from parts** (mostly purple and gold): a combination picked by hand, with one twist.
+- **Signature** (red and pristine, and a few lower): a look and a rule of its own, made by hand. The mod's bespoke eleven (Golden Crow Rises, Kun Crosses the Northern Sea, the demonic set) are these.
+
+A **template** is a delivery chain with its ranges open: "a bolt, then a blast", "a three-cut string and a flying finisher". Every library technique is a template filled in by a named author, so the library, a sect's canon and a player's own art are the same kind of thing.
+
+**The budget.** An art's size is its realm and colour (The stats overhaul, How full a share gets), and a cast lands that size on one still target. Each delivery has a make-up for how often it misses (the mod's damage pipeline, measured in fights: a volley is paid far more than a seeker), and reach, area, homing, speed and extra foes are bought from the same budget, so a part never adds power, it only moves it. The make-ups are measured in `npm run sim -- realtime`, never guessed.
+
+**Looks are built from parts too.** A look is a forming, a flight and a landing for each delivery, skinned by element and scaled by realm, on the kit R1 brought over. Looks were the mod's largest single cost, and a generated art with no look of its own would make the generator worthless, so a new delivery isn't done until its look kit is. Signature arts keep hand-made looks.
+
+**Parts must change how you play.** A fire bolt against an ice bolt is a recolour; a bolt against a volley against a zone is a different fight. The count of arts comes from deliveries, chains and the modifiers that change a rule, and number sliders count for little.
+
+**Changing and founding an art** (Jan's sketch, 2026-12-01; the numbers are first guesses for RA6's spike):
+
+- **It comes from play, as an epiphany.** An art you hold at Perfection or Origin gathers inspiration from what you live through that shares one of its tags: watching or fighting a sword duel, being struck by a chain art, sitting in a flame secret realm, reading a manual that shares a part. When it fills: "Epiphany: a change to Iron Edge Sword is available." It is a meter with a seeded roll on top, so a player can chase it on purpose.
+- **You can only use parts you have witnessed.** Seeing a part cast, or being hit by it, adds it to what you know. The world is where parts come from, so travel, duels and secret realms feed building.
+- **The workshop** opens from the art on the technique library screen: the art's parts as slots, what this epiphany offers, and the budget as a bar. Committing costs insight.
+- **One epiphany, one change:** retune (move budget between power, reach, speed and cost); swap or add a modifier, if the colour has a free slot; change the element, if you hold that Dao; **ascend**, writing the art's next chapter yourself when its line has ended, which carries it up to your realm at its colour and is how a favourite keeps up; or, at Origin only, **found** a new art from it, with its own name and line.
+- **Limits.** Your realm sets the art's realm. The Daos you hold set which parts and elements you may use. Colour sets the budget and the modifier slots. Mastery gates it (Perfection or Origin, so a better art, which spans more realms, is changed later: Lines, chapters and kinship). An art takes one change at Perfection and a second at Origin. Power rises only by ascending, which keeps pace and never gets ahead, or by a rare great epiphany that lifts the colour one step.
+- **Everyone makes arts this way.** A genius arrives with a changed art, and a sect's canon is its founder's templates, since nobody in the world is special-cased (The main goal).
+
+**Why an old art falls behind.** An art gives points of its own realm whoever holds it. On the art's share of damage a red Foundation art is worth about 450, between a green Core Formation art (about 365) and a blue one (about 495), against a white Core Formation art's 286 and a white Nascent Soul art's 1,900. So a red art carries you through the realm above its own, and two realms up it is worth less than a gray one. Its later chapters, or ascending it yourself, are what keep it.
+
+**The AI reads the kit.** Each think, an AI fighter scores every option it has ready (each form, its basic, a dodge, gathering the Shield, where to stand) and takes the best, with noise. A score is built from features computed from the art's data and the moment, never from which art it is:
+
+- whether it lands: the foe's distance against the reach, the windup and flight time against what the foe can still do (its speed, a dodge ready, a stagger or a recovery it is stuck in), the area, the homing;
+- what it is worth: its damage and status against this foe's Shield, Vitality and resists, and what it sets up;
+- what it costs: qi, Focus, and how long it commits the caster while threats are in the air.
+
+Threats are read the same way: anything hostile with a path or an area gives a place and a time to not be. Where it wants to stand falls out of the kit, the range at which its options score best against the foe's. So a new technique needs no AI code, and a generated one is fought with as well as a written one.
+
+**Battle IQ** is a born number on a cultivator for now (Jan's call, 2026-12-01), beside Aptitude and Fortune, and whether real fights grow it waits on how closely the map's NPCs are simulated (plan.md, Open questions). It sets how the scores are used, not which arts a fighter owns: how late it reacts and how often it thinks; how much noise sits on its scores; how much it sees (a low one ignores the foe's cooldowns and Focus and throws its strongest art whenever it is ready, the pampered brat with a strong kit); and at the top, prediction (leading a shot, reading a locked windup), baiting (drawing the dodge, then casting into its recovery) and punishing. Personality weights sit on top of it: boldness, caution and pride tilt the same scores, from the personality a person already has. For the player it matters only where the game fights for them.
 
 ## Combat: rules underneath, free text on top
 
