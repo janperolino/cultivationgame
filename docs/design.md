@@ -1747,6 +1747,49 @@ Income follows the realm curve (Wages, above): a day's work is 1 low at Qi Conde
 - four craft hours' net (`npm run sim -- craft`): at least 0.4 of four gather hours at Glimpse, 13.5 low at Comprehension and 25 at Mastery
 - win rates per matchup, in the fight sims, with the path rows: pure qi, body and soul at the same top rung each win 35–65% against the others, and a balanced cultivator beats a pure one about 75%
 
+## The stats overhaul
+
+Designed 2026-11-30 with Jan, block by block; not built yet. Its build phases are in `plan.md` (the real-time line, before R6). Until they land, Combat below describes what the code does, and where the two differ this section is where the game is going. It covers the whole stat system, not only fights: the sheet, the realm, every source's share, trees, pacing. NPCs and groups use the same sheet, so the world's fights resolve by the same rules (The main goal).
+
+**What came over from the Starsector mod's balance restart** (Jan's lessons from balancing it, 2026-11-23): a fighter is three numbers, damage a second, uptime (how much of the fight its qi lets it cast) and toughness; pedigrees are targets a kit's sum should land on, not stats; every source has a share of the budget and one job; bonuses add into one sum and few things multiply; quantities (HP, shield, armor) are flat points paid from the thing's own realm, so old things fade, and only rates and chances are percents; toughness is never cut to balance, the hit side is fixed instead; and one model is shared by the game and its checks, with numbers settled on the model before a playtest confirms them. The mod's yardstick was a vanilla ship. Here it is our own: **an ordinary cultivator at a realm's first stage is 1.0 of that realm.**
+
+**The realm gap is three pieces**, each counted once (today a fight counts the step five times over, in hit chance, art base, Attack, Defense and HP, which nobody chose):
+
+1. **Size.** A realm up hits harder by the step and is tougher by the step: ×3.1 into Foundation, ×4.6 into Core Formation, ×6.7, ×10, ×14, ×22, ×31 and ×46, as now (Combat, Realms are sizes). The steps and the sizes stay.
+2. **Speed.** A realm up lives faster: it moves, casts and recovers on its realm's clock (R2's time dilation; ×1.5 a realm as the placeholder until R2 sets it).
+3. **Protective qi.** A junior's hit that doesn't beat your guard does a twentieth or less (Combat, Protective qi).
+
+**The half-step is a stage.** Past a realm's peak sits the half-step 半步, exactly halfway through the jump to the next realm: Qi Condensation's layer 9 is 17.6, half-step Foundation 23.4, early Foundation 31. It is optional: a cultivator at the peak who keeps cultivating drifts into it in time, with no breakthrough check, and one who has the gate breaks through from the peak without it. So the world holds many people who sat at the half-step for years for want of a Foundation Pill. A line of the sheet lifted past the peak by a kit still reads "half-step" in the sheet's stage words.
+
+**Fight targets**, set before any number (real-time first; the auto-resolve reads the same sheet):
+
+| Fight | Target |
+|---|---|
+| An even duel, ordinary against ordinary | a minute or two (90 s as the model's middle) |
+| The biggest single hit between equals | a third of toughness at most, so no one-blow kills |
+| Qi between equals | an ordinary casts about 60% of the fight, a chosen 70% |
+| One realm up, ordinary against ordinary | the junior lasts about 19 s against Foundation, 13 s against Core Formation, 9 s against Nascent Soul, and 6 s down to 1 s above; time to flee or burn a talisman, never to win |
+| A crowd | one early Foundation beats 50 layer 9s in white; they break once a third have fallen (Combat, A crowd that can't scratch you breaks) |
+| Fighting up | the ledger's four rows stay: ordinary and great-sect kits never cross a realm, a genius crosses about half the time, a chosen nearly always, nobody crosses two |
+
+If a realm up should end faster, the lever is the speed gap, not the step.
+
+**Flat numbers a realm.** Each realm has its own points: an ordinary's damage is 100 at Qi Condensation's first stage, 310 at Foundation's, 1,430 at Core Formation's, and toughness and qi the same way. A thing gives points of its own realm whoever holds it, so a Qi Condensation sword worth 15 of Qi Condensation's 100 is 15 of Foundation's 310 in Foundation hands, and outgrown things fade with no rule of their own.
+
+**An ordinary's budget**, the share each source carries of its realm's 100 (a first cut the model tunes):
+
+| Source | Damage | Toughness | Qi |
+|---|---|---|---|
+| Your cultivation: realm, stage, the method's mark and the grade | 40 | 50 | 50 |
+| Arts: the technique, the guard art, the method's qi | 20 | 10 | 20 |
+| Gear: weapon, armor, treasures | 15 | 20 | 5 |
+| Trees: the big three and the Daos | 20 | 15 | 20 |
+| Talents | 5 | 5 | 5 |
+
+Pills, talismans and formations sit outside the 100: they are temporary and add on top, under a cap. A better thing fills its share fuller, up to the next realm's ordinary share, so a kit's sum lands on the same ladder the stages climb: every share at its realm's best lands near the half-step, and a chosen, with a foundation to match, on the next realm's first stage.
+
+**Your foundation compounds, by carrying.** The cultivation share is the ordinary's times your foundation's quality at that realm, which is what you built it with: the method that climbed it and the grade you broke in at, from ×0.7 (a gray method, a flawed grade) through ×1 (white, ordinary), ×1.5 (blue, superior) and ×2.5 (gold, perfect) to ×3.5 (red, heavenly). Each new realm's quality is 70% what you build there and 30% what you carried in. A heavenly Foundation on a gold scripture (×2.5) then an ordinary Core Formation stands at ×1.45 there; a genius at every realm stays ×2.5; a flawed Foundation (×0.7) drags a gold Core Formation from ×2.5 to ×1.96 until a re-refining pill. Carried, never multiplied, so it cannot run away. (Today a fight reads the latest grade alone and the method's mark as a fading average.)
+
 ## Combat: rules underneath, free text on top
 
 Combat is turn-based code you can play with buttons; typed free text is a layer on top, not a separate system. Letting GLM run fights alone was ruled out: it favors whoever writes best, loses track of HP over long fights, and can't be balance-tested.
