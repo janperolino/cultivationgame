@@ -1,0 +1,111 @@
+/* The busy-map spike (plan.md, RS): it lays over the whole stage. */
+.ms-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  background: #07080b;
+  color: #d8dde5;
+  font:
+    13px/1.35 Inter,
+    sans-serif;
+}
+
+.ms-run {
+  position: absolute;
+  top: 0;
+  left: calc((100% - 1920px) / 2);
+  width: 1920px;
+  height: 1080px;
+}
+
+.ms-canvas {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+}
+
+.ms-canvas {
+  display: block;
+  cursor: grab;
+}
+
+.ms-panel {
+  position: absolute;
+  top: 16px;
+  /* Inside the stage's visible width, which can be narrower than 1920 (16:10). */
+  left: calc(16px + max(0px, (1920px - var(--stage-width, 1920px)) / 2));
+  width: 470px;
+  padding: 12px 16px;
+  background: rgba(10, 12, 16, 0.88);
+  border: 1px solid #2a3240;
+  border-radius: 6px;
+  display: grid;
+  gap: 6px;
+}
+
+.ms-blocked {
+  position: static;
+  margin: 200px auto;
+}
+
+.ms-panel h3,
+.ms-panel h4,
+.ms-panel p {
+  margin: 0;
+}
+
+.ms-panel h4 {
+  margin-top: 6px;
+  color: #9fb3c8;
+}
+
+.ms-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ms-row > span:first-child {
+  width: 120px;
+}
+
+.ms-row input[type='range'] {
+  flex: 1;
+}
+
+.ms-panel button {
+  background: #1a2230;
+  color: #d8dde5;
+  border: 1px solid #34445a;
+  border-radius: 4px;
+  padding: 2px 9px;
+  cursor: pointer;
+}
+
+.ms-panel button.on {
+  background: #3b5d86;
+  border-color: #6f9ccc;
+}
+
+.ms-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-dim {
+  color: #8d98a6;
+}
+
+.ms-verdict.ok {
+  color: #7ee08a;
+}
+
+.ms-verdict.bad {
+  color: #ff8a7a;
+}
+
+.ms-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
