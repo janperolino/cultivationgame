@@ -22,9 +22,9 @@ The calls everything else builds on.
 | Engine | Web: TypeScript, React, Vite; PixiJS draws the real-time fights and the map; a desktop .exe through Electron. Confirmed 2026-11-30 (Jan: no consoles, the download's size matters less than how well it runs), on the condition that the busy-map spike proves the ceiling (`plan.md`, the real-time line) | An idle game is menus and numbers, and React does menus best. The web's ceiling is raised by simulating at levels of detail (full near you, scheduled far away, coarse while you're away), workers sharing number arrays, WebAssembly for hot loops if needed, and WebGPU for effects. Shader and VFX know-how (GLSL, WGSL) carries over. |
 | The AI's place | An expansion, like a DLC (Jan's calls, 2026-11-30): the base game is complete without it, and a store release would have to be. A player who adds a key unlocks AI content on top: going in (free-text scenes in places), talking with people in your own words, narration, and cards rewritten from what actually happened. Every system works first without it, and the AI adds to it rather than standing in for a missing part. Jan, 2026-11-30: "i want the ai shit to actually be extra content. Not just another way to do something". So talking with people, acting inside a place's rooms and fighting inside a scene, reachable today only by going in, each need their own base-game version (Still to design, Before the living world) | Emergent play (The main goal) means the world's rules make the stories, so the AI deepens them rather than carrying them. No key and no backend are needed to play the base game. |
 | Players and AI bill | You and friends, on your own OpenRouter key | No accounts or backend for now; Tech stack covers how friends get access. |
-| Cultivation | Three paths, qi, body and soul: your realm is your highest ladder and the others never count below half of it; each ladder climbs with its own method in the twelve double-hours of your day | The Mortal's Journey model. A routine reads as a cultivator's life, not a budget sheet, and finding a body or soul method is an event. |
+| Cultivation | (Going to one cultivation bar with a method's lean over three aspects, Jan's call 2026-11-30: The stats overhaul. Built today:) Three paths, qi, body and soul: your realm is your highest ladder and the others never count below half of it; each ladder climbs with its own method in the twelve double-hours of your day | The Mortal's Journey model. A routine reads as a cultivator's life, not a budget sheet, and finding a body or soul method is an event. |
 | Progression | The big three, each with a level and a tree, plus Dao and Way trees; insight buys nodes, and mastery is for techniques, methods and recipes | Trees hold what you understand and how you live; mastery holds what you practice. |
-| Power and pedigree | One rarity scale for everything, as a band: purple is the half-step, gold, red and pristine the next realm; a six-line sheet with no dice, compared by ratio; a fighting-up ledger the fight sim enforces | Geniuses fight up and ordinary cultivators don't, through the same rules for players and NPCs, and the sheet says in stage words where each line stands. |
+| Power and pedigree | (Going to colours for what you are and know, grade and quality for what is made, and an eight-line sheet of flat points, Jan's calls 2026-11-30: The stats overhaul. Built today:) One rarity scale for everything, as a band: purple is the half-step, gold, red and pristine the next realm; a six-line sheet with no dice, compared by ratio; a fighting-up ledger the fight sim enforces | Geniuses fight up and ordinary cultivators don't, through the same rules for players and NPCs, and the sheet says in stage words where each line stands. |
 | World | Severed Heaven: a prosperous middle thousand world about a million li across, written by hand in the atlas; nested, fog of war, random start | Each area feels like everything until you outgrow it. |
 | World map | Busy, like Starsector's (Jan's call, 2026-11-30): patrols, caravans, sect fleets, hunting parties, beasts and wandering cultivators travel the map where you can see them, each after its own goal. Meeting one is an encounter; a fight opens a smaller fight map sized by the strongest fighter's realm; big battles come later | An empty map is a menu. A busy one is where emergent stories start (The main goal), and it is what made Starsector's sector feel alive. |
 | Tone | Cutthroat by default; warmth is earned | GLM leans agreeable, so the rules, not the prose, decide who betrays whom. |
@@ -1790,7 +1790,7 @@ Pills, talismans and formations sit outside the 100: they are temporary and add 
 
 **Your foundation compounds, by carrying.** The cultivation share is the ordinary's times your foundation's quality at that realm, which is what you built it with: the method that climbed it and the grade you broke in at, from ×0.7 (a gray method, a flawed grade) through ×1 (white, ordinary), ×1.5 (blue, superior) and ×2.5 (gold, perfect) to ×3.5 (red, heavenly). Each new realm's quality is 70% what you build there and 30% what you carried in. A heavenly Foundation on a gold scripture (×2.5) then an ordinary Core Formation stands at ×1.45 there; a genius at every realm stays ×2.5; a flawed Foundation (×0.7) drags a gold Core Formation from ×2.5 to ×1.96 until a re-refining pill. Carried, never multiplied, so it cannot run away. (Today a fight reads the latest grade alone and the method's mark as a fading average.)
 
-**The sheet** is seven lines, one meaning each, built for real-time first (Jan's yes, 2026-11-30):
+**The sheet** is seven lines and Focus (below), one meaning each, built for real-time first (Jan's yes, 2026-11-30):
 
 | Line | What it is | Fed mainly by |
 |---|---|---|
@@ -1817,6 +1817,64 @@ Two small rates sit beside them: a resist for each damage type, and crit.
 - **Herbs** belong to a realm by species, and age says where in it a herb sits (young, ten-year, hundred-year, thousand-year; Spirit farming, Herb age). A bundle stacks by species and age. A herb's colour, if it keeps one, means only how rare the species is, never its strength. Better seeds raise the cap, the yield or the species.
 - **Talismans and formations**: a realm and a quality on the same ladder, balanced later.
 - The few red and pristine items become named treasures placed by hand, as they already were. Crafting, shops and loot roll a quality where they rolled a colour, and prices follow grade and quality.
+
+**How full a share gets.** A colour, a quality and a grade are all sized the same way, in steps toward the next realm, so they mean the same at every realm:
+
+| | Sized at | A Qi Condensation art (an ordinary's 20) |
+|---|---|---|
+| gray | below your realm's ordinary | 16 |
+| white | your realm's ordinary | 20 |
+| green | a little above | 24 |
+| blue | mid realm | 30 |
+| purple | the half-step | 47 |
+| gold | the next realm's ordinary | 62 |
+| red | past it | 87 |
+| pristine | far past it | 153 |
+
+In the model's numbers a thing's fill is the step out of its realm to a power: gray −0.2, white 0, green 0.16, blue 0.36, purple 0.75, gold 1, red 1.3, pristine 1.8; gear's qualities crude −0.2, common 0, fine 0.75, superior 1, perfect 1.5; a breakthrough's grade flawed −0.3, ordinary 0, superior 0.5, perfect 1, heavenly 1.3. Your foundation's quality at a realm is half the method's colour and half the grade, so a gold method and a perfect grade build a cultivation share the size of the next realm's ordinary one (this replaces the fixed ×0.7 to ×3.5 above; the 70 and 30 carry stands, counted on these powers).
+
+**Fortune is the sixth share** (Jan's yes): what encounters leave for good, a heaven-and-earth treasure eaten, a spirit spring, a tempering bath, an inheritance. It is nothing for an ordinary cultivator and flat points of the realm the thing came from, so it is also what the world fights over.
+
+**A genius crosses from anywhere** (Jan's call), and the kit that does it is the sum of everything a genius has: a gold method and a perfect grade, gold arts at Perfection, superior gear, a share of the next tier's nodes, gold talents and what a few encounters left. The model (a scratch file until the first build phase rebuilds it as the game's own functions) on R2's clock, ×2 a realm:
+
+| Against an ordinary one realm up, first stage against first stage | Qi Condensation | Foundation | Core Formation | Nascent Soul |
+|---|---|---|---|---|
+| Ordinary, and a great-sect kit in purple | 0% | 0% | 0% | 0% |
+| A genius in gold | 54% | 47% | 31% | 22% |
+| A chosen in red | 95% | 97% | 98% | 99% |
+
+A great-sect disciple at the peak beats an early ordinary of the next realm about three times in ten, today's half-step fight. Between peers of one realm and stage, against an ordinary: one blue art wins 61%, a fine sword and robe 78%, one gold art 84%, a layer 9 against a layer 1 about 95%. The junior a realm down lasts 15 s against Foundation, 10 s against Core Formation and 7 s against Nascent Soul; an early Foundation among 50 layer 9s would take eleven minutes to fall, and they break in two and a half.
+
+**Mastery opens an art** and never touches its cooldown or windup, since a cooldown cut is hidden damage (the mod's lesson). A level does three things: it opens the art's power (Glimpse 60%, Comprehension 80%, Mastery 100%, Perfection 110%, Origin 120%), it lightens the art on your Focus, to half its weight at Origin, and it wakes the art's traits.
+
+**Focus is the eighth line of the sheet, and the soul's** (from the R2 playtest, Jan's design): a mind bar beside Qi. Every cast fills it by the art's weight, a cast that would overfill it isn't made, and it empties by itself; the same bar pays for the slow-down, which quickens your own clock while it fills. Its size and refill come from the soul aspect and the Soul limb; how strong the slow-down is comes from the body, which has to keep up with what the mind sees. So qi fuels, the soul focuses and the body keeps up.
+
+**Traits are an art's own nodes** (Cultivation, Where manuals live: 1 to 6 by colour, waking at Comprehension, Mastery, Perfection and Origin), and they are where arts differ: casting on the move (a light art is born with it, others wake it), a second cast (multicast, each cast paying its Focus), a status, a wider cut. The R2 playtest's two open questions are answered as traits.
+
+**Pools and multipliers.** Everything adds points into Power, toughness (Vitality, Shield, armor), Qi or Focus. Five things multiply: protective qi, Speed, the element cycle (×1.25), a crit (×1.5), and the rule changes of keystones, capstones, traits and named treasures. Pills, talismans and arrays sit on top of the 100: a talisman is a hit of its own realm, and one pill effect and one ward hold at a time.
+
+**One cultivation bar, and a method's lean** (Jan's call, 2026-11-30; it replaces the three ladders of Cultivation, Three paths). "Your soul a realm behind" was a weird way to count it: your soul is at your realm, leaner or fuller. So there is one bar, and it is your realm. Qi, body and soul are three **aspects** at that realm, each a number where 1.0 is an ordinary cultivator of your realm and stage, and the sheet says each in stage words ("Body · Foundation late", "Soul · half-step Core"). Qi feeds Qi, Shield and qi Power; body feeds Vitality, Guard and body Power; soul feeds Focus, Sense and soul Power.
+
+- **The method's lean sets them**, one method at a time. A lean always adds up to 3, and colour lifts all three through the foundation's quality:
+
+| Method | Qi | Body | Soul |
+|---|---|---|---|
+| Balanced | 1.0 | 1.0 | 1.0 |
+| Leaning one way (most scriptures lean to qi) | 1.3 | 0.85 | 0.85 |
+| Leaning two ways | 1.2 | 1.2 | 0.6 |
+| Pure, a rare one-path method (the body refiner's, the soul cultivator's) | 0.7 | 1.6 | 0.7 |
+
+- **The lean is a share of a share**: it moves only the cultivation share, never the whole sheet. A pure body refiner at an ordinary kit strikes at about 124 of the realm's 100 and stands at about 112 toughness, on 85 Qi and a thin Focus: one side of the sheet near the realm's peak and the others behind. So the lean is a lever for fighting up on one line, as a body ahead was, and it is why nobody is the same shape.
+- **Switching keeps what you had.** Each aspect holds the best any method of yours built it to. Go from a qi-leaning method to a body-refining one and qi stays at 1.3 while the body catches up to 1.3 in time; the bar doesn't climb while it does, which is the price.
+- **Nobody is a hexagon unless they can afford it.** Three methods found and the years spent make 1.3, 1.3 and 1.3: stronger than anyone on one method, still inside the realm, and paid for in lifespan.
+- **Tempering from the world**, a medicinal bath, beast blood, a soul pearl, raises one aspect directly: Fortune's share.
+- What it folds: the body and soul bars and their hours on the wheel, "your realm is your highest ladder", the half floor, and the body's and soul's gates (the Marrow-Washing and Soul-Condensing Pills become tempering); a breakthrough's grade reads how full your three aspects are where it read the other two ladders.
+
+**One cultivation tree.** The Qi, Body and Soul trees merge into one: a trunk every cultivator wants (a little of everything, cultivation speed, breakthrough odds), a limb for each aspect, and the Breath side path. A limb's nodes lean on its aspect, so a body refiner gets more out of the Body limb. About 60 to 70 nodes a tier (the three trees are about 90 today; 40 was too few, Jan), and about the same count at every realm: the nodes never multiply as the realm gap does. Its exact count, its layout and its look (bigger nodes, the tiers you aren't on shaded out) belong to the tree rework; this settles only the proportions it builds on:
+
+- **The trees' share is the same at every realm**: about 20 of damage, 15 of toughness and 20 of qi for an ordinary, who owns about half a tier, from that realm's own tier. A node is flat points of its tier's realm, so an old tier fades as old gear does, and what lasts from it is its keystones' rule changes.
+- **Two kinds of tree, two jobs.** The cultivation tree carries toughness, Qi and Focus and a little Power. The Dao trees carry most of the damage and nearly all the combos, at about 13 nodes a tier; a Dao tier held gives flat points to that Dao's arts, in place of ×1.05 a tier on Accuracy and Attack. The Ways stay 10 to 15 nodes a tier, bought with deeds.
+- **Insight** is priced so an ordinary life reaches about half its cultivation tier and half of one Dao tier by a realm's peak, and a genius the whole tier and a Dao and a half; each tier costs about ×5.5 the one before, as now. From the mod's insight runaway: a fight or a find pays insight as a fraction of a node at your tier's price, so one battle never buys a tier, and a node above your realm costs triple.
 
 ## Combat: rules underneath, free text on top
 
