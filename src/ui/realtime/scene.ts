@@ -7,7 +7,7 @@
 // (ss/iceShard.ts), the Kindling Ring with its homing runes (ss/kindling.ts) and Water Escape (ss/water.ts). They
 // draw in the mod's units, 22.2 u to a metre, inside the world's metres.
 import { Container, Graphics, Sprite, Texture, type Application } from 'pixi.js';
-import { RT_BODY } from '../../content/realtime.ts';
+import { RT_ARTS, RT_BODY, type RtArtId } from '../../content/realtime.ts';
 import {
   rtSoftTarget,
   type RtControls,
@@ -35,6 +35,9 @@ const TELL = new Color(255, 170, 90);
 const TELL_SECONDS = 0.3;
 const CLASH = new Color(255, 240, 210);
 const LINK = new Color(255, 205, 110);
+/** R2c: a windup's locked aim (its tell), a windup broken off by a hit, a fighter reeling. */
+const LOCK = new Color(255, 120, 90);
+const BREAK = new Color(255, 250, 235);
 
 interface Figure {
   root: Container;
@@ -79,6 +82,8 @@ export class RtScene implements LookWorld {
   mark: RtControls | null = null;
   /** Runes showing their tell: which rune, at whom, and the seconds left. */
   private tells: { rune: number; target: number; t: number }[] = [];
+  /** Windups whose aim has locked (R2c): who, which art, along what, and the seconds of theirs left. */
+  private locks: { fighter: number; art: RtArtId; angle: number; t: number; left: number }[] = [];
   private kits: Kit[] = [];
   private targets: Target[] = [];
   fight!: RtFight;
@@ -144,6 +149,7 @@ export class RtScene implements LookWorld {
     this.shakes.clear();
     this.impactShakes.clear();
     this.tells = [];
+    this.locks = [];
     for (const f of this.figures) {
       f.root.destroy({ children: true });
       f.bars.destroy({ children: true });
@@ -230,6 +236,27 @@ export class RtScene implements LookWorld {
         if (fig) fig.flash = 1;
       }
       if (e.kind === 'tell') this.tells.push({ rune: e.rune, target: e.target, t: TELL_SECONDS });
+      if (e.kind === 'lock')
+        this.locks.push({ fighter: e.fighter, art: e.art, angle: e.angle, t: e.left, left: e.left });
+      if (e.kind === 'break' || e.kind === 'cancel')
+        this.locks = this.locks.filter((l) => l.fighter !== e.fighter || l.art !== e.art);
+      if (e.kind === 'break') {
+        // A windup broken off by a hit (R2c's poise): its gathered qi bursts off the fighter.
+        const f = this.fight.fighters[e.fighter]!;
+        const at = { x: f.x * U, y: f.y * U };
+        for (let i = 0; i < 16; i++) {
+          const a = this.rand() * tau;
+          const sp = 90 + this.rand() * 120;
+          this.particles.addHitParticle(
+            at,
+            { x: Math.cos(a) * sp, y: Math.sin(a) * sp },
+            2 + this.rand() * 3,
+            1,
+            0.2 + this.rand() * 0.2,
+            BREAK,
+          );
+        }
+      }
       if (e.kind === 'link') {
         // A finisher linked off the string (R2b): a gold flash round the fighter.
         const f = this.fight.fighters[e.fighter]!;
@@ -300,6 +327,8 @@ export class RtScene implements LookWorld {
     this.realNow += realDt;
     for (const t of this.tells) t.t -= dt * (fight.fighters[fight.runes[t.rune]?.owner ?? 0]?.tempo ?? 1);
     this.tells = this.tells.filter((t) => t.t > 0);
+    for (const l of this.locks) l.t -= dt * (fight.fighters[l.fighter]?.tempo ?? 1);
+    this.locks = this.locks.filter((l) => l.t > 0 && fight.fighters[l.fighter]?.alive);
     // every piece of every look in a duel; thinned evenly in a crowd (ss/engine.ts DETAIL)
     let fighting = 0;
     for (const f of fight.fighters) if (f.alive && !f.fled) fighting++;
@@ -368,6 +397,25 @@ export class RtScene implements LookWorld {
       const a = t.t / TELL_SECONDS;
       M.blob(r.x * U, r.y * U, 40 * a + 10, 40 * a + 10, 0, TELL, 0.7 * a);
     }
+    // R2c: a locked windup shows where it will land, a line along its aim that brightens as it comes.
+    for (const l of this.locks) {
+      const f = fight.fighters[l.fighter];
+      if (!f) continue;
+      const art = RT_ARTS[l.art];
+      const len = Math.min(art.range, 6) * f.reach;
+      const u = 1 - l.t / l.left;
+      const x0 = f.x + Math.cos(l.angle) * RT_BODY.radius;
+      const y0 = f.y + Math.sin(l.angle) * RT_BODY.radius;
+      M.seg(
+        x0 * U,
+        y0 * U,
+        (x0 + Math.cos(l.angle) * len) * U,
+        (y0 + Math.sin(l.angle) * len) * U,
+        3 + 3 * u,
+        LOCK,
+        0.25 + 0.45 * u,
+      );
+    }
   }
 
   /** Figures keep a least size on screen, so a Core Formation valley still shows who is where. */
@@ -387,7 +435,9 @@ export class RtScene implements LookWorld {
       fig.root.scale.set(least * (f.alive ? 1 : 1.1));
       fig.root.alpha = fig.fade * this.kits[f.index]!.water.bodyAlpha();
       fig.flash = Math.max(0, fig.flash - dt * 6);
-      fig.body.tint = fig.flash > 0.5 ? 0xfff0e0 : f.alive ? 0xffffff : 0x666666;
+      // (R2c: a staggered fighter reels, drawn a dim gold; one gathering its Shield glows pale blue)
+      fig.body.tint =
+        fig.flash > 0.5 ? 0xfff0e0 : !f.alive ? 0x666666 : f.stagger > 0 ? 0xd8b060 : f.gathering > 0 ? 0x9fd8ff : 0xffffff;
       // Bars over the head.
       const w = 1.4 * least;
       const y = f.y - 1.1 * least;

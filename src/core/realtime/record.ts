@@ -1,0 +1,305 @@
+// Duel records (plan.md, R2c; Jan: a playtest with a friend gave valuable info). A duel in the dev screen keeps its
+// setup, its seed and the player's hands step by step, so the same fight replays exactly: the AI and every roll
+// are seeded, and the rules step at a fixed rate. The end screen copies a short summary for Discord and saves the
+// whole record as a file; the launcher loads one to replay, and `npm run sim -- realtime` replays the records kept
+// in docs/playtests/realtime. No backend: nothing is sent anywhere by itself.
+import { RT_FEEL_R2, type RtFeel, type RtMap, type RtArtId } from '../../content/realtime.ts';
+import { REALMS, type RealmId } from '../../content/realms.ts';
+import {
+  RT_DT,
+  createFight,
+  lineUp,
+  noControls,
+  stepFight,
+  type RtControls,
+  type RtFight,
+  type RtFighter,
+} from './fight.ts';
+import { controlsFor, thinkAll } from './run.ts';
+
+/** What a duel in the dev screen is made from: the launcher's settings that change the fight. */
+export interface RtDuelSetup {
+  youRealm: RealmId;
+  youStage: number;
+  foeRealm: RealmId;
+  foeStage: number;
+  map: RtMap;
+  mastery: number;
+  seed: number;
+  /** Off: the foe stands still. */
+  foeFights: boolean;
+  /** The foe's skill, 0 to 1. */
+  skill: number;
+  /** The screen on your clock (a realm below crawls) or the world's. */
+  clock: 'mine' | 'world';
+  feel: RtFeel;
+}
+
+/** You against one foe, as the dev screen lays it out. */
+export function createDuel(s: RtDuelSetup): RtFight {
+  return createFight(
+    s.seed,
+    lineUp([
+      { realm: s.youRealm, stage: s.youStage, count: 1, ai: false, mastery: s.mastery },
+      {
+        realm: s.foeRealm,
+        stage: s.foeStage,
+        count: 1,
+        ai: s.foeFights,
+        mastery: s.mastery,
+        skill: s.skill,
+      },
+    ]),
+    s.map,
+    s.feel,
+  );
+}
+
+/**
+ * The world's seconds in the next step: on your clock, 1 ÷ your tempo of a second for each of yours (read each
+ * step, as the slow-down quickens it); on the world's, a fixed step.
+ */
+export function duelWorldDt(fight: RtFight, clock: RtDuelSetup['clock']): number {
+  return RT_DT / (clock === 'mine' ? fight.fighters[0]!.tempo : 1);
+}
+
+/** Rounds the player's aim to the centimetre a record keeps, so a live fight and its replay step alike. */
+export function rtSettleHands(c: RtControls) {
+  c.aimX = Math.round(c.aimX * 100) / 100;
+  c.aimY = Math.round(c.aimY * 100) / 100;
+}
+
+const PRESSES = ['cut', 'shard', 'ring', 'dash', 'basic', 'slow', 'gather'] as const;
+type Press = (typeof PRESSES)[number];
+const HELD = {
+  mx: 'moveX',
+  my: 'moveY',
+  ax: 'aimX',
+  ay: 'aimY',
+  mv: 'move',
+  al: 'dashAlong',
+} as const;
+type Held = keyof typeof HELD;
+
+/** One change in the player's hands: [step, what, value]; 'p' is that step's presses, joined by '+'. */
+export type RtInput = [number, Held | 'p', number | string];
+
+/** One side's count in a duel. */
+export interface RtSideSummary {
+  realm: RealmId;
+  stage: number;
+  hits: number;
+  casts: number;
+  dodges: number;
+  /** Focus spent, in bars. */
+  focus: number;
+  dealt: number;
+  taken: number;
+  clashes: { won: number; lost: number; even: number };
+  /** Windups broken off by a hit, and times staggered. */
+  broken: number;
+  staggered: number;
+  /** Times it gathered its Shield (R2c; missing in a record made before it). */
+  gathers?: number;
+  /** Vitality and Shield left, as shares. */
+  hp: number;
+  shield: number;
+}
+
+export interface RtSummary {
+  /** World seconds. */
+  time: number;
+  /** How it ended for you. */
+  end: 'won' | 'fell' | 'fled' | 'open';
+  you: RtSideSummary;
+  foe: RtSideSummary;
+}
+
+export interface RtRecord {
+  kind: 'severed-heaven/duel';
+  v: 1;
+  /** When it was fought (ISO). */
+  made: string;
+  setup: RtDuelSetup;
+  /** Steps the fight ran. */
+  steps: number;
+  inputs: RtInput[];
+  summary: RtSummary;
+}
+
+const side = (f: RtFighter): RtSideSummary => ({
+  realm: f.realm,
+  stage: f.stage,
+  hits: f.hits,
+  casts: f.casts,
+  dodges: f.dodges,
+  focus: Math.round(f.focusSpent * 100) / 100,
+  dealt: Math.round(f.dealt),
+  taken: Math.round(f.taken),
+  clashes: { won: f.clashWon, lost: f.clashLost, even: f.clashEven },
+  broken: f.broken,
+  staggered: f.staggered,
+  gathers: f.gathers,
+  hp: Math.round((f.hp / f.hpMax) * 1000) / 1000,
+  shield: Math.round((f.shield / f.shieldMax) * 1000) / 1000,
+});
+
+export function rtSummary(fight: RtFight): RtSummary {
+  const [you, foe] = fight.fighters as [RtFighter, RtFighter];
+  return {
+    time: Math.round(fight.time * 1000) / 1000,
+    end:
+      fight.winner === -1 ? 'open' : you.fled ? 'fled' : fight.winner === you.side ? 'won' : 'fell',
+    you: side(you),
+    foe: side(foe),
+  };
+}
+
+/** Writes down the player's hands each step, only where they changed. */
+export class RtRecorder {
+  readonly inputs: RtInput[] = [];
+  private readonly last = noControls();
+
+  constructor(readonly setup: RtDuelSetup) {}
+
+  /** The hands about to step the fight at `step` (fight.steps before the step). */
+  note(step: number, c: RtControls) {
+    for (const [k, field] of Object.entries(HELD) as [Held, (typeof HELD)[Held]][]) {
+      const v = c[field];
+      if (v !== this.last[field]) {
+        this.inputs.push([step, k, typeof v === 'boolean' ? (v ? 1 : 0) : v]);
+        (this.last as unknown as Record<string, unknown>)[field] = v;
+      }
+    }
+    const pressed = PRESSES.filter((p) => c[p]);
+    if (pressed.length) this.inputs.push([step, 'p', pressed.join('+')]);
+  }
+
+  /** `made` is when it was fought (src/core takes the time as an input). */
+  finish(fight: RtFight, made: Date): RtRecord {
+    return {
+      kind: 'severed-heaven/duel',
+      v: 1,
+      made: made.toISOString(),
+      setup: this.setup,
+      steps: fight.steps,
+      inputs: this.inputs,
+      summary: rtSummary(fight),
+    };
+  }
+}
+
+/** Plays a record's hands back, step by step. */
+export class RtReplayHands {
+  private i = 0;
+  private readonly held = noControls();
+
+  constructor(private readonly record: RtRecord) {}
+
+  /** Writes the hands for `step` into `out` (presses last one step). */
+  apply(step: number, out: RtControls) {
+    const ins = this.record.inputs;
+    for (const p of PRESSES) this.held[p] = false;
+    while (this.i < ins.length && ins[this.i]![0] <= step) {
+      const [, k, v] = ins[this.i]!;
+      if (k === 'p') for (const p of String(v).split('+')) this.held[p as Press] = true;
+      else if (k === 'mv') this.held.move = v as RtArtId;
+      else if (k === 'al') this.held.dashAlong = v === 1;
+      else this.held[HELD[k]] = Number(v);
+      this.i++;
+    }
+    Object.assign(out, this.held);
+  }
+}
+
+/** Replays a record headless: the fight it makes, stepped as the screen stepped it. */
+export function replayRecord(record: RtRecord): RtFight {
+  const fight = createDuel(record.setup);
+  const controls = controlsFor(fight);
+  const hands = new RtReplayHands(record);
+  while (fight.winner === -1 && fight.steps < record.steps) {
+    hands.apply(fight.steps, controls[0]!);
+    const dt = duelWorldDt(fight, record.setup.clock);
+    thinkAll(fight, controls, dt);
+    stepFight(fight, controls, dt);
+  }
+  return fight;
+}
+
+/** Whether a replay came out as the record says (a different browser's maths can drift). */
+export function replayMatches(record: RtRecord, fight: RtFight): boolean {
+  const s = rtSummary(fight);
+  return (
+    s.end === record.summary.end &&
+    Math.abs(s.time - record.summary.time) < 1e-3 &&
+    s.you.hits === record.summary.you.hits &&
+    s.foe.hits === record.summary.foe.hits
+  );
+}
+
+/** Reads a record from a file's text; throws with a plain message when it isn't one. */
+export function parseRecord(text: string): RtRecord {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('Not a duel record: the file isn’t JSON.');
+  }
+  const r = data as Partial<RtRecord>;
+  if (r?.kind !== 'severed-heaven/duel') throw new Error('Not a duel record.');
+  if (r.v !== 1) throw new Error(`A duel record of version ${String(r.v)}; this build reads 1.`);
+  if (!r.setup || !Array.isArray(r.inputs) || typeof r.steps !== 'number' || !r.summary)
+    throw new Error('The duel record is missing parts.');
+  // Switches added after the record was made keep R2's behaviour (off).
+  return { ...r, setup: { ...r.setup, feel: { ...RT_FEEL_R2, ...r.setup.feel } } } as RtRecord;
+}
+
+const realmName = (id: RealmId) => REALMS.find((r) => r.id === id)?.name ?? id;
+
+/** Which feel a record ran: R2, R2b, R2c or a mix. */
+export function feelName(feel: RtFeel): string {
+  const r2c = [
+    feel.commit,
+    !feel.dodgeBreaksLock,
+    feel.clashes,
+    feel.lunge,
+    feel.focusLoop,
+    feel.gather,
+    feel.trueAreas,
+    feel.lighterGap,
+  ];
+  const r2b = feel.recovery && feel.fast && feel.dodgeByDistance;
+  if (r2b && r2c.every(Boolean)) return 'R2c';
+  if (r2b && !r2c.some(Boolean)) return 'R2b';
+  if (!feel.recovery && !feel.fast && !feel.dodgeByDistance && !r2c.some(Boolean)) return 'R2';
+  return 'mixed switches';
+}
+
+/** A few lines for a chat message: who fought, how it ended, and each side's counts. */
+export function formatSummary(record: RtRecord): string {
+  const { setup: s, summary: m } = record;
+  const ends = {
+    won: `won in ${m.time.toFixed(1)} s`,
+    fell: `fell after ${m.time.toFixed(1)} s`,
+    fled: `fled after ${m.time.toFixed(1)} s`,
+    open: `stopped at ${m.time.toFixed(1)} s`,
+  };
+  const line = (who: string, x: RtSideSummary) =>
+    `${who}: ${x.hits} hits of ${x.casts} casts, ${x.dodges} dodges, ${x.focus.toFixed(1)} bars of Focus, ` +
+    `clashes ${x.clashes.won}/${x.clashes.lost}/${x.clashes.even} (won/lost/even), ${x.broken} windups broken, ` +
+    `${x.staggered} staggers, ${x.gathers ?? 0} Shield gathers, Vitality ${Math.round(x.hp * 100)}% Shield ${Math.round(x.shield * 100)}%`;
+  return [
+    `Severed Heaven duel (${feelName(s.feel)}, seed ${s.seed}, ${record.made.slice(0, 10)})`,
+    `You ${realmName(s.youRealm)} ${s.youStage} vs ${realmName(s.foeRealm)} ${s.foeStage}` +
+      ` (foe skill ${Math.round(s.skill * 100)}%${s.foeFights ? '' : ', standing still'}): ${ends[m.end]}`,
+    line('You', m.you),
+    line('Foe', m.foe),
+  ].join('\n');
+}
+
+/** A file name for a record: the date, the realms and the seed. */
+export function recordFileName(record: RtRecord): string {
+  const s = record.setup;
+  const short = (id: RealmId) => id.split('-')[0];
+  return `duel-${record.made.slice(0, 10)}-${short(s.youRealm)}${s.youStage}-vs-${short(s.foeRealm)}${s.foeStage}-seed${s.seed}.json`;
+}

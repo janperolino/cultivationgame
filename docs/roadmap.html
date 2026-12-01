@@ -3,8 +3,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <!--
-  Severed Heaven roadmap. Hand-written from plan.md, docs/design.md, docs/small-calls.md and a read of src/ on 2026-11-30.
-  No generator: the data is the ROAD, JOIN, DONE, UNPLACED and SYSTEMS arrays in the script below.
+  Severed Heaven roadmap. Hand-written from plan.md, docs/design.md, docs/small-calls.md and a read of src/ on 2026-11-30; refreshed 2026-12-01 for R2, RS, R2b, R2c, the stats overhaul and techniques as parts.
+  No generator: the data is the ROAD, JOIN, DONE, UNPLACED and SYSTEMS arrays in the script below (the "At a glance" strip is computed from ROAD).
   To refresh: ask a Claude session to re-read plan.md Status/Open questions, design.md "Still to design",
   and small-calls.md, then edit those arrays and republish (Artifact tool, same file path).
 -->
@@ -81,6 +81,17 @@ section{margin-bottom:40px}
 .s-partial{color:var(--gold);background:var(--gold-soft)}
 .s-thin{color:var(--seal);background:var(--seal-soft)}
 .s-proto{color:var(--later);background:var(--later-soft)}
+
+/* at a glance */
+.glance{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin-bottom:28px}
+.gl{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:6px;min-width:0;cursor:pointer;text-align:left}
+.gl:hover{border-color:var(--gold)}
+.gl.hot{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.gl .ln{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.gl .now{font-weight:600;line-height:1.3}
+.gl .then{font-size:.85rem;color:var(--muted)}
+.gl .left{font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.glance-note{color:var(--muted);font-size:.95rem;max-width:80ch;margin:-4px 0 12px}
 
 /* done shelf */
 .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
@@ -164,7 +175,7 @@ details.ms[open] summary::before{content:"▾"}
 <header class="top">
   <div class="titlerow">
     <h1>Severed Heaven Roadmap</h1>
-    <span class="asof">as of 2026-11-30, refreshed for a2181db and 2d3c420 · from plan.md, design.md, small-calls.md and src/</span>
+    <span class="asof">as of 2026-12-01, refreshed for 68c8d16 and R2c’s uncommitted build · from plan.md, design.md, small-calls.md and src/</span>
   </div>
   <nav class="tabs" role="tablist">
     <button class="tab" role="tab" id="tab-roadmap" aria-controls="roadmap" data-view="roadmap">The road ahead</button>
@@ -197,13 +208,32 @@ details.ms[open] summary::before{content:"▾"}
     <div class="call">
       <div class="k">Jan's call · 2026-11-30 · design.md › Decisions, Engine</div>
       <h3>The engine stays web: PixiJS and an Electron .exe</h3>
-      <p>TypeScript, React and Vite for the menus, PixiJS for the real-time fights and the map, and a desktop .exe through Electron. No consoles; how well it runs matters more than the download's size. This holds only if the busy-map spike proves the web can carry a busy map.</p>
+      <p>TypeScript, React and Vite for the menus, PixiJS for the real-time fights and the map, and a desktop .exe through Electron. No consoles; how well it runs matters more than the download's size. <b>The RS spike settled it:</b> about 40,000–50,000 groups at a steady 60 fps with headroom on Jan's laptop.</p>
       <div class="lands" data-lands="engine"></div>
+    </div>
+    <div class="call">
+      <div class="k">Jan's call · 2026-11-30 · design.md › The stats overhaul</div>
+      <h3>One stat system for every fight</h3>
+      <p>The realm gap as size, speed and protective qi, each counted once; an eight-line sheet (Vitality, Qi, Shield, Power, Guard, Speed, Sense, Focus); grade and quality for what is made; one cultivation bar with a lean. Built as ST1–ST8 before real-time fights enter the game.</p>
+      <div class="lands" data-lands="stats"></div>
+    </div>
+    <div class="call">
+      <div class="k">Jan's call · 2026-12-01 · design.md › Techniques as parts</div>
+      <h3>Techniques as parts, and battle IQ</h3>
+      <p>A technique is tags and forms, a form a chain of parts. One data shape the engine runs, the AI reads and a player rebuilds, so making and changing techniques can be a big part of the game. How well someone fights is its own axis: a genius beats a pampered brat with a stronger kit.</p>
+      <div class="lands" data-lands="parts"></div>
     </div>
   </div>
 
+  <section>
+    <div class="sec-head"><h2>At a glance</h2></div>
+    <p class="glance-note">Only the front of each line. The lines run side by side, one phase at a time, so the whole plan is never on the table at once. Click a line to jump to it.</p>
+    <div class="glance" id="glance"></div>
+  </section>
+
   <div class="legend">
     <span><span class="pill s-done">done</span></span>
+    <span><span class="pill s-now">in progress</span> being built or played now</span>
     <span><span class="pill s-next">next</span> the line's next phase</span>
     <span><span class="pill s-later">later</span> planned, in order</span>
     <span><span class="pill s-idea">not placed</span> no phase yet</span>
@@ -222,7 +252,7 @@ details.ms[open] summary::before{content:"▾"}
   </section>
 
   <section>
-    <div class="sec-head"><h2>Where the lines join</h2><p>The living world waits on three things from the other lines, plus the RS spike's numbers: RS is meant to land before its design starts. P3.13 no longer blocks it or M7 (Jan, 2026-11-30, not yet in plan.md). M7 doesn't wait on the living world; M8 comes last. Source: <span class="src">plan.md › Status, When the lines join, footnotes ¹ ² ³; The real-time line, RS</span>.</p></div>
+    <div class="sec-head"><h2>Where the lines join</h2><p>The living world waits on three things from the other lines. RS has landed, so the engine call is settled. P3.13 no longer blocks it or M7 (Jan, 2026-11-30). M7 doesn't wait on the living world; M8 comes last. Source: <span class="src">plan.md › Status, When the lines join, footnotes ¹ ² ³; The real-time line, RS</span>.</p></div>
     <div class="join" id="join"></div>
   </section>
 
@@ -276,8 +306,10 @@ const DONE = [
   "Design: the opening redone","Fights you play","The opening, built: clock, journal, guides","The opening, built: chains, rogue, knobs","P3.8 GLM roles (side line)","P3.9 Going in: the road","Design: People and ties","P3.9b Going in: places and people","P3.9c The fight inside the scene","P3.9t Going in: talk first","P3.9w Going in: the world book","N1 Who acts","N2 The regional cast"]},
  {n:"Art, sound and feel so far", c:"F1, S1, S1.1, A6, A6.1", src:"plan.md › Backlog: the art overhaul's rest", items:[
   "F1 The feel pass (the square, +n gains, alerts)","S1 The sound layer","S1.1 Sound, the second pass, and the picker","A6 Places: a layout per kind of place","A6.1 Rooms: a layout per kind of door"]},
- {n:"Real-time line so far", c:"R0, R1", src:"plan.md › Status, The real-time line", items:[
-  "R0 The real-time fight prototype (dev-only)","R1 The four looks ported from the mod's Technique Studio"]},
+ {n:"Real-time line so far", c:"R0, R1, RS, R2, R2b", src:"plan.md › Status, The real-time line", items:[
+  "R0 The real-time fight prototype (dev-only)","R1 The four looks ported from the mod's Technique Studio","RS The busy-map spike: about 40,000–50,000 groups at 60 fps","R2 Realm speed and scale: each fighter on its realm's clock, arts five times bigger at Core","R2b The feel pass: Focus-paid dodges, recovery, buffering, hit-stop, projectile clashes, basic strings and finishers"]},
+ {n:"Designs settled", c:"2026-11-30 to 12-01", src:"design.md › The stats overhaul; Techniques as parts", items:[
+  "The stats overhaul (expanded into ST1–ST8)","Techniques as parts (expanded into RA1–RA7)"]},
 ];
 
 // s: next | later ; tags: emergent / busymap
@@ -317,17 +349,22 @@ const ROAD = [
   {s:"later", t:"A8 Bag, Character and People", d:"Gear squares, the sheet, the People web and person page with portraits.", src:"plan.md › Backlog, A8"},
   {s:"later", t:"A10 Crafts", d:"The eight crafts screens painted round their minigames.", src:"plan.md › Backlog, A10"},
  ]},
- {id:"rt", name:"Real-time line", sub:"The Starsector mod's fights, now Severed Heaven's", items:[
-  {id:"rs", s:"next", t:"RS The busy-map spike", d:"A dev-only screen that tests whether the web can carry a busy map: about 5,000 groups with goals on a map the size of a region. They are simulated in a worker, at full detail near the camera and coarser far away, with a catch-up for time away, and drawn with PixiJS. Done when Jan has run it on his PC and the numbers are in the Log. The engine call depends on them. Being built now by the map-spike session on branch rs-map-spike.", src:"plan.md › The real-time line, RS; design.md › Decisions, Engine", tags:["busymap"]},
-  {id:"r2", s:"later", t:"R2 (being planned)", d:"A separate session is talking R2 through with Jan; it isn't in plan.md yet.", src:"plan.md › The real-time line (in progress)"},
-  {id:"rtmap", s:"later", t:"Groups moving on the living map", d:"Named in the line's intent: a living world map where groups visibly move. Not split into phases yet. RS tests whether it's possible; the living world's design decides what it is.", src:"plan.md › Status, The real-time line (intro)", tags:["busymap","emergent"]},
-  {id:"rtbig", s:"later", t:"Big battles", d:"Many fighters at once; R0's stress test already runs 100. No phases yet.", src:"plan.md › The real-time line (intro); design.md › Decisions, World map", tags:["busymap"]},
-  {id:"exe", s:"later", t:"Desktop .exe with a main menu", d:"An Electron wrapper (confirmed 2026-11-30, no consoles). The save layer is already kept swappable for it. No phases yet.", src:"plan.md › The real-time line (intro); design.md › Decisions, Engine; CLAUDE.md › Rules"},
+ {id:"rt", name:"Real-time line", sub:"The Starsector mod's fights, now Severed Heaven's; in the dev screen with placeholder numbers until R6", items:[
+  {id:"r2c", s:"now", t:"R2c The feel pass, second round", d:"Built, waiting on Jan's playtest with a friend. Commitment (heavy hits break windups and stagger, the aim locks 60% in, a dodge is untouchable only mid-move), homing without the lock-break, clashes that stagger, basic strings that lunge, Focus that holds, hit areas at scale, a lighter realm gap, and duel records. After Jan's first play: the Shield gathered as an action (F), a wider battle-IQ slider, and the launcher in tabs with a Loadout mock.", src:"plan.md › The real-time line, R2c"},
+  {id:"ra", s:"next", t:"RA1–RA7 Techniques as parts", d:"RA1 the parts shape (the six arts re-expressed as data) · RA2 the melee set (Three Strokes Sword, Iron Fist, Mountain Palm, Mountain Ram) · RA3 the spell set (needle rain, fireball, chain lightning, a beam, a tide, a pull, mines) · RA4 the AI reads the kit (battle IQ and personality) · RA5 loadouts and Jan's playtest · RA6 the generator and workshop, a spike · RA7 the flying-sword spike.", src:"plan.md › The real-time line, RA1 to RA7; design.md › Techniques as parts"},
+  {s:"later", t:"R3 The view test", d:"The same fight top-down and at an angled 2.5D, with height on the ground. A spike: Jan picks one. Can run beside the RA phases.", src:"plan.md › The real-time line, R3"},
+  {s:"later", t:"R4 The rig", d:"The cultivator figure (robe panels, hair, the arm holding the sword, the Dharma Avatar) in R3's view.", src:"plan.md › The real-time line, R4"},
+  {s:"later", t:"R5 Terrain and destruction", d:"Rocks, cliffs and hills that crack, shatter and topple by the hitter's realm; scars on the world map; fire through grass.", src:"plan.md › The real-time line, R5"},
+  {id:"st", s:"later", t:"ST1–ST8 The stats overhaul, built", d:"The model as functions · one cultivation bar and the lean · the half-step · the sheet and the auto-resolve on it · grade and quality · arts, mastery, Focus and traits · one tree and the Daos in flat points · statuses that react. Then a play checkpoint. Each migrates the save.", src:"plan.md › The stats overhaul"},
+  {id:"r6", s:"later", t:"R6 and on: real-time in the game", d:"Where real-time fights replace or sit beside turn-based ones, the hotbar with two bars, the camera, the fight map sized by the strongest fighter. Expanded at its talk.", src:"plan.md › The real-time line, R6", needs:["ST checkpoint"]},
+  {id:"rtmap", s:"later", t:"Groups moving on the living map", d:"RS proved the web can carry it; the living world's design decides what it is.", src:"plan.md › Status, The real-time line (intro)", tags:["busymap","emergent"]},
+  {id:"rtbig", s:"later", t:"Big battles", d:"Many fighters at once; the stress test already runs 100 at about 0.3 ms a step. No phases yet.", src:"plan.md › The real-time line (intro); design.md › Decisions, World map", tags:["busymap"]},
+  {id:"exe", s:"later", t:"Desktop .exe with a main menu", d:"An Electron wrapper. The save layer is already kept swappable for it; the busy map's SharedArrayBuffer needs a custom protocol there. No phases yet.", src:"plan.md › The real-time line; Log, RS"},
  ]},
 ];
 
 const JOIN = [
- {id:"lw", key:true, s:"later", t:"Design: the living world, then its phases", d:"First of all the busy map: groups you can see acting for their own goals. Then the events calendar, powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power.", src:"plan.md › When the lines join; design.md › Still to design, Before the living world", needs:["People and ties","Guild trade","Atlas fill","RS's numbers"], tags:["emergent","busymap"]},
+ {id:"lw", key:true, s:"later", t:"Design: the living world, then its phases", d:"First of all the busy map: groups you can see acting for their own goals. Then the events calendar, powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power.", src:"plan.md › When the lines join; design.md › Still to design, Before the living world", needs:["People and ties","Guild trade","Atlas fill"], tags:["emergent","busymap"]},
  {id:"m8", s:"later", t:"M8 Rebirth and friends", d:"Lifespan's end, rebirth and legacy with children as heirs; friends' access through OpenRouter sign-in, hosting and polish.", src:"plan.md › When the lines join; design.md › Roadmap", needs:["The living world"], ai:"Friends now play the base game with no key. The OpenRouter sign-in unlocks the expansion."},
  {id:"v1", s:"later", t:"After v1: multiplayer", d:"Friends as NPCs from exported snapshots, then co-op go-in sessions for 2–4 through a small room server. No shared world.", src:"plan.md › The outline, After v1", ai:"Co-op going in is part of the expansion; friends as NPCs isn't."},
 ];
@@ -368,12 +405,12 @@ const UNPLACED = [
   {t:"Steppe land makes nowhere", d:"The Herders' and the Gate's steppe goods find no market; retag them or write the Herders' market.", w:"Waits for Guild trade's design.", src:"plan.md › Open, For the layers"},
   {t:"Orange, gold, red at the top of rarity", d:"Gold rarity shows amber-orange while gold is the game's own accent.", w:"For a future talk.", src:"plan.md › Art's open questions"},
  ]},
- {g:"Real-time ideas without a phase · plan.md › Real-time line Log", items:[
-  {t:"Terrain, flight, 2.5D or 3D", d:"R0's talk kept the mod's looks a starting point since any of these may come.", w:"No home.", src:"plan.md › Log, R0"},
-  {t:"A simpler stats rework for real time", d:"Named in R0's talk alongside terrain and flight.", w:"No home.", src:"plan.md › Log, R0"},
-  {t:"A hotbar for many arts", d:"Once a cultivator carries more than four arts.", w:"No home.", src:"plan.md › Log, R0"},
-  {t:"Arena fit or a follow camera", d:"Whether Starsector's follow camera becomes the default.", w:"No home.", src:"plan.md › Log, R0"},
-  {t:"Kindling Ring scorch, crescent hit lag", d:"Ground scorch for a look made for space; the cut lands ~0.07 s after the look sweeps the foe.", w:"No home.", src:"plan.md › Log, R1"},
+ {g:"Real-time ideas without a phase · plan.md › Open questions; Log, R2 to R2c", items:[
+  {t:"Multicast as a trait", d:"More than two casts at once, from the sheet or a trait; two at once is the dev screen's rule now.", w:"ST6's traits, probably.", src:"plan.md › Log, R2b"},
+  {t:"Focus back from landing hits", d:"Dropped as the main rule (Jan: Focus is not a charge-up); kept as a possible trait.", w:"ST6's traits, probably.", src:"plan.md › Log, R2c talk"},
+  {t:"The junior lasting longer against Foundation", d:"The overhaul's target is about 19 s; the lighter gap gives about 10 s. A slower clock would close it.", w:"ST6 sets the real numbers.", src:"R2c's sim"},
+  {t:"A Discord webhook for duel records", d:"Records copy and save by hand; a webhook in a public build anyone could spam.", w:"Waits for a private build, if Jan wants it.", src:"plan.md › R2c"},
+  {t:"A Sense trait against homing", d:"One of homing's counters once the dodge no longer breaks a rune's lock.", w:"ST6 or ST8.", src:"plan.md › R2c"},
  ]},
  {g:"Small calls left for a later system · docs/small-calls.md", items:[
   {t:"Hunted after a betrayal", d:"A betrayed power marks you, but nobody comes after you yet.", w:"Waits for the living world.", src:"small-calls.md › Organizations, O5"},
@@ -390,15 +427,17 @@ const BALANCE = ["Small powers' ladders collapse","Lifespans above Nascent Soul 
 
 const LANDS = {
  emergent:[["n3","N3 Seeing the cast"],["gt","Guild trade design"],["lw","Living world design"],["rtmap","Groups on the map (real-time)"],["unplaced-sec","Powers' events, nodes, lasting changes"]],
- busymap:[["rs","RS the busy-map spike (next)"],["lw","Living world design, first item"],["gt","Guild trade's caravans"],["rtmap","Real-time line's living map"],["rtbig","Big battles"],["u-filter","Map filter (unplaced)"]],
+ busymap:[["lw","Living world design, first item"],["gt","Guild trade's caravans"],["rtmap","Real-time line's living map"],["rtbig","Big battles"],["u-filter","Map filter (unplaced)"]],
  ai:[["u-base","The base game's way to do what going in does (unplaced)"],["p313","P3.13 Tone pass"],["m7","M7 heart demons"],["m8","M8 friends' access"],["v1","Co-op going in"],["sys-goin","Today: going in (Tab 2)"]],
- engine:[["rs","RS the busy-map spike (next)"],["exe","The desktop .exe"],["rtmap","Groups on the map"]],
+ engine:[["exe","The desktop .exe"],["rtmap","Groups on the map"],["rtbig","Big battles"]],
+ stats:[["st","ST1–ST8"],["r6","R6 real-time in the game"]],
+ parts:[["ra","RA1–RA7"],["r2c","R2c's battle IQ and Loadout mock"],["sys-rt","Today: the real-time fight (Tab 2)"]],
 };
 
 /* ---------- RENDER VIEW 1 ---------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const label = {next:"next", later:"later", done:"done", idea:"not placed"};
+const label = {now:"in progress", next:"next", later:"later", done:"done", idea:"not placed"};
 const diamond = it => (it.tags && it.tags.length) ? ' <span class="flag" title="Touches emergent play or the busy map">◆</span>' : "";
 function itemHTML(it, tag="li"){
   const needs = it.needs ? `<div class="needs">${it.needs.map(n=>`<span>needs <b>${esc(n)}</b></span>`).join("")}</div>` : "";
@@ -408,7 +447,21 @@ function itemHTML(it, tag="li"){
 }
 $("#done").innerHTML = DONE.map(m => `<details class="ms"><summary><span class="ms-name">${esc(m.n)}</span><span class="ms-count">${esc(m.c)}</span></summary>
   <div class="ms-body"><ul>${m.items.map(i=>`<li>${esc(i)}</li>`).join("")}</ul><div class="src" style="margin-top:6px">${esc(m.src)}</div></div></details>`).join("");
-$("#lanes").innerHTML = ROAD.map(l => `<div class="lane"><div class="lane-h"><h3>${esc(l.name)}</h3><p>${esc(l.sub)}</p></div><ol>${l.items.map(i=>itemHTML(i)).join("")}</ol></div>`).join("");
+$("#glance").innerHTML = ROAD.map(l => {
+  const open = l.items.filter(i => i.s !== "done");
+  const front = open.filter(i => i.s === "now" || i.s === "next");
+  const first = front[0] || open[0];
+  const rest = front.slice(1);
+  return `<button class="gl ${front.some(i=>i.s==="now")?"hot":""}" data-lane="${l.id}"><span class="ln">${esc(l.name)}</span>
+    <span class="now">${first?esc(first.t):"nothing queued"} ${first?`<span class="pill s-${first.s}">${label[first.s]}</span>`:""}</span>
+    ${rest.length?`<span class="then">and ${rest.map(i=>esc(i.t)).join(" · ")}</span>`:""}
+    <span class="left">${open.length} item${open.length===1?"":"s"} on this line</span></button>`;
+}).join("");
+document.querySelectorAll(".gl").forEach(b => b.addEventListener("click", () => {
+  const t = document.getElementById("lane-" + b.dataset.lane);
+  t?.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block:"start"});
+}));
+$("#lanes").innerHTML = ROAD.map(l => `<div class="lane" id="lane-${l.id}" style="scroll-margin-top:140px"><div class="lane-h"><h3>${esc(l.name)}</h3><p>${esc(l.sub)}</p></div><ol>${l.items.map(i=>itemHTML(i)).join("")}</ol></div>`).join("");
 $("#join").innerHTML = JOIN.map((j,i) => (i?'<span class="arrow" aria-hidden="true">→</span>':"") +
   `<div class="step ${j.key?"key":""}">${itemHTML(j,"div")}</div>`).join("");
 $("#unplaced").innerHTML = UNPLACED.map(g => `<div class="ugroup"><h3>${esc(g.g)}</h3><div class="ulist">${g.items.map(u =>
@@ -438,7 +491,7 @@ document.addEventListener("click", e => {
     m7:[400,110,"M7","Big moments"],
     lw:[400,220,"The living world","busy map first"],
     m8:[600,220,"M8","Rebirth, friends"],
-    rs:[200,200,"RS map spike","next · real-time line"],
+    rs:[200,200,"RS map spike","done: ~45k groups at 60"],
     v1:[600,110,"After v1","multiplayer"],
   };
   const E = [["n3","pt"],["pt","p310"],["p310","p313"],["core","m7"],["pt","lw"],["gt","lw"],["atlas","lw"],["lw","m8"],["m8","v1"],["rs","lw"]];
@@ -454,7 +507,7 @@ document.addEventListener("click", e => {
     const key=k==="lw", dashed=false;
     s+=`<rect x="${x}" y="${y}" width="${W}" height="${H}" rx="7" fill="${key?"var(--gold-soft)":"var(--bg)"}" stroke="${key?"var(--gold)":"var(--line)"}" stroke-width="${key?2:1.2}" ${dashed?'stroke-dasharray="5 4"':""}/>
         <text x="${x+10}" y="${y+20}">${t}</text><text class="sub" x="${x+10}" y="${y+37}">${sub}</text>`;});
-  s+=`<text class="sub" x="400" y="305">RS's numbers settle the engine call before the</text><text class="sub" x="400" y="322">living world is designed. The real-time line's map</text><text class="sub" x="400" y="339">and battles have no phases yet and meet it there.</text></svg>`;
+  s+=`<text class="sub" x="400" y="305">RS settled the engine call. The real-time line</text><text class="sub" x="400" y="322">runs R2c, RA1–RA7, R3–R5 and ST1–ST8 on its own,</text><text class="sub" x="400" y="339">then meets the game at R6 and the living world.</text></svg>`;
   $("#deps").innerHTML = s;
 })();
 
@@ -470,11 +523,11 @@ const SYSTEMS = [
   {id:"turn", s:"built", t:"Turn-based combat", d:"Main and minor actions, order by Agility, a seeded stream, protective qi and the realm gap (a climb, then a jump). Fights you play take the whole stage and end only by a win, flight, surrender, talk or a fall; sure wins resolve themselves.", io:["Reads: the sheet, gear, techniques, Daos","Feeds: wounds, loot, deeds, opinions, the Chronicle"], f:"core/combat/ (fight.ts 2,200 lines), core/played.ts, playFight.ts, ui/CombatScreen.tsx", stat:"~19 enemies, ~36 beasts"},
   {id:"spar", s:"built", t:"Spars", d:"Asked of people at a power's training ground or on a known person's page; the first spar always teaches.", io:["Feeds: techniques, mastery"], f:"core/spar.ts"},
   {id:"scenefight", s:"built", xp:"Part of going in, so it needs a key.", t:"Fights inside a scene", d:"A go-in fight plays on the scene's painting, a beat of narration a turn, typed turns allowed. The law, followers and a backer's projection join on their turns.", io:["Reads: the scene's frame and who's in it","Feeds: back into the scene"], f:"core/combat/joins.ts, ui/GoInScreen.tsx"},
-  {id:"rt", s:"proto", t:"Real-time fight (R0–R1)", d:"You against an AI foe: WASD and the mouse, four arts with the mod's ported looks on PixiJS 8, the arena growing with realm, a 100-fighter stress test. Rules headless at 60 Hz, seeded.", io:["Reads: the realm's size","Feeds: nothing yet"], f:"core/realtime/, ui/realtime/, content/realtime.ts", thin:"Dev-only: reached from the dev console's rt or ?rt. Not wired into play; the turn-based engine is still every real fight."},
+  {id:"rt", s:"proto", t:"Real-time fight (R0–R2c)", d:"You against an AI foe on PixiJS 8: six arts (a sword with a basic string and finisher, Ice Shard, the Kindling Ring, three movement arts), each realm on its own clock with arts that grow with it, Focus and the slow-down, recovery, buffering, hit-stop, clashes, poise and staggers, a Shield you gather, a battle-IQ slider for the foe, a Loadout mock, duel records that replay, and a 100-fighter stress test. Rules headless at 60 Hz, seeded; npm run sim -- realtime measures it.", io:["Reads: the realm and stage","Feeds: nothing yet"], f:"core/realtime/ (fight, ai, record), ui/realtime/, content/realtime.ts", thin:"Dev-only (?rt, also on the published build). Not wired into play; the turn-based engine is still every real fight. Six arts only, until RA1–RA3."},
  ]},
  {c:"The world", p:"The Border Wilds at true size: the map, places you walk into, and what happens on the road.", items:[
   {id:"map", s:"built", t:"The World map and travel", d:"A painted region with fog of war in four states, roads, gates, veins, bounty boards. Set a course, travel by days, meet encounters on the way.", io:["Reads: the atlas, fog, your realm","Feeds: encounters, places, quests"], f:"core/map/ (travel, encounters, fog, route), ui/MapScreen.tsx, ui/map/", stat:"one region painted, qm-bianhuang"},
-  {id:"busy", s:"thin", t:"Anything moving on the map", d:"Nothing moves by itself yet. Caravans are worked out per place and week and seen only on a Departures board, where you ride or guard one. Patrols are a board posting. The regional cast lives off-map.", io:["This is where the busy map lands"], f:"core/map/place.ts caravansAt, ui/PlaceRooms.tsx", thin:"The busy map (Jan's 2026-11-30 call) starts from zero here: no group has a position, route or goal on the map. The RS spike, being built now on branch rs-map-spike, is throwaway code that tests whether the web can carry a busy map."},
+  {id:"busy", s:"thin", t:"Anything moving on the map", d:"Nothing moves by itself yet. Caravans are worked out per place and week and seen only on a Departures board, where you ride or guard one. Patrols are a board posting. The regional cast lives off-map.", io:["This is where the busy map lands"], f:"core/map/place.ts caravansAt, ui/PlaceRooms.tsx", thin:"The busy map (Jan's 2026-11-30 call) starts from zero here: no group has a position, route or goal on the map. The RS spike (?map-spike, dev-only, throwaway) showed the web carries about 40,000–50,000 groups at 60 fps; the living world's design builds the real thing."},
   {id:"places", s:"built", t:"Places and rooms", d:"A layout per kind of place (city grid, hall, gate, village, wild site) under its banner, and a room per kind of door: market, craft shop, trading hall, board, teahouse, departures, hall, changer.", io:["Reads: shops, powers, the crowd","Feeds: buying, jobs, quests, Go in"], f:"ui/PlaceScreen.tsx, PlaceRooms.tsx, PlaceCounters.tsx", stat:"~17 door kinds"},
   {id:"cards", s:"built", t:"Cards, encounters and the story engine", d:"One card format for everything that happens to you, idle or travelling, read in the square. Choices are checks on the resolver.", io:["Reads: the resolver, your sheet, the place","Feeds: gains, fights, deeds, the Chronicle"], f:"core/cards.ts, content/cards/, core/map/encounters.ts", stat:"~83 encounter templates; cards: ~50 seclusion, ~21 craft, ~14 first-hour", thin:"Cards are mostly written, not drawn from what the world did. P3.12 rewrites the deck; emergent play asks for more."},
   {id:"resolver", s:"built", t:"The resolver", d:"How any act is judged: a plan of steps checked by comparison, not dice, with opinion, standing, motives and deeds.", io:["Reads: the sheet, opinions, the scene","Feeds: cards, going in, the cast's deeds"], f:"core/resolver/ (check, opinion, talk, scene, followers)"},
@@ -523,7 +576,7 @@ $("#clusters").innerHTML = SYSTEMS.map(c => `<section class="cluster"><h2>${esc(
 (function(){
   const N = {
     seat:[20,20,"Cultivation + seclusion","the three ladders"], trees:[20,110,"Trees, insight, mastery","what you understand"],
-    combat:[260,20,"Combat","turn-based; RT proto"], crafts:[20,200,"Crafts + farming","pills, gear, talismans"],
+    combat:[260,20,"Combat","turn-based; RT in the dev screen"], crafts:[20,200,"Crafts + farming","pills, gear, talismans"],
     econ:[260,200,"Economy","markets, prices, reach"], orgs:[260,290,"Organizations","seats, posts, pay"],
     map:[500,20,"World map + travel","encounters on the road"], places:[500,110,"Places + rooms","shops, boards, doors"],
     people:[500,290,"People + the cast","memories, wants, deeds"], goin:[740,110,"Going in","AI expansion: needs a key"],

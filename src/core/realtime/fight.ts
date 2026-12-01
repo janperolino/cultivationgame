@@ -20,6 +20,10 @@ import {
   RT_CLASH,
   RT_DODGE_FOCUS,
   RT_FEEL_R2,
+  RT_POISE,
+  RT_SHIELD,
+  RT_GATHER,
+  RT_LUNGE_SECONDS,
   type RtFeel,
   type RtArt,
   type RtArtId,
@@ -69,6 +73,8 @@ export interface RtControls {
   basic: boolean;
   /** Pressed this step: the slow-down on or off (RT_FOCUS). */
   slow: boolean;
+  /** Pressed this step: gather the Shield (R2c, RT_GATHER), a rooted channel. */
+  gather: boolean;
   /** The movement art `dash` uses (the player cycles them, RT_MOVES). */
   move: RtArtId;
   /**
@@ -90,6 +96,7 @@ export const noControls = (): RtControls => ({
   dash: false,
   basic: false,
   slow: false,
+  gather: false,
   move: 'water-escape',
   dashAlong: false,
 });
@@ -106,6 +113,8 @@ export interface RtCast {
   basic?: number;
   /** Linked as a finisher off the string's last swing (R2b): stronger. */
   linked?: boolean;
+  /** Its aim has locked (R2c's commitment, RT_POISE.lockAt): it lands where the tell shows. */
+  locked?: boolean;
 }
 
 export interface RtDash {
@@ -195,10 +204,33 @@ export interface RtFighter {
     /** Its hand's error on the aim this think, radians (a low skill's). */
     aimErr: number;
   };
-  /** Counts for the sims and the report. */
+  /** Seconds of its own left staggered (R2c): no casting or dodging, slow feet. */
+  stagger: number;
+  /** A basic swing's step still to cover (R2c's lunge): its way, the metres left and its speed. */
+  lunge: { ux: number; uy: number; left: number; v: number } | null;
+  /** Seconds of its own before Focus empties again after a spend (R2c's Focus loop). */
+  focusPause: number;
+  /** Seconds of its own since it was last hurt (R2c: the Shield refills from Qi after RT_SHIELD.after). */
+  unhurt: number;
+  /** Seconds of its own left gathering the Shield (R2c, RT_GATHER); 0 when not. */
+  gathering: number;
+  /** Counts for the sims, the report and the duel record. */
   dealt: number;
+  taken: number;
   hits: number;
   casts: number;
+  dodges: number;
+  /** Focus spent on casts and dodges, in bars. */
+  focusSpent: number;
+  /** Clashes its projectiles met: won, lost and even. */
+  clashWon: number;
+  clashLost: number;
+  clashEven: number;
+  /** Its windups broken off by a hit (R2c's poise), and times staggered (by poise or a clash of cuts). */
+  broken: number;
+  staggered: number;
+  /** Times it began gathering the Shield (R2c). */
+  gathers: number;
 }
 
 /** A buffered press: which art, how long it has waited, and for a dash, which way it goes. */
@@ -292,12 +324,20 @@ export type RtEvent =
     }
   | { kind: 'pop'; rune: number; x: number; y: number }
   /** Two opposing projectiles met (R2b, RT_CLASH); `broke` is the art that was destroyed, or both. */
-  | { kind: 'clash'; x: number; y: number; broke: RtArtId; both: boolean }
+  | { kind: 'clash'; x: number; y: number; broke: RtArtId; both: boolean; stagger?: boolean }
   /** A rune about to turn on its mark (R2b's tell). */
   | { kind: 'tell'; rune: number; target: number }
   | { kind: 'dash'; fighter: number }
   /** A windup broken off by a dodge (an art that can't be cast on the move); its qi is spent. */
   | { kind: 'cancel'; fighter: number; art: RtArtId }
+  /** A windup broken off by a heavy hit or an even clash of cuts (R2c); its qi and focus are spent. */
+  | { kind: 'break'; fighter: number; art: RtArtId }
+  /** A fighter staggered (R2c): by poise, or a clash of two cuts. */
+  | { kind: 'stagger'; fighter: number; seconds: number }
+  /** Gathering the Shield (R2c): begun, finished, ended early by a press, or broken by a hit. */
+  | { kind: 'gather'; fighter: number; state: 'start' | 'done' | 'ended' | 'broken' }
+  /** A windup's aim locked (R2c): it will land along `angle`, in `left` of its fighter's seconds. */
+  | { kind: 'lock'; fighter: number; art: RtArtId; angle: number; left: number }
   /** A form linked as a finisher off its string (R2b). */
   | { kind: 'link'; fighter: number; art: RtArtId }
   | { kind: 'fall'; fighter: number }
@@ -335,12 +375,16 @@ export function rtSize(id: RealmId, stage: number): number {
 
 export const rtReach = (size: number) => (size / 10) ** RT_SCALE.reach;
 
-/** A realm and stage's clock (R2): ×perRealm a major realm, up to ×(1 + stages) across its stages. */
-export function rtTempo(id: RealmId, stage: number): number {
+/**
+ * A realm and stage's clock (R2): ×perRealm a major realm (×1.75 on R2c's lighter gap), up to ×(1 + stages)
+ * across its stages.
+ */
+export function rtTempo(id: RealmId, stage: number, feel: RtFeel = RT_FEEL_R2): number {
   const stages = realm(id).stages;
   const s = Math.min(Math.max(stage, 1), stages);
   const climb = stages > 1 ? (s - 1) / (stages - 1) : 0;
-  return RT_CLOCK.perRealm ** realmIndex(id) * (1 + RT_CLOCK.stages * climb);
+  const per = feel.lighterGap ? RT_CLOCK.perRealmLighter : RT_CLOCK.perRealm;
+  return per ** realmIndex(id) * (1 + RT_CLOCK.stages * climb);
 }
 
 /** The arena's radius in metres, set by the strongest fighter. */
@@ -416,8 +460,8 @@ export function createFight(
       skill: s.skill ?? 0.5,
       size,
       reach: rtReach(size),
-      tempo: rtTempo(s.realm, s.stage),
-      baseTempo: rtTempo(s.realm, s.stage),
+      tempo: rtTempo(s.realm, s.stage, feel),
+      baseTempo: rtTempo(s.realm, s.stage, feel),
       focus: 0,
       slowing: false,
       kx: 0,
@@ -453,9 +497,23 @@ export function createFight(
       fled: false,
       rng: new Rng(hashSeed(`realtime/${seed >>> 0}/${s.id}`)),
       brain: { strafe: 1, think: 0, dodgeT: 0, moveX: 0, moveY: 0, aimErr: 0 },
+      stagger: 0,
+      lunge: null,
+      focusPause: 0,
+      unhurt: 0,
+      gathering: 0,
       dealt: 0,
+      taken: 0,
       hits: 0,
       casts: 0,
+      dodges: 0,
+      focusSpent: 0,
+      clashWon: 0,
+      clashLost: 0,
+      clashEven: 0,
+      broken: 0,
+      staggered: 0,
+      gathers: 0,
     };
   });
   // Face each fighter toward the nearest foe to start.
@@ -550,25 +608,93 @@ export function protectiveQi(
   return 1;
 }
 
-/** Deals damage through the shield, then HP. Returns what was dealt. */
-function harm(fight: RtFight, target: RtFighter, by: RtFighter, raw: number): number {
-  if (!target.alive || target.dash) return 0;
+/**
+ * Mid-dodge and out of reach: the whole move, or on R2c's commitment switch only its middle (RT_POISE.safe, or the
+ * art's own), so a dodge's start and end can be hit and Mountain Leap can be hit as it lands.
+ */
+export function rtUntouchable(fight: RtFight, f: RtFighter): boolean {
+  const d = f.dash;
+  if (!d) return false;
+  if (!fight.feel.commit) return true;
+  const [a, b] = RT_ARTS[d.art].dash!.safe ?? RT_POISE.safe;
+  const u = d.t / d.seconds;
+  return u >= a && u <= b;
+}
+
+/**
+ * Deals damage through the shield, then HP. Returns what was dealt. A burn's tick (`tick`) is only damage; a hit
+ * also counts for R2c's poise and Focus (a heavy hit breaks a windup, any hit fills the bar a little).
+ */
+function harm(fight: RtFight, target: RtFighter, by: RtFighter, raw: number, tick = false): number {
+  if (!target.alive || rtUntouchable(fight, target)) return 0;
   const m = protectiveQi(by.realm, by.size, target.realm, target.size);
-  let dmg = raw * (by.size / target.size) * m;
+  // R2c's lighter gap counts the hitter's size once (raw is already power × its size); R2 counted it twice.
+  let dmg = raw * (fight.feel.lighterGap ? 1 : by.size / target.size) * m;
   const dealt = dmg;
   const toShield = Math.min(target.shield, dmg);
   target.shield -= toShield;
   dmg -= toShield;
   target.hp -= dmg;
   by.dealt += dealt;
+  target.taken += dealt;
+  target.unhurt = 0;
   if (target.hp <= 0) {
     target.hp = 0;
     target.alive = false;
     target.cast = target.cast2 = null;
     target.buffer = null;
     fight.events.push({ kind: 'fall', fighter: target.index });
+    return dealt;
+  }
+  if (tick) return dealt;
+  // a hit that lands breaks off gathering the Shield (what was gathered stays)
+  const brokeGather = target.gathering > 0 && dealt > 0;
+  if (brokeGather) {
+    target.gathering = 0;
+    fight.events.push({ kind: 'gather', fighter: target.index, state: 'broken' });
+  }
+  // by its weight (a junior's sliver fills next to nothing), and holds it as a spend does, so a flurry builds up
+  if (fight.feel.focusLoop) {
+    const w = Math.min(1, dealt / (RT_FOCUS.hitFull * target.hpMax));
+    target.focus = Math.min(1, target.focus + RT_FOCUS.hit * w);
+    if (w >= 0.5) target.focusPause = RT_FOCUS.pause;
+  }
+  if (fight.feel.commit && dealt > RT_POISE.poise * target.hpMax) {
+    const broke = breakWindups(fight, target);
+    if (broke || brokeGather) stagger(fight, target, RT_POISE.stagger);
   }
   return dealt;
+}
+
+/** Breaks off a fighter's windups that aren't cast on the move (R2c): true if any was. */
+function breakWindups(fight: RtFight, f: RtFighter): boolean {
+  let any = false;
+  for (const which of ['cast', 'cast2'] as const) {
+    const cast = f[which];
+    if (cast && !RT_ARTS[cast.art].onTheMove) {
+      fight.events.push({ kind: 'break', fighter: f.index, art: cast.art });
+      f[which] = null;
+      any = true;
+    }
+  }
+  if (!f.cast && f.cast2) {
+    f.cast = f.cast2;
+    f.cast2 = null;
+  }
+  if (any) {
+    f.broken++;
+    f.buffer = null;
+  }
+  return any;
+}
+
+/** Staggers a fighter `seconds` of its own (R2c): no casting or dodging, slow feet, its step stopped. */
+function stagger(fight: RtFight, f: RtFighter, seconds: number) {
+  if (!f.alive) return;
+  f.stagger = Math.max(f.stagger, seconds);
+  f.lunge = null;
+  f.staggered++;
+  fight.events.push({ kind: 'stagger', fighter: f.index, seconds });
 }
 
 /** Shoves a target from a hit along (ux, uy): harder from a bigger, stronger hitter (RT_KNOCK). */
@@ -590,6 +716,8 @@ function spendQi(fight: RtFight, f: RtFighter, art: RtArt, extra = 0): boolean {
   if (f.qi < cost || f.focus + focus > 1 + 1e-9) return false;
   f.qi -= cost;
   f.focus += focus;
+  f.focusSpent += focus;
+  if (fight.feel.focusLoop) f.focusPause = RT_FOCUS.pause;
   return true;
 }
 
@@ -650,9 +778,14 @@ function obtainRune(fight: RtFight): number {
  */
 function begin(fight: RtFight, f: RtFighter, id: RtArtId, c: RtControls, along: boolean): boolean {
   const art = RT_ARTS[id];
-  if (f.recover > 0 || f.cooldowns[artIndex(id)]! > 0) return false;
+  if (f.recover > 0 || f.stagger > 0 || f.cooldowns[artIndex(id)]! > 0) return false;
   if (f.dash && !art.onTheMove) return false;
   if (art.kind === 'dash') {
+    // R2c's commitment: past the first half of a windup that can't be cast on the move, the dodge waits for it.
+    if (fight.feel.commit)
+      for (const cast of [f.cast, f.cast2])
+        if (cast && !RT_ARTS[cast.art].onTheMove && cast.t >= RT_POISE.dodgeUntil * cast.windup)
+          return false;
     if (!spendQi(fight, f, art)) return false;
     // A dodge breaks off a windup, unless that art can be cast on the move (R2 playtest, Jan).
     for (const which of ['cast', 'cast2'] as const) {
@@ -720,11 +853,15 @@ function startDash(fight: RtFight, f: RtFighter, art: RtArt, c: RtControls, dash
   };
   f.cooldowns[artIndex(art.id)] = rtArtFor(art, f.mastery, fight.feel).cooldown;
   f.casts++;
+  f.dodges++;
+  f.lunge = null;
   fight.events.push({ kind: 'dash', fighter: f.index });
   // A dodge breaks the lock of every rune hunting the dodger that is homing or showing its tell (R2b, fair
-  // homing): they fly on straight. The runes still resting, untold, keep their mark.
-  for (const r of fight.runes)
-    if (r.active && (r.homing || r.told) && r.target === f.index) r.committed = true;
+  // homing): they fly on straight. The runes still resting, untold, keep their mark. R2c turns it off (Jan: too
+  // good); the counters are speed, a sidestep as a rune commits and cutting runes far out.
+  if (fight.feel.dodgeBreaksLock)
+    for (const r of fight.runes)
+      if (r.active && (r.homing || r.told) && r.target === f.index) r.committed = true;
 }
 
 function release(fight: RtFight, f: RtFighter, cast: RtCast) {
@@ -745,6 +882,11 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
     : tuned.power * (cast.linked ? art.finisher!.power : 1);
   if (swing) {
     f.recover = Math.max(f.recover, swing.recovery);
+    // R2c's lunge: the swing steps you along its aim.
+    if (fight.feel.lunge && swing.step) {
+      const left = swing.step * f.reach;
+      f.lunge = { ux: Math.cos(angle), uy: Math.sin(angle), left, v: left / RT_LUNGE_SECONDS };
+    }
     f.combo = (cast.basic! + 1) % art.basic!.swings.length;
     f.comboT = 0;
     // The string's last swing opens the finisher's window.
@@ -773,7 +915,8 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
       vy: uy * speed,
       t: 0,
       life: (shape.range * f.reach) / speed,
-      radius: shape.radius * Math.sqrt(f.reach),
+      // R2b's bolt grew its hit area with √reach while its look grew with the full reach; R2c matches them.
+      radius: shape.radius * (fight.feel.trueAreas ? f.reach : Math.sqrt(f.reach)),
       power,
       tilt: 0,
       bend: 0,
@@ -882,11 +1025,24 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
   f.tempo = f.baseTempo * (f.slowing ? RT_FOCUS.slow : 1);
   // Everything the fighter does runs on its own clock (R2); knockback runs on the world's.
   const dt = worldDt * f.tempo;
-  f.focus = f.slowing
-    ? Math.min(1, f.focus + RT_FOCUS.slowCost * dt)
-    : Math.max(0, f.focus - RT_FOCUS.regen * dt);
+  // R2c's Focus loop: the bar holds for a moment after a spend before it empties again.
+  const paused = f.focusPause > 0;
+  f.focusPause = Math.max(0, f.focusPause - dt);
+  if (f.slowing) f.focus = Math.min(1, f.focus + RT_FOCUS.slowCost * dt);
+  else if (!paused) f.focus = Math.max(0, f.focus - RT_FOCUS.regen * dt);
   for (let i = 0; i < f.cooldowns.length; i++) f.cooldowns[i] = Math.max(0, f.cooldowns[i]! - dt);
   f.recover = Math.max(0, f.recover - dt);
+  f.stagger = Math.max(0, f.stagger - dt);
+  // R2c: the Shield refills from Qi once the fighter has been left alone a moment.
+  f.unhurt += dt;
+  const spare = f.qi - RT_SHIELD.keep * f.qiMax;
+  if (fight.feel.shieldRefill && f.unhurt >= RT_SHIELD.after && f.shield < f.shieldMax && spare > 0) {
+    // (it draws only on the qi above what is kept for casting)
+    const want = Math.min(f.shieldMax - f.shield, RT_SHIELD.rate * f.shieldMax * dt);
+    const got = Math.min(want, spare / RT_SHIELD.qi);
+    f.shield += got;
+    f.qi -= got * RT_SHIELD.qi;
+  }
   // The basic string goes back to its first swing once its window passes (R2b).
   f.comboT += dt;
   const held = f.stance ? RT_ARTS[f.stance].basic : undefined;
@@ -897,6 +1053,7 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     if (f.linkT > w + (f.recover > 0 ? f.recover : 0)) f.link = null;
   }
   f.qi = Math.min(f.qiMax, f.qi + RT_BODY.qiRegen * f.qiMax * dt);
+  if (f.gathering > 0) gatherStep(fight, f, dt);
   if (f.chillT > 0) f.chillT -= dt;
   if (f.burnT > 0) {
     f.burnT -= dt;
@@ -932,11 +1089,10 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     return;
   }
 
-  // Facing follows the aim, unless a windup has locked it.
-  if (!f.cast) f.facing = Math.atan2(c.aimY - f.y, c.aimX - f.x);
+  // Facing follows the aim, unless a windup's aim has locked (R2c).
+  if (f.cast?.locked) f.facing = Math.atan2(f.cast.aimY - f.y, f.cast.aimX - f.x);
   else {
-    f.cast.aimX = c.aimX;
-    f.cast.aimY = c.aimY;
+    if (f.cast) aimCast(fight, f, f.cast, c);
     f.facing = Math.atan2(c.aimY - f.y, c.aimX - f.x);
   }
 
@@ -948,7 +1104,11 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     mx /= ml;
     my /= ml;
   }
-  const slow = (f.cast || f.recover > 0 ? 0.55 : 1) * (f.chillT > 0 ? 1 - f.chillSlow : 1);
+  const slow =
+    (f.cast || f.recover > 0 ? 0.55 : 1) *
+    (f.chillT > 0 ? 1 - f.chillSlow : 1) *
+    (f.stagger > 0 ? RT_POISE.staggerFeet : 1) *
+    (f.gathering > 0 ? 0 : 1);
   const fast = fight.feel.fast;
   const top = (fast ? RT_BODY.walkFast : RT_BODY.walk) * f.reach ** fight.feel.walkReach * slow;
   const k = Math.min(1, dt / (fast ? RT_BODY.accelFast : RT_BODY.accel));
@@ -956,6 +1116,14 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
   f.vy += (my * top - f.vy) * k;
   f.x += f.vx * dt;
   f.y += f.vy * dt;
+  // R2c's lunge: a basic swing's step, on the fighter's clock.
+  if (f.lunge) {
+    const step = Math.min(f.lunge.left, f.lunge.v * dt);
+    f.x += f.lunge.ux * step;
+    f.y += f.lunge.uy * step;
+    f.lunge.left -= step;
+    if (f.lunge.left <= 1e-6) f.lunge = null;
+  }
 
   // Knockback: hurled on the world's clock, bleeding off; hurled into the edge, it stops there.
   if (f.kx !== 0 || f.ky !== 0) {
@@ -1009,6 +1177,12 @@ function casting(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
     )
       f.buffer = null;
   }
+  // any art or dodge pressed ends a gathering early (R2c, RT_GATHER)
+  if (f.gathering > 0 && (c.dash || c.shard || c.ring || c.cut || c.basic)) {
+    f.gathering = 0;
+    fight.events.push({ kind: 'gather', fighter: f.index, state: 'ended' });
+  }
+  if (c.gather) beginGather(fight, f);
   if (c.dash && RT_ARTS[c.move].kind === 'dash') press(c.move, c.dashAlong);
   if (c.shard) press('ice-shard', false);
   if (c.ring) press('kindling-ring', false);
@@ -1016,11 +1190,69 @@ function casting(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
   if (c.basic && f.stance) press(f.stance, false, true);
   for (const cast of [f.cast, f.cast2]) {
     if (!cast) continue;
-    cast.aimX = c.aimX;
-    cast.aimY = c.aimY;
+    aimCast(fight, f, cast, c);
     cast.t += dt;
     if (cast.t >= cast.windup) release(fight, f, cast);
   }
+}
+
+/**
+ * Begins gathering the Shield (R2c, RT_GATHER): free hands only (no windup, recovery, stagger or dodge), a Shield
+ * not full, qi for a little of it and the Focus to pay.
+ */
+function beginGather(fight: RtFight, f: RtFighter): boolean {
+  if (!fight.feel.gather || f.gathering > 0 || f.cast || f.dash) return false;
+  if (f.recover > 0 || f.stagger > 0 || f.shield >= f.shieldMax) return false;
+  if (f.qi <= 0 || f.focus + RT_GATHER.focus > 1 + 1e-9) return false;
+  f.focus += RT_GATHER.focus;
+  f.focusSpent += RT_GATHER.focus;
+  if (fight.feel.focusLoop) f.focusPause = RT_FOCUS.pause;
+  f.gathering = RT_GATHER.seconds;
+  // rooted: it stops where it stands
+  f.vx = f.vy = 0;
+  f.buffer = null;
+  f.lunge = null;
+  f.gathers++;
+  fight.events.push({ kind: 'gather', fighter: f.index, state: 'start' });
+  return true;
+}
+
+/** A step of gathering: the Shield fills from qi until the channel ends, the Shield is full or the qi runs out. */
+function gatherStep(fight: RtFight, f: RtFighter, dt: number) {
+  const step = Math.min(dt, f.gathering);
+  const want = Math.min(
+    f.shieldMax - f.shield,
+    (RT_GATHER.shield * f.shieldMax * step) / RT_GATHER.seconds,
+  );
+  const got = Math.max(0, Math.min(want, f.qi / RT_GATHER.qi));
+  f.shield += got;
+  f.qi -= got * RT_GATHER.qi;
+  f.gathering -= step;
+  if (f.gathering <= 1e-9 || f.shield >= f.shieldMax || f.qi <= 1e-9) {
+    f.gathering = 0;
+    fight.events.push({ kind: 'gather', fighter: f.index, state: 'done' });
+  }
+}
+
+/**
+ * A windup follows the aim until R2c's commitment locks it, `lockAt` of the way in: from then it lands where it
+ * pointed, and the lock is its tell (a basic swing's windup is too short to show one).
+ */
+function aimCast(fight: RtFight, f: RtFighter, cast: RtCast, c: RtControls) {
+  if (cast.locked) return;
+  cast.aimX = c.aimX;
+  cast.aimY = c.aimY;
+  if (!fight.feel.commit || cast.t < RT_POISE.lockAt * cast.windup) return;
+  cast.locked = true;
+  // (a ring's runes don't fly along its aim, so it shows none)
+  if (cast.basic === undefined && RT_ARTS[cast.art].kind !== 'ring')
+    fight.events.push({
+      kind: 'lock',
+      fighter: f.index,
+      art: cast.art,
+      angle: Math.atan2(cast.aimY - f.y, cast.aimX - f.x),
+      left: cast.windup - cast.t,
+    });
 }
 
 /**
@@ -1030,7 +1262,8 @@ function casting(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
 function beginBasic(fight: RtFight, f: RtFighter, c: RtControls): boolean {
   const id = f.stance;
   const art = id ? RT_ARTS[id] : null;
-  if (!id || !art?.basic || f.cast || f.recover > 0 || (f.dash && !art.onTheMove)) return false;
+  if (!id || !art?.basic || f.cast || f.recover > 0 || f.stagger > 0 || (f.dash && !art.onTheMove))
+    return false;
   // A ranged basic costs a little qi (Jan); the melee's is free.
   const qi = (art.basic.qi ?? 0) * f.qiMax;
   if (f.qi < qi) return false;
@@ -1047,7 +1280,7 @@ function land(fight: RtFight, f: RtFighter, art: RtArt) {
   const power = rtArtFor(art, f.mastery).power;
   const rr = art.radius * f.reach + RT_BODY.radius;
   for (const o of fight.fighters) {
-    if (o.side === f.side || !o.alive || o.fled || o.dash) continue;
+    if (o.side === f.side || !o.alive || o.fled || rtUntouchable(fight, o)) continue;
     const dx = o.x - f.x;
     const dy = o.y - f.y;
     if (dx * dx + dy * dy > rr * rr) continue;
@@ -1070,8 +1303,7 @@ function land(fight: RtFight, f: RtFighter, art: RtArt) {
 }
 
 function harmBurn(fight: RtFight, target: RtFighter, by: RtFighter, amount: number) {
-  if (target.dash) return;
-  harm(fight, target, by, amount);
+  harm(fight, target, by, amount, true);
 }
 
 function landStatus(target: RtFighter, by: RtFighter, art: RtArt, dealt: number) {
@@ -1106,7 +1338,7 @@ function stepShots(fight: RtFight, worldDt: number) {
       s.y += s.vy * dt;
     }
     for (const f of fight.fighters) {
-      if (f.side === owner.side || !f.alive || f.fled || f.dash) continue;
+      if (f.side === owner.side || !f.alive || f.fled || rtUntouchable(fight, f)) continue;
       if (art.kind === 'crescent' && s.cut.has(f.index)) continue;
       const dx = f.x - s.x;
       const dy = f.y - s.y;
@@ -1221,7 +1453,8 @@ function stepRunes(fight: RtFight, worldDt: number) {
     // A proximity fuse: it erupts once its foe is well inside its blast. (The Studio's runes struck a frigate's
     // hull; a cultivator is a far smaller mark, and at full speed a rune would circle one it cannot turn onto.)
     const fuse = r.radius * ring.fuse + RT_BODY.radius;
-    const struck = !!tgt && !tgt.dash && (tgt.x - r.x) ** 2 + (tgt.y - r.y) ** 2 <= fuse * fuse;
+    const struck =
+      !!tgt && !rtUntouchable(fight, tgt) && (tgt.x - r.x) ** 2 + (tgt.y - r.y) ** 2 <= fuse * fuse;
     if (struck || r.age >= ring.life) erupt(fight, r, i);
   }
 }
@@ -1234,7 +1467,7 @@ function erupt(fight: RtFight, r: RtRune, i: number) {
   r.active = false;
   fight.events.push({ kind: 'pop', rune: i, x: r.x, y: r.y });
   for (const f of fight.fighters) {
-    if (f.side === owner.side || !f.alive || f.fled || f.dash) continue;
+    if (f.side === owner.side || !f.alive || f.fled || rtUntouchable(fight, f)) continue;
     const dx = f.x - r.x;
     const dy = f.y - r.y;
     const rr = r.radius + RT_BODY.radius;
@@ -1298,32 +1531,61 @@ function clash(
   ob: RtFighter,
   rune = -1,
 ) {
-  // A clash weighs power × size × the art's clash weight (a rune is heavy to cut, RT_ARTS clash).
-  const ka = RT_ARTS[a.art].clash ?? 1;
-  const kb = RT_ARTS[rune >= 0 ? 'kindling-ring' : (b as RtShot).art].clash ?? 1;
+  // A clash weighs power × size × the art's clash weight (a rune is heavy to cut, RT_ARTS clash; a sword's edge
+  // is heavy too, on R2c's clash switch).
+  const bArt: RtArtId = rune >= 0 ? 'kindling-ring' : (b as RtShot).art;
+  const ka = clashWeight(fight, a.art);
+  const kb = clashWeight(fight, bArt);
   const wa = a.power * oa.size * ka;
   const wb = b.power * ob.size * kb;
   const x = (a.x + b.x) / 2;
   const y = (a.y + b.y) / 2;
-  const bArt: RtArtId = rune >= 0 ? 'kindling-ring' : (b as RtShot).art;
   // A rune that is cut erupts where it is, at the power it had (its blast still burns whoever is close).
   const gone = (which: RtShot | RtRune) => {
     if (which === b && rune >= 0) erupt(fight, b as RtRune, rune);
     else which.active = false;
   };
-  if (Math.abs(wa - wb) < 1e-9) {
+  // Even: exactly (R2b), or within RT_CLASH.even of each other on R2c's switch.
+  const even = fight.feel.clashes
+    ? Math.abs(wa - wb) <= RT_CLASH.even * Math.max(wa, wb)
+    : Math.abs(wa - wb) < 1e-9;
+  if (even) {
     gone(a);
     gone(b);
-    fight.events.push({ kind: 'clash', x, y, broke: a.art, both: true });
+    oa.clashEven++;
+    ob.clashEven++;
+    // Two cuts that meet even: both swingers reel (R2c, a parry exchange).
+    const cuts =
+      fight.feel.clashes &&
+      rune < 0 &&
+      RT_ARTS[a.art].kind === 'crescent' &&
+      RT_ARTS[bArt].kind === 'crescent';
+    fight.events.push({ kind: 'clash', x, y, broke: a.art, both: true, stagger: cuts });
+    if (cuts)
+      for (const o of [oa, ob]) {
+        breakWindups(fight, o);
+        stagger(fight, o, RT_CLASH.stagger);
+      }
   } else if (wa > wb) {
     a.power -= wb / (oa.size * ka);
     gone(b);
+    oa.clashWon++;
+    ob.clashLost++;
     fight.events.push({ kind: 'clash', x, y, broke: bArt, both: false });
   } else {
     b.power -= wa / (ob.size * kb);
     gone(a);
+    ob.clashWon++;
+    oa.clashLost++;
     fight.events.push({ kind: 'clash', x, y, broke: a.art, both: false });
   }
+}
+
+/** An art's clash weight: its own, but a cut's only on R2c's clash switch (R2b's cut weighed 1). */
+function clashWeight(fight: RtFight, id: RtArtId): number {
+  const art = RT_ARTS[id];
+  if (art.kind === 'crescent' && !fight.feel.clashes) return 1;
+  return art.clash ?? 1;
 }
 
 /** Keeps fighters from standing inside each other. */

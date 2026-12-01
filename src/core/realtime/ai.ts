@@ -7,6 +7,7 @@ import { RT_ARTS, RT_ART_IDS, RT_BODY } from '../../content/realtime.ts';
 import {
   rtCanAfford,
   rtNearestFoe,
+  rtUntouchable,
   type RtControls,
   type RtFight,
   type RtFighter,
@@ -56,14 +57,19 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   c.dash = false;
   c.cut = false;
   c.basic = false;
+  c.gather = false;
   c.move = 'water-escape';
   c.dashAlong = false;
   if (!f.alive || f.fled || f.dash) return;
-  // Skill (R2b's difficulty slider, 0 to 1; 0.5 is R2's AI): how slowly it thinks and reacts, how often it
-  // dodges, how true its aim and lead, and from 0.6 up the arts a sharper hand adds (a cut cast beside a
-  // shard's windup, Wind Step when Water Escape is cooling).
+  // Skill, battle IQ (R2b's slider, 0 to 1; 0.5 is R2's AI; R2c widened it, Jan: geniuses and pampered brats
+  // with strong kits who can't fight): how slowly it thinks and reacts (x2.8 at 0, x0.35 at 1), how often it
+  // dodges (never at 0, about 4 in 5 at 1), how true its aim and lead, from 0.6 up the arts a sharper hand adds
+  // (a cut cast beside a shard's windup, Wind Step when Water Escape is cooling) and from 0.7 up its reads: it
+  // sidesteps a locked windup's line, punishes a foe stuck in recovery or a stagger, and holds its shard while
+  // the foe is untouchable mid-dodge.
   const skill = Math.min(1, Math.max(0, f.skill));
-  const slowness = 1.6 - 1.2 * skill;
+  const slowness = 2 ** ((0.5 - skill) * 3);
+  const reads = skill >= 0.7;
   const foe = rtNearestFoe(fight.fighters, f);
   if (!foe) {
     c.moveX = 0;
@@ -79,7 +85,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
 
   // Aim with a lead on the foe's motion, roughened by the fighter's hand.
   const shardSpeed = RT_ARTS['ice-shard'].speed * f.reach;
-  const lead = Math.min(0.8, dist / shardSpeed) * Math.min(1, 0.4 + 1.2 * skill);
+  const lead = Math.min(0.8, dist / shardSpeed) * Math.min(1, 0.1 + 1.8 * skill);
   const ax = foe.x + foe.vx * lead - f.x;
   const ay = foe.y + foe.vy * lead - f.y;
   const ca = Math.cos(b.aimErr);
@@ -90,7 +96,16 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   const cutReach = RT_ARTS.crescent.range * f.reach;
 
   // A shard coming: flow out of it if the dash is ready, else step aside (after a reaction delay).
-  const shot = threat(fight, f);
+  let shot = threat(fight, f);
+  // A sharp read: a foe's windup locked on f is a shot already on its way.
+  if (!shot && reads && foe.cast?.locked) {
+    const lx = foe.cast.aimX - foe.x;
+    const ly = foe.cast.aimY - foe.y;
+    const ll = Math.hypot(lx, ly) || 1;
+    const off = Math.abs((dx * ly - dy * lx) / ll);
+    if (off < 2 * foe.reach && f.rng.next() < (skill - 0.5) * 2)
+      shot = { x: foe.x, y: foe.y, vx: lx / ll, vy: ly / ll };
+  }
   if (shot) {
     b.dodgeT += dt;
     if (b.dodgeT > (0.12 + f.rng.next() * 0.15) * slowness) {
@@ -114,7 +129,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
         !f.cast &&
         f.recover === 0 &&
         rtCanAfford(fight, f, move) &&
-        f.rng.next() < 0.2 + 0.6 * skill
+        f.rng.next() < (skill < 0.5 ? skill : 0.2 + 0.6 * skill)
       ) {
         c.dash = true;
         c.move = move;
@@ -134,7 +149,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   if (b.think <= 0) {
     b.think = THINK * (0.7 + f.rng.next() * 0.6) * slowness;
     // (rolled only below R2's skill, so R2's AI rolls as it did)
-    if (skill < 0.5) b.aimErr = (f.rng.next() * 2 - 1) * (0.5 - skill) * 0.5;
+    if (skill < 0.5) b.aimErr = (f.rng.next() * 2 - 1) * (0.5 - skill) * 1.2;
     if (f.rng.next() < 0.12) b.strafe = -b.strafe;
     // Keep a shard's distance, or close for the cut when the foe is hurt or the shard is cooling.
     const wantCut = f.cooldowns[SHARD]! > 0.3 && f.rng.next() < 0.45;
@@ -164,8 +179,25 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
       rtCanAfford(fight, f, 'crescent', 0.15)
     )
       c.cut = true;
+    // A sharp read: the foe stuck in a recovery or a stagger and in reach is the moment to strike.
+    const open = foe.recover > 0 || foe.stagger > 0;
+    if (reads && open && !f.cast && f.recover === 0 && dist < cutReach * 1.3) {
+      if (f.cooldowns[CUT] === 0 && rtCanAfford(fight, f, 'crescent')) c.cut = true;
+      else c.basic = true;
+    }
+    // Gathering the Shield (R2c), when it is low and the foe far; a careless hand gathers closer in.
+    else if (
+      fight.feel.gather &&
+      !f.cast &&
+      f.recover === 0 &&
+      f.shield < f.shieldMax * 0.3 &&
+      f.qi > f.qiMax * 0.3 &&
+      dist > (reads ? 12 : 8) * f.reach &&
+      f.rng.next() < 0.05 + 0.1 * skill
+    )
+      c.gather = true;
     // Choose a cast.
-    if (
+    else if (
       !f.cast &&
       f.recover === 0 &&
       dist < cutReach * 1.1 &&
@@ -179,6 +211,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
       else if (f.cooldowns[CUT] === 0 && dist < cutReach * 1.4) c.cut = true;
       else if (
         f.cooldowns[SHARD] === 0 &&
+        !(reads && rtUntouchable(fight, foe)) &&
         dist < RT_ARTS['ice-shard'].range * f.reach &&
         f.rng.next() < 0.75
       )

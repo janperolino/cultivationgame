@@ -9,10 +9,181 @@
 }
 
 .rt-launcher {
-  width: 760px;
+  width: 860px;
+  max-height: 1020px;
+  overflow-y: auto;
   padding: 28px 32px;
   display: grid;
   gap: 14px;
+}
+
+/* R2c: the launcher's tabs, the body scrolling under them and the Fight and Close buttons always in view. */
+.rt-launcher {
+  grid-template-rows: auto auto 1fr auto;
+  height: 1020px;
+  overflow: hidden;
+}
+
+.rt-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid rgba(233, 225, 204, 0.2);
+}
+
+.rt-tab {
+  padding: 8px 18px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: inherit;
+  opacity: 0.65;
+  cursor: pointer;
+  font: inherit;
+}
+
+.rt-tab.is-on {
+  opacity: 1;
+  border-color: rgba(233, 225, 204, 0.3);
+  background: rgba(233, 225, 204, 0.06);
+}
+
+.rt-tabbody {
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding-right: 6px;
+}
+
+.rt-foot {
+  padding-top: 10px;
+  border-top: 1px solid rgba(233, 225, 204, 0.2);
+}
+
+/* R2c: the Loadout mock: hotbar keys, the movement list and the library of arts you know. */
+.rt-loadout {
+  display: grid;
+  gap: 12px;
+}
+
+.rt-lo-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.rt-lo-slot {
+  position: relative;
+  width: 150px;
+  min-height: 70px;
+  padding: 8px 10px;
+  border: 1px solid rgba(233, 225, 204, 0.3);
+  border-radius: 6px;
+  background: rgba(10, 10, 14, 0.5);
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.rt-lo-slot.is-on {
+  border-color: #9fd8ff;
+  box-shadow: 0 0 0 1px #9fd8ff inset;
+}
+
+.rt-lo-slot.is-add {
+  border-style: dashed;
+  opacity: 0.75;
+}
+
+.rt-lo-slot b {
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+.rt-lo-tools {
+  display: flex;
+  gap: 4px;
+}
+
+.rt-lo-tools button {
+  padding: 0 8px;
+  border: 1px solid rgba(233, 225, 204, 0.3);
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.rt-lo-library {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.rt-lo-art {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(233, 225, 204, 0.3);
+  border-radius: 6px;
+  background: rgba(233, 225, 204, 0.04);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rt-lo-art:hover:not(:disabled) {
+  border-color: #9fd8ff;
+}
+
+.rt-lo-art.is-off {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.rt-lo-kind,
+.rt-lo-stats {
+  font-size: 13px;
+  color: var(--text-muted, #a9a08c);
+}
+
+.rt-lo-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rt-lo-tags i {
+  font-style: normal;
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: rgba(159, 216, 255, 0.15);
+  color: #bfe3ff;
+}
+
+.rt-slot.is-empty {
+  opacity: 0.35;
+}
+
+/* R2c: the duel record's loader is a button over a hidden file input. */
+.rt-load input {
+  display: none;
+}
+
+.rt-small {
+  font-size: 12px;
+  padding: 2px 10px;
+  vertical-align: middle;
+}
+
+.rt-error {
+  margin: 0;
+  color: #ff8a7a;
 }
 
 .rt-launcher h2,
@@ -207,10 +378,20 @@
   left: 50%;
   top: 42%;
   transform: translate(-50%, -50%);
+  max-width: 1100px;
   padding: 24px 32px;
   display: flex;
-  align-items: center;
-  gap: 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+/* R2c: the duel's summary, as it copies. */
+.rt-summary {
+  margin: 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+  color: var(--text-muted, #a9a08c);
 }
 
 .rt-end p {

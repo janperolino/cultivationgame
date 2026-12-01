@@ -93,7 +93,16 @@ export interface RtArt {
    * its length (seeded 0.3 to 0.45 when unset, toward the way you were moving); `land`, a landing that
    * strikes every foe within `radius` (× reach) at `power`.
    */
-  dash?: { seconds: number; bend?: number; land?: boolean };
+  dash?: {
+    seconds: number;
+    bend?: number;
+    land?: boolean;
+    /**
+     * R2c's commitment switch: untouchable only between these shares of the move (RT_POISE.safe when unset), so
+     * its start and end can be hit; Mountain Leap's window closes early, so it can be hit as it lands.
+     */
+    safe?: [number, number];
+  };
   /**
    * Its basic form (R2b, Jan: most techniques have one, some are spells only): pressing the technique's key
    * casts it and makes it your basic; the left button then plays its string, one swing a press, the next if
@@ -124,6 +133,11 @@ export interface RtBasicSwing {
   radius: number;
   /** A cut's tilt off the aim, radians (a left cut, a right cut, a straight thrust). */
   tilt?: number;
+  /**
+   * Metres it steps you forward along the aim as it releases, at Qi Condensation (× reach), on R2c's lunge switch
+   * (Jan: the sword "just swings in place"); a thrust is a longer lunge.
+   */
+  step?: number;
 }
 
 export const RT_ARTS: Record<RtArtId, RtArt> = {
@@ -148,14 +162,20 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     radius: 0.9,
     mastery: { cooldown: -0.35, windup: -0.3, power: 0.25, focus: -0.5 },
     finisher: { windup: 0.35, power: 1.3 },
-    // Its basic: a sword string, cut, cut and a thrust that reaches further and hits harder (placeholders).
+    // A sword's edge is heavy in a clash (R2c, Jan: a swing simply strong enough to break what it meets, in place
+    // of a deflect): a basic cut (0.45 × 4) breaks a peer's Ice Shard (1.2) or a rune (1 with its ×4), clear of the
+    // 25% that counts as even (×3.5 came out even with a shard in the sim). Read only
+    // on R2c's clash switch; a heavier or body-leaning kit breaks more by the same rule.
+    clash: 4,
+    // Its basic: a sword string, cut, cut and a thrust that reaches further and hits harder (placeholders); each
+    // swing steps you in (R2c), the thrust a lunge.
     basic: {
       name: 'Sword string',
       window: 0.45,
       swings: [
-        { power: 0.45, windup: 0.07, recovery: 0.1, range: 2.6, speed: 18, radius: 0.8, tilt: -0.3 },
-        { power: 0.45, windup: 0.07, recovery: 0.1, range: 2.6, speed: 18, radius: 0.8, tilt: 0.3 },
-        { power: 0.8, windup: 0.12, recovery: 0.22, range: 3.8, speed: 24, radius: 0.45, tilt: 0 },
+        { power: 0.45, windup: 0.07, recovery: 0.1, range: 2.6, speed: 18, radius: 0.8, tilt: -0.3, step: 0.5 },
+        { power: 0.45, windup: 0.07, recovery: 0.1, range: 2.6, speed: 18, radius: 0.8, tilt: 0.3, step: 0.5 },
+        { power: 0.8, windup: 0.12, recovery: 0.22, range: 3.8, speed: 24, radius: 0.45, tilt: 0, step: 1.4 },
       ],
     },
   },
@@ -286,7 +306,7 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     speed: 0,
     radius: 2.5,
     mastery: { cooldown: -0.3, windup: 0, power: 0.25, focus: -0.5 },
-    dash: { seconds: 0.55, bend: 0, land: true },
+    dash: { seconds: 0.55, bend: 0, land: true, safe: [0.15, 0.75] },
   },
 };
 
@@ -342,6 +362,8 @@ export const RT_SCALE = {
 export const RT_CLOCK = {
   perRealm: 2,
   stages: 0.25,
+  /** R2c's lighter realm gap (Jan, 2026-12-01: "a little lighter", the junior's sliver kept): ×1.75 a realm. */
+  perRealmLighter: 1.75,
 };
 
 /**
@@ -373,7 +395,53 @@ export const RT_FOCUS = {
    * the bar on top of its own focus. Two at once for now; how many, from the sheet (design § The stats overhaul).
    */
   simul: 0.15,
+  /**
+   * R2c's Focus switch (the second opinion: the bar never filled; Jan: no Focus back for landing hits, "it's not a
+   * charge-up thing"): the bar doesn't empty for `pause` of the fighter's seconds after any spend, and each hit
+   * taken fills it by `hit` (design § The stats overhaul: "a flurry or a crowd fills your Focus"), the whole of it
+   * from a hit of `hitFull` of Vitality up and less below, holding it too from half that. By weight, since the sim's
+   * flat fill let thirty juniors' slivers lock a Foundation cultivator out of casting.
+   */
+  pause: 0.4,
+  hit: 0.03,
+  hitFull: 0.02,
 };
+
+/**
+ * R2c's Shield refilling from Qi (design § The stats overhaul, the sheet), on the Focus switch: after `after` of the
+ * fighter's seconds unhurt, the Shield refills at `rate` of its size a second, each point paying `qi` points of qi,
+ * drawn only from the qi above `keep` of the pool. The sim's lesson: a refill free to drain the pool starved the
+ * casting and stalled a peer duel past five minutes; kept above half, the duel is about 50 s.
+ */
+export const RT_SHIELD = { after: 2, rate: 0.03, qi: 1, keep: 0.5 };
+
+/**
+ * Gathering the Shield, an action (R2c, Jan after playing: the passive refill went unnoticed and slowed the pace;
+ * "it should be an action to recover shield and to commit"). A press roots the fighter for `seconds` of its own:
+ * no walking, the Shield filling by `shield` of its size over the channel, each point paying `qi` points of qi,
+ * and `focus` of the bar up front. Any hit that lands breaks it off (what was gathered stays), a heavy one staggers
+ * as poise does, and pressing an art or a dodge ends it early. Placeholders for the overhaul's sheet.
+ */
+export const RT_GATHER = { seconds: 1, shield: 0.2, qi: 0.5, focus: 0.15 };
+
+/**
+ * R2c's commitment switch (the second opinion: a windup re-aimed until it released, a dodge cancelled any of it and
+ * a hit never interrupted one). Poise: a hit worth more than `poise` of the target's Vitality (after protective qi,
+ * so a junior never breaks a senior) breaks off a windup that isn't cast on the move and staggers its fighter
+ * `stagger` s of its own (no casting or dodging, feet × `staggerFeet`). A windup's aim locks `lockAt` of the way in;
+ * a dodge breaks off only its first `dodgeUntil`. A dash is untouchable only between `safe` of the move.
+ */
+export const RT_POISE = {
+  poise: 0.08,
+  stagger: 0.2,
+  staggerFeet: 0.4,
+  lockAt: 0.6,
+  dodgeUntil: 0.5,
+  safe: [0.2, 0.8] as [number, number],
+};
+
+/** R2c's lunge: a basic swing's step (RtBasicSwing.step) is covered in this many of the fighter's seconds. */
+export const RT_LUNGE_SECONDS = 0.1;
 
 /**
  * Input buffering (R2b): a press that can't act yet (mid-windup, mid-recovery, mid-dodge, cooling) waits this
@@ -401,6 +469,27 @@ export interface RtFeel {
   dodgeByDistance: boolean;
   /** How fast feet grow with realm: walking × reach ^ this (R2's 0.5; Jan: "maybe make it grow a little faster"). */
   walkReach: number;
+  // R2c's switches (the feel pass's second round), all on by default (Jan's call):
+  /** Commitment (RT_POISE): poise and the stagger, the aim lock, a dodge breaking only a windup's first half, a
+   * dash untouchable only in its middle. */
+  commit: boolean;
+  /** R2b's fair homing: a dodge breaks the lock of runes homing on the dodger. R2c turns it off (Jan: too good). */
+  dodgeBreaksLock: boolean;
+  /** Clashes (RT_CLASH): a melee art's clash weight; near-equal hits both break, and two cuts stagger both. */
+  clashes: boolean;
+  /** Basic swings step you forward, the thrust a lunge (RtBasicSwing.step). */
+  lunge: boolean;
+  /** The Focus loop: the bar holds a moment after a spend, and hits taken fill it. */
+  focusLoop: boolean;
+  /** The Shield refills by itself from the qi above half the pool after 2 s unhurt (RT_SHIELD). Off since Jan's
+   * play: unnoticed, and its drain on qi slowed the casting. */
+  shieldRefill: boolean;
+  /** Gathering the Shield as an action (RT_GATHER): a rooted channel any hit breaks. */
+  gather: boolean;
+  /** Hit areas grow with the full reach, as the looks do (R2c, Jan: the scaled-up Ice Shard's was √reach). */
+  trueAreas: boolean;
+  /** The lighter realm gap: a hit counts the hitter's size once (the overhaul's rule) and the clock is ×1.75 a realm. */
+  lighterGap: boolean;
 }
 
 export const RT_FEEL_R2: RtFeel = {
@@ -408,14 +497,36 @@ export const RT_FEEL_R2: RtFeel = {
   fast: false,
   dodgeByDistance: false,
   walkReach: RT_BODY.walkReach,
+  commit: false,
+  dodgeBreaksLock: true,
+  clashes: false,
+  lunge: false,
+  focusLoop: false,
+  shieldRefill: false,
+  gather: false,
+  trueAreas: false,
+  lighterGap: false,
 };
 
-/** The dev screen's default since Jan's R2b playtest: the recovery, the faster pace and dodges by length on. */
+/** R2b's feel as Jan kept it: the recovery, the faster pace and dodges by length on. */
 export const RT_FEEL_R2B: RtFeel = {
   ...RT_FEEL_R2,
   recovery: true,
   fast: true,
   dodgeByDistance: true,
+};
+
+/** The dev screen's default since R2c (Jan's call: on from the start, each can be turned off to compare). */
+export const RT_FEEL_R2C: RtFeel = {
+  ...RT_FEEL_R2B,
+  commit: true,
+  dodgeBreaksLock: false,
+  clashes: true,
+  lunge: true,
+  focusLoop: true,
+  gather: true,
+  trueAreas: true,
+  lighterGap: true,
 };
 
 /**
@@ -425,7 +536,15 @@ export const RT_FEEL_R2B: RtFeel = {
  * ploughs through a lower one's. `rune` is a rune's body for this, metres × its caster's reach (its blast is
  * far wider).
  */
-export const RT_CLASH = { rune: 0.35 };
+export const RT_CLASH = {
+  rune: 0.35,
+  /**
+   * R2c's clash switch (Jan: slashes clashing in the same general range should stagger): two hits within `even` of
+   * each other's weight both break, and when both are cuts both swingers stagger `stagger` s (a parry exchange).
+   */
+  even: 0.25,
+  stagger: 0.2,
+};
 
 /** What an arena is called by the realm that sets it (the stronger fighter's). */
 export const RT_ARENA_NAMES: Partial<Record<RealmId, string>> & { default: string } = {
