@@ -215,6 +215,14 @@ export const COMMANDS: Record<string, Command> = {
       return 'Real-time fight opened. Esc in a fight goes back to its launcher; Close shuts it.';
     },
   },
+  mapspike: {
+    usage: 'mapspike',
+    help: 'Opens the busy-map spike (plan.md, RS) by reloading at ?map-spike, where the dev server isolates the page for SharedArrayBuffer.',
+    run() {
+      location.search = '?map-spike';
+      return 'Reloading at ?map-spike…';
+    },
+  },
   help: {
     usage: 'help [command]',
     help: 'Lists the commands, or explains one.',
