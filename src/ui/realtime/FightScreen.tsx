@@ -1,7 +1,8 @@
 // The real-time fight prototype's screen (plan.md, R0): a launcher, then the PixiJS canvas with a
 // thin HUD over it. Dev builds only, opened by the console's `rt` or ?rt. WASD moves, the mouse
-// aims, and the hotbar's number keys cast (1 held swings the crescent, 2 Ice Shard, 3 the Kindling
-// Ring, 4 flows away with Water Escape). Esc leaves the fight. The wheel zooms.
+// aims, and the hotbar's number keys cast (1 the crescent, 2 Ice Shard, 3 the Kindling Ring, 4 flows
+// away with Water Escape, which breaks off a windup unless that art casts on the move). Esc leaves the
+// fight. The wheel zooms.
 //
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
@@ -179,7 +180,7 @@ function Launcher(props: {
     <section className="rt-launcher panel" aria-label="Real-time fight prototype">
       <h2>Real-time fight (prototype)</h2>
       <p className="muted">
-        WASD moves · mouse aims · hotbar: hold 1 crescent · 2 Ice Shard · 3 Kindling Ring · 4 Water
+        WASD moves · mouse aims · hotbar: 1 crescent · 2 Ice Shard · 3 Kindling Ring · 4 Water
         Escape · wheel zooms · Esc leaves
       </p>
       <RealmPick
@@ -331,7 +332,7 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
 
 /**
  * The hotbar (R2 playtest, Jan: no binds, a bar of techniques, pills and the like on the number keys; two or
- * three bars to flip between come with the real hotbar, R6). A held slot holds its art (the crescent).
+ * three bars to flip between come with the real hotbar, R6). A press casts; nothing is held.
  */
 const HOTBAR: RtArtId[] = ['crescent', 'ice-shard', 'kindling-ring', 'water-escape'];
 const slotOf = (id: RtArtId) => String(HOTBAR.indexOf(id) + 1);
@@ -369,8 +370,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
 
     // Input: keys held, presses waiting for the next step, the mouse on the canvas.
     const keys = new Set<string>();
-    const pressed = { shard: false, ring: false, dash: false };
-    let hold = false;
+    const pressed = { cut: false, shard: false, ring: false, dash: false };
     let mouseX = 0;
     let mouseY = 0;
     const onKey = (down: boolean) => (e: KeyboardEvent) => {
@@ -383,16 +383,13 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       if (['w', 'a', 's', 'd'].includes(k) || slot) e.preventDefault();
       if (down) {
         if (slot && !keys.has(k)) {
-          if (slot === 'crescent') hold = true;
+          if (slot === 'crescent') pressed.cut = true;
           if (slot === 'ice-shard') pressed.shard = true;
           if (slot === 'kindling-ring') pressed.ring = true;
           if (slot === 'water-escape') pressed.dash = true;
         }
         keys.add(k);
-      } else {
-        if (slot === 'crescent') hold = false;
-        keys.delete(k);
-      }
+      } else keys.delete(k);
     };
     const down = onKey(true);
     const up = onKey(false);
@@ -471,11 +468,11 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             const aim = scene.toWorld(mouseX, mouseY);
             c.aimX = aim.x;
             c.aimY = aim.y;
-            c.hold = hold;
+            c.cut = pressed.cut;
             c.shard = pressed.shard;
             c.ring = pressed.ring;
             c.dash = pressed.dash;
-            pressed.shard = pressed.ring = pressed.dash = false;
+            pressed.cut = pressed.shard = pressed.ring = pressed.dash = false;
           }
           thinkAll(fight, controls, worldDt);
           stepFight(fight, controls, worldDt);
@@ -530,7 +527,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           thinkAll(fight, controls, worldDt);
           stepFight(fight, controls, worldDt);
           scene.onEvents(fight.events);
-          if (me >= 0) Object.assign(controls[me]!, { shard: false, ring: false, dash: false });
+          if (me >= 0)
+            Object.assign(controls[me]!, { cut: false, shard: false, ring: false, dash: false });
           scene.frame(worldDt, RT_DT);
         }
         app.renderer.render(app.stage);

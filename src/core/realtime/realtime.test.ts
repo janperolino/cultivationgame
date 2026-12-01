@@ -180,10 +180,10 @@ describe('the real-time fight', () => {
       // a dummy that can't fall, so only the shove is measured
       b.hp = b.hpMax = 1e12;
       const x0 = b.x;
-      const cut = { ...noControls(), hold: true, aimX: 10, aimY: 0 };
+      const cut = { ...noControls(), cut: true, aimX: 10, aimY: 0 };
       const none = noControls();
       for (let i = 0; i < 240; i++) {
-        stepFight(fight, [i < 15 ? cut : { ...none, aimX: 10 }, none]);
+        stepFight(fight, [i === 0 ? cut : { ...none, aimX: 10 }, none]);
         if (!b.alive) break;
       }
       return b.x - x0;
@@ -192,5 +192,31 @@ describe('the real-time fight', () => {
     const core = slide('core-formation');
     expect(peer).toBeGreaterThan(0.3);
     expect(core).toBeGreaterThan(peer * 5);
+  });
+
+  it('breaks off a windup with a dodge, unless the art casts on the move (R2 playtest)', () => {
+    const go = (first: 'cut' | 'shard') => {
+      const fight = createFight(
+        9,
+        lineUp([
+          { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+          { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+        ]),
+      );
+      const me = fight.fighters[0]!;
+      const none = { ...noControls(), aimX: 0, aimY: 30 };
+      const kinds: string[] = [];
+      for (let i = 0; i < 90; i++) {
+        const c = { ...none, [first]: i === 0, dash: i === 3 };
+        stepFight(fight, [c, none]);
+        for (const e of fight.events)
+          if ('fighter' in e && e.fighter === me.index) kinds.push(e.kind);
+      }
+      return kinds;
+    };
+    // the crescent can't be cut mid-flow: the dodge breaks it off and it never lands
+    expect(go('cut')).toEqual(['windup', 'cancel', 'dash']);
+    // Ice Shard casts on the move: its windup runs on through the flow and it flies
+    expect(go('shard')).toEqual(['windup', 'dash', 'release']);
   });
 });

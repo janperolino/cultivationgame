@@ -52,9 +52,8 @@ export interface RtControls {
   /** A point in the arena, in metres. */
   aimX: number;
   aimY: number;
-  /** The crescent's button, held. */
-  hold: boolean;
-  /** Pressed this step. */
+  /** Pressed this step (R2 playtest, Jan: no holding; every art is a press). */
+  cut: boolean;
   shard: boolean;
   ring: boolean;
   dash: boolean;
@@ -65,7 +64,7 @@ export const noControls = (): RtControls => ({
   moveY: 0,
   aimX: 0,
   aimY: 0,
-  hold: false,
+  cut: false,
   shard: false,
   ring: false,
   dash: false,
@@ -75,7 +74,7 @@ export interface RtCast {
   art: RtArtId;
   /** Seconds since the windup began. */
   t: number;
-  /** The windup's length; a held art's least windup. */
+  /** The windup's length. */
   windup: number;
   aimX: number;
   aimY: number;
@@ -218,6 +217,8 @@ export type RtEvent =
     }
   | { kind: 'pop'; rune: number; x: number; y: number }
   | { kind: 'dash'; fighter: number }
+  /** A windup broken off by a dodge (an art that can't be cast on the move); its qi is spent. */
+  | { kind: 'cancel'; fighter: number; art: RtArtId }
   | { kind: 'fall'; fighter: number }
   | { kind: 'flee'; fighter: number }
   | { kind: 'end'; winner: number | null };
@@ -493,19 +494,25 @@ function obtainRune(fight: RtFight): number {
   return fight.runes.length - 1;
 }
 
-/** Starts an art's windup, or the dash at once. False when it is cooling, too dear or the hands are busy. */
+/**
+ * Starts an art's windup, or the dash at once. False when it is cooling, too dear or the hands are busy, or
+ * mid-dodge for an art that can't be cast on the move.
+ */
 function begin(fight: RtFight, f: RtFighter, id: RtArtId, c: RtControls): boolean {
-  if (f.cast || f.dash) return false;
   const art = RT_ARTS[id];
-  if (f.cooldowns[artIndex(id)]! > 0) return false;
+  if ((f.dash && !art.onTheMove) || f.cooldowns[artIndex(id)]! > 0) return false;
   if (art.kind === 'dash') {
     if (!spendQi(f, art)) return false;
+    // A dodge breaks off a windup, unless that art can be cast on the move (R2 playtest, Jan).
+    if (f.cast && !RT_ARTS[f.cast.art].onTheMove) {
+      fight.events.push({ kind: 'cancel', fighter: f.index, art: f.cast.art });
+      f.cast = null;
+    }
     startDash(fight, f, art, c);
     return true;
   }
-  // A held art pays at release, so a hold let go early still costs; the rest pay to begin.
-  if (art.kind !== 'crescent' && !spendQi(f, art)) return false;
-  if (art.kind === 'crescent' && f.qi < art.qi * f.qiMax) return false;
+  if (f.cast) return false;
+  if (!spendQi(f, art)) return false;
   const tuned = rtArtFor(art, f.mastery);
   f.cast = { art: id, t: 0, windup: tuned.windup, aimX: c.aimX, aimY: c.aimY };
   fight.events.push({ kind: 'windup', fighter: f.index, art: id });
@@ -590,10 +597,7 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
       hold: 0,
     });
   } else if (art.kind === 'crescent') {
-    if (!spendQi(f, art)) return;
-    const hold = art.hold!;
-    const held = Math.min(1, Math.max(0, (cast.t - cast.windup) / hold.max));
-    const reach = art.range * f.reach * (1 + hold.reach * held);
+    const reach = art.range * f.reach;
     const speed = art.speed * f.reach;
     const i = obtainShot(fight);
     const s = fight.shots[i]!;
@@ -607,9 +611,8 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
       vy: uy * speed,
       t: 0,
       life: reach / speed,
-      // The band widens with the hold: a full hold cuts a wide arc.
-      radius: art.radius * f.reach * (1 + 0.8 * held),
-      power: tuned.power * (1 + hold.power * held),
+      radius: art.radius * f.reach,
+      power: tuned.power,
       // Seeded per swing: tilt off the aim and how hard it bows (never alike twice).
       tilt: (f.rng.next() - 0.5) * 0.5,
       bend: 0.6 + f.rng.next() * 0.5,
@@ -624,7 +627,7 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
       y: s.y,
       angle,
       shot: i,
-      hold: held,
+      hold: 0,
     });
   } else if (art.kind === 'ring') {
     // The Studio's Kindling Ring: flung out evenly with a little scatter, slowing hard (a drag of 4.2/s) so
@@ -708,6 +711,7 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
       f.vy *= 0.35;
     }
     f.kx = f.ky = 0;
+    casting(fight, f, c, dt);
     return;
   }
 
@@ -760,20 +764,26 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     return;
   }
 
-  // Casting: start what was pressed, carry the windup, release when it is due.
   if (c.dash) begin(fight, f, 'water-escape', c);
+  // Dodging now? The rest of the step is the flow's, carrying any windup that goes on the move.
+  if (f.dash) return;
+  casting(fight, f, c, dt);
+}
+
+/**
+ * Start what was pressed, carry the windup, release when it is due. While dodging only the arts cast on
+ * the move start or carry on (R2 playtest, Jan; what decides it is the combat overhaul's).
+ */
+function casting(fight: RtFight, f: RtFighter, c: RtControls, dt: number) {
   if (c.shard) begin(fight, f, 'ice-shard', c);
   if (c.ring) begin(fight, f, 'kindling-ring', c);
-  if (c.hold && !f.cast) begin(fight, f, 'crescent', c);
+  if (c.cut) begin(fight, f, 'crescent', c);
   const cast = f.cast;
   if (cast) {
+    cast.aimX = c.aimX;
+    cast.aimY = c.aimY;
     cast.t += dt;
-    const art = RT_ARTS[cast.art];
-    if (art.kind === 'crescent') {
-      // Held: release on letting go once the least windup is past, or at the longest hold.
-      const ready = cast.t >= cast.windup;
-      if ((ready && !c.hold) || cast.t >= cast.windup + art.hold!.max) release(fight, f, cast);
-    } else if (cast.t >= cast.windup) release(fight, f, cast);
+    if (cast.t >= cast.windup) release(fight, f, cast);
   }
 }
 

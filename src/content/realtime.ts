@@ -41,8 +41,12 @@ export interface RtArt {
   chill?: { slow: number; seconds: number };
   /** A hit burns: the hit's share dealt again over these seconds. */
   burn?: { share: number; seconds: number };
-  /** Held arts: the longest hold, in seconds, and how much a full hold adds to power and reach. */
-  hold?: { max: number; power: number; reach: number };
+  /**
+   * Cast on the move: it can be begun mid-dodge, and a dodge doesn't break off its windup (R2 playtest,
+   * Jan: a dodge cancels a cast, but some arts should be castable while dodging). A placeholder flag: what
+   * decides it (the art's kind, its grade, mastery, a movement art's own trait) is the combat overhaul's.
+   */
+  onTheMove?: boolean;
   /**
    * Ring arts (R1, Jan: homing, as the Studio's Kindling Ring): the runes flung out to rest on a ring `dist`
    * metres round the caster, each hanging `spread` s plus `stagger` s per rune before it turns and homes into
@@ -67,8 +71,8 @@ export interface RtArt {
 }
 
 export const RT_ARTS: Record<RtArtId, RtArt> = {
-  // The held crescent (the mod's held swings, settled 11-16 to 11-18): hold to wind up, release to
-  // cut. A longer hold cuts wider and further; every swing is seeded, so no two are alike. Drawn as
+  // The crescent (the mod's swings, settled 11-16 to 11-18; no longer held since the R2 playtest, Jan:
+  // "lets not do holding"): a press winds up and cuts; every swing is seeded, so no two are alike. Drawn as
   // Iron Edge Sword's steel cut (R1, Jan's pick: its reach and cooldown fit these numbers best).
   crescent: {
     id: 'crescent',
@@ -83,7 +87,6 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     speed: 16,
     radius: 0.9,
     mastery: { cooldown: -0.35, windup: -0.3, power: 0.25 },
-    hold: { max: 0.9, power: 1.2, reach: 0.8 },
   },
   // Ice Shard (the new look, settled 11-12): the circle pulls tight, a cold muzzle burst, a shard
   // that breaks on the foe and leaves rime. 0.55 s windup, as Jan drew it out.
@@ -101,6 +104,7 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     radius: 0.35,
     mastery: { cooldown: -0.4, windup: -0.35, power: 0.2 },
     chill: { slow: 0.25, seconds: 1.5 },
+    onTheMove: true,
   },
   // Kindling Ring (the Studio's recipe look with its M9l homing, Jan's tuning of 11-12 and 11-13): runes
   // flung out to rest on a ring round the caster, then one after another each turns, homes into a foe and
