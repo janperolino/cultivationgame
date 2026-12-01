@@ -175,7 +175,7 @@ details.ms[open] summary::before{content:"▾"}
 <header class="top">
   <div class="titlerow">
     <h1>Severed Heaven Roadmap</h1>
-    <span class="asof">as of 2026-12-01, refreshed for 68c8d16 and R2c’s uncommitted build · from plan.md, design.md, small-calls.md and src/</span>
+    <span class="asof">as of 2026-12-01, refreshed for RA1 (079ccda) · from plan.md, design.md, small-calls.md and src/</span>
   </div>
   <nav class="tabs" role="tablist">
     <button class="tab" role="tab" id="tab-roadmap" aria-controls="roadmap" data-view="roadmap">The road ahead</button>
@@ -306,8 +306,8 @@ const DONE = [
   "Design: the opening redone","Fights you play","The opening, built: clock, journal, guides","The opening, built: chains, rogue, knobs","P3.8 GLM roles (side line)","P3.9 Going in: the road","Design: People and ties","P3.9b Going in: places and people","P3.9c The fight inside the scene","P3.9t Going in: talk first","P3.9w Going in: the world book","N1 Who acts","N2 The regional cast"]},
  {n:"Art, sound and feel so far", c:"F1, S1, S1.1, A6, A6.1", src:"plan.md › Backlog: the art overhaul's rest", items:[
   "F1 The feel pass (the square, +n gains, alerts)","S1 The sound layer","S1.1 Sound, the second pass, and the picker","A6 Places: a layout per kind of place","A6.1 Rooms: a layout per kind of door"]},
- {n:"Real-time line so far", c:"R0, R1, RS, R2, R2b", src:"plan.md › Status, The real-time line", items:[
-  "R0 The real-time fight prototype (dev-only)","R1 The four looks ported from the mod's Technique Studio","RS The busy-map spike: about 40,000–50,000 groups at 60 fps","R2 Realm speed and scale: each fighter on its realm's clock, arts five times bigger at Core","R2b The feel pass: Focus-paid dodges, recovery, buffering, hit-stop, projectile clashes, basic strings and finishers"]},
+ {n:"Real-time line so far", c:"R0, R1, RS, R2, R2b, R2c, RA1", src:"plan.md › Status, The real-time line", items:[
+  "R0 The real-time fight prototype (dev-only)","R1 The four looks ported from the mod's Technique Studio","RS The busy-map spike: about 40,000–50,000 groups at 60 fps","R2 Realm speed and scale: each fighter on its realm's clock, arts five times bigger at Core","R2b The feel pass: Focus-paid dodges, recovery, buffering, hit-stop, projectile clashes, basic strings and finishers","R2c The feel pass, second round: poise and staggers, clashes, the Shield gathered, battle IQ, duel records","RA1 The parts shape: a technique is tags and forms, a form a chain of parts; six slots on the bar"]},
  {n:"Designs settled", c:"2026-11-30 to 12-01", src:"design.md › The stats overhaul; Techniques as parts", items:[
   "The stats overhaul (expanded into ST1–ST8)","Techniques as parts (expanded into RA1–RA7)"]},
 ];
@@ -350,8 +350,7 @@ const ROAD = [
   {s:"later", t:"A10 Crafts", d:"The eight crafts screens painted round their minigames.", src:"plan.md › Backlog, A10"},
  ]},
  {id:"rt", name:"Real-time line", sub:"The Starsector mod's fights, now Severed Heaven's; in the dev screen with placeholder numbers until R6", items:[
-  {id:"r2c", s:"now", t:"R2c The feel pass, second round", d:"Built, waiting on Jan's playtest with a friend. Commitment (heavy hits break windups and stagger, the aim locks 60% in, a dodge is untouchable only mid-move), homing without the lock-break, clashes that stagger, basic strings that lunge, Focus that holds, hit areas at scale, a lighter realm gap, and duel records. After Jan's first play: the Shield gathered as an action (F), a wider battle-IQ slider, and the launcher in tabs with a Loadout mock.", src:"plan.md › The real-time line, R2c"},
-  {id:"ra", s:"next", t:"RA1–RA7 Techniques as parts", d:"RA1 the parts shape (the six arts re-expressed as data) · RA2 the melee set (Three Strokes Sword, Iron Fist, Mountain Palm, Mountain Ram) · RA3 the spell set (needle rain, fireball, chain lightning, a beam, a tide, a pull, mines) · RA4 the AI reads the kit (battle IQ and personality) · RA5 loadouts and Jan's playtest · RA6 the generator and workshop, a spike · RA7 the flying-sword spike.", src:"plan.md › The real-time line, RA1 to RA7; design.md › Techniques as parts"},
+  {id:"ra", s:"now", t:"RA2–RA7 Techniques as parts", d:"RA1 done: the parts shape (a technique is tags and forms, a form a chain of up to three parts, the bar six slots, keys 1–6). Next: RA2 the melee set (Three Strokes Sword, Iron Fist, Mountain Palm, Mountain Ram) · RA3 the spell set (needle rain, fireball, chain lightning, a beam, a tide, a pull, mines) · RA4 the AI reads the kit (battle IQ and personality) · RA5 loadouts and Jan's playtest · RA6 the generator and workshop, a spike · RA7 the flying-sword spike.", src:"plan.md › The real-time line, RA1 to RA7; design.md › Techniques as parts"},
   {s:"later", t:"R3 The view test", d:"The same fight top-down and at an angled 2.5D, with height on the ground. A spike: Jan picks one. Can run beside the RA phases.", src:"plan.md › The real-time line, R3"},
   {s:"later", t:"R4 The rig", d:"The cultivator figure (robe panels, hair, the arm holding the sword, the Dharma Avatar) in R3's view.", src:"plan.md › The real-time line, R4"},
   {s:"later", t:"R5 Terrain and destruction", d:"Rocks, cliffs and hills that crack, shatter and topple by the hitter's realm; scars on the world map; fire through grass.", src:"plan.md › The real-time line, R5"},
@@ -431,7 +430,7 @@ const LANDS = {
  ai:[["u-base","The base game's way to do what going in does (unplaced)"],["p313","P3.13 Tone pass"],["m7","M7 heart demons"],["m8","M8 friends' access"],["v1","Co-op going in"],["sys-goin","Today: going in (Tab 2)"]],
  engine:[["exe","The desktop .exe"],["rtmap","Groups on the map"],["rtbig","Big battles"]],
  stats:[["st","ST1–ST8"],["r6","R6 real-time in the game"]],
- parts:[["ra","RA1–RA7"],["r2c","R2c's battle IQ and Loadout mock"],["sys-rt","Today: the real-time fight (Tab 2)"]],
+ parts:[["ra","RA2–RA7"],["sys-rt","Today: the real-time fight (Tab 2)"]],
 };
 
 /* ---------- RENDER VIEW 1 ---------- */
@@ -507,7 +506,7 @@ document.addEventListener("click", e => {
     const key=k==="lw", dashed=false;
     s+=`<rect x="${x}" y="${y}" width="${W}" height="${H}" rx="7" fill="${key?"var(--gold-soft)":"var(--bg)"}" stroke="${key?"var(--gold)":"var(--line)"}" stroke-width="${key?2:1.2}" ${dashed?'stroke-dasharray="5 4"':""}/>
         <text x="${x+10}" y="${y+20}">${t}</text><text class="sub" x="${x+10}" y="${y+37}">${sub}</text>`;});
-  s+=`<text class="sub" x="400" y="305">RS settled the engine call. The real-time line</text><text class="sub" x="400" y="322">runs R2c, RA1–RA7, R3–R5 and ST1–ST8 on its own,</text><text class="sub" x="400" y="339">then meets the game at R6 and the living world.</text></svg>`;
+  s+=`<text class="sub" x="400" y="305">RS settled the engine call. The real-time line</text><text class="sub" x="400" y="322">runs RA2–RA7, R3–R5 and ST1–ST8 on its own,</text><text class="sub" x="400" y="339">then meets the game at R6 and the living world.</text></svg>`;
   $("#deps").innerHTML = s;
 })();
 
@@ -523,7 +522,7 @@ const SYSTEMS = [
   {id:"turn", s:"built", t:"Turn-based combat", d:"Main and minor actions, order by Agility, a seeded stream, protective qi and the realm gap (a climb, then a jump). Fights you play take the whole stage and end only by a win, flight, surrender, talk or a fall; sure wins resolve themselves.", io:["Reads: the sheet, gear, techniques, Daos","Feeds: wounds, loot, deeds, opinions, the Chronicle"], f:"core/combat/ (fight.ts 2,200 lines), core/played.ts, playFight.ts, ui/CombatScreen.tsx", stat:"~19 enemies, ~36 beasts"},
   {id:"spar", s:"built", t:"Spars", d:"Asked of people at a power's training ground or on a known person's page; the first spar always teaches.", io:["Feeds: techniques, mastery"], f:"core/spar.ts"},
   {id:"scenefight", s:"built", xp:"Part of going in, so it needs a key.", t:"Fights inside a scene", d:"A go-in fight plays on the scene's painting, a beat of narration a turn, typed turns allowed. The law, followers and a backer's projection join on their turns.", io:["Reads: the scene's frame and who's in it","Feeds: back into the scene"], f:"core/combat/joins.ts, ui/GoInScreen.tsx"},
-  {id:"rt", s:"proto", t:"Real-time fight (R0–R2c)", d:"You against an AI foe on PixiJS 8: six arts (a sword with a basic string and finisher, Ice Shard, the Kindling Ring, three movement arts), each realm on its own clock with arts that grow with it, Focus and the slow-down, recovery, buffering, hit-stop, clashes, poise and staggers, a Shield you gather, a battle-IQ slider for the foe, a Loadout mock, duel records that replay, and a 100-fighter stress test. Rules headless at 60 Hz, seeded; npm run sim -- realtime measures it.", io:["Reads: the realm and stage","Feeds: nothing yet"], f:"core/realtime/ (fight, ai, record), ui/realtime/, content/realtime.ts", thin:"Dev-only (?rt, also on the published build). Not wired into play; the turn-based engine is still every real fight. Six arts only, until RA1–RA3."},
+  {id:"rt", s:"proto", t:"Real-time fight (R0–RA1)", d:"You against an AI foe on PixiJS 8: six arts as data, each a chain of parts (a sword with a basic string and finisher, Ice Shard, the Kindling Ring, three movement arts), each realm on its own clock with arts that grow with it, Focus and the slow-down, recovery, buffering, hit-stop, clashes, poise and staggers, a Shield you gather, a battle-IQ slider for the foe, a Loadout mock, duel records that replay, and a 100-fighter stress test. Rules headless at 60 Hz, seeded; npm run sim -- realtime measures it.", io:["Reads: the realm and stage","Feeds: nothing yet"], f:"core/realtime/ (fight, ai, record), ui/realtime/, content/realtime.ts", thin:"Dev-only (?rt, also on the published build). Not wired into play; the turn-based engine is still every real fight. Six arts only, until RA1–RA3."},
  ]},
  {c:"The world", p:"The Border Wilds at true size: the map, places you walk into, and what happens on the road.", items:[
   {id:"map", s:"built", t:"The World map and travel", d:"A painted region with fog of war in four states, roads, gates, veins, bounty boards. Set a course, travel by days, meet encounters on the way.", io:["Reads: the atlas, fog, your realm","Feeds: encounters, places, quests"], f:"core/map/ (travel, encounters, fog, route), ui/MapScreen.tsx, ui/map/", stat:"one region painted, qm-bianhuang"},
