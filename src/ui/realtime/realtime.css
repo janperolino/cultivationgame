@@ -115,6 +115,15 @@
   background: #c9a6ff;
 }
 
+/* Focus used (R2 playtest): fills as you cast and while slowed; full, you can't cast. */
+.rt-focus i {
+  background: #e8d7a0;
+}
+
+.rt-focus.is-slowing {
+  box-shadow: 0 0 8px #e8d7a0;
+}
+
 .rt-foe {
   position: absolute;
   left: 50%;

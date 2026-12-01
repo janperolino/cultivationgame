@@ -15,6 +15,8 @@ export interface RtMasteryScaling {
   cooldown: number;
   windup: number;
   power: number;
+  /** Focus it costs (Jan: "mastery reduces focus loss"). */
+  focus: number;
 }
 
 export interface RtArt {
@@ -24,6 +26,8 @@ export interface RtArt {
   element: 'metal' | 'water' | 'fire';
   /** Qi spent, as a share of the caster's pool. */
   qi: number;
+  /** Focus spent, as a share of the bar (RT_FOCUS): the heavier the art, the more. */
+  focus: number;
   /** Seconds before it can be used again, counted from the release. */
   cooldown: number;
   /** Seconds of windup before the release; a held art's least windup. */
@@ -80,13 +84,14 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     kind: 'crescent',
     element: 'metal',
     qi: 0.03,
+    focus: 0.12,
     cooldown: 0.55,
     windup: 0.18,
     power: 1.9,
     range: 3.2,
     speed: 16,
     radius: 0.9,
-    mastery: { cooldown: -0.35, windup: -0.3, power: 0.25 },
+    mastery: { cooldown: -0.35, windup: -0.3, power: 0.25, focus: -0.5 },
   },
   // Ice Shard (the new look, settled 11-12): the circle pulls tight, a cold muzzle burst, a shard
   // that breaks on the foe and leaves rime. 0.55 s windup, as Jan drew it out.
@@ -96,13 +101,14 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     kind: 'bolt',
     element: 'water',
     qi: 0.025,
+    focus: 0.15,
     cooldown: 0.9,
     windup: 0.55,
     power: 1.2,
     range: 22,
     speed: 30,
     radius: 0.35,
-    mastery: { cooldown: -0.4, windup: -0.35, power: 0.2 },
+    mastery: { cooldown: -0.4, windup: -0.35, power: 0.2, focus: -0.5 },
     chill: { slow: 0.25, seconds: 1.5 },
     onTheMove: true,
   },
@@ -119,13 +125,14 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     kind: 'ring',
     element: 'fire',
     qi: 0.1,
+    focus: 0.4,
     cooldown: 4,
     windup: 0.3,
     power: 0.25,
     range: 18,
     speed: 0,
     radius: 1.6,
-    mastery: { cooldown: -0.3, windup: -0.2, power: 0.25 },
+    mastery: { cooldown: -0.3, windup: -0.2, power: 0.25, focus: -0.5 },
     burn: { share: 0.5, seconds: 3 },
     ring: {
       runes: 8,
@@ -147,13 +154,14 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     kind: 'dash',
     element: 'water',
     qi: 0.06,
+    focus: 0.1,
     cooldown: 2.2,
     windup: 0,
     power: 0,
     range: 7,
     speed: 0,
     radius: 0,
-    mastery: { cooldown: -0.4, windup: 0, power: 0 },
+    mastery: { cooldown: -0.4, windup: 0, power: 0, focus: -0.5 },
     dash: { seconds: 0.38 },
   },
 };
@@ -212,6 +220,19 @@ export const RT_KNOCK = {
   ratio: 0.5,
   most: 200,
   drag: 8,
+};
+
+/**
+ * Focus (R2 playtest, Jan): the mind's bar beside qi. Every cast fills it by the art's `focus` (less with
+ * mastery); a cast that would overfill it can't be made; it empties at `regen` of the bar a second of the
+ * fighter's own time. It doubles as the slow-down: toggled on, the fighter's clock runs `slow` times faster
+ * (on your clock, the world slows to 1 ÷ slow) while the bar fills at `slowCost` a second, ending when full.
+ * Placeholders: the bar's size, its regen and the slow are for the overhaul's soul, mind and body lines.
+ */
+export const RT_FOCUS = {
+  regen: 0.25,
+  slow: 2.5,
+  slowCost: 0.3,
 };
 
 /** What an arena is called by the realm that sets it (the stronger fighter's). */

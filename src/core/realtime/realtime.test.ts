@@ -12,7 +12,7 @@ import {
   type RtFighter,
 } from './fight.ts';
 import { runHeadless } from './run.ts';
-import { RT_ARTS } from '../../content/realtime.ts';
+import { RT_ARTS, RT_FOCUS } from '../../content/realtime.ts';
 
 const duel = (seed: number, a = 'qi-condensation' as const, b = 'qi-condensation' as const) =>
   createFight(
@@ -218,5 +218,34 @@ describe('the real-time fight', () => {
     expect(go('cut')).toEqual(['windup', 'cancel', 'dash']);
     // Ice Shard casts on the move: its windup runs on through the flow and it flies
     expect(go('shard')).toEqual(['windup', 'dash', 'release']);
+  });
+
+  it('spends focus on each cast and slows the world while focus lasts (R2 playtest)', () => {
+    const fight = createFight(
+      11,
+      lineUp([
+        { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+        { realm: 'qi-condensation', stage: 1, count: 1, ai: false, mastery: 0 },
+      ]),
+    );
+    const me = fight.fighters[0]!;
+    const none = { ...noControls(), aimX: 30, aimY: 0 };
+    // a full bar refuses a cast
+    me.focus = 0.95;
+    stepFight(fight, [{ ...none, ring: true }, none]);
+    expect(me.cast).toBeNull();
+    // an empty one takes it, and fills by the art's focus
+    me.focus = 0;
+    stepFight(fight, [{ ...none, ring: true }, none]);
+    expect(me.cast?.art).toBe('kindling-ring');
+    expect(me.focus).toBeCloseTo(RT_ARTS['kindling-ring'].focus, 1);
+    // the slow-down quickens the clock until the bar is full, then ends
+    me.focus = 0;
+    stepFight(fight, [{ ...none, slow: true }, none]);
+    expect(me.slowing).toBe(true);
+    expect(me.tempo).toBeCloseTo(me.baseTempo * RT_FOCUS.slow);
+    for (let i = 0; i < 600 && me.slowing; i++) stepFight(fight, [none, none]);
+    expect(me.slowing).toBe(false);
+    expect(me.tempo).toBe(me.baseTempo);
   });
 });

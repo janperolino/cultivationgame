@@ -14,6 +14,7 @@ import {
   RT_BODY,
   RT_CLOCK,
   RT_KNOCK,
+  RT_FOCUS,
   RT_SCALE,
   type RtArt,
   type RtArtId,
@@ -57,6 +58,8 @@ export interface RtControls {
   shard: boolean;
   ring: boolean;
   dash: boolean;
+  /** Pressed this step: the slow-down on or off (RT_FOCUS). */
+  slow: boolean;
 }
 
 export const noControls = (): RtControls => ({
@@ -68,6 +71,7 @@ export const noControls = (): RtControls => ({
   shard: false,
   ring: false,
   dash: false,
+  slow: false,
 });
 
 export interface RtCast {
@@ -104,8 +108,14 @@ export interface RtFighter {
   size: number;
   /** Range, art size, flight and the arena's share of this fighter: (size ÷ 10) ^ RT_SCALE.reach. */
   reach: number;
-  /** The fighter's clock (R2): its own seconds to a world second (RT_CLOCK). */
+  /** The fighter's clock (R2): its own seconds to a world second (RT_CLOCK), times the slow-down's. */
   tempo: number;
+  /** Its realm's clock, without the slow-down. */
+  baseTempo: number;
+  /** Focus used, 0 to 1 (RT_FOCUS): full, it can't cast. */
+  focus: number;
+  /** In the slow-down (RT_FOCUS.slow), spending focus. */
+  slowing: boolean;
   /** Knockback velocity in metres a world second, bleeding off (RT_KNOCK). */
   kx: number;
   ky: number;
@@ -273,6 +283,7 @@ export function rtArtFor(art: RtArt, mastery: number) {
     cooldown: art.cooldown * (1 + art.mastery.cooldown * m),
     windup: art.windup * (1 + art.mastery.windup * m),
     power: art.power * (1 + art.mastery.power * m),
+    focus: art.focus * (1 + art.mastery.focus * m),
   };
 }
 
@@ -295,6 +306,9 @@ export function createFight(
       size,
       reach: rtReach(size),
       tempo: rtTempo(s.realm, s.stage),
+      baseTempo: rtTempo(s.realm, s.stage),
+      focus: 0,
+      slowing: false,
       kx: 0,
       ky: 0,
       x: s.x,
@@ -440,10 +454,13 @@ function knock(target: RtFighter, by: RtFighter, power: number, ux: number, uy: 
   target.ky += (uy / len) * v;
 }
 
+/** Pays an art's qi and focus, or neither: false when the pool is short or the focus would overfill. */
 function spendQi(f: RtFighter, art: RtArt): boolean {
   const cost = art.qi * f.qiMax;
-  if (f.qi < cost) return false;
+  const focus = rtArtFor(art, f.mastery).focus;
+  if (f.qi < cost || f.focus + focus > 1 + 1e-9) return false;
   f.qi -= cost;
+  f.focus += focus;
   return true;
 }
 
@@ -678,8 +695,15 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
 }
 
 function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: number) {
+  // The slow-down: toggled, it quickens the fighter's clock while focus lasts (RT_FOCUS).
+  if (c.slow) f.slowing = !f.slowing && f.focus < 1;
+  if (f.slowing && f.focus >= 1) f.slowing = false;
+  f.tempo = f.baseTempo * (f.slowing ? RT_FOCUS.slow : 1);
   // Everything the fighter does runs on its own clock (R2); knockback runs on the world's.
   const dt = worldDt * f.tempo;
+  f.focus = f.slowing
+    ? Math.min(1, f.focus + RT_FOCUS.slowCost * dt)
+    : Math.max(0, f.focus - RT_FOCUS.regen * dt);
   for (let i = 0; i < f.cooldowns.length; i++) f.cooldowns[i] = Math.max(0, f.cooldowns[i]! - dt);
   f.qi = Math.min(f.qiMax, f.qi + RT_BODY.qiRegen * f.qiMax * dt);
   if (f.chillT > 0) f.chillT -= dt;

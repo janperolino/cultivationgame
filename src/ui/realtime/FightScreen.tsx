@@ -1,8 +1,8 @@
 // The real-time fight prototype's screen (plan.md, R0): a launcher, then the PixiJS canvas with a
 // thin HUD over it. Dev builds only, opened by the console's `rt` or ?rt. WASD moves, the mouse
 // aims, and the hotbar's number keys cast (1 the crescent, 2 Ice Shard, 3 the Kindling Ring, 4 flows
-// away with Water Escape, which breaks off a windup unless that art casts on the move). Esc leaves the
-// fight. The wheel zooms.
+// away with Water Escape, which breaks off a windup unless that art casts on the move); Alt toggles the
+// slow-down, which spends focus. Esc leaves the fight. The wheel zooms.
 //
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
@@ -181,7 +181,7 @@ function Launcher(props: {
       <h2>Real-time fight (prototype)</h2>
       <p className="muted">
         WASD moves · mouse aims · hotbar: 1 crescent · 2 Ice Shard · 3 Kindling Ring · 4 Water
-        Escape · wheel zooms · Esc leaves
+        Escape · Alt: slow-down (spends focus) · wheel zooms · Esc leaves
       </p>
       <RealmPick
         label="You"
@@ -365,12 +365,15 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     const controls = controlsFor(fight);
     const me = mode.kind === 'duel' ? 0 : -1;
     // R2: on your clock the world advances 1 ÷ your tempo of a second for each of yours, so you move as
-    // ever and a realm below you crawls; still a fixed step a frame, so a seed replays.
-    const worldDt = RT_DT / (me >= 0 && setup.clock === 'mine' ? fight.fighters[me]!.tempo : 1);
+    // ever and a realm below you crawls; still a fixed step a frame, so a seed replays. Your tempo is read
+    // each step, as the slow-down (Alt, RT_FOCUS) quickens it.
+    const worldDtNow = () =>
+      RT_DT / (me >= 0 && setup.clock === 'mine' ? fight.fighters[me]!.tempo : 1);
+    let worldDt = worldDtNow();
 
     // Input: keys held, presses waiting for the next step, the mouse on the canvas.
     const keys = new Set<string>();
-    const pressed = { cut: false, shard: false, ring: false, dash: false };
+    const pressed = { cut: false, shard: false, ring: false, dash: false, slow: false };
     let mouseX = 0;
     let mouseY = 0;
     const onKey = (down: boolean) => (e: KeyboardEvent) => {
@@ -380,8 +383,9 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         return;
       }
       const slot = HOTBAR[Number(k) - 1];
-      if (['w', 'a', 's', 'd'].includes(k) || slot) e.preventDefault();
+      if (['w', 'a', 's', 'd', 'alt'].includes(k) || slot) e.preventDefault();
       if (down) {
+        if (k === 'alt' && !keys.has(k)) pressed.slow = true;
         if (slot && !keys.has(k)) {
           if (slot === 'crescent') pressed.cut = true;
           if (slot === 'ice-shard') pressed.shard = true;
@@ -472,8 +476,10 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             c.shard = pressed.shard;
             c.ring = pressed.ring;
             c.dash = pressed.dash;
-            pressed.cut = pressed.shard = pressed.ring = pressed.dash = false;
+            c.slow = pressed.slow;
+            pressed.cut = pressed.shard = pressed.ring = pressed.dash = pressed.slow = false;
           }
+          worldDt = worldDtNow();
           thinkAll(fight, controls, worldDt);
           stepFight(fight, controls, worldDt);
           scene.onEvents(fight.events);
@@ -524,11 +530,18 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         manual = true;
         for (let i = 0; i < n; i++) {
           if (me >= 0) Object.assign(controls[me]!, hands);
+          worldDt = worldDtNow();
           thinkAll(fight, controls, worldDt);
           stepFight(fight, controls, worldDt);
           scene.onEvents(fight.events);
           if (me >= 0)
-            Object.assign(controls[me]!, { cut: false, shard: false, ring: false, dash: false });
+            Object.assign(controls[me]!, {
+              cut: false,
+              shard: false,
+              ring: false,
+              dash: false,
+              slow: false,
+            });
           scene.frame(worldDt, RT_DT);
         }
         app.renderer.render(app.stage);
@@ -570,6 +583,9 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
                 <i />
               </div>
               <div className="rt-bar rt-qi">
+                <i />
+              </div>
+              <div className="rt-bar rt-focus">
                 <i />
               </div>
             </div>
@@ -617,6 +633,8 @@ function updateHud(el: HTMLElement, fight: RtFight, me: number) {
   setBar('.rt-me .rt-hp i', f.hp / f.hpMax);
   setBar('.rt-me .rt-shield i', f.shield / f.shieldMax);
   setBar('.rt-me .rt-qi i', f.qi / f.qiMax);
+  setBar('.rt-me .rt-focus i', f.focus);
+  el.querySelector('.rt-me .rt-focus')?.classList.toggle('is-slowing', f.slowing);
   RT_ART_IDS.forEach((id, i) => {
     const slot = el.querySelector<HTMLElement>(`.rt-slot[data-art="${id}"] i`);
     if (!slot) return;
