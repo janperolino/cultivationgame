@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rig Study</title>
+<!--
+  R4's 3D study (Jan, 2026-12-02: "cant we just use a 3d model first to see how shit moves? Like a robe and a cape or the
+  hands and the lean"). Rigged figures seen from above: KayKit's Adventurers (CC0, KayKit-Game-Assets on GitHub: the
+  Mage in robes, with one-handed sword cuts, punches, a kick, spells, dodges and strafes), Quaternius's Animated Wizard
+  (CC-BY 3.0, via Poly Pizza) and three.js's Xbot, all loaded from the CDNs at run time, nothing kept in the repo. Over
+  any of them, cloth that is simulated: a robe skirt off the hips, a wide sleeve off each forearm, a cape and a hair tail.
+  Move it, dash it, strike, tilt the camera, and watch what the cloth, the arms and the lean do from the top. A study for
+  the 2D rig, not game code: open it on the dev server at /tools/rig-study/ (npm run dev).
+-->
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #24211b; color: #ddd; font: 13px/1.35 system-ui, sans-serif; overflow: hidden; }
+  #ui { position: absolute; top: 8px; left: 8px; width: 270px; background: #000a; padding: 10px 12px; border-radius: 8px; }
+  #ui label { display: grid; grid-template-columns: 96px 1fr 34px; gap: 6px; align-items: center; margin: 3px 0; }
+  #ui input[type=range] { width: 100%; }
+  #ui .row { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+  #ui button { background: #333; color: #ddd; border: 1px solid #555; border-radius: 4px; padding: 3px 7px; cursor: pointer; }
+  #ui button.on { background: #4fb3a5; color: #111; }
+  #help { position: absolute; bottom: 8px; left: 8px; background: #000a; padding: 6px 10px; border-radius: 6px; }
+  h1 { font-size: 14px; margin: 0 0 6px; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <h1>Rig study · seen from above</h1>
+  <div id="sliders"></div>
+  <div class="row" id="toggles"></div>
+  <div class="row" id="views"></div>
+  <div class="row" id="models"></div>
+  <div class="row" id="moves"></div>
+</div>
+<div id="help">WASD move · mouse aims (with "Face the aim") · Space dodge · Shift walk · Q / E turn on the spot · 1–9 or click: strike · P pause</div>
+<script type="module">
+// (jsdelivr's +esm builds, so the dev server leaves the imports alone and the loader shares this copy of three)
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/+esm';
+import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js/+esm';
+
+// ── knobs ──
+const K = {
+  tilt: 0, zoom: 4.5, flare: 1.4, sleeve: 1.6, lean: 1.0, robeLen: 1.0, wind: 1.0, stiff: 0.6, speed: 4.5,
+};
+const T = { robe: false, sleeves: false, cape: false, hair: false, faceAim: true, body: true, sword: true };
+const SLIDERS = [
+  ['tilt', 'Camera tilt°', 0, 50, 1], ['zoom', 'View (m)', 2, 12, 0.5], ['flare', 'Robe flare', 0.6, 2.6, 0.05],
+  ['sleeve', 'Sleeve size', 0.6, 2.6, 0.05], ['robeLen', 'Robe length', 0.5, 1.3, 0.05], ['lean', 'Lean', 0, 3, 0.05],
+  ['wind', 'Wind of moving', 0, 3, 0.05], ['stiff', 'Cloth stiffness', 0.1, 1, 0.05], ['speed', 'Run m/s', 1, 9, 0.5],
+];
+const sl = document.getElementById('sliders');
+for (const [k, name, min, max, step] of SLIDERS) {
+  const l = document.createElement('label');
+  l.innerHTML = `<span>${name}</span><input type=range min=${min} max=${max} step=${step} value=${K[k]}><span>${K[k]}</span>`;
+  const [, inp, out] = l.children;
+  inp.oninput = () => { K[k] = +inp.value; out.textContent = inp.value; if (k === 'flare' || k === 'robeLen') buildRobe(); if (k === 'sleeve') buildSleeves(); };
+  sl.appendChild(l);
+}
+const tg = document.getElementById('toggles');
+for (const [k, name] of [['robe', 'Sim robe'], ['sleeves', 'Sim sleeves'], ['cape', 'Sim cape'], ['hair', 'Sim hair'], ['faceAim', 'Face the aim'], ['body', 'Body'], ['sword', 'Sword']]) {
+  const b = document.createElement('button');
+  b.textContent = name; b.className = T[k] ? 'on' : '';
+  b.onclick = () => { T[k] = !T[k]; b.className = T[k] ? 'on' : ''; apply(); };
+  tg.appendChild(b);
+}
+const vw = document.getElementById('views');
+for (const [name, tilt] of [['Straight down', 0], ['Slightly behind', 15], ['3/4', 45]]) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => { K.tilt = tilt; sl.querySelector('input').value = tilt; sl.querySelector('label span:last-child').textContent = tilt; };
+  vw.appendChild(b);
+}
+
+// ── scene ──
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x24211b);
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
+const hemi = new THREE.HemisphereLight(0xfff4e0, 0x403020, 1.6);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(4, 10, 3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 });
+scene.add(sun, sun.target);
+// flagstones
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x3a352c }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+const grid = new THREE.GridHelper(200, 100, 0x4a4438, 0x4a4438);
+grid.position.y = 0.002;
+scene.add(grid);
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+}
+addEventListener('resize', resize);
+resize();
+
+// ── the figure ──
+const KK = 'https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@main/addons/kaykit_character_pack_adventures';
+const KAYKIT = {
+  idle: 'Idle', walk: 'Walking_A', run: 'Running_A', back: 'Walking_Backwards', left: 'Running_Strafe_Left', right: 'Running_Strafe_Right',
+  dodge: { F: 'Dodge_Forward', B: 'Dodge_Backward', L: 'Dodge_Left', R: 'Dodge_Right' },
+  moves: [['Chop', '1H_Melee_Attack_Chop'], ['Slice', '1H_Melee_Attack_Slice_Horizontal'], ['Diagonal', '1H_Melee_Attack_Slice_Diagonal'],
+    ['Stab', '1H_Melee_Attack_Stab'], ['Punch A', 'Unarmed_Melee_Attack_Punch_A'], ['Punch B', 'Unarmed_Melee_Attack_Punch_B'],
+    ['Kick', 'Unarmed_Melee_Attack_Kick'], ['Spell', 'Spellcast_Shoot'], ['Spell long', 'Spellcast_Long'], ['2H spin', '2H_Melee_Attack_Spin'],
+    ['Block', 'Block'], ['Hit', 'Hit_A'], ['Death', 'Death_A']],
+  sword: KK + '/Assets/gltf/sword_1handed.gltf', hand: /handslot\.r/i,
+};
+const MODELS = [
+  { name: 'Mage', url: KK + '/Characters/gltf/Mage.glb', ...KAYKIT },
+  { name: 'Rogue (hooded)', url: KK + '/Characters/gltf/Rogue_Hooded.glb', ...KAYKIT },
+  { name: 'Knight', url: KK + '/Characters/gltf/Knight.glb', ...KAYKIT },
+  { name: 'Wizard (Quaternius)', url: 'https://static.poly.pizza/7e77cc7a-eff9-4ebd-90a6-7728c265b092.glb', prefix: 'CharacterArmature|',
+    idle: 'Idle', walk: 'Walk', run: 'Run', dodge: { F: 'Roll', B: 'Roll', L: 'Roll', R: 'Roll' },
+    moves: [['Punch', 'Punch'], ['Staff', 'Staff_Attack'], ['Spell 1', 'Spell1'], ['Spell 2', 'Spell2'], ['Hit', 'RecieveHit'], ['Death', 'Death']] },
+  { name: 'Mannequin (Xbot)', url: 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/Xbot.glb', mannequin: true,
+    idle: 'idle', walk: 'walk', run: 'run', moves: [] },
+];
+let model = null, mixer = null, actions = {}, bones = {}, spec = MODELS[0];
+let loco = null, oneShot = null;
+const root = new THREE.Group();
+scene.add(root);
+const lean = new THREE.Group(); // tilts about the feet
+root.add(lean);
+
+const ROBE = 0xd8dde6, TRIM = 0x4fb3a5, HAIR = 0x17120f;
+const cloths = [];
+const loader = new GLTFLoader();
+/** A bone by the names the rigs use (Mixamo's or KayKit's). */
+const BONE_NAMES = {
+  Hips: [/^hips$/i], Spine2: [/^spine2$/i, /^chest$/i, /^spine$/i], Head: [/^head$/i],
+  LeftForeArm: [/^leftforearm$/i, /^lowerarm\.?l$/i], RightForeArm: [/^rightforearm$/i, /^lowerarm\.?r$/i],
+  LeftHand: [/^lefthand$/i, /^wrist\.?l$/i, /^hand\.l$/i], RightHand: [/^righthand$/i, /^wrist\.?r$/i, /^hand\.r$/i],
+};
+
+const mv = document.getElementById('models');
+for (const m of MODELS) {
+  const b = document.createElement('button');
+  b.textContent = m.name;
+  b.onclick = () => load(m);
+  mv.appendChild(b);
+}
+
+const act = (n) => actions[(spec.prefix ?? '') + n] ?? actions[n];
+
+function load(m) {
+  spec = m;
+  for (const b of mv.children) b.className = b.textContent === m.name ? 'on' : '';
+  loader.load(m.url, (g) => {
+    if (model) lean.remove(model);
+    for (const c of cloths) c.dispose();
+    cloths.length = 0;
+    oneShot = null;
+    model = g.scene;
+    bones = {};
+    const raw = {};
+    model.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        if (m.mannequin) o.material = new THREE.MeshStandardMaterial({ color: 0xc9b9a6, roughness: 0.8 });
+      }
+      raw[o.name.replace(/^mixamorig:?/, '')] = o;
+    });
+    for (const [key, pats] of Object.entries(BONE_NAMES))
+      for (const pat of pats) { const k = Object.keys(raw).find((n) => pat.test(n)); if (k) { bones[key] = raw[k]; break; } }
+    // a common height: 1.8 m to the top of the head
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model);
+    model.scale.multiplyScalar(1.8 / Math.max(0.1, box.max.y - box.min.y));
+    lean.add(model);
+    mixer = new THREE.AnimationMixer(model);
+    actions = {};
+    for (const clip of g.animations) actions[clip.name] = mixer.clipAction(clip);
+    mixer.addEventListener('finished', (e) => {
+      if (oneShot && e.action === oneShot) { oneShot.fadeOut(0.15); oneShot = null; if (loco) loco.reset().fadeIn(0.15).play(); }
+    });
+    loco = null;
+    setLoco(m.idle);
+    // the sword in the right hand
+    if (m.sword && m.hand) {
+      const hand = Object.values(raw).find((o) => m.hand.test(o.name));
+      if (hand) loader.load(m.sword, (sg) => { sg.scene.name = 'held-sword'; sg.scene.traverse((o) => { if (o.isMesh) o.castShadow = true; }); hand.add(sg.scene); apply(); });
+    }
+    // the moves
+    const mvs = document.getElementById('moves');
+    mvs.innerHTML = '';
+    (m.moves ?? []).forEach(([label, clip], i) => {
+      const b = document.createElement('button');
+      b.textContent = (i < 9 ? i + 1 + ' ' : '') + label;
+      b.onclick = () => strike(clip);
+      mvs.appendChild(b);
+    });
+    model.updateMatrixWorld(true);
+    buildRobe();
+    buildSleeves();
+    buildCape();
+    buildHair();
+    apply();
+    window.study = { cloths, bones, root, K, T, actions };
+  });
+}
+
+/** The looping clip under everything (idle, walk, run, strafes), crossfaded. */
+function setLoco(name) {
+  const a = act(name);
+  if (!a || a === loco) return;
+  a.reset().setLoop(THREE.LoopRepeat).fadeIn(0.18).play();
+  if (loco) loco.fadeOut(0.18);
+  loco = a;
+}
+/** A one-shot over the loop (a strike, a dodge, a hit), back to the loop when it ends. */
+function strike(name) {
+  const a = act(name);
+  if (!a) return;
+  if (oneShot && oneShot !== a) oneShot.fadeOut(0.08);
+  a.reset().setLoop(THREE.LoopOnce, 1);
+  a.clampWhenFinished = true;
+  a.fadeIn(0.08).play();
+  if (loco) loco.fadeOut(0.08);
+  oneShot = a;
+}
+load(MODELS[0]);
+requestAnimationFrame(loop);
+
+function apply() {
+  if (!model) return;
+  model.traverse((o) => { if (o.isMesh && !o.userData.cloth) o.visible = T.body; });
+  model.traverse((o) => { if (o.name === 'held-sword') o.visible = T.sword; });
+  for (const c of cloths) c.mesh.visible = T[c.kind];
+}
+
+// ── cloth: Verlet particles, pinned rows follow points on the bones ──
+const tmp = new THREE.Vector3();
+function bonePoint(bone, local) {
+  return bone.localToWorld(tmp.copy(local)).clone();
+}
+class Cloth {
+  constructor(kind, cols, rows, color, pins, rest, opts = {}) {
+    this.kind = kind; this.cols = cols; this.rows = rows; this.pins = pins; this.opts = opts;
+    this.p = []; this.q = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const v = rest(c, r);
+      this.p.push(v.clone()); this.q.push(v.clone());
+    }
+    this.links = [];
+    const id = (c, r) => r * cols + c;
+    const wrap = opts.ring;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      if (c + 1 < cols || wrap) this.links.push([id(c, r), id((c + 1) % cols, r), this.p[id(c, r)].distanceTo(this.p[id((c + 1) % cols, r)])]);
+      if (r + 1 < rows) this.links.push([id(c, r), id(c, r + 1), this.p[id(c, r)].distanceTo(this.p[id(c, r + 1)])]);
+      if (r + 2 < rows) this.links.push([id(c, r), id(c, r + 2), this.p[id(c, r)].distanceTo(this.p[id(c, r + 2)]), true]);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(cols * rows * 3), 3));
+    const idx = [];
+    const cmax = wrap ? cols : cols - 1;
+    for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cmax; c++) {
+      const a = id(c, r), b = id((c + 1) % cols, r), d = id(c, r + 1), e = id((c + 1) % cols, r + 1);
+      idx.push(a, d, b, b, d, e);
+    }
+    geo.setIndex(idx);
+    // trim along the last row
+    const colors = new Float32Array(cols * rows * 3);
+    const base = new THREE.Color(color), trim = new THREE.Color(opts.trim ?? color);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const col = r === rows - 1 && opts.trim ? trim : base;
+      colors.set([col.r, col.g, col.b], id(c, r) * 3);
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    this.mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85 }));
+    this.mesh.castShadow = true;
+    this.mesh.userData.cloth = true;
+    this.mesh.frustumCulled = false;
+    scene.add(this.mesh);
+  }
+  step(dt, vel) {
+    const g = -9.8 * dt * dt;
+    const drag = K.wind * 0.04;
+    for (let i = 0; i < this.p.length; i++) {
+      const p = this.p[i], q = this.q[i];
+      const vx = (p.x - q.x) * 0.985, vy = (p.y - q.y) * 0.985, vz = (p.z - q.z) * 0.985;
+      q.copy(p);
+      // the air: moving through it pushes the cloth back against the body's velocity
+      p.x += vx - (vx - vel.x * dt) * drag;
+      p.y += vy + g;
+      p.z += vz - (vz - vel.z * dt) * drag;
+    }
+    const pinned = this.pins();
+    for (let it = 0; it < 4; it++) {
+      for (const [a, b, len, bend] of this.links) {
+        const pa = this.p[a], pb = this.p[b];
+        const dx = pb.x - pa.x, dy = pb.y - pa.y, dz = pb.z - pa.z;
+        const d = Math.hypot(dx, dy, dz) || 1e-6;
+        let k = (d - len) / d * 0.5;
+        if (bend) { if (d < len) continue; k *= K.stiff; }
+        pa.x += dx * k; pa.y += dy * k; pa.z += dz * k;
+        pb.x -= dx * k; pb.y -= dy * k; pb.z -= dz * k;
+      }
+      for (const [i, v] of pinned) this.p[i].copy(v);
+      this.opts.collide?.(this.p);
+      for (const p of this.p) if (p.y < 0.01) p.y = 0.01;
+    }
+    const pos = this.mesh.geometry.attributes.position;
+    for (let i = 0; i < this.p.length; i++) pos.setXYZ(i, this.p[i].x, this.p[i].y, this.p[i].z);
+    pos.needsUpdate = true;
+    this.mesh.geometry.computeVertexNormals();
+  }
+  dispose() { scene.remove(this.mesh); this.mesh.geometry.dispose(); }
+}
+const remove = (kind) => { for (let i = cloths.length - 1; i >= 0; i--) if (cloths[i].kind === kind) { cloths[i].dispose(); cloths.splice(i, 1); } };
+
+/** The robe: a skirt ring pinned round the waist, flaring to the hem; kept off the legs by a cone round the hips. */
+function buildRobe() {
+  if (!bones.Hips) return;
+  remove('robe');
+  const cols = 20, rows = 8;
+  const hips = bones.Hips;
+  const top = 0.17, len = 0.95 * K.robeLen, hem = 0.2 + 0.12 * K.flare;
+  const ring = (c, r) => {
+    const a = (c / cols) * Math.PI * 2;
+    const u = r / (rows - 1);
+    const rad = top + (hem - top) * u;
+    return new THREE.Vector3(Math.cos(a) * rad, 0.12 - len * u, Math.sin(a) * rad * 0.85);
+  };
+  const hipsPos = () => hips.getWorldPosition(new THREE.Vector3());
+  const c = new Cloth('robe', cols, rows, ROBE,
+    () => { const out = []; for (let col = 0; col < cols; col++) out.push([col, hips.localToWorld(ring(col, 0).multiplyScalar(1 / hips.getWorldScale(tmp).x))]); return out; },
+    (col, r) => hips.localToWorld(ring(col, r).multiplyScalar(1 / hips.getWorldScale(new THREE.Vector3()).x)),
+    { ring: true, trim: TRIM, collide: (ps) => {
+      // stay outside a cone round the body under the hips (the legs), wider toward the feet
+      const h = hipsPos();
+      for (const p of ps) {
+        const below = Math.max(0, h.y - p.y);
+        const r0 = 0.15 + below * 0.12 * K.flare;
+        const dx = p.x - h.x, dz = p.z - h.z, d = Math.hypot(dx, dz) || 1e-6;
+        if (d < r0) { p.x = h.x + dx / d * r0; p.z = h.z + dz / d * r0; }
+      }
+    } });
+  cloths.push(c);
+  apply();
+}
+
+/**
+ * The sleeves: a wide hanfu sleeve off each forearm, a bell of cloth pinned in a ring round the forearm's middle and
+ * hanging open past the wrist (its size the Sleeve size knob).
+ */
+function buildSleeves() {
+  if (!bones.LeftForeArm) return;
+  remove('sleeves');
+  for (const side of ['Left', 'Right']) {
+    const fore = bones[side + 'ForeArm'], hand = bones[side + 'Hand'];
+    const cols = 10, rows = 6;
+    const R = 0.05 * K.sleeve;
+    // a ring round the forearm halfway down it, square to it
+    const pinAt = (c) => {
+      const a = fore.getWorldPosition(new THREE.Vector3()), b = hand.getWorldPosition(new THREE.Vector3());
+      const axis = b.clone().sub(a).normalize();
+      const u = new THREE.Vector3(0, 1, 0).cross(axis);
+      if (u.lengthSq() < 1e-4) u.set(1, 0, 0);
+      u.normalize();
+      const v = axis.clone().cross(u).normalize();
+      const ang = (c / cols) * Math.PI * 2;
+      return a.lerp(b, 0.35).addScaledVector(u, Math.cos(ang) * R).addScaledVector(v, Math.sin(ang) * R);
+    };
+    const drop = 0.07 * K.sleeve;
+    const c = new Cloth('sleeves', cols, rows, ROBE,
+      () => { const out = []; for (let col = 0; col < cols; col++) out.push([col, pinAt(col)]); return out; },
+      (col, r) => {
+        const p = pinAt(col);
+        const ctr = fore.getWorldPosition(new THREE.Vector3()).lerp(hand.getWorldPosition(new THREE.Vector3()), 0.35);
+        return p.add(p.clone().sub(ctr).multiplyScalar(r * 0.25)).add(new THREE.Vector3(0, -r * drop, 0));
+      },
+      { ring: true, trim: TRIM, collide: (ps) => {
+        // the sleeve hangs over the robe, not through it
+        const h = bones.Hips.getWorldPosition(new THREE.Vector3());
+        for (let i = 0; i < ps.length; i++) {
+          const p = ps[i];
+          const dx = p.x - h.x, dz = p.z - h.z, d = Math.hypot(dx, dz) || 1e-6;
+          const r0 = 0.22 + 0.06 * K.flare;
+          if (d < r0) { p.x = h.x + dx / d * r0; p.z = h.z + dz / d * r0; }
+        }
+      } });
+    cloths.push(c);
+  }
+  apply();
+}
+
+/** The cape: off the shoulders, down the back. */
+function buildCape() {
+  if (!bones.Spine2) return;
+  remove('cape');
+  const cols = 9, rows = 9;
+  const sp = bones.Spine2;
+  const s = 1 / sp.getWorldScale(new THREE.Vector3()).x;
+  const pin = (c) => sp.localToWorld(new THREE.Vector3((c / (cols - 1) - 0.5) * 0.42 * s, 0.12 * s, -0.12 * s));
+  const c = new Cloth('cape', cols, rows, 0x6b2730,
+    () => { const out = []; for (let col = 0; col < cols; col++) out.push([col, pin(col)]); return out; },
+    (col, r) => pin(col).add(new THREE.Vector3(0, -r * 0.13, -0.02 * r)),
+    { trim: 0xd9a441 });
+  cloths.push(c);
+  apply();
+}
+
+/** The hair: a tail off the back of the head (a two-wide strip, so it reads as a mass). */
+function buildHair() {
+  if (!bones.Head) return;
+  remove('hair');
+  const cols = 3, rows = 9;
+  const head = bones.Head;
+  const s = 1 / head.getWorldScale(new THREE.Vector3()).x;
+  const pin = (c) => head.localToWorld(new THREE.Vector3((c - 1) * 0.05 * s, 0.12 * s, -0.09 * s));
+  const c = new Cloth('hair', cols, rows, HAIR,
+    () => { const out = []; for (let col = 0; col < cols; col++) out.push([col, pin(col)]); return out; },
+    (col, r) => pin(col).add(new THREE.Vector3(0, -r * 0.07, -0.01 * r)));
+  cloths.push(c);
+  apply();
+}
+
+// ── control ──
+const keys = new Set();
+addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code === 'Space' && !e.repeat) dodge();
+  if (e.code === 'KeyP') paused = !paused;
+  const n = /^Digit([1-9])$/.exec(e.code);
+  if (n && spec.moves?.[+n[1] - 1]) strike(spec.moves[+n[1] - 1][1]);
+});
+addEventListener('mousedown', (e) => { if (e.target === renderer.domElement && spec.moves?.[0]) strike(spec.moves[0][1]); });
+/** Space: a burst along the keys held (or forward), its clip by the side it goes relative to the facing. */
+function dodge() {
+  dash = 0.22;
+  const want = new THREE.Vector3((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), 0, (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0));
+  dashDir.copy(want.lengthSq() > 0 ? want.normalize() : new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing)));
+  if (!spec.dodge) return;
+  const fwd = new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing));
+  const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+  const f = dashDir.dot(fwd), r = dashDir.dot(right);
+  strike(Math.abs(f) >= Math.abs(r) ? (f >= 0 ? spec.dodge.F : spec.dodge.B) : (r >= 0 ? spec.dodge.R : spec.dodge.L));
+}
+addEventListener('keyup', (e) => keys.delete(e.code));
+const mouse = new THREE.Vector2();
+addEventListener('mousemove', (e) => { mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
+const ray = new THREE.Raycaster();
+const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+let paused = false, dash = 0, facing = 0;
+const dashDir = new THREE.Vector3();
+const vel = new THREE.Vector3();
+const prevVel = new THREE.Vector3();
+let leanF = 0, leanS = 0, turnRate = 0;
+const clock = new THREE.Clock();
+
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, clock.getDelta());
+  if (paused || dt <= 0) { renderer.render(scene, cam); return; }
+  // moving: WASD on the ground (W up the screen)
+  const want = new THREE.Vector3((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), 0, (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0));
+  const top = keys.has('ShiftLeft') ? 1.6 : K.speed;
+  if (want.lengthSq() > 0) want.normalize().multiplyScalar(top);
+  if (dash > 0) { dash -= dt; want.copy(dashDir).multiplyScalar(12); }
+  prevVel.copy(vel);
+  vel.lerp(want, 1 - Math.exp(-(dash > 0 ? 30 : 10) * dt));
+  root.position.addScaledVector(vel, dt);
+  // facing: the way it moves, or the cursor
+  let wantFace = facing;
+  if (T.faceAim) {
+    ray.setFromCamera(mouse, cam);
+    const hit = new THREE.Vector3();
+    if (ray.ray.intersectPlane(ground, hit)) wantFace = Math.atan2(hit.x - root.position.x, hit.z - root.position.z);
+  } else if (vel.lengthSq() > 0.2) wantFace = Math.atan2(vel.x, vel.z);
+  if (keys.has('KeyQ')) wantFace = facing + 4 * dt;
+  if (keys.has('KeyE')) wantFace = facing - 4 * dt;
+  let dF = wantFace - facing;
+  dF = Math.atan2(Math.sin(dF), Math.cos(dF));
+  const step = dF * (1 - Math.exp(-12 * dt));
+  turnRate = step / dt;
+  facing += step;
+  root.rotation.y = facing;
+  // the lean: into the acceleration and the speed, banked into turns
+  const acc = vel.clone().sub(prevVel).divideScalar(dt);
+  const fwd = new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing));
+  const right = new THREE.Vector3(fwd.z, 0, -fwd.x);
+  const sp = vel.length();
+  const wantF = (0.035 * vel.dot(fwd) + 0.012 * acc.dot(fwd)) * K.lean;
+  const wantS = (-0.03 * vel.dot(right) - 0.006 * acc.dot(right) + 0.04 * turnRate * Math.min(1, sp / 3)) * K.lean;
+  leanF += (Math.max(-0.6, Math.min(0.6, wantF)) - leanF) * (1 - Math.exp(-8 * dt));
+  leanS += (Math.max(-0.5, Math.min(0.5, wantS)) - leanS) * (1 - Math.exp(-8 * dt));
+  lean.rotation.set(leanF, 0, leanS);
+  // the loop by speed and the way it goes relative to the facing (strafes and backing off where the model has them)
+  if (mixer) {
+    const f = vel.dot(fwd), r = vel.dot(right);
+    let clip = spec.idle;
+    if (sp > 0.4) {
+      if (spec.left && Math.abs(r) > Math.abs(f) * 1.2) clip = r > 0 ? spec.left : spec.right;
+      else if (spec.back && f < -0.4) clip = spec.back;
+      else clip = sp > 2.2 ? spec.run : spec.walk;
+    }
+    if (!oneShot) setLoco(clip);
+    if (loco && (clip === spec.run || clip === spec.walk)) loco.timeScale = Math.max(0.6, sp / (clip === spec.run ? 5 : 1.6));
+    mixer.update(dt);
+  }
+  scene.updateMatrixWorld(true);
+  // the cloth, in two half steps
+  for (let i = 0; i < 2; i++) for (const c of cloths) if (c.mesh.visible) c.step(dt / 2, vel);
+  // the camera: orthographic, over the figure, tilted back by K.tilt
+  const half = K.zoom / 2, aspect = innerWidth / innerHeight;
+  Object.assign(cam, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
+  cam.updateProjectionMatrix();
+  const t = (K.tilt * Math.PI) / 180;
+  const at = root.position.clone().add(new THREE.Vector3(0, 0.9, 0));
+  cam.position.set(at.x, at.y + 20 * Math.cos(t), at.z + 20 * Math.sin(t));
+  cam.up.set(0, 0, -1);
+  cam.lookAt(at);
+  sun.position.set(root.position.x + 4, 10, root.position.z + 3);
+  sun.target.position.copy(root.position);
+  renderer.render(scene, cam);
+}
+</script>
+</body>
+</html>
