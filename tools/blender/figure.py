@@ -25,8 +25,8 @@ ACTIONS = {
     'run': {'clip': 'Jog_Fwd_Loop', 'loop': True, 'step': 2},
     'punch': {'clip': 'Punch_Jab', 'loop': False, 'step': 2},
 }
-SIZE = 256          # px a frame, square
-VIEW = 2.0          # m across a frame
+SIZE = 320          # px a frame, square
+VIEW = 2.6          # m across a frame
 PREROLL = 24        # frames blending from the rest pose into the action
 
 A = ACTIONS[ACTION]
@@ -53,6 +53,44 @@ def material(name, rgb, rough=0.75, sheen=0.0, metal=0.0):
     if 'Sheen Weight' in p.inputs:
         p.inputs['Sheen Weight'].default_value = sheen
     return m
+
+
+def embroidered(m, gold_rgb, band, scale=9.0):
+    """Gold embroidery (a swirled wave) on a cloth, in the band of its own height from the bottom (0 to 1 of it),
+    following the cloth as it folds (the generated coordinates of the unfolded mesh)."""
+    nt = m.node_tree
+    p = nt.nodes.get('Principled BSDF')
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    sep = nt.nodes.new('ShaderNodeSeparateXYZ')
+    nt.links.new(tc.outputs['Generated'], sep.inputs[0])
+    wave = nt.nodes.new('ShaderNodeTexWave')
+    wave.inputs['Scale'].default_value = scale
+    wave.inputs['Distortion'].default_value = 7
+    wave.inputs['Detail'].default_value = 3
+    nt.links.new(tc.outputs['Generated'], wave.inputs['Vector'])
+    ramp = nt.nodes.new('ShaderNodeValToRGB')
+    ramp.color_ramp.elements[0].position = 0.72
+    ramp.color_ramp.elements[1].position = 0.8
+    nt.links.new(wave.outputs['Fac'], ramp.inputs['Fac'])
+    within = nt.nodes.new('ShaderNodeMapRange')
+    within.inputs['From Min'].default_value = band
+    within.inputs['From Max'].default_value = band * 0.6
+    nt.links.new(sep.outputs['Z'], within.inputs['Value'])
+    mul = nt.nodes.new('ShaderNodeMath')
+    mul.operation = 'MULTIPLY'
+    nt.links.new(ramp.outputs['Color'], mul.inputs[0])
+    nt.links.new(within.outputs['Result'], mul.inputs[1])
+    mix = nt.nodes.new('ShaderNodeMix')
+    mix.data_type = 'RGBA'
+    mix.inputs['A'].default_value = p.inputs['Base Color'].default_value[:]
+    mix.inputs['B'].default_value = (*gold_rgb, 1)
+    nt.links.new(mul.outputs['Value'], mix.inputs['Factor'])
+    nt.links.new(mix.outputs['Result'], p.inputs['Base Color'])
+    metal = nt.nodes.new('ShaderNodeMath')
+    metal.operation = 'MULTIPLY'
+    metal.inputs[1].default_value = 0.8
+    nt.links.new(mul.outputs['Value'], metal.inputs[0])
+    nt.links.new(metal.outputs['Value'], p.inputs['Metallic'])
 
 
 # ---- the body and its clips -------------------------------------------------------------------------------------
@@ -208,6 +246,9 @@ robe_mat = material('robe', C['robe'], rough=0.8, sheen=0.5)
 inner_mat = material('inner', C['inner'], rough=0.8, sheen=0.5)
 sleeve_mat = material('sleeve', C['sleeve'], rough=0.8, sheen=0.5)
 trim_mat = material('trim', C['trim'], rough=0.6, sheen=0.3)
+band_mat = material('band', C['gold'], rough=0.35, metal=0.85)
+embroidered(robe_mat, C['gold'], R_EMB := OUTFIT['robe'].get('embroidery', 0.3))
+embroidered(sleeve_mat, C['gold'], 0.25, scale=6.0)
 upper.data.materials.clear()
 upper.data.materials.append(inner_mat)
 disp = upper.modifiers.new('out', 'DISPLACE')
@@ -271,18 +312,22 @@ top_z, bot_z = waist_z, 0.05
 def robe_at(i, j):
     t = i / (nr - 1)
     a = 2 * math.pi * j / ns
-    ease = t ** 0.8
-    rx = R['top'][0] + (R['bottom'][0] - R['top'][0]) * ease
-    ry = R['top'][1] + (R['bottom'][1] - R['top'][1]) * ease
-    return Vector((pelvis.x + rx * math.cos(a), pelvis.y + ry * math.sin(a), top_z + (bot_z - top_z) * t))
+    ease = t ** R.get('flare', 1.0)
+    sa = math.sin(a)  # + toward the front (+Y)
+    side, front, back = R['bottom'][0], R['bottom'][1], R.get('back', R['bottom'][1])
+    reach = front if sa > 0 else back
+    rx = R['top'][0] + (side - R['top'][0]) * ease
+    ry = R['top'][1] + (reach - R['top'][1]) * ease
+    return Vector((pelvis.x + rx * math.cos(a), pelvis.y + ry * sa, top_z + (bot_z - top_z) * t))
 
 
 robe = tube('robe', nr, ns, robe_at)
 robe.data.materials.append(robe_mat)
 robe.data.materials.append(trim_mat)
+robe.data.materials.append(band_mat)
 for p in robe.data.polygons:
     zc = sum(robe.data.vertices[v].co.z for v in p.vertices) / len(p.vertices)
-    p.material_index = 1 if zc < bot_z + R['hem'] else 0
+    p.material_index = 1 if zc < bot_z + R['hem'] else 2 if zc < bot_z + R['hem'] + 0.025 else 0
     p.use_smooth = True
 # Skinned as a skirt: each vertex follows the pelvis at the waist and, further down, the thigh it sits nearer (both
 # where it hangs between them), so a stride carries the robe; the pin fades from the waist to the hem, and the cloth
@@ -308,7 +353,7 @@ for i in range(nr):
             g_tl.add([vi], leg * k, 'REPLACE')
             g_tr.add([vi], leg * (1 - k), 'REPLACE')
 skinned(robe, None)
-robe_cloth = cloth(robe, 'pin', mass=0.3, tension=10, bend=0.3)
+robe_cloth = cloth(robe, 'pin', mass=0.3, tension=12, bend=R.get('bend', 0.3))
 robe_cloth.settings.pin_stiffness = 0.6
 robe_cloth.collision_settings.use_self_collision = True
 robe_cloth.collision_settings.self_distance_min = 0.006
@@ -367,8 +412,76 @@ for side in ('l', 'r'):
                 gl.add([vi], k, 'REPLACE')
                 gu.add([vi], 1 - k, 'REPLACE')
     skinned(o, None)
-    cloth(o, 'pin', mass=0.15, tension=8, bend=0.2).settings.pin_stiffness = 0.8
+    cloth(o, 'pin', mass=0.15, tension=10, bend=S.get('bend', 0.2)).settings.pin_stiffness = 0.8
     sleeves.append(o)
+
+# Ribbons: two light strips off the back of the shoulders, pinned at the top, trailing as they will.
+RB = OUTFIT.get('ribbons')
+if RB:
+    rib_mat = material('ribbon', C.get('ribbon', C['trim']), rough=0.5, sheen=0.6)
+    for side in ('l', 'r'):
+        at = bone_head('lowerarm_' + side)
+        base = Vector((at.x, at.y - 0.05, at.z - 0.04))
+        n = 16
+        bm = bmesh.new()
+        rows = [[bm.verts.new(base + Vector((dx, 0, -RB['len'] * i / (n - 1)))) for dx in (-RB['width'] / 2, RB['width'] / 2)]
+                for i in range(n)]
+        for i in range(n - 1):
+            bm.faces.new((rows[i][0], rows[i][1], rows[i + 1][1], rows[i + 1][0]))
+        me = bpy.data.meshes.new('ribbon_' + side)
+        bm.to_mesh(me)
+        bm.free()
+        o = bpy.data.objects.new('ribbon_' + side, me)
+        bpy.context.collection.objects.link(o)
+        o.data.materials.append(rib_mat)
+        gp = o.vertex_groups.new(name='pin')
+        gb = o.vertex_groups.new(name='lowerarm_' + side)
+        gp.add([0, 1], 1.0, 'REPLACE')
+        gb.add(list(range(2 * n)), 1.0, 'REPLACE')
+        skinned(o, None)
+        rc = cloth(o, 'pin', mass=0.05, tension=6, bend=0.05)
+        rc.settings.air_damping = 3
+        o.modifiers.new('thick', 'SOLIDIFY').thickness = 0.004
+        sleeves.append(o)
+
+# The long hair down the back: a black panel pinned round the back of the head, falling over the robe.
+HP = OUTFIT.get('hairPanel')
+if HP:
+    n, m = 14, 5
+    top = Vector((head.x, head.y - 0.1, head_top - 0.06))
+    bm = bmesh.new()
+    rows = []
+    for i in range(n):
+        t = i / (n - 1)
+        w = HP['width'] * (0.7 + 0.3 * t)
+        rows.append([bm.verts.new(top + Vector(((k / (m - 1) - 0.5) * w, -0.04 * t, -HP['len'] * t))) for k in range(m)])
+    for i in range(n - 1):
+        for k in range(m - 1):
+            bm.faces.new((rows[i][k], rows[i][k + 1], rows[i + 1][k + 1], rows[i + 1][k]))
+    me = bpy.data.meshes.new('hairpanel')
+    bm.to_mesh(me)
+    bm.free()
+    hp = bpy.data.objects.new('hairpanel', me)
+    bpy.context.collection.objects.link(hp)
+    hp.data.materials.append(hair_mat)
+    for poly in hp.data.polygons:
+        poly.use_smooth = True
+    gp = hp.vertex_groups.new(name='pin')
+    gh = hp.vertex_groups.new(name='Head')
+    gn = hp.vertex_groups.new(name='spine_03')
+    for i in range(n):
+        for k in range(m):
+            vi = i * m + k
+            if i < 2:
+                gp.add([vi], 1.0, 'REPLACE')
+            elif i < 5:
+                gp.add([vi], 0.5, 'REPLACE')
+            gh.add([vi], max(0.0, 1 - i / 3), 'REPLACE')
+            gn.add([vi], min(1.0, i / 3), 'REPLACE')
+    skinned(hp, None)
+    hc = cloth(hp, 'pin', mass=0.1, tension=10, bend=0.4)
+    hp.modifiers.new('thick', 'SOLIDIFY').thickness = 0.01
+    sleeves.append(hp)
 
 # The body is what the cloth folds over.
 col = body.modifiers.new('collide', 'COLLISION')
@@ -462,7 +575,12 @@ cam_data.ortho_scale = VIEW
 cam_data.clip_end = 30
 cam = bpy.data.objects.new('cam', cam_data)
 scn.collection.objects.link(cam)
-cam.location = (pelvis.x, pelvis.y, 10)
+# Straight down, or tilted back over the shoulders by the outfit's `tilt` (degrees from vertical), as the sheet
+# looks: from high up and a little behind, the crown, the back and the robe trailing under it.
+tilt = math.radians(OUTFIT.get('tilt', 0))
+aim = Vector((pelvis.x, pelvis.y, 0.95))
+cam.location = aim + Vector((0, -math.sin(tilt), math.cos(tilt))) * 10
+cam.rotation_euler = (tilt, 0, 0)
 scn.camera = cam
 
 sun_data = bpy.data.lights.new('sun', 'SUN')
@@ -476,6 +594,12 @@ sun.rotation_euler = src.to_track_quat('Z', 'Y').to_euler()
 
 fill_data = bpy.data.lights.new('fill', 'SUN')
 fill_data.energy = 0.6
+rim_data = bpy.data.lights.new('rim', 'SUN')
+rim_data.energy = 2.2
+rim_data.color = (1.0, 0.9, 0.75)
+rim = bpy.data.objects.new('rim', rim_data)
+scn.collection.objects.link(rim)
+rim.rotation_euler = Vector((0.8, -0.8, 0.35)).normalized().to_track_quat('Z', 'Y').to_euler()
 fill = bpy.data.objects.new('fill', fill_data)
 scn.collection.objects.link(fill)
 fill.rotation_euler = Vector((0.4, -0.5, 0.6)).normalized().to_track_quat('Z', 'Y').to_euler()
@@ -499,6 +623,7 @@ except AttributeError:
     pass
 scn.view_settings.view_transform = 'AgX'
 scn.view_settings.look = 'AgX - Medium High Contrast'
+scn.view_settings.exposure = OUTFIT.get('exposure', -0.5)
 
 # ---- simulate in order, render the frames that are kept ------------------------------------------------------------
 DEBUG = os.environ.get('FIGURE_DEBUG')  # 'top' or 'side': a bigger look on a dark ground, to work on the clothes

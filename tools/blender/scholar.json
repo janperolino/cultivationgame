@@ -4,16 +4,87 @@
   "body": "Superhero_Male_FullBody",
   "hair": "Hair_Long",
   "colors": {
-    "robe": [0.82, 0.84, 0.88],
-    "inner": [0.93, 0.94, 0.96],
-    "sleeve": [0.78, 0.81, 0.86],
-    "trim": [0.12, 0.42, 0.42],
-    "gold": [0.78, 0.6, 0.25],
-    "sash": [0.12, 0.42, 0.42],
-    "hair": [0.03, 0.025, 0.02]
+    "robe": [
+      0.8,
+      0.8,
+      0.78
+    ],
+    "inner": [
+      0.93,
+      0.94,
+      0.96
+    ],
+    "sleeve": [
+      0.76,
+      0.77,
+      0.76
+    ],
+    "trim": [
+      0.12,
+      0.42,
+      0.42
+    ],
+    "gold": [
+      0.78,
+      0.6,
+      0.25
+    ],
+    "sash": [
+      0.12,
+      0.42,
+      0.42
+    ],
+    "ribbon": [
+      0.1,
+      0.45,
+      0.45
+    ],
+    "hair": [
+      0.03,
+      0.025,
+      0.02
+    ]
   },
-  "robe": { "top": [0.19, 0.15], "bottom": [0.46, 0.4], "hem": 0.04, "rings": 22, "segments": 48 },
-  "sleeve": { "shoulder": 0.075, "cuff": 0.17, "droop": 0.7, "past": 0.12, "rings": 14, "segments": 20 },
+  "robe": {
+    "top": [
+      0.19,
+      0.15
+    ],
+    "bottom": [
+      0.62,
+      0.5
+    ],
+    "back": 0.85,
+    "flare": 1.5,
+    "bend": 1.2,
+    "legs": 0.6,
+    "hem": 0.04,
+    "embroidery": 0.3,
+    "rings": 24,
+    "segments": 56
+  },
+  "sleeve": {
+    "shoulder": 0.08,
+    "cuff": 0.3,
+    "droop": 0.45,
+    "past": 0.35,
+    "bend": 0.6,
+    "rings": 16,
+    "segments": 22
+  },
+  "ribbons": {
+    "len": 0.9,
+    "width": 0.06
+  },
   "topknot": 0.05,
-  "crown": [0.035, 0.05]
+  "crown": [
+    0.05,
+    0.06
+  ],
+  "hairPanel": {
+    "len": 0.7,
+    "width": 0.2
+  },
+  "exposure": -0.6,
+  "tilt": 25
 }

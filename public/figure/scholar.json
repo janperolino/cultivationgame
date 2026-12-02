@@ -4,8 +4,8 @@
     "fps": 10,
     "loop": true
   },
-  "size": 256,
-  "view": 2,
+  "size": 320,
+  "view": 2.6,
   "run": {
     "frames": 11,
     "fps": 15,
