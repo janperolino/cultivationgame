@@ -27,6 +27,15 @@ export const PAL = {
     smoke: C(120, 140, 170, 150),
     grit: C(170, 190, 215, 160),
   },
+  blood: {
+    white: WHITE,
+    hot: C(255, 220, 210),
+    pale: C(255, 150, 140),
+    tint: C(200, 30, 40),
+    deep: C(90, 8, 14),
+    smoke: C(60, 20, 22, 190),
+    grit: C(150, 60, 60, 170),
+  },
 } satisfies Record<string, Palette>;
 
 /** Ice Shard's muzzle star: [degrees off the line, length, width]. */

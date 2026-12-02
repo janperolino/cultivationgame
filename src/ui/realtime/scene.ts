@@ -21,6 +21,7 @@ import { M } from './ss/motion.ts';
 import { FighterTarget, type Look, type LookWorld, type Target } from './ss/look.ts';
 import { IceShardLook } from './ss/iceShard.ts';
 import { EmberBoltLook } from './ss/emberBolt.ts';
+import { BloodNeedleLook } from './ss/bloodNeedle.ts';
 import { IronEdgeLook } from './ss/ironEdge.ts';
 import { KindlingLook } from './ss/kindling.ts';
 import { WaterEscapeLook } from './ss/water.ts';
@@ -41,7 +42,13 @@ const BASIC_FADE = 0.18;
 /** R2c: a windup broken off by a hit, a fighter reeling. */
 const BREAK = new Color(255, 250, 235);
 /** The arts with looks of their own (ss/); any other is drawn plain, by its element (plainLook). */
-const LOOKED = new Set<string>(['crescent', 'ice-shard', 'kindling-ring', 'ember-bolt']);
+const LOOKED = new Set<string>([
+  'crescent',
+  'ice-shard',
+  'kindling-ring',
+  'ember-bolt',
+  'blood-drop-needle',
+]);
 const ELEMENT_COLOURS: Record<RtElement, Color> = {
   metal: new Color(220, 228, 240),
   water: new Color(140, 210, 255),
@@ -69,6 +76,7 @@ interface Kit {
   iron: IronEdgeLook;
   shard: IceShardLook;
   ember: EmberBoltLook;
+  blood: BloodNeedleLook;
   ring: KindlingLook;
   water: WaterEscapeLook;
   all: Look[];
@@ -189,7 +197,16 @@ export class RtScene implements LookWorld {
       const ring = new KindlingLook(this, f.index);
       const water = new WaterEscapeLook(this, f.index);
       const ember = new EmberBoltLook(this, f.index);
-      return { iron, shard, ember, ring, water, all: [water, ring, iron, shard, ember] };
+      const blood = new BloodNeedleLook(this, f.index);
+      return {
+        iron,
+        shard,
+        ember,
+        blood,
+        ring,
+        water,
+        all: [water, ring, iron, shard, ember, blood],
+      };
     });
     for (const f of fight.fighters) this.figures.push(this.makeFigure(f));
   }
@@ -279,7 +296,13 @@ export class RtScene implements LookWorld {
         }
       }
       if (e.kind === 'lock')
-        this.locks.push({ fighter: e.fighter, art: e.art, angle: e.angle, t: e.left, left: e.left });
+        this.locks.push({
+          fighter: e.fighter,
+          art: e.art,
+          angle: e.angle,
+          t: e.left,
+          left: e.left,
+        });
       if (e.kind === 'break' || e.kind === 'cancel')
         this.locks = this.locks.filter((l) => l.fighter !== e.fighter || l.art !== e.art);
       if (e.kind === 'break') {
@@ -366,6 +389,7 @@ export class RtScene implements LookWorld {
         k.iron.onEvent(e);
         k.shard.onEvent(e);
         k.ember.onEvent(e);
+        k.blood.onEvent(e);
         k.ring.onEvent(e);
       }
     }
@@ -380,7 +404,8 @@ export class RtScene implements LookWorld {
     if (!fight) return;
     this.now += dt;
     this.realNow += realDt;
-    for (const t of this.tells) t.t -= dt * (fight.fighters[fight.bodies[t.body]?.owner ?? 0]?.tempo ?? 1);
+    for (const t of this.tells)
+      t.t -= dt * (fight.fighters[fight.bodies[t.body]?.owner ?? 0]?.tempo ?? 1);
     this.tells = this.tells.filter((t) => t.t > 0);
     for (const l of this.locks) l.t -= dt * (fight.fighters[l.fighter]?.tempo ?? 1);
     for (const b of this.basics) b.t += dt * (fight.fighters[b.fighter]?.tempo ?? 1);
@@ -460,7 +485,16 @@ export class RtScene implements LookWorld {
         const k = Math.sqrt(f.reach) * this.figureScale();
         const body = RT_BODY.radius * U * k;
         // the closing ring: wide at the start, on the body at the release
-        M.ring(f.x * U, f.y * U, 0, body * (1.2 + 2.6 * (1 - u)), 1, 3 + 3 * u, col, 0.25 + 0.6 * u);
+        M.ring(
+          f.x * U,
+          f.y * U,
+          0,
+          body * (1.2 + 2.6 * (1 - u)),
+          1,
+          3 + 3 * u,
+          col,
+          0.25 + 0.6 * u,
+        );
         // the glow at the hand
         const r = (10 + 26 * u) * k;
         const a = f.facing;
@@ -513,7 +547,16 @@ export class RtScene implements LookWorld {
         const x = b.rel.x * U;
         const y = b.rel.y * U;
         const deg = (b.rel.f * 180) / Math.PI;
-        M.ring(x, y, deg, R * (1 + 0.5 * M.out(u)), 0.32, 2.2 * k * (1 - 0.6 * u), col, 0.85 * (1 - u) * (1 - u));
+        M.ring(
+          x,
+          y,
+          deg,
+          R * (1 + 0.5 * M.out(u)),
+          0.32,
+          2.2 * k * (1 - 0.6 * u),
+          col,
+          0.85 * (1 - u) * (1 - u),
+        );
         M.blob(x, y, R * 1.4, R * 2.2, deg, Color.WHITE, 0.6 * (1 - u) * (1 - u));
       }
     }
@@ -581,7 +624,15 @@ export class RtScene implements LookWorld {
       fig.flash = Math.max(0, fig.flash - dt * 6);
       // (R2c: a staggered fighter reels, drawn a dim gold; one gathering its Shield glows pale blue)
       fig.body.tint =
-        fig.flash > 0.5 ? 0xfff0e0 : !f.alive ? 0x666666 : f.stagger > 0 ? 0xd8b060 : f.gathering > 0 ? 0x9fd8ff : 0xffffff;
+        fig.flash > 0.5
+          ? 0xfff0e0
+          : !f.alive
+            ? 0x666666
+            : f.stagger > 0
+              ? 0xd8b060
+              : f.gathering > 0
+                ? 0x9fd8ff
+                : 0xffffff;
       // Bars over the head.
       const w = 1.4 * least;
       const y = f.y - 1.1 * least;
