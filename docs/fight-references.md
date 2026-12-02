@@ -123,3 +123,26 @@ A sword cultivator, body cultivator and elemental cultivator should ideally be d
 ## Source and usage notes
 
 Compiled from the previous reference research discussion. Linked galleries and trailers replace the inline image previews from the chat. The original source links are retained where available; the two Steam search links and four visual search links are navigation aids. Asset counts and availability are carried over from the initial research and have not been independently rechecked in this compilation. Verify licensing, rig compatibility and animation availability before importing or distributing any third-party asset. Some links may require accounts or payment. No reference has been identified that perfectly combines strict 90-degree overhead camera, non-pixelated cultivators and sophisticated real-time combat, so separate references by the feature they actually demonstrate.
+
+## 8. Second batch: monsters and more tokens (Jan, 2026-12-02)
+
+Jan: "Big emphasis on the top down monsters one. Genuinely such a good find. We're gonna need a wide variety of beasts."
+
+### MCreative — Animated Monster Tokens (highest priority for beasts)
+- Source: [itch.io](https://mcreative.itch.io/animated-monster-tokens) ($1.99 or more; buying it is Jan's call).
+- Eight monsters straight from above (three dragons, a mimic, a dire wolf, a stone golem, a giant spider, a slime), each with three animated loops (idle, attack, hit) at 512 px and 24 fps, a still token, matched sounds, and the rigged 3D models as GLB with the same animations.
+- **The method is the find.** Their own Blender scripts model, rig, animate and render every monster straight down. One scripted pipeline, many models: the way to a wide variety of beasts at one look. With the GLBs we could render our own frames or draw the models live from above.
+- Licence (as the page states it): use in your own games, commercial or not; don't resell or share the files as assets; credit optional. Check LICENSE.txt before anything ships.
+- Western fantasy creatures: the pipeline and the overhead read carry over; the species are ours to make (design § Beasts: species, realm, bloodline, parts).
+
+### Overhead tokens and animated art (references for look and motion)
+| Source | What it is |
+| --- | --- |
+| [Jan Loos, free tokens (Patreon post)](https://www.patreon.com/onlinetabletop/posts/jan-loos-free-25271003) | Painted overhead characters; material separation (cloth, leather, metal) from above. |
+| [Berserker Bones — Yokai Tokens](https://berserkerbones.itch.io/yokai-tokens) | Overhead East Asian spirits and demons, the nearest to xianxia demonic beasts in this batch. |
+| [Jinker's Animated Art (JAA)](https://github.com/jinkergm/JAA) | Animated overhead art for Foundry (transparent WebM). No licence stated: reference only. |
+| [Devin Night on Moulinette](https://assets.moulinette.cloud/marketplace/creator/devinnight) | A large catalogue of overhead tokens. |
+| [Forgotten Adventures](https://www.forgotten-adventures.net/) and its [tokens library](https://www.forgotten-adventures.net/product/tokens/tokens-library/) | Overhead fantasy characters, creatures and map assets in one style. |
+| [Beneos Battlemaps library](https://beneos-battlemaps.com/pages/library) | 696 animated overhead creatures, 484 spell effects and 2,263 animated battlemaps, all browsable; the scale of a creature catalogue and its animated spells. |
+
+Most of these are made for virtual tabletops; their licences cover play, not shipping in a game. Treat them as references unless a page says otherwise.
