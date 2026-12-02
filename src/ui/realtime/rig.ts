@@ -56,6 +56,11 @@ export const RIG = {
   hand: 0.042,
   /** Behind the shoulders an arm hangs down, so its length there draws this much (from above). */
   hang: 0.4,
+  /** An arm hanging straight down draws this share of its length from above (the idle's hands at the sides). */
+  dropped: 0.3,
+  /** Where a sword at rest is held: the hand by the right hip (local metres from the shoulder: forward, right). */
+  hipX: -0.05,
+  hipY: 0.1,
   /** The sleeves: how far the open sleeve hangs off the forearm, out and back. */
   sleeveOut: 0.13,
   sleeveBack: 0.2,
@@ -133,7 +138,8 @@ const pose = (ru: number, re: number, lu: number, le: number): Pose => ({
 });
 /** rig.json's keys and moves (the mod's numbers). */
 const POSES = {
-  idle: pose(-160, 20, 160, -20),
+  /** Hands at the sides (Jan: "a 'hands to the sides' casual pose"): the arms hang, so from above little shows. */
+  idle: pose(-100, 12, 100, -12),
   guard: pose(-150, 140, 150, -140),
   chamberR: pose(-160, 150, 150, -140),
   chamberL: pose(-150, 140, 160, -150),
@@ -229,6 +235,8 @@ export class Rig {
   private gaitSpeed = 0;
   /** Whether the arms are free to swing with the stride (nothing else poses them). */
   private swinging = false;
+  /** How much each arm hangs straight down (0 reaching out, 1 hanging), eased: right, left. */
+  private readonly drop = [1, 1];
   /** The arms' joints this frame, local metres (right, then left): shoulder, elbow, hand. */
   private readonly joints = [
     { sx: 0, sy: 0, ex: 0, ey: 0, hx: 0, hy: 0 },
@@ -499,15 +507,24 @@ export class Rig {
       this.hold.t -= own;
       if (this.hold.t <= 0) this.hold = null;
     }
-    // a held sword: the right arm reaches along the blade (Iron Edge's), the left stays at its side
+    // a held sword: kept close (Jan: not pointed at the foe), the hand by the hip while the blade rests back along
+    // the side, reaching out along it as a cut swings it forward
     let right = want.r;
-    if (swordHeld && f.alive && !f.dash && this.blade !== null) {
-      const b = (this.blade * 0.8 + 6) * rad;
-      right = ik(Math.cos(b) * 0.4, Math.sin(b) * 0.4);
+    let dropR = want === POSES.idle ? 1 : 0;
+    const dropL = want === POSES.idle ? 1 : 0;
+    if (swordHeld && f.alive && !f.dash && this.blade !== null && !this.hold) {
+      const b = this.blade * rad;
+      const back = Math.max(0, Math.min(1, (Math.abs(this.blade) - 60) / 70));
+      const tx = Math.cos(b) * 0.4 * (1 - back) + RIG.hipX * back;
+      const ty = Math.sin(b) * 0.4 * (1 - back) + RIG.hipY * back;
+      right = ik(tx, ty);
+      dropR = back * 0.6;
     }
     const k = 1 - Math.exp(-RIG.armRate * own);
     approach(this.arms.r, right, k);
     approach(this.arms.l, want.l, k);
+    this.drop[0]! += (dropR - this.drop[0]!) * k;
+    this.drop[1]! += (dropL - this.drop[1]!) * k;
   }
 
   /** The arms' joints in local metres; behind the shoulders an arm hangs down, so it draws shorter from above. */
@@ -522,10 +539,12 @@ export class Rig {
       const sy = this.topY + side * RIG.shoulderW;
       const u = arm.upper * rad;
       const fa = (arm.upper + arm.elbow) * rad;
-      const ex = sx + Math.cos(u) * RIG.upper;
-      const ey = sy - Math.sin(u) * RIG.upper;
-      const hx = ex + Math.cos(fa) * RIG.fore;
-      const hy = ey - Math.sin(fa) * RIG.fore;
+      // an arm hanging down is mostly hidden from above: its drawn length shrinks with how far it hangs
+      const len = 1 - (1 - RIG.dropped) * this.drop[s]!;
+      const ex = sx + Math.cos(u) * RIG.upper * len;
+      const ey = sy - Math.sin(u) * RIG.upper * len;
+      const hx = ex + Math.cos(fa) * RIG.fore * len;
+      const hy = ey - Math.sin(fa) * RIG.fore * len;
       const j = this.joints[s]!;
       j.sx = sx;
       j.sy = sy;

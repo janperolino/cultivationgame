@@ -320,8 +320,11 @@ interface Pending {
 const BLADE_L = 26;
 const HAND_ALONG = 2;
 const HAND_ACROSS = 7;
-/** The blade at rest, degrees off the facing (toward the hand's side). */
-const REST = 22;
+/**
+ * The blade at rest, degrees off the facing (toward the hand's side). R4: held close, back along the right side by the
+ * rig's hip (Jan: not pointed at the foe); it was 22, out in front.
+ */
+const REST = 150;
 
 export class IronEdgeLook extends Look {
   private readonly kit: Kit;
