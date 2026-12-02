@@ -139,8 +139,8 @@ const loader = new GLTFLoader();
 /** A bone by the names the rigs use (Mixamo's or KayKit's). */
 const BONE_NAMES = {
   Hips: [/^hips$/i], Spine2: [/^spine2$/i, /^chest$/i, /^spine$/i], Head: [/^head$/i],
-  LeftForeArm: [/^leftforearm$/i, /^lowerarm\.l$/i], RightForeArm: [/^rightforearm$/i, /^lowerarm\.r$/i],
-  LeftHand: [/^lefthand$/i, /^wrist\.l$/i, /^hand\.l$/i], RightHand: [/^righthand$/i, /^wrist\.r$/i, /^hand\.r$/i],
+  LeftForeArm: [/^leftforearm$/i, /^lowerarm\.?l$/i], RightForeArm: [/^rightforearm$/i, /^lowerarm\.?r$/i],
+  LeftHand: [/^lefthand$/i, /^wrist\.?l$/i, /^hand\.l$/i], RightHand: [/^righthand$/i, /^wrist\.?r$/i, /^hand\.r$/i],
 };
 
 const mv = document.getElementById('models');
