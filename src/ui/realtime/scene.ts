@@ -25,6 +25,9 @@ import { BloodNeedleLook } from './ss/bloodNeedle.ts';
 import { IronEdgeLook } from './ss/ironEdge.ts';
 import { KindlingLook } from './ss/kindling.ts';
 import { WaterEscapeLook } from './ss/water.ts';
+import { IronFistLook } from './ss/ironFist.ts';
+import { WaxingMoonLook } from './ss/waxingMoon.ts';
+import { MountainRamLook } from './ss/mountainRam.ts';
 
 const SIDE_COLOURS = [
   { robe: 0xd8dde6, trim: 0x4fb3a5, aura: new Color(127, 224, 208) },
@@ -48,6 +51,9 @@ const LOOKED = new Set<string>([
   'kindling-ring',
   'ember-bolt',
   'blood-drop-needle',
+  'iron-fist',
+  'waxing-moon',
+  'mountain-ram',
 ]);
 const ELEMENT_COLOURS: Record<RtElement, Color> = {
   metal: new Color(220, 228, 240),
@@ -79,6 +85,9 @@ interface Kit {
   blood: BloodNeedleLook;
   ring: KindlingLook;
   water: WaterEscapeLook;
+  fist: IronFistLook;
+  moon: WaxingMoonLook;
+  ram: MountainRamLook;
   all: Look[];
 }
 
@@ -198,6 +207,9 @@ export class RtScene implements LookWorld {
       const water = new WaterEscapeLook(this, f.index);
       const ember = new EmberBoltLook(this, f.index);
       const blood = new BloodNeedleLook(this, f.index);
+      const fist = new IronFistLook(this, f.index);
+      const moon = new WaxingMoonLook(this, f.index);
+      const ram = new MountainRamLook(this, f.index);
       return {
         iron,
         shard,
@@ -205,7 +217,10 @@ export class RtScene implements LookWorld {
         blood,
         ring,
         water,
-        all: [water, ring, iron, shard, ember, blood],
+        fist,
+        moon,
+        ram,
+        all: [water, ram, ring, iron, moon, fist, shard, ember, blood],
       };
     });
     for (const f of fight.fighters) this.figures.push(this.makeFigure(f));
@@ -281,11 +296,12 @@ export class RtScene implements LookWorld {
       }
       if (e.kind === 'tell') this.tells.push({ body: e.body, target: e.target, t: TELL_SECONDS });
       if (e.kind === 'windup') {
-        // a light form of a spell's string: the hand flicks and its circle pops up (a sword's string is its cut)
+        // a light form of a spell's string: the hand flicks and its circle pops up (a sword's or a fist's string is its
+        // own look's)
         const f = this.fight.fighters[e.fighter];
         const c = f?.cast;
         const art = RT_ARTS[e.art as RtArtId];
-        if (c && c.art === e.art && c.basic !== undefined && art && !art.tags.includes('sword'))
+        if (c && c.art === e.art && c.basic !== undefined && art && art.class !== 'series')
           this.basics.push({ fighter: e.fighter, art: e.art, t: 0, windup: c.windup, rel: null });
       }
       if (e.kind === 'release') {
@@ -391,6 +407,9 @@ export class RtScene implements LookWorld {
         k.ember.onEvent(e);
         k.blood.onEvent(e);
         k.ring.onEvent(e);
+        k.fist.onEvent(e);
+        k.moon.onEvent(e);
+        k.ram.onEvent(e);
       }
     }
   }

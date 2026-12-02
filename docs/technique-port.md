@@ -38,7 +38,7 @@ A batch is the set of rows one phase works down. A row sits in the earliest batc
 
 | Technique | Realm, colour | Class | Parts, as the scan read them | Budget delivery | Look source | Saved sliders | Rules | Look | Jan |
 |---|---|---|---|---|---|---|---|---|---|
-| Blood Drop Needle | Qi Condensation, white | spell | bolt; burn, demonic | bolt | `fam_style_dem_blood_needle.js` | yes | done |  |  |
+| Blood Drop Needle | Qi Condensation, white | spell | bolt; burn, demonic | bolt | `fam_style_dem_blood_needle.js` | yes | done | done |  |
 | Ember Bolt | Qi Condensation, white | spell, light basic | bolt; burn | bolt | `fam_style_ember.js` | yes | done | done | done |
 | Ice Shard | Qi Condensation, white | spell, light basic | bolt; slow | bolt | `fam_style_water_ice_shard.js` | yes | done | done | done |
 | Iron Edge Sword | Qi Condensation, white | series | cut | cut | `fam_style_held_iron_edge.js` |  | done | done | done |
@@ -51,7 +51,7 @@ A batch is the set of rows one phase works down. A row sits in the earliest batc
 |---|---|---|---|---|---|---|---|---|---|
 | Crimson Blood Blade | Foundation, white | series | cut; wave (the cut flies on, 2 cuts a foe); demonic | cut | `fam_style_dem_crimson_blade.js` | yes |  |  |  |
 | Straight Edge Light | Foundation, white | series | cut (chop, down then up); wave (the cut flies on, 1 cuts a foe) | cut | `fam_style_held_straight_edge.js` | yes |  |  |  |
-| Waxing Moon Edge | Foundation, white | series | cut (chop, down then up); wave (the cut flies on, 1 cuts a foe) | cut | `fam_style_held_waxing_moon.js` | yes |  |  |  |
+| Waxing Moon Edge | Foundation, white | series | cut (chop, down then up); wave (the cut flies on, 1 cuts a foe) | cut | `fam_style_held_waxing_moon.js` | yes | done (RA2) |  |  |
 | Swallow's Return Edge | Core Formation, green | series | cut; wave (the cut flies on, 3 cuts a foe) | cut | `fam_style_held_swallow_return.js` | yes |  |  |  |
 | Cloud-Splitting Sword | Nascent Soul, blue | series | cut; wave (the cut flies on, 3 cuts a foe) | cut | `fam_style_held_cloud_splitting.js` | yes |  |  |  |
 | Dawnbreak Sword | Nascent Soul, blue | series | cut (chop, down then up); wave (the cut flies on, 2 cuts a foe) | cut | `fam_style_held_dawnbreak.js` | yes |  |  |  |
@@ -64,14 +64,14 @@ A batch is the set of rows one phase works down. A row sits in the earliest batc
 
 ### TP3, fists and movement arts: the strike, the cone, the charge (8)
 
-The 13 movement arts (the mod's `arts.json`; looks in `fam_arts.js`, `fam_arts_looks.js` and `fam_arts_rework.js`, the rework first). Wind Step and Mountain Leap are our placeholders with no row in the mod; TP3's talk says whether Void Step and Mountain Ram replace them.
+The 13 movement arts (the mod's `arts.json`; looks in `fam_arts.js`, `fam_arts_looks.js` and `fam_arts_rework.js`, the rework first). Wind Step and Mountain Leap are our placeholders with no row in the mod. RA2 brought Mountain Ram over beside them, in the library and not in the defaults (Jan: the default bar and Space's three stay); TP3's talk says whether Void Step replaces one.
 
 | Movement art | Realm | The mod's motion | Suits | Rules | Look | Jan |
 |---|---|---|---|---|---|---|
 | Dash | Qi Condensation | dash | any |  |  |  |
 | Backstep | Foundation | backstep | ranged |  |  |  |
 | Sword Ride | Core Formation | ride | melee |  |  |  |
-| Mountain Ram | Core Formation | ram | melee |  |  |  |
+| Mountain Ram | Core Formation | ram | melee | done (RA2) |  |  |
 | Flame Escape | Core Formation | flame | any |  |  |  |
 | Water Escape | Core Formation | water | ranged | done | done | done |
 | Cloud Step | Nascent Soul | cloud | ranged |  |  |  |
@@ -86,7 +86,7 @@ The 8 fists:
 
 | Technique | Realm, colour | Class | Parts, as the scan read them | Budget delivery | Look source | Saved sliders | Rules | Look | Jan |
 |---|---|---|---|---|---|---|---|---|---|
-| Iron Fist | Qi Condensation, white | series | strike string (left, right) | palm | family: `fam_melee.js` |  |  |  |  |
+| Iron Fist | Qi Condensation, white | series | strike string (left, right) | palm | family: `fam_melee.js` |  | done (RA2) |  |  |
 | Flowing Water Palm | Foundation, white | series | strike (heavy palm); slow, knockback | palm | family: `fam_melee.js` |  |  |  |  |
 | Mountain Palm | Core Formation, green | series | strike (heavy palm); knockback | palm | family: `fam_melee.js` |  |  |  |  |
 | Tiger Roar Fist | Nascent Soul, blue | series | strike string (left, right); short cone; knockback | palm | family: `fam_melee.js` |  |  |  |  |

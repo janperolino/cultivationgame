@@ -10,18 +10,38 @@ import {
   type RtPart,
 } from '../../content/realtime.ts';
 
-/** The parts that fly straight from the caster (R2b's shots). */
-export const rtFlies = (d: RtDelivery) => d === 'cut' || d === 'thrust' || d === 'bolt';
+/** The steps that hunt (R1's runes): an orbit round the caster, then a homing bolt. */
+export const rtHunts = (p: RtPart) => p.delivery === 'orbit' || (p.delivery === 'bolt' && !!p.homing);
+/** The steps that fly straight from where they start (R2b's shots, and RA2's strike and wave): the rest that move. */
+export const rtFlies = (p: RtPart) =>
+  p.delivery === 'cut' ||
+  p.delivery === 'thrust' ||
+  p.delivery === 'strike' ||
+  p.delivery === 'wave' ||
+  (p.delivery === 'bolt' && !p.homing);
 /** A cut or a thrust: swept from the body, cutting each foe in its band once. */
 export const rtSweeps = (d: RtDelivery) => d === 'cut' || d === 'thrust';
-/** The parts that hunt (R1's runes): an orbit round the caster, then a seeker. */
-export const rtHunts = (d: RtDelivery) => d === 'orbit' || d === 'seeker';
+/**
+ * In the hand (a cut, a thrust, a strike): it weighs its clash only on R2c's clash switch, two that meet even make both
+ * fighters reel, and a string's swing of it steps you in.
+ */
+export const rtInHand = (d: RtDelivery) => d === 'cut' || d === 'thrust' || d === 'strike';
+/** Passes through: it cuts each foe once and flies on (a cut, a thrust, a wave). */
+export const rtPasses = (d: RtDelivery) => d === 'cut' || d === 'thrust' || d === 'wave';
 
-/** A form that opens with a dash is a movement: it goes at once, no windup. */
+/** A form that opens with a dash is a movement (Space can use it). */
 export const rtMoves = (form: RtForm) => form.parts[0]!.delivery === 'dash';
+/**
+ * A movement that goes at once, a dodge, as every one did before RA2: no windup and no charge. A dash that charges
+ * (Mountain Ram) winds up like an attack and dashes at its release.
+ */
+export const rtDodges = (form: RtForm) => {
+  const p = form.parts[0]!;
+  return p.delivery === 'dash' && !p.charge && form.windup === 0;
+};
 
-/** Whether a part carries a hit of its own. */
-export const rtLands = (p: RtPart) => 'power' in p;
+/** Whether a step carries a hit of its own (a homing bolt of power 0 carries the step after it). */
+export const rtLands = (p: RtPart) => 'power' in p && p.power > 0;
 
 /** How far a form reaches from the caster, metres at Qi Condensation: its first part's range. */
 export function rtFormRange(form: RtForm): number {
@@ -73,11 +93,13 @@ export function rtTags(art: RtArt): string[] {
     if (form.onTheMove) tags.add('on-the-move');
     for (const p of form.parts) {
       tags.add(p.delivery);
-      if (p.delivery === 'seeker') tags.add('homing');
-      if (p.delivery === 'blast' || p.delivery === 'burst' || p.delivery === 'orbit')
-        tags.add('area');
-      if ('chill' in p && p.chill) tags.add('chill');
-      if ('burn' in p && p.burn) tags.add('burn');
+      if (p.delivery === 'bolt' && p.homing) tags.add('homing');
+      if (p.delivery === 'blast' || p.delivery === 'orbit') tags.add('area');
+      if (p.delivery === 'dash' && p.charge) tags.add('charge');
+      const pay = p.delivery === 'dash' ? p.charge : 'power' in p ? p : undefined;
+      if (pay?.chill) tags.add('chill');
+      if (pay?.burn) tags.add('burn');
+      if ((pay?.knock ?? 1) > 1) tags.add('knockback');
     }
   }
   return [...tags];

@@ -17,7 +17,10 @@ export type RtArtId =
   | 'kindling-ring'
   | 'water-escape'
   | 'wind-step'
-  | 'leap';
+  | 'leap'
+  | 'iron-fist'
+  | 'waxing-moon'
+  | 'mountain-ram';
 
 /**
  * What a level of mastery buys, as a share at full mastery (0 to 1 on the launcher's slider):
@@ -50,27 +53,26 @@ export type RtClass =
   | 'movement';
 
 /**
- * What a part is (design § Techniques as parts, Deliveries). The rules run cut, thrust, bolt, orbit, seeker,
- * blast, burst and dash since RA1; the rest are the vocabulary RA2 and RA3 fill in.
+ * A step's kind (design § Techniques as parts, The thirteen kinds), in the design's order: go down the list and stop
+ * at the first yes. The rules run dash, orbit, blast, bolt, wave, cut, thrust and strike since RA2; ward, summon,
+ * mark, zone and beam are RA3's and RA7's. A volley, a seeker, a burst and a roamer are folds, another kind with a
+ * choice on it: a seeker is a bolt with homing (RtBoltPart.homing), a burst a blast placed on yourself
+ * (RtAreaPart.self).
  */
 export type RtDelivery =
-  | 'cut'
-  | 'thrust'
-  | 'strike'
-  | 'bolt'
-  | 'volley'
-  | 'seeker'
-  | 'orbit'
-  | 'wave'
-  | 'blast'
-  | 'burst'
-  | 'beam'
-  | 'zone'
-  | 'roamer'
+  | 'dash'
+  | 'ward'
   | 'summon'
   | 'mark'
-  | 'ward'
-  | 'dash';
+  | 'orbit'
+  | 'zone'
+  | 'blast'
+  | 'beam'
+  | 'bolt'
+  | 'wave'
+  | 'cut'
+  | 'thrust'
+  | 'strike';
 
 /** `qi`: plain qi, no element (the mod's "plain qi" arts). */
 export type RtElement = 'metal' | 'water' | 'fire' | 'wind' | 'earth' | 'qi';
@@ -91,6 +93,11 @@ export interface RtPayload {
   chill?: { slow: number; seconds: number };
   /** A hit burns: the part's power × this share dealt again over these seconds. */
   burn?: { share: number; seconds: number };
+  /**
+   * Knockback, a modifier any hit may carry (RA2): its shove × this (1 when unset). Among peers a hit shoves about
+   * power ÷ 2 metres (RT_KNOCK), so a strike's ×2.8 on power 1.8 is Jan's 2.5 m (RA2's talk).
+   */
+  knock?: number;
 }
 
 /**
@@ -109,19 +116,77 @@ export interface RtSweepPart extends RtPayload {
    */
   tilt?: number;
   /**
+   * The tilt's side flips with each press of its form (RA2, Waxing Moon Edge's cut down, then up): the fighter keeps
+   * which way the next one goes.
+   */
+  alternate?: boolean;
+  /**
    * Metres it steps you forward along the aim as it releases (× reach), on R2c's lunge switch (Jan: the sword "just
    * swings in place"); a thrust is a longer lunge.
    */
   step?: number;
 }
 
-/** A bolt: flies straight and hits the first foe it meets. */
+/**
+ * A strike (RA2, Iron Fist): a point-blank hit on one foe, short and heavy. It is driven straight out of the body
+ * `range` metres at `speed` and stops at the first foe it meets; no arc, the shortest reach and the heaviest shove
+ * (its `knock`). In the hand like a cut: it weighs its clash on R2c's switch, and two that meet even both reel.
+ */
+export interface RtStrikePart extends RtPayload {
+  delivery: 'strike';
+  range: number;
+  speed: number;
+  /** Its fist. */
+  radius: number;
+  /** As a cut's (RtSweepPart.step): metres it steps you in as it lands, on R2c's lunge switch. */
+  step?: number;
+}
+
+/**
+ * Homing, a choice on a bolt (R1, Jan: as the Studio's Kindling Ring; RA2 folds the seeker into it): from where it is
+ * loosed it first aims itself at `aim` degrees a second for `aimFor` s, then tracks at `turn` (R2b: slow enough that a
+ * sidestep beats it) up to the bolt's speed; within `commit` metres (× reach) of its foe it stops turning and flies
+ * on straight (the moment to sidestep). It ends when its foe is inside its fuse or after `life` s, and hands on there.
+ * Run only as the step after an orbit until RA3 lets any bolt carry it.
+ */
+export interface RtHoming {
+  turn: number;
+  aim: number;
+  aimFor: number;
+  /** Full mastery turns it this much faster, aiming and tracking (R2b, Jan: "improve homing a little"). */
+  masteryTurn: number;
+  /** Seconds before it turns to home that it shows it (R2b: a tell, a flare and a line toward its mark). */
+  tell: number;
+  life: number;
+  commit: number;
+  /** Its proximity fuse, as a share of the area that follows it (plus the body). */
+  fuse: number;
+}
+
+/**
+ * A bolt: a point that flies and stops at the first thing it hits. With `homing` it is the seeker it was before RA2;
+ * a bolt with power 0 lands nothing of its own and carries the step after it (a Kindling rune's blast).
+ */
 export interface RtBoltPart extends RtPayload {
   delivery: 'bolt';
   range: number;
   speed: number;
   /** Its body. */
   radius: number;
+  homing?: RtHoming;
+}
+
+/**
+ * A wave (RA2, Waxing Moon Edge's crescent): a wide front that flies straight and passes through, cutting each foe
+ * once. `width` is the front's length across its flight, `radius` its thickness; it clashes like any body, by weight
+ * (Jan: a wave that wins flies on, dented; two even ones both break, and nobody reels).
+ */
+export interface RtWavePart extends RtPayload {
+  delivery: 'wave';
+  range: number;
+  speed: number;
+  radius: number;
+  width: number;
 }
 
 /**
@@ -141,33 +206,23 @@ export interface RtOrbitPart {
 }
 
 /**
- * A seeker (R1, Jan: homing, as the Studio's Kindling Ring): from where it is loosed it first aims itself at `aim`
- * degrees a second for `aimFor` s, then tracks at `turn` (R2b: slow enough that a sidestep beats it) up to `speed`
- * metres a second; within `commit` metres (× reach) of its foe it stops turning and flies on straight (the moment
- * to sidestep). It ends when its foe is inside its fuse or after `life` s, and hands on there.
+ * A blast, an area that hits once where the step before it ends: every foe within `radius` is struck and shoved out.
+ * Placed on yourself (`self`, the burst before RA2) it goes off round the caster, as Mountain Leap's landing.
  */
-export interface RtSeekerPart {
-  delivery: 'seeker';
-  speed: number;
-  turn: number;
-  aim: number;
-  aimFor: number;
-  /** Full mastery turns it this much faster, aiming and tracking (R2b, Jan: "improve homing a little"). */
-  masteryTurn: number;
-  /** Seconds before it turns to home that it shows it (R2b: a tell, a flare and a line toward its mark). */
-  tell: number;
-  life: number;
-  commit: number;
-  /** Its proximity fuse, as a share of the area that follows it (plus the body). */
-  fuse: number;
-  /** Its body, for clashes. */
+export interface RtAreaPart extends RtPayload {
+  delivery: 'blast';
   radius: number;
+  self?: boolean;
 }
 
-/** A blast, where a body ends, or a burst, round the caster: every foe within `radius` is struck and shoved out. */
-export interface RtAreaPart extends RtPayload {
-  delivery: 'blast' | 'burst';
+/**
+ * Hitting along a dash (RA2, Mountain Ram's charge), a choice on a dash: the first foe the dasher's body meets
+ * within `radius` metres (× reach) is struck with this payload and hurled along the charge; with `stop` the charge
+ * ends there and the dasher rebounds (the mod's ram), else it carries on and strikes each foe on its path once.
+ */
+export interface RtCharge extends RtPayload {
   radius: number;
+  stop?: boolean;
 }
 
 /**
@@ -184,21 +239,28 @@ export interface RtDashPart {
    * start and end can be hit; Mountain Leap's window closes early, so it can be hit as it lands.
    */
   safe?: [number, number];
+  /**
+   * It hits along its path (RtCharge). A dash that charges is never untouchable (it means to meet the foe), and a
+   * form that opens with one may wind up first (Mountain Ram's brace), which a dash that dodges never does.
+   */
+  charge?: RtCharge;
 }
 
-/** A part: one delivery and its numbers. The deliveries without a shape here aren't run yet (RA2, RA3). */
+/** A step: one kind and its numbers. The kinds without a shape here aren't run yet (RA3, RA7). */
 export type RtPart =
   | RtSweepPart
+  | RtStrikePart
   | RtBoltPart
+  | RtWavePart
   | RtOrbitPart
-  | RtSeekerPart
   | RtAreaPart
   | RtDashPart;
 
 /**
  * A form: what one press does, a chain of one to three parts, and its costs and timing. Each part after the first
  * starts where each body of the one before ends (it lands, strikes or runs out, or is broken in a clash): an
- * orbit's bodies are loosed as seekers, a seeker's end sets off a blast, a dash's end a burst.
+ * orbit's bodies are loosed as homing bolts, a bolt's end sets off a blast, a cut's end throws a wave on from the
+ * blade's reach (RA2), a dash's end a blast on yourself.
  */
 export interface RtForm {
   /** Qi spent, as a share of the caster's pool. */
@@ -401,8 +463,9 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
   },
   // Ember Bolt (the mod's starting fire bolt, Qi Condensation white; Jan after RA1: more of the starting arts): Ice
   // Shard's kin in fire, a quicker windup and a longer cooldown, landing a burn in place of a chill; a spell with a light
-  // basic, sparks. Data only, numbers scaled from the mod's (cast 0.35, cooldown 1.4, range 600 → 24 m) as Ice Shard's
-  // were, power a first guess beside Ice Shard's. No look of its own yet: the scene draws it plain.
+  // basic, sparks. Timings scaled from the mod's (cast 0.35, cooldown 1.4, range 600 → 24 m) as Ice Shard's
+  // were; since RA2 its power and burn by the port's rule (RT_PORT: 0.72 × (1.75 ÷ 1.725) ^ 0.75 × the bolt's 1.9 = 1.38,
+  // the mod's burn of 50% over 3 s). Its look is ss/emberBolt.ts.
   'ember-bolt': {
     id: 'ember-bolt',
     name: 'Ember Bolt',
@@ -422,11 +485,11 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
         parts: [
           {
             delivery: 'bolt',
-            power: 1.3,
+            power: 1.38,
             range: 24,
             speed: 32,
             radius: 0.3,
-            burn: { share: 0.4, seconds: 2 },
+            burn: { share: 0.5, seconds: 3 },
           },
         ],
       },
@@ -465,8 +528,9 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
   },
   // Blood Drop Needle (the mod's demonic starting needle, Qi Condensation white, plain qi): a long, committed windup
   // (1.5 s, the mod's cast) for one fast needle that hits hard and bleeds, a spell with no string. Its aim locks 60% in
-  // (R2c), so it is read and dodged; landing it is the reward. Data only, numbers scaled from the mod's (cooldown 2.15,
-  // range 600 → 24 m), power a first guess. No look of its own yet: the scene draws it plain.
+  // (R2c), so it is read and dodged; landing it is the reward. Timings scaled from the mod's (cooldown 2.15,
+  // range 600 → 24 m); since RA2 its power by the port's rule (RT_PORT: 0.72 × (3.65 ÷ 1.725) ^ 0.75 × 1.9 = 2.4).
+  // Its look is ss/bloodNeedle.ts.
   'blood-drop-needle': {
     id: 'blood-drop-needle',
     name: 'Blood Drop Needle',
@@ -485,7 +549,7 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
         parts: [
           {
             delivery: 'bolt',
-            power: 2.6,
+            power: 2.4,
             range: 24,
             speed: 44,
             radius: 0.2,
@@ -496,7 +560,7 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     ],
   },
   // Kindling Ring (the Studio's recipe look with its M9l homing, Jan's tuning of 11-12 and 11-13), an orbit, then
-  // seekers, then a blast where each strikes: runes flung out to rest on a ring round the caster, then one after
+  // homing bolts, then a blast where each strikes: runes flung out to rest on a ring round the caster, then one after
   // another each turns, homes into a foe and erupts into a pillar of fire on it (R1, Jan: "Change to homing"). The
   // Studio's ring (80 u out, at 22.2 u a metre) and burn-out (2.2 s); its homing (820 u/s, 230°/s) circled a
   // cultivator at duel range without striking (it was tuned on frigates 20 m off), so here it flies at 26 m/s, the
@@ -520,17 +584,23 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
         parts: [
           { delivery: 'orbit', count: 8, dist: 3.6, spread: 0.35, stagger: 0.09, range: 18, radius: 0.35 },
           {
-            delivery: 'seeker',
+            // a homing bolt that lands nothing itself (power 0): it carries the blast (its range, how far it flies
+            // in its life, is read only by a form that opens with it)
+            delivery: 'bolt',
+            power: 0,
+            range: 57,
             speed: 26,
-            turn: 150,
-            aim: 540,
-            aimFor: 0.35,
-            masteryTurn: 0.3,
-            tell: 0.2,
-            life: 2.2,
-            commit: 5,
-            fuse: 0.4,
             radius: 0.35,
+            homing: {
+              turn: 150,
+              aim: 540,
+              aimFor: 0.35,
+              masteryTurn: 0.3,
+              tell: 0.2,
+              life: 2.2,
+              commit: 5,
+              fuse: 0.4,
+            },
           },
           { delivery: 'blast', power: 0.25, radius: 1.6, clash: 4, burn: { share: 0.5, seconds: 3 } },
         ],
@@ -575,7 +645,7 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
       },
     ],
   },
-  // Mountain Leap (R2 playtest, the third), a dash, then a burst: a long straight leap onto the aim, untouchable
+  // Mountain Leap (R2 playtest, the third), a dash, then a blast on yourself: a long straight leap onto the aim, untouchable
   // in the air, landing with a blow that strikes and shoves everyone round it. Placeholder numbers; no look yet.
   leap: {
     id: 'leap',
@@ -592,11 +662,217 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
         windup: 0,
         parts: [
           { delivery: 'dash', range: 10, seconds: 0.55, bend: 0, safe: [0.15, 0.75] },
-          { delivery: 'burst', power: 0.6, radius: 2.5 },
+          { delivery: 'blast', power: 0.6, radius: 2.5, self: true },
         ],
       },
     ],
   },
+  // ── RA2, the melee kinds: three of the mod's techniques, each proving one kind (design § Porting the mod's library,
+  // one for each kind). In the Loadout's library, not on the default bar (Jan: "new shit just stays in the load out").
+  // Numbers by the port's rule (RT_PORT); lengths and speeds are the mod's at R1's cut of Iron Edge Sword's reach
+  // (RT_PORT.melee), since the mod's swords and fists were sized for ships.
+  //
+  // Iron Fist (the mod's Body path first art, Qi Condensation white; jlax_tech_iron_fist): the strike. Quick punches
+  // straight ahead, left then right, as its string, and the palm to end it (design: a fist's string is left, right and
+  // the palm); its form is the mod's own punch (cooldown 0.55), a heavier blow with Qi past the knuckles that shoves a
+  // peer about 2.5 m (Jan). Focus only, no qi (Jan: as the sword; what "it costs the body" means waits for ST4). The
+  // mod's punch had no cast; its 0.12 s windup is ours, two thirds of the sword's as a fist is quicker. Power 0.72 ×
+  // (0.67 ÷ 1.725) ^ 0.75 × 5.0 = 1.77; reach 100 u → 1.3 m, speed 3000 u/s → 38 m/s. The string's numbers are
+  // placeholders beside the sword string's, as R2b's were.
+  'iron-fist': {
+    id: 'iron-fist',
+    name: 'Iron Fist',
+    class: 'series',
+    element: 'qi',
+    tags: ['fist'],
+    mastery: { cooldown: -0.35, windup: -0.3, power: 0.25, focus: -0.5 },
+    forms: [
+      {
+        qi: 0,
+        focus: 0.11,
+        cooldown: 0.55,
+        windup: 0.12,
+        windupFast: 0.08,
+        recovery: 0.1,
+        finisher: { windup: 0.35, power: 1.3 },
+        parts: [
+          {
+            delivery: 'strike',
+            power: 1.77,
+            range: 1.3,
+            speed: 38,
+            radius: 0.4,
+            step: 0.5,
+            clash: 4,
+            knock: 2.8,
+          },
+        ],
+      },
+    ],
+    basic: {
+      name: 'Left, right and the palm',
+      window: 0.4,
+      forms: [
+        {
+          qi: 0,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.05,
+          recovery: 0.08,
+          parts: [
+            { delivery: 'strike', power: 0.35, range: 1, speed: 38, radius: 0.35, step: 0.35, clash: 4 },
+          ],
+        },
+        {
+          qi: 0,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.05,
+          recovery: 0.08,
+          parts: [
+            { delivery: 'strike', power: 0.35, range: 1, speed: 38, radius: 0.35, step: 0.35, clash: 4 },
+          ],
+        },
+        {
+          qi: 0,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.1,
+          recovery: 0.2,
+          parts: [
+            {
+              delivery: 'strike',
+              power: 0.7,
+              range: 1.2,
+              speed: 38,
+              radius: 0.5,
+              step: 0.6,
+              clash: 4,
+              knock: 3,
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // Waxing Moon Edge (Foundation white; jlax_tech_waxing_moon): the wave. A thread of moonlight on the blade fattens
+  // into a crescent; the sword chops down, and the next press up (Jan: one swing a press), and each cut flies on from
+  // the blade's reach as a thin crescent that passes through. A cut, then a wave. The mod's cast (0.5 s) is the
+  // windup; its 2.8 s cycle carried two swings, so a press of one has half of it (cooldown 0.9). Power 0.72 × (1.4 ÷
+  // 2.425) ^ 0.75 × 5.0 = 2.38, split 1 : 0.5 between the cut and its crescent (the mod's crescentDamage); the cut's
+  // reach 250 u → 3.2 m (Iron Edge's), the crescent flies 260 u more at 900 u/s → 3.3 m at 11.5 m/s, 110 u across →
+  // 1.4 m. Its string is the sword's cuts, down and up, with no crescent (placeholders, as Iron Edge's).
+  'waxing-moon': {
+    id: 'waxing-moon',
+    name: 'Waxing Moon Edge',
+    class: 'series',
+    element: 'qi',
+    tags: ['sword'],
+    mastery: { cooldown: -0.35, windup: -0.3, power: 0.25, focus: -0.5 },
+    forms: [
+      {
+        qi: 0,
+        focus: 0.15,
+        cooldown: 0.9,
+        windup: 0.5,
+        windupFast: 0.35,
+        recovery: 0.15,
+        finisher: { windup: 0.35, power: 1.3 },
+        parts: [
+          {
+            delivery: 'cut',
+            power: 1.59,
+            range: 3.2,
+            speed: 16,
+            radius: 0.9,
+            tilt: 0.25,
+            alternate: true,
+            clash: 4,
+          },
+          { delivery: 'wave', power: 0.79, range: 3.3, speed: 11.5, radius: 0.25, width: 1.4, clash: 4 },
+        ],
+      },
+    ],
+    basic: {
+      name: 'Down and up',
+      window: 0.45,
+      forms: [
+        {
+          qi: 0,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.08,
+          recovery: 0.1,
+          parts: [
+            { delivery: 'cut', power: 0.45, range: 2.6, speed: 18, radius: 0.8, tilt: -0.25, step: 0.5, clash: 4 },
+          ],
+        },
+        {
+          qi: 0,
+          focus: 0,
+          cooldown: 0,
+          windup: 0.08,
+          recovery: 0.14,
+          parts: [
+            { delivery: 'cut', power: 0.45, range: 2.6, speed: 18, radius: 0.8, tilt: 0.25, step: 0.5, clash: 4 },
+          ],
+        },
+      ],
+    },
+  },
+  // Mountain Ram (the mod's movement art, Core Formation; jlax_ram): hitting along a dash. It braces behind a wedge
+  // of stone (0.35 s, a windup that is read and can be broken) and charges straight ahead (0.38 s); the first foe it
+  // meets takes a heavy blow and is hurled away, and the charge ends there with a rebound (Jan: as the mod's). Never
+  // untouchable. Cooldown 8 s (one charge at 0.125 a second); power 0.72 × (8.35 ÷ 4.125) ^ 0.75 × the bolt's 1.9 =
+  // 2.32 (a body flown at a foe that stops on the first, a bolt's kind of miss, until the sim measures a charge); its
+  // shove (the mod's 500, above Mountain Palm's 420) about 4 m among peers; 400 u → 5.1 m.
+  'mountain-ram': {
+    id: 'mountain-ram',
+    name: 'Mountain Ram',
+    class: 'movement',
+    element: 'earth',
+    tags: ['movement'],
+    mastery: { cooldown: -0.3, windup: -0.2, power: 0.25, focus: -0.5 },
+    forms: [
+      {
+        qi: 0.04,
+        focus: 0.2,
+        cooldown: 8,
+        windup: 0.35,
+        windupFast: 0.25,
+        recovery: 0.3,
+        parts: [
+          {
+            delivery: 'dash',
+            range: 5.1,
+            seconds: 0.38,
+            bend: 0,
+            charge: { power: 2.32, radius: 0.6, stop: true, clash: 4, knock: 3.4 },
+          },
+        ],
+      },
+    ],
+  },
+};
+
+/**
+ * The port's rule for an art's numbers (design § Porting the mod's library, The numbers; K set in RA2): power = K ×
+ * (cycle ÷ the median cycle of the art's grade) ^ cadence × its kind's make-up, the cycle being windup plus cooldown.
+ * K is Ice Shard's (Jan tuned it through R2c; Ember Bolt's and Blood Drop Needle's guesses gave 0.68 and 0.78). The
+ * mod's make-ups (bolt 1.9, homing 2.4, cut and palm 2.0) stand until the sim measures ours, and one is measured already:
+ * a melee kind (cut, thrust, strike, wave) is paid 5.0, read off Iron Edge Sword as R2c tuned it, since in our fight a
+ * blade must close in where the mod's ships didn't. `melee` is R1's cut of Iron Edge's reach (250 u, 11.3 m, to 3.2 m),
+ * taken for every length and speed of a melee art, as the mod sized its swords and fists for ships.
+ */
+export const RT_PORT = {
+  k: 0.72,
+  cadence: 0.75,
+  /** The mod's median cycle by grade (tech_budget.json): Qi Condensation, Foundation, Core Formation. */
+  medianCycle: [1.725, 2.425, 4.125],
+  makeUp: { bolt: 1.9, homing: 2.4, melee: 5.0 },
+  melee: 0.284,
+  /** The Studio's units in a metre (R1). */
+  unitsPerMetre: 22.2,
 };
 
 /** The movement arts, in the order the player cycles them (R2 playtest: Space uses the one picked). */
@@ -852,9 +1128,9 @@ export const RT_FEEL_R2C: RtFeel = {
  * Projectiles collide (R2b, Jan: "what's missing"). Two from opposing sides that meet clash: the heavier (its
  * power × its caster's size) flies on, weakened by the lighter's weight, and the lighter is gone; equal, both
  * go. So a cut slices through shards and runes, two shards shatter each other, and a higher realm's shot
- * ploughs through a lower one's. A body meets with its part's radius (an orbit's or a seeker's body is its own,
+ * ploughs through a lower one's. A body meets with its part's radius (an orbit's or a homing bolt's body is its own,
  * far smaller than the blast it carries) and weighs the payload it lands; a body broken in a clash ends there and
- * hands on (a rune that is cut erupts where it is). Orbits and seekers pass through each other.
+ * hands on (a rune that is cut erupts where it is). Orbits and homing bolts pass through each other.
  */
 export const RT_CLASH = {
   /**

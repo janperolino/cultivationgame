@@ -17,14 +17,14 @@ import {
   RT_BODY,
   type RtAreaPart,
   type RtOrbitPart,
-  type RtSeekerPart,
+  type RtBoltPart,
 } from '../../../content/realtime.ts';
 import { rtHunts } from '../../../core/realtime/parts.ts';
 
-/** The Kindling Ring's parts: an orbit, then seekers, then a blast where each strikes. */
+/** The Kindling Ring's parts: an orbit, then homing bolts, then a blast where each strikes. */
 const KINDLING = RT_ARTS['kindling-ring'].forms[0]!.parts as [
   RtOrbitPart,
-  RtSeekerPart,
+  RtBoltPart,
   RtAreaPart,
 ];
 import { Color, DETAIL, U, type Vec } from './engine.ts';
@@ -431,7 +431,7 @@ export class KindlingLook extends Look {
     const kin = this.kindle();
     for (let i = 0; i < fight.bodies.length; i++) {
       const r = fight.bodies[i]!;
-      if (!r.active || r.owner !== this.fi || !rtHunts(r.parts[r.part]!.delivery)) continue;
+      if (!r.active || r.owner !== this.fi || !rtHunts(r.parts[r.part]!)) continue;
       let L = this.runes.get(i);
       if (!L) {
         L = {
@@ -699,7 +699,7 @@ export class KindlingLook extends Look {
     const p = L.last;
     const tgt = r.homing ? this.w.fight.fighters[r.target] : undefined;
     const gap = tgt ? Math.hypot(tgt.x * U - p.x, tgt.y * U - p.y) - RT_BODY.radius * U : 1e9;
-    const life = KINDLING[1].life;
+    const life = KINDLING[1].homing!.life;
     const left = r.homing ? Math.min(gap / Math.max(1, r.spd * U), life - r.age) : 1e9;
     const white = r.t < 0.08 || left < 0.06;
     const heat = r.homing ? smoothR(0, this.kindle(), r.age) : 0.3 * smoothR(0, 0.15, r.t);

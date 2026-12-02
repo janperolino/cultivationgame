@@ -590,7 +590,9 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
               <span className="rt-lo-tags">
                 {a.basic && <i>basic string + finisher</i>}
                 {form.onTheMove && <i>casts on the move</i>}
-                {form.parts[1]?.delivery === 'burst' && <i>lands a blow</i>}
+                {form.parts[1]?.delivery === 'blast' && <i>lands a blow</i>}
+                {form.parts[0]?.delivery === 'dash' && form.parts[0].charge && <i>hits on the way</i>}
+                {form.parts[1]?.delivery === 'wave' && <i>throws a wave</i>}
               </span>
             </button>
           );

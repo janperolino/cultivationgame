@@ -1,4 +1,4 @@
-// `npm run sim -- realtime`: the real-time fight prototype run headless (plan.md, R0 to R2c, and RA1's parts). AI against AI across
+// `npm run sim -- realtime`: the real-time fight prototype run headless (plan.md, R0 to R2c, RA1's parts and RA2's kits). AI against AI across
 // realm pairs on R2b's and R2c's feel, R2c's switches one at a time, the loops against the Focus bar, the realm gap
 // and Foundation against a crowd, the AI by skill, the duel records Jan and friends saved (docs/playtests/realtime),
 // then the rules' cost of a step with 30 and 100 fighters.
@@ -30,6 +30,7 @@ import {
   RT_FEEL_R2C,
   type RtArtId,
   type RtFeel,
+  type RtSlot,
 } from '../src/content/realtime.ts';
 
 const SEEDS = 20;
@@ -39,6 +40,8 @@ interface Side {
   stage: number;
   count?: number;
   skill?: number;
+  /** Its bar (a kit, RA2); R2c's when unset. */
+  bar?: (RtSlot | null)[];
 }
 
 /** Runs SEEDS fights of side a against side b and averages them. */
@@ -57,8 +60,8 @@ function batch(feel: RtFeel, a: Side, b: Side, max = 300) {
       createFight(
         seed,
         lineUp([
-          { realm: a.realm, stage: a.stage, count: a.count ?? 1, ai: true, mastery: 0, skill: a.skill },
-          { realm: b.realm, stage: b.stage, count: b.count ?? 1, ai: true, mastery: 0, skill: b.skill },
+          { realm: a.realm, stage: a.stage, count: a.count ?? 1, ai: true, mastery: 0, skill: a.skill, bar: a.bar },
+          { realm: b.realm, stage: b.stage, count: b.count ?? 1, ai: true, mastery: 0, skill: b.skill, bar: b.bar },
         ]),
         'ground',
         feel,
@@ -298,6 +301,34 @@ for (const skill of [0, 0.25, 0.75, 1]) {
     return `wins ${r.wins}/${SEEDS}, ${r.time.toFixed(1)} s`;
   };
   console.log(`  skill ${skill}: R2b ${side(RT_FEEL_R2B)}; R2c ${side(RT_FEEL_R2C)}`);
+}
+
+// RA2's kits against R2c's (Iron Edge Sword, Ice Shard, the Kindling Ring, Mountain Leap), the AI playing each by role:
+// Waxing Moon Edge or Iron Fist (and Mountain Ram) in the blade's place with the same spells, then all-melee kits.
+const kit = (...arts: RtArtId[]): (RtSlot | null)[] =>
+  [...arts.map((art) => ({ art, form: 0 })), null, null, null, null, null, null].slice(0, 6);
+const KITS: [string, (RtSlot | null)[]][] = [
+  ['R2c', kit('crescent', 'ice-shard', 'kindling-ring', 'leap')],
+  ['sword (Waxing Moon for Iron Edge)', kit('waxing-moon', 'ice-shard', 'kindling-ring', 'leap')],
+  ['fist (Iron Fist and Mountain Ram)', kit('iron-fist', 'ice-shard', 'kindling-ring', 'mountain-ram')],
+  ['all sword (Waxing Moon, Iron Edge)', kit('waxing-moon', 'crescent', 'leap')],
+  ['all fist (Iron Fist, Mountain Ram)', kit('iron-fist', 'mountain-ram')],
+];
+console.log(`
+Kits against R2c's (RA2; Qi Condensation 5 peers, skill 0.5, ${SEEDS} seeds, R2c's feel):`);
+for (const [label, bar] of KITS) {
+  const peer = { realm: 'qi-condensation', stage: 5 } as const;
+  const r = batch(RT_FEEL_R2C, { ...peer, bar }, { ...peer, bar: KITS[0]![1] });
+  const mirror = batch(RT_FEEL_R2C, { ...peer, bar }, { ...peer, bar });
+  console.log(
+    `  ${label}: wins ${r.wins}/${SEEDS} in ${r.time.toFixed(1)} s (${r.hitRate} hits/100 casts, ` +
+      `${r.clashes.toFixed(1)} clashes)${r.open ? `, ${r.open} unfinished` : ''}; against itself ${mirror.time.toFixed(1)} s`,
+  );
+}
+{
+  const peer = { realm: 'qi-condensation', stage: 5 } as const;
+  const r = batch(RT_FEEL_R2C, { ...peer, bar: KITS[3]![1] }, { ...peer, bar: KITS[4]![1] });
+  console.log(`  all sword against all fist: sword wins ${r.wins}/${SEEDS} in ${r.time.toFixed(1)} s`);
 }
 
 // Duel records from play (R2c): Jan's and friends' duels against the AI, which toughness is tuned on.

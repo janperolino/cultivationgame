@@ -1,8 +1,12 @@
-// The look viewer (plan.md, R1; dev builds only): one look at a time, cast again and again at a foe standing still,
+// The look viewer (plan.md, R1; dev builds only): one art at a time, cast again and again at a foe standing still,
 // as the mod's Technique Studio's Rotation panel plays a technique, so Jan can judge it beside the Studio. The
 // sliders are the look's own, the Studio's names and ranges, starting at his saved values: the big sliders first
 // (Forming size, Launch burst, Impact size, Impact lingers, Camera kick, Overall size), then the fine detail. A
-// slider moves every caster's look in the fight too, until the page is reloaded.
+// slider moves every caster's look in the fight too.
+//
+// Since RA2 it is our studio's first step (design § A studio of our own): it picks any art in the library (one with
+// no look of its own is drawn plain), plays a series' string into its finisher, and on the dev server Save writes the
+// look's sliders into the repo (ss/saved/<look>.json), where every fight's looks start from.
 import { useEffect, useRef, useState } from 'react';
 import { Application } from 'pixi.js';
 import {
@@ -13,103 +17,110 @@ import {
   type RtControls,
   type RtFight,
 } from '../../core/realtime/fight.ts';
-import { RT_BAR } from '../../content/realtime.ts';
+import { rtDodges } from '../../core/realtime/parts.ts';
+import { RT_ARTS, RT_ART_IDS, type RtArtId } from '../../content/realtime.ts';
 import { RtScene } from './scene.ts';
 import {
+  ART_LOOKS,
   knobsOf,
+  knobsToSave,
   knobsVersion,
+  markSaved,
   resetKnobs,
   setKnob,
   type KnobDef,
   type LookId,
 } from './ss/look.ts';
 
-interface Pick {
-  look: LookId;
-  name: string;
-  note: string;
-}
-const PICKS: Pick[] = [
-  {
-    look: 'iron-edge',
-    name: 'Iron Edge Sword',
-    note: 'The crescent: a windup, then the cut. Forehand and backhand by turns, no two alike.',
-  },
-  {
-    look: 'ice-shard',
-    name: 'Ice Shard',
-    note: 'The circle pulls tight, the muzzle burst, the streak, the hit and its rime.',
-  },
-  {
-    look: 'ember-bolt',
-    name: 'Ember Bolt',
-    note: 'A small red circle, a spark fed by motes, a fireball with a torn tail, a hit that splashes and keeps burning.',
-  },
-  {
-    look: 'blood-drop-needle',
-    name: 'Blood Drop Needle',
-    note: 'Blood drawn out of the palm in an eddy into a wobbling sphere of blood, loosed as a sharp drop that bursts and leaves a dripping wound.',
-  },
-  {
-    look: 'kindling-ring',
-    name: 'Kindling Ring',
-    note: 'Runes flung to the ring, then homing into the foe one after another, each erupting into a column of fire.',
-  },
-  {
-    look: 'water-escape',
-    name: 'Water Escape',
-    note: 'Flows past the foe on a curve and back, the running water draining into each landing.',
-  },
-];
+/** What the viewer says about each art's look. */
+const NOTES: Partial<Record<RtArtId, string>> = {
+  crescent:
+    'Iron Edge Sword: a windup, then the cut. Forehand and backhand by turns, no two alike; its string, cut, cut and the thrust.',
+  'ice-shard': 'The circle pulls tight, the muzzle burst, the streak, the hit and its rime.',
+  'ember-bolt':
+    'A small red circle, a spark fed by motes, a fireball with a torn tail, a hit that splashes and keeps burning.',
+  'blood-drop-needle':
+    'Blood drawn out of the palm in an eddy into a wobbling sphere of blood, loosed as a sharp drop that bursts and leaves a dripping wound.',
+  'kindling-ring':
+    'Runes flung to the ring, then homing into the foe one after another, each erupting into a column of fire.',
+  'water-escape': 'Flows past the foe on a curve and back, the running water draining into each landing.',
+  'iron-fist':
+    'The strike: left, right and the palm, each punch carrying a little Qi past the knuckles, then the heavy blow that shoves a peer away.',
+  'waxing-moon':
+    'The wave: a thread of moonlight fattens along the blade; the sword chops down, and the next press up, each cut flying on as a thin crescent.',
+  'mountain-ram':
+    'Hitting along a dash: braced behind a wedge of stone, the charge, the blow on the first foe it meets and the rebound.',
+};
+const PLAIN = "No look of its own yet: drawn plain in its element's colour.";
+
 const SPEEDS = [1, 0.5, 0.25, 0.1];
 
-/** One rotation's script: what the caster's hands do at seconds t into it, and how long a rotation lasts. */
-function hands(look: LookId, t: number, c: RtControls, f: RtFight, flip: boolean) {
+/** Seconds between the string's presses when the viewer plays a series' string into its form. */
+const STRING_GAP = 0.25;
+
+/** A rotation's length for an art: one cast and its aftermath, a string first when it plays one. */
+function rotationOf(id: RtArtId, string: boolean): number {
+  const art = RT_ARTS[id];
+  const form = art.forms[0]!;
+  const n = string && art.basic ? art.basic.forms.length : 0;
+  const base =
+    id === 'kindling-ring'
+      ? 4.4
+      : id === 'blood-drop-needle'
+        ? 4
+        : id === 'mountain-ram'
+          ? 3
+          : Math.max(2.4, form.windup + 2);
+  return base + n * STRING_GAP;
+}
+
+/** One rotation's script: what the caster's hands do at seconds t into it. The art sits on key 1. */
+function hands(id: RtArtId, t: number, c: RtControls, f: RtFight, flip: boolean, string: boolean) {
   const me = f.fighters[0]!;
   const foe = f.fighters[1]!;
+  const art = RT_ARTS[id];
   c.aimX = foe.x;
   c.aimY = foe.y;
   c.press = [];
   c.dash = false;
-  // the default bar: 1 the crescent, 2 Ice Shard, 3 the Kindling Ring
-  const now = t < RT_DT * 1.5;
-  if (look === 'iron-edge' && now) c.press = [0];
-  else if (look === 'ice-shard' && now) c.press = [1];
-  else if (look === 'kindling-ring' && now) c.press = [2];
-  else if (look === 'ember-bolt' && now) c.press = [4];
-  else if (look === 'blood-drop-needle' && now) c.press = [5];
-  else if (look === 'water-escape' && t < RT_DT * 1.5) {
-    // past the foe to one side and back: a flow there, the next one home
+  c.basic = false;
+  c.move = id;
+  const step = Math.round(t / RT_DT);
+  if (rtDodges(art.forms[0]!)) {
+    // past the foe to one side and back: a dodge there, the next one home
+    if (step !== 0) return;
     const side = flip ? -1 : 1;
     c.dash = true;
     c.aimX = flip ? -Math.abs(foe.x - me.x) / 2 : foe.x + 1.5;
     c.aimY = side * 2.5;
+    return;
   }
+  const n = string && art.basic ? art.basic.forms.length : 0;
+  const gap = Math.round(STRING_GAP / RT_DT);
+  if (step % gap === 0 && step / gap < n) c.basic = true;
+  else if (step === n * gap) c.press = [0];
 }
-const ROTATION: Record<LookId, number> = {
-  'iron-edge': 2.4,
-  'ice-shard': 2.6,
-  'kindling-ring': 4.4,
-  'ember-bolt': 2.6,
-  'blood-drop-needle': 4,
-  'water-escape': 2.4,
-};
 
 export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
   const host = useRef<HTMLDivElement>(null);
-  // a link can open it on a look and a moment: ?rt&look=kindling-ring&dist=8&at=1.2 (paused there)
+  // a link can open it on an art (or a look) and a moment: ?rt&look=kindling-ring&dist=8&at=1.2 (paused there)
   const [url] = useState(() => new URLSearchParams(location.search));
   const num = (k: string, d: number) => (url.has(k) ? Number(url.get(k)) || d : d);
-  const [pick, setPick] = useState<LookId>(
-    () => PICKS.find((x) => x.look === url.get('look'))?.look ?? 'iron-edge',
-  );
+  const [pick, setPick] = useState<RtArtId>(() => {
+    const q = url.get('look');
+    return RT_ART_IDS.find((a) => a === q || ART_LOOKS[a] === q) ?? 'crescent';
+  });
+  // a series plays its string into its finisher, or only its form
+  const [strings, setStrings] = useState(() => url.get('string') !== '0');
+  const [saved, setSaved] = useState('');
   const [speed, setSpeed] = useState(1);
   const [paused, setPaused] = useState(() => url.has('at'));
   const [dist, setDist] = useState(() => num('dist', 6));
   const [, setTick] = useState(0);
-  const live = useRef({ pick, speed, paused, dist, step: 0, restart: 0 });
+  const live = useRef({ pick, strings, speed, paused, dist, step: 0, restart: 0 });
   useEffect(() => {
     live.current.pick = pick;
+    live.current.strings = strings;
     live.current.speed = speed;
     live.current.paused = paused;
     live.current.dist = dist;
@@ -134,12 +145,8 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
           x: -3,
           y: 0,
           ai: false,
-          // the default bar, with Ember Bolt on key 5 and Blood Drop Needle on key 6 for their looks
-          bar: [
-            ...RT_BAR.slice(0, 4),
-            { art: 'ember-bolt', form: 0 },
-            { art: 'blood-drop-needle', form: 0 },
-          ],
+          // the art picked sits on key 1 (set as it is picked)
+          bar: [{ art: live.current.pick, form: 0 }, null, null, null, null, null],
         },
         {
           id: 'foe',
@@ -160,20 +167,27 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
     let rot = 0;
     let acc = 0;
     let lastPick = live.current.pick;
+    let lastStrings = live.current.strings;
     let lastRestart = 0;
 
     const stepOnce = () => {
       const L = live.current;
       const me = fight.fighters[0]!;
       const foe = fight.fighters[1]!;
-      if (L.pick !== lastPick || L.restart !== lastRestart) {
+      if (L.pick !== lastPick || L.strings !== lastStrings || L.restart !== lastRestart) {
         lastPick = L.pick;
+        lastStrings = L.strings;
         lastRestart = L.restart;
         t = 0;
         rot = 0;
-        me.cast = null;
+        me.cast = me.cast2 = null;
         me.cooldowns = {};
+        me.bar[0] = { art: L.pick, form: 0 };
+        me.stance = RT_ARTS[L.pick].basic ? L.pick : null;
+        me.combo = 0;
+        me.link = null;
       }
+      const rotation = rotationOf(L.pick, L.strings);
       // the dummy: always whole, always there; the caster's qi never runs out and it stands back at its mark
       foe.hp = foe.hpMax;
       foe.shield = foe.shieldMax;
@@ -182,18 +196,18 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
       foe.x = L.dist / 2;
       foe.y = 0;
       foe.facing = Math.PI;
-      if (!me.dash && !me.cast && t > ROTATION[L.pick] - 0.3 && L.pick !== 'water-escape') {
+      if (!me.dash && !me.cast && t > rotation - 0.3 && !rtDodges(RT_ARTS[L.pick].forms[0]!)) {
         me.x = -L.dist / 2;
         me.y = 0;
       }
       for (const k in me.cooldowns)
-        me.cooldowns[k] = Math.min(me.cooldowns[k]!, Math.max(0, ROTATION[L.pick] - t - 0.05));
-      hands(L.pick, t, controls[0]!, fight, rot % 2 === 1);
+        me.cooldowns[k] = Math.min(me.cooldowns[k]!, Math.max(0, rotation - t - 0.05));
+      hands(L.pick, t, controls[0]!, fight, rot % 2 === 1, L.strings);
       stepFight(fight, controls);
       fight.winner = -1;
       scene!.onEvents(fight.events);
       t += RT_DT;
-      if (t >= ROTATION[L.pick]) {
+      if (t >= rotation) {
         t = 0;
         rot++;
       }
@@ -280,26 +294,61 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
     };
   }, [props.map]);
 
-  const knobs = knobsOf(pick);
-  const p = PICKS.find((x) => x.look === pick)!;
+  const look: LookId | null = ART_LOOKS[pick] ?? null;
+  const knobs = look ? knobsOf(look) : [];
+  const art = RT_ARTS[pick];
+  const save = async () => {
+    if (!look) return;
+    try {
+      const res = await fetch('/__looks/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ look, values: knobsToSave(look) }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      markSaved(look);
+      setSaved(`Saved to ss/saved/${look}.json`);
+    } catch (e) {
+      setSaved(`Not saved: ${String(e)}`);
+    }
+  };
   return (
     <div className="rt-viewer">
       <div className="rt-viewer-canvas" ref={host} />
       <aside className="rt-viewer-panel">
         <h2>Look viewer</h2>
         <div className="rt-viewer-picks">
-          {PICKS.map((x) => (
+          {RT_ART_IDS.map((id) => (
             <button
-              key={x.look}
+              key={id}
               type="button"
-              className={'button' + (x.look === pick ? ' is-on' : '')}
-              onClick={() => setPick(x.look)}
+              className={'button' + (id === pick ? ' is-on' : '')}
+              onClick={() => (setPick(id), setSaved(''))}
             >
-              {x.name}
+              {RT_ARTS[id].name}
             </button>
           ))}
         </div>
-        <p className="rt-viewer-note">{p.note}</p>
+        <p className="rt-viewer-note">{NOTES[pick] ?? PLAIN}</p>
+        {art.basic && (
+          <div className="rt-viewer-row">
+            <span>Plays</span>
+            <button
+              type="button"
+              className={'button' + (strings ? ' is-on' : '')}
+              onClick={() => setStrings(true)}
+            >
+              {art.basic.name}, then the form
+            </button>
+            <button
+              type="button"
+              className={'button' + (!strings ? ' is-on' : '')}
+              onClick={() => setStrings(false)}
+            >
+              The form
+            </button>
+          </div>
+        )}
         <div className="rt-viewer-row">
           <span>Speed</span>
           {SPEEDS.map((s) => (
@@ -338,26 +387,38 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
           value={dist}
           onChange={setDist}
         />
-        <h3>The big sliders</h3>
-        {knobs
-          .filter((k) => k.big)
-          .map((k) => (
-            <KnobSlider key={k.name} look={pick} k={k} />
-          ))}
-        <h3>Fine detail</h3>
-        {knobs
-          .filter((k) => !k.big)
-          .map((k) => (
-            <KnobSlider key={k.name} look={pick} k={k} />
-          ))}
+        {look && (
+          <>
+            <h3>The big sliders</h3>
+            {knobs
+              .filter((k) => k.big)
+              .map((k) => (
+                <KnobSlider key={`${look}/${k.name}`} look={look} k={k} />
+              ))}
+            <h3>Fine detail</h3>
+            {knobs
+              .filter((k) => !k.big)
+              .map((k) => (
+                <KnobSlider key={`${look}/${k.name}`} look={look} k={k} />
+              ))}
+          </>
+        )}
+        {saved && <p className="rt-viewer-note">{saved}</p>}
         <div className="rt-viewer-row">
-          <button
-            type="button"
-            className="button"
-            onClick={() => (resetKnobs(pick), setTick((n) => n + 1))}
-          >
-            Back to the saved values
-          </button>
+          {look && import.meta.env.DEV && (
+            <button type="button" className="button" onClick={() => void save()}>
+              Save
+            </button>
+          )}
+          {look && (
+            <button
+              type="button"
+              className="button"
+              onClick={() => (resetKnobs(look), setTick((n) => n + 1))}
+            >
+              Back to the saved values
+            </button>
+          )}
           <button type="button" className="button" onClick={props.onBack}>
             Back
           </button>

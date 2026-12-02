@@ -1,5 +1,7 @@
 /// <reference types="vitest/config" />
-import { defineConfig, type Connect, type Plugin } from 'vite';
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, normalizePath, type Connect, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 // The busy-map spike (plan.md, RS) shares memory between workers, and SharedArrayBuffer exists only
@@ -21,8 +23,47 @@ const isolateMapSpike: Plugin = {
   configurePreviewServer: (server) => void server.middlewares.use(isolate),
 };
 
+// The look viewer's Save (plan.md, RA2; design § A studio of our own): the dev server writes a look's sliders to
+// src/ui/realtime/ss/saved/<look>.json, which the looks start from. Only `npm run dev` has it: the published build
+// carries the saved values and no Save.
+const LOOK_FILE = /^[a-z][a-z-]{1,40}$/;
+const saveLooks: Plugin = {
+  name: 'save-looks',
+  configureServer: (server) =>
+    void server.middlewares.use('/__looks/save', (req, res) => {
+      if (req.method !== 'POST') {
+        res.statusCode = 405;
+        res.end();
+        return;
+      }
+      let body = '';
+      req.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
+      req.on('end', () => {
+        try {
+          const { look, values } = JSON.parse(body) as { look: string; values: Record<string, unknown> };
+          if (!LOOK_FILE.test(look)) throw new Error('bad look');
+          const clean: Record<string, number> = {};
+          for (const [k, v] of Object.entries(values))
+            if (/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(k) && typeof v === 'number' && Number.isFinite(v))
+              clean[k] = Math.round(v * 1e4) / 1e4;
+          const file = fileURLToPath(new URL(`./src/ui/realtime/ss/saved/${look}.json`, import.meta.url));
+          writeFileSync(file, JSON.stringify(clean, null, 2) + '\n');
+          // the folder isn't watched (below), so the viewer keeps its place; the next load reads the new file
+          for (const m of server.moduleGraph.getModulesByFile(normalizePath(file)) ?? []) server.moduleGraph.invalidateModule(m);
+          res.statusCode = 200;
+          res.end('saved');
+        } catch (e) {
+          res.statusCode = 400;
+          res.end(String(e));
+        }
+      });
+    }),
+};
+
 export default defineConfig({
-  plugins: [react(), isolateMapSpike],
+  plugins: [react(), isolateMapSpike, saveLooks],
+  // (a Save from the look viewer would otherwise reload the page under it)
+  server: { watch: { ignored: ['**/src/ui/realtime/ss/saved/**'] } },
   // Module workers, so the map spike's workers can import PixiJS and split chunks.
   worker: { format: 'es' },
   // Relative asset paths, so the build also works under a GitHub Pages subpath.

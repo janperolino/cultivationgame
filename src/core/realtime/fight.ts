@@ -11,6 +11,8 @@
 // Since RA1 the rules run parts, not arts (design § Techniques as parts): a press casts a form from a slot on the
 // fighter's bar, a form's parts are run by their delivery, and everything in flight is one kind of body that
 // carries its chain. Nothing here names a technique: the arts are data (src/content/realtime.ts, or a fight's own).
+// RA2 adds the melee kinds (a strike, a wave thrown on from a cut, a dash that hits along its path) and folds the
+// seeker into a bolt with homing and the burst into a blast placed on yourself.
 import { Rng, hashSeed } from '../rng.ts';
 import {
   RT_ARTS,
@@ -32,12 +34,13 @@ import {
   type RtFeel,
   type RtArt,
   type RtAreaPart,
+  type RtBoltPart,
+  type RtCharge,
   type RtForm,
   type RtMap,
   type RtOrbitPart,
   type RtPart,
   type RtPayload,
-  type RtSeekerPart,
   type RtSlot,
 } from '../../content/realtime.ts';
 import {
@@ -48,7 +51,17 @@ import {
   realmSpread,
   type RealmId,
 } from '../../content/realms.ts';
-import { rtFlies, rtFormFor, rtMoves, rtPower, rtSweeps } from './parts.ts';
+import {
+  rtDodges,
+  rtFlies,
+  rtFormFor,
+  rtInHand,
+  rtLands,
+  rtMoves,
+  rtPasses,
+  rtPower,
+  rtSweeps,
+} from './parts.ts';
 
 export const RT_DT = 1 / 60;
 
@@ -144,6 +157,8 @@ export interface RtDash {
   cy: number;
   x1: number;
   y1: number;
+  /** A charge's foes already struck (RtCharge), by index. */
+  struck: number[];
 }
 
 export interface RtFighter {
@@ -251,6 +266,8 @@ export interface RtFighter {
   staggered: number;
   /** Times it began gathering the Shield (R2c). */
   gathers: number;
+  /** Presses of each form whose cut alternates (RtSweepPart.alternate), by rtCooldownKey: the next one's side. */
+  turns: Record<string, number>;
 }
 
 /** A buffered press: which form, how long it has waited, and for a dash, which way it goes. */
@@ -264,9 +281,9 @@ export interface RtBuffered {
 
 /**
  * Something in flight (RA1: R2b's shots and R1's runes as one kind): a body running its form's chain of parts,
- * part by part. What it does each step is its part's delivery: a cut or a thrust sweeps out and cuts, a bolt flies
- * and strikes, an orbit rests on its ring riding along with its caster, a seeker homes. When it ends it hands on
- * to the next part where it is.
+ * part by part. What it does each step is its part's kind: a cut or a thrust sweeps out and cuts, a bolt or a strike
+ * flies and strikes, a wave flies on through, an orbit rests on its ring riding along with its caster, a homing bolt
+ * homes. When it ends it hands on to the next part where it is.
  */
 export interface RtBody {
   active: boolean;
@@ -285,8 +302,14 @@ export interface RtBody {
   t: number;
   /** How long it may fly (a sweep or a bolt). */
   life: number;
-  /** Metres: its band or its body. */
+  /** Metres: its band or its body; a wave's thickness. */
   radius: number;
+  /** A wave's front, metres across its flight (RtWavePart.width); 0 for the rest. */
+  width: number;
+  /** Metres it meets another body at in a clash: its radius, or half a wave's front. */
+  cr: number;
+  /** A finisher's power on the form (RtForm.finisher), carried to the steps it hands on to. */
+  scale: number;
   /** The payload's power, at the caster's mastery; a clash it wins dents it. */
   power: number;
   /** A sweep's seeded tilt and bend, its reach, and the fighters it already cut. */
@@ -301,7 +324,7 @@ export interface RtBody {
   d: number;
   v: number;
   go: number;
-  /** Homing (a seeker): its heading (radians), its speed, seconds since it turned, and the fighter it hunts. */
+  /** Homing (a homing bolt): its heading (radians), its speed, seconds since it turned, and the fighter it hunts. */
   homing: boolean;
   head: number;
   spd: number;
@@ -316,7 +339,7 @@ export interface RtBody {
   told: boolean;
   /** It went off where it was (a blast). */
   popped: boolean;
-  /** Its family: it hunts (an orbit, then a seeker) or flies straight. Its pool slot keeps it (obtainBody). */
+  /** Its family: it hunts (an orbit, then a homing bolt) or flies straight. Its pool slot keeps it (obtainBody). */
   hunts: boolean;
 }
 
@@ -344,12 +367,15 @@ export type RtEvent =
       damage: number;
       held: boolean;
     }
-  /** A body went off where it was (a seeker's blast). */
+  /** A body went off where it was (a homing bolt's blast). */
   | { kind: 'pop'; body: number; x: number; y: number }
   /** Two opposing bodies met (R2b, RT_CLASH); `broke` is the art that was destroyed, or both. */
   | { kind: 'clash'; x: number; y: number; broke: string; both: boolean; stagger?: boolean }
-  /** A seeker about to turn on its mark (R2b's tell). */
+  /** A step thrown on from where the one before it ended (a cut's wave): its body, and the body it came from. */
+  | { kind: 'throw'; body: number; from: number; fighter: number; art: string }
+  /** A homing bolt about to turn on its mark (R2b's tell). */
   | { kind: 'tell'; body: number; target: number }
+  /** A movement began (a dodge, or a charge loosed after its windup). */
   | { kind: 'dash'; fighter: number }
   /** A windup broken off by a dodge (a form that can't be cast on the move); its qi is spent. */
   | { kind: 'cancel'; fighter: number; art: string }
@@ -552,6 +578,7 @@ export function createFight(
       broken: 0,
       staggered: 0,
       gathers: 0,
+      turns: {},
     };
   });
   // Face each fighter toward the nearest foe to start.
@@ -663,6 +690,7 @@ export function rtUntouchable(fight: RtFight, f: RtFighter): boolean {
   if (!d) return false;
   if (!fight.feel.commit) return true;
   const part = rtArtOf(fight, d.art).forms[d.form]!.parts[0]!;
+  if (part.delivery === 'dash' && part.charge) return false;
   const [a, b] = (part.delivery === 'dash' && part.safe) || RT_POISE.safe;
   const u = d.t / d.seconds;
   return u >= a && u <= b;
@@ -817,6 +845,9 @@ function freshBody(hunts: boolean): RtBody {
     t: 0,
     life: 0,
     radius: 0,
+    width: 0,
+    cr: 0,
+    scale: 1,
     power: 0,
     tilt: 0,
     bend: 0,
@@ -842,7 +873,7 @@ const NO_PARTS: readonly RtPart[] = [];
 
 /** The first part from `from` on that lands a hit: the payload a body carries. */
 function payloadIndex(parts: readonly RtPart[], from: number): number {
-  for (let i = from; i < parts.length; i++) if ('power' in parts[i]!) return i;
+  for (let i = from; i < parts.length; i++) if (rtLands(parts[i]!)) return i;
   return parts.length - 1;
 }
 
@@ -857,7 +888,7 @@ function begin(fight: RtFight, f: RtFighter, slot: RtSlot, c: RtControls, along:
   const form = art.forms[slot.form]!;
   if (f.recover > 0 || f.stagger > 0 || rtCooldown(f, slot.art, slot.form) > 0) return false;
   if (f.dash && !form.onTheMove) return false;
-  if (rtMoves(form)) {
+  if (rtDodges(form)) {
     // R2c's commitment: past the first half of a windup that can't be cast on the move, the dodge waits for it.
     if (fight.feel.commit)
       for (const cast of [f.cast, f.cast2])
@@ -877,6 +908,9 @@ function begin(fight: RtFight, f: RtFighter, slot: RtSlot, c: RtControls, along:
       f.cast2 = null;
     }
     startDash(fight, f, art, slot.form, c, along);
+    f.cooldowns[rtCooldownKey(art.id, slot.form)] = rtFormFor(art, slot.form, f.mastery, fight.feel).cooldown;
+    f.casts++;
+    f.dodges++;
     return true;
   }
   if (f.cast && (f.cast2 || f.cast.art === slot.art)) return false;
@@ -910,7 +944,7 @@ function startDash(
   f: RtFighter,
   art: RtArt,
   form: number,
-  c: RtControls,
+  c: Pick<RtControls, 'aimX' | 'aimY' | 'moveX' | 'moveY'>,
   dashAlong: boolean,
 ) {
   const part = art.forms[form]!.parts[0]!;
@@ -919,7 +953,8 @@ function startDash(
   const dx = along ? c.moveX : c.aimX - f.x;
   const dy = along ? c.moveY : c.aimY - f.y;
   const len = Math.hypot(dx, dy) || 1;
-  const reach = along ? part.range * f.reach : Math.min(len, part.range * f.reach);
+  // (a charge runs its whole length toward the aim: it means to meet what is there, not stop short of it)
+  const reach = along || part.charge ? part.range * f.reach : Math.min(len, part.range * f.reach);
   const ux = dx / len;
   const uy = dy / len;
   // Bend toward the side the fighter was moving, or a seeded side from a stand.
@@ -945,10 +980,8 @@ function startDash(
     cy: f.y + uy * reach * 0.5 + ux * bend,
     x1,
     y1,
+    struck: [],
   };
-  f.cooldowns[rtCooldownKey(art.id, form)] = rtFormFor(art, form, f.mastery, fight.feel).cooldown;
-  f.casts++;
-  f.dodges++;
   f.lunge = null;
   fight.events.push({ kind: 'dash', fighter: f.index });
   // A dodge breaks the lock of every seeker hunting the dodger that is homing or showing its tell (R2b, fair
@@ -967,7 +1000,7 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
   let angle = Math.atan2(cast.aimY - f.y, cast.aimX - f.x);
   // Aim help: what flies straight from the body turns onto a foe just off its aim.
   const lead = form.parts[0]!;
-  if (fight.feel.aimSnap && f.assist && rtFlies(lead.delivery) && 'range' in lead)
+  if (fight.feel.aimSnap && f.assist && rtFlies(lead) && 'range' in lead)
     angle = snapAim(fight, f, angle, lead.range * f.reach * RT_ASSIST.reachSlack + RT_BODY.radius);
   f.facing = angle;
   if (f.cast === cast) {
@@ -980,8 +1013,8 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
   const first = form.parts[0]!;
   if (light) {
     f.recover = Math.max(f.recover, form.recovery ?? 0);
-    // R2c's lunge: the swing steps you along its aim.
-    const step = rtSweeps(first.delivery) && 'step' in first ? first.step : undefined;
+    // R2c's lunge: a swing or a punch steps you along its aim.
+    const step = rtInHand(first.delivery) && 'step' in first ? first.step : undefined;
     if (fight.feel.lunge && step) {
       const left = step * f.reach;
       f.lunge = { ux: Math.cos(angle), uy: Math.sin(angle), left, v: left / RT_LUNGE_SECONDS };
@@ -999,49 +1032,21 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
     f.cooldowns[rtCooldownKey(art.id, cast.form)] = tuned.cooldown;
   }
   f.casts++;
-  const ux = Math.cos(angle);
-  const uy = Math.sin(angle);
   const pay = payloadIndex(form.parts, 0);
   const payPart = form.parts[pay]!;
   const power =
     'power' in payPart ? rtPower(art, payPart.power, f.mastery) * (scale === 1 ? 1 : scale) : 0;
-  if (rtFlies(first.delivery)) {
-    const i = obtainBody(fight, false);
-    const s = fight.bodies[i]!;
-    const sweep = rtSweeps(first.delivery);
-    const p = first as Extract<RtPart, { delivery: 'cut' | 'thrust' | 'bolt' }>;
-    const speed = p.speed * f.reach;
-    const reach = p.range * f.reach;
-    Object.assign(s, {
-      art: art.id,
-      parts: form.parts,
-      part: 0,
-      pay,
-      owner: f.index,
-      x: f.x + ux * (RT_BODY.radius + (sweep ? 0 : 0.6)),
-      y: f.y + uy * (RT_BODY.radius + (sweep ? 0 : 0.6)),
-      vx: ux * speed,
-      vy: uy * speed,
-      life: reach / speed,
-      // R2b's bolt grew its hit area with √reach while its look grew with the full reach; R2c matches them. A
-      // sweep's band always grew with the reach.
-      radius: p.radius * (sweep || fight.feel.trueAreas ? f.reach : Math.sqrt(f.reach)),
-      power,
-      basic: light,
-    });
-    if (sweep) {
-      // Seeded each time: a cut's tilt off the aim and how hard it bows (never alike twice); a set tilt (a string's
-      // left cut, right cut) is roughened a little, and a thrust flies near straight.
-      const tilt = 'tilt' in p ? p.tilt : undefined;
-      if (p.delivery === 'thrust') {
-        s.tilt = (tilt ?? 0) + (f.rng.next() - 0.5) * 0.15;
-        s.bend = 0.15;
-      } else {
-        s.tilt = tilt !== undefined ? tilt + (f.rng.next() - 0.5) * 0.15 : (f.rng.next() - 0.5) * 0.5;
-        s.bend = 0.6 + f.rng.next() * 0.5;
-      }
-      s.reach = reach;
+  if (rtFlies(first)) {
+    // A cut that alternates (Waxing Moon Edge's, down, then up) flips its side with each press of its form.
+    let flip = 1;
+    if (first.delivery === 'cut' && first.alternate) {
+      const key = light ? `${art.id}/basic${cast.basic}` : rtCooldownKey(art.id, cast.form);
+      const n = f.turns[key] ?? 0;
+      f.turns[key] = n + 1;
+      flip = n % 2 ? -1 : 1;
     }
+    const i = launch(fight, f, art.id, form.parts, 0, pay, f.x, f.y, angle, power, scale, light, flip, true);
+    const s = fight.bodies[i]!;
     fight.events.push({
       kind: 'release',
       fighter: f.index,
@@ -1064,7 +1069,104 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
       body: -1,
       hold: 0,
     });
+  } else if (first.delivery === 'dash') {
+    // A charge, loosed at the end of its windup (Mountain Ram's brace): it dashes along the locked aim.
+    startDash(fight, f, art, cast.form, { aimX: cast.aimX, aimY: cast.aimY, moveX: 0, moveY: 0 }, false);
+    fight.events.push({
+      kind: 'release',
+      fighter: f.index,
+      art: art.id,
+      x: f.x,
+      y: f.y,
+      angle,
+      body: -1,
+      hold: 0,
+    });
+  } else if (first.delivery === 'blast') {
+    // A blast placed on yourself, as a form's first step: it goes off round the caster.
+    fight.events.push({
+      kind: 'release',
+      fighter: f.index,
+      art: art.id,
+      x: f.x,
+      y: f.y,
+      angle,
+      body: -1,
+      hold: 0,
+    });
+    strikeArea(fight, f, art.id, first, f.x, f.y, power);
   } else throw new Error(`A form that opens with a ${first.delivery} isn't run yet.`);
+}
+
+/**
+ * A step that flies straight is loosed (a cut, a thrust, a strike, a wave, a bolt): out of the caster's body at a
+ * release (`fromBody`), or from where the step before it ended (a cut's wave from the blade's reach). Returns its
+ * slot. `flip` turns a cut's tilt to its other side (RtSweepPart.alternate), and gives a wave the side it leans.
+ */
+function launch(
+  fight: RtFight,
+  f: RtFighter,
+  art: string,
+  parts: readonly RtPart[],
+  part: number,
+  pay: number,
+  x: number,
+  y: number,
+  angle: number,
+  power: number,
+  scale: number,
+  light: boolean,
+  flip: number,
+  fromBody: boolean,
+): number {
+  const i = obtainBody(fight, false);
+  const s = fight.bodies[i]!;
+  const p = parts[part] as Extract<RtPart, { delivery: 'cut' | 'thrust' | 'strike' | 'wave' | 'bolt' }>;
+  const sweep = rtSweeps(p.delivery);
+  const inHand = rtInHand(p.delivery);
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  const speed = p.speed * f.reach;
+  const reach = p.range * f.reach;
+  // what is swung or punched starts at the body's edge; what is thrown, a little out from it
+  const out = fromBody ? RT_BODY.radius + (inHand ? 0 : 0.6) : 0;
+  // R2b's bolt grew its hit area with √reach while its look grew with the full reach; R2c matches them. What is in the
+  // hand always grew with the reach.
+  const radius = p.radius * (inHand || fight.feel.trueAreas ? f.reach : Math.sqrt(f.reach));
+  const width = p.delivery === 'wave' ? p.width * f.reach : 0;
+  Object.assign(s, {
+    art,
+    parts,
+    part,
+    pay,
+    owner: f.index,
+    x: x + ux * out,
+    y: y + uy * out,
+    vx: ux * speed,
+    vy: uy * speed,
+    life: reach / speed,
+    radius,
+    width,
+    cr: width > 0 ? width / 2 : radius,
+    power,
+    scale,
+    basic: light,
+  });
+  if (sweep) {
+    // Seeded each time: a cut's tilt off the aim and how hard it bows (never alike twice); a set tilt (a string's
+    // left cut, right cut) is roughened a little, and a thrust flies near straight.
+    const tilt = 'tilt' in p ? p.tilt : undefined;
+    if (p.delivery === 'thrust') {
+      s.tilt = (tilt ?? 0) + (f.rng.next() - 0.5) * 0.15;
+      s.bend = 0.15;
+    } else {
+      s.tilt =
+        tilt !== undefined ? tilt * flip + (f.rng.next() - 0.5) * 0.15 : (f.rng.next() - 0.5) * 0.5;
+      s.bend = 0.6 + f.rng.next() * 0.5;
+    }
+    s.reach = reach;
+  } else if (p.delivery === 'wave') s.tilt = flip;
+  return i;
 }
 
 /** Signed shortest turn from angle a to angle b, radians. */
@@ -1163,6 +1265,7 @@ function fling(
       head: a,
       target: foes.length ? foes[k % foes.length]!.index : -1,
       radius: o.radius * f.reach,
+      cr: o.radius * f.reach,
       power,
     });
   }
@@ -1226,18 +1329,13 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     f.vy = (ny - f.y) / dt;
     f.x = nx;
     f.y = ny;
-    if (u >= 1) {
-      const art = rtArtOf(fight, d.art);
-      f.dash = null;
-      // the dash hands on where it ends: a landing that strikes round the fighter
-      const next = art.forms[d.form]!.parts[1];
-      if (next && (next.delivery === 'burst' || next.delivery === 'blast'))
-        strikeArea(fight, f, art.id, next, f.x, f.y, rtPower(art, next.power, f.mastery));
-      // Carry a little of the flow out, so it doesn't stop dead.
-      f.vx *= 0.35;
-      f.vy *= 0.35;
-    }
     f.kx = f.ky = 0;
+    // A charge strikes what its body meets on the way (Mountain Ram's), and with `stop` ends on the first.
+    const first = rtArtOf(fight, d.art).forms[d.form]!.parts[0]!;
+    const charge = first.delivery === 'dash' ? first.charge : undefined;
+    const struck = !!charge && chargeStrikes(fight, f, d, charge);
+    if (struck && charge?.stop) endDash(fight, f, true);
+    else if (u >= 1) endDash(fight, f, false);
     casting(fight, f, c, dt);
     return;
   }
@@ -1432,7 +1530,71 @@ function beginBasic(fight: RtFight, f: RtFighter, c: RtControls): boolean {
 }
 
 /**
- * An area goes off at (x, y) (a seeker's blast where it ends, a landing's burst round the fighter): every foe
+ * A dash ends: it hands on to a blast on yourself (Mountain Leap's landing) and carries a little of the flow out, so it
+ * doesn't stop dead; a charge that struck its foe and stops (`rebound`) is thrown back off it instead.
+ */
+function endDash(fight: RtFight, f: RtFighter, rebound: boolean) {
+  const d = f.dash!;
+  const art = rtArtOf(fight, d.art);
+  f.dash = null;
+  const next = art.forms[d.form]!.parts[1];
+  if (next && next.delivery === 'blast')
+    strikeArea(fight, f, art.id, next, f.x, f.y, rtPower(art, next.power, f.mastery));
+  if (rebound) {
+    const len = Math.hypot(d.x1 - d.x0, d.y1 - d.y0) || 1;
+    f.vx = (-(d.x1 - d.x0) / len) * RAM_REBOUND * f.reach;
+    f.vy = (-(d.y1 - d.y0) / len) * RAM_REBOUND * f.reach;
+  } else {
+    f.vx *= 0.35;
+    f.vy *= 0.35;
+  }
+}
+
+/** Metres a second a charge rebounds off what it struck (× reach), easing away as the fighter's feet take over. */
+const RAM_REBOUND = 5;
+
+/**
+ * A charge's blow (RtCharge): each foe the dasher's body meets on the way, once, is struck with its payload and hurled
+ * along the charge; a charge that stops strikes only the first. True if it struck.
+ */
+function chargeStrikes(fight: RtFight, f: RtFighter, d: RtDash, charge: RtCharge): boolean {
+  const art = rtArtOf(fight, d.art);
+  const rr = charge.radius * f.reach + RT_BODY.radius;
+  const ux = d.x1 - d.x0;
+  const uy = d.y1 - d.y0;
+  let any = false;
+  for (const o of fight.fighters) {
+    if (o.side === f.side || !o.alive || o.fled || rtUntouchable(fight, o)) continue;
+    if (d.struck.includes(o.index)) continue;
+    const dx = o.x - f.x;
+    const dy = o.y - f.y;
+    if (dx * dx + dy * dy > rr * rr) continue;
+    d.struck.push(o.index);
+    const power = rtPower(art, charge.power, f.mastery);
+    const dealt = harm(fight, o, f, power * f.size);
+    f.hits++;
+    landStatus(o, f, charge, dealt);
+    knock(o, f, power * (charge.knock ?? 1), ux, uy);
+    const dd = Math.hypot(dx, dy) || 1;
+    fight.events.push({
+      kind: 'hit',
+      fighter: o.index,
+      by: f.index,
+      art: art.id,
+      x: o.x - (dx / dd) * RT_BODY.radius,
+      y: o.y - (dy / dd) * RT_BODY.radius,
+      angle: Math.atan2(uy, ux),
+      damage: dealt,
+      held: false,
+    });
+    any = true;
+    if (charge.stop) break;
+  }
+  return any;
+}
+
+/**
+ * An area goes off at (x, y) (a homing bolt's blast where it ends, a landing's blast round the fighter): every foe
  * within it is struck, shoved out from it and given its status.
  */
 function strikeArea(
@@ -1454,7 +1616,7 @@ function strikeArea(
     const dealt = harm(fight, f, owner, power * owner.size);
     owner.hits++;
     landStatus(f, owner, part, dealt);
-    knock(f, owner, power, dx, dy);
+    knock(f, owner, power * (part.knock ?? 1), dx, dy);
     const d = Math.hypot(dx, dy) || 1;
     fight.events.push({
       kind: 'hit',
@@ -1484,25 +1646,55 @@ function landStatus(target: RtFighter, by: RtFighter, pay: RtPayload, dealt: num
 }
 
 /**
- * A body ends where it is (it struck, ran out, or a seeker reached its foe) and hands on to its next part: an area
- * goes off there with the power it carries. With no next part it is simply gone.
+ * A body ends where it is (it struck, ran out, or a homing bolt reached its foe) and hands on to its next step: a
+ * blast goes off there (or round the caster, placed on yourself) with the power it carries; a step that flies is
+ * thrown on from there the way it was going (a cut's wave from the blade's reach). With no next step it is gone.
  */
 function endBody(fight: RtFight, b: RtBody, i: number) {
   const next = b.parts[b.part + 1];
-  b.active = false;
-  if (!next || (next.delivery !== 'blast' && next.delivery !== 'burst')) return;
-  b.popped = true;
-  fight.events.push({ kind: 'pop', body: i, x: b.x, y: b.y });
+  if (!next) {
+    b.active = false;
+    return;
+  }
   const owner = fight.fighters[b.owner]!;
-  const power =
-    b.pay === b.part + 1 ? b.power : rtPower(rtArtOf(fight, b.art), next.power, owner.mastery);
-  strikeArea(fight, owner, b.art, next, b.x, b.y, power);
+  if (next.delivery === 'blast') {
+    b.active = false;
+    b.popped = true;
+    fight.events.push({ kind: 'pop', body: i, x: b.x, y: b.y });
+    const power =
+      b.pay === b.part + 1 ? b.power : rtPower(rtArtOf(fight, b.art), next.power, owner.mastery);
+    strikeArea(fight, owner, b.art, next, next.self ? owner.x : b.x, next.self ? owner.y : b.y, power);
+  } else if (rtFlies(next)) {
+    // (launched while this body still holds its slot, so a look following that slot sees this one end)
+    const art = rtArtOf(fight, b.art);
+    const power = rtPower(art, (next as RtPayload).power, owner.mastery) * b.scale;
+    const pay = payloadIndex(b.parts, b.part + 1);
+    const flip = b.tilt < 0 ? -1 : 1;
+    const j = launch(
+      fight,
+      owner,
+      b.art,
+      b.parts,
+      b.part + 1,
+      pay,
+      b.x,
+      b.y,
+      Math.atan2(b.vy, b.vx),
+      power,
+      b.scale,
+      b.basic,
+      flip,
+      false,
+    );
+    b.active = false;
+    fight.events.push({ kind: 'throw', body: j, from: i, fighter: b.owner, art: b.art });
+  } else b.active = false;
 }
 
 /** A body broken in a clash: it lands what it carries where it is if that is an area (a cut rune erupts). */
 function breakBody(fight: RtFight, b: RtBody, i: number) {
   const pay = b.parts[b.pay]!;
-  if (b.pay > b.part && (pay.delivery === 'blast' || pay.delivery === 'burst')) {
+  if (b.pay > b.part && pay.delivery === 'blast') {
     b.active = false;
     b.popped = true;
     fight.events.push({ kind: 'pop', body: i, x: b.x, y: b.y });
@@ -1510,7 +1702,7 @@ function breakBody(fight: RtFight, b: RtBody, i: number) {
   } else b.active = false;
 }
 
-/** A sweep or a bolt, one step: it flies, and strikes what it meets. */
+/** What flies straight, one step: it flies, and strikes what it meets (a wave along its whole front). */
 function stepFlyer(fight: RtFight, s: RtBody, i: number, worldDt: number) {
   // What a fighter throws flies on its clock (R2).
   const owner = fight.fighters[s.owner]!;
@@ -1530,17 +1722,30 @@ function stepFlyer(fight: RtFight, s: RtBody, i: number, worldDt: number) {
     s.y += s.vy * dt;
   }
   const pay = s.parts[s.pay]! as RtPayload;
+  const passes = rtPasses(part.delivery);
+  const wave = s.width > 0;
+  // a wave's front lies across its flight
+  const sp = wave ? Math.hypot(s.vx, s.vy) || 1 : 1;
+  const hx = s.vx / sp;
+  const hy = s.vy / sp;
   for (const f of fight.fighters) {
     if (f.side === owner.side || !f.alive || f.fled || rtUntouchable(fight, f)) continue;
-    if (sweep && s.cut.has(f.index)) continue;
+    if (passes && s.cut.has(f.index)) continue;
     const dx = f.x - s.x;
     const dy = f.y - s.y;
-    const r = s.radius + RT_BODY.radius;
-    if (dx * dx + dy * dy > r * r) continue;
+    if (wave) {
+      const along = dx * hx + dy * hy;
+      const across = dy * hx - dx * hy;
+      if (Math.abs(along) > s.radius + RT_BODY.radius) continue;
+      if (Math.abs(across) > s.width / 2 + RT_BODY.radius) continue;
+    } else {
+      const r = s.radius + RT_BODY.radius;
+      if (dx * dx + dy * dy > r * r) continue;
+    }
     const dealt = harm(fight, f, owner, s.power * owner.size);
     owner.hits++;
     landStatus(f, owner, pay, dealt);
-    knock(f, owner, s.power, s.vx, s.vy);
+    knock(f, owner, s.power * (pay.knock ?? 1), s.vx, s.vy);
     const angle = Math.atan2(s.vy, s.vx);
     fight.events.push({
       kind: 'hit',
@@ -1553,7 +1758,7 @@ function stepFlyer(fight: RtFight, s: RtBody, i: number, worldDt: number) {
       damage: dealt,
       held: false,
     });
-    if (sweep) s.cut.add(f.index);
+    if (passes) s.cut.add(f.index);
     else {
       endBody(fight, s, i);
       break;
@@ -1587,7 +1792,7 @@ const turnToward = (head: number, want: number, most: number) => {
   return head + Math.max(-most, Math.min(most, d));
 };
 
-/** An orbit or a seeker, one step. */
+/** An orbit or a homing bolt, one step. */
 function stepHunter(fight: RtFight, r: RtBody, i: number, worldDt: number) {
   const owner = fight.fighters[r.owner]!;
   const dt = worldDt * owner.tempo;
@@ -1595,7 +1800,7 @@ function stepHunter(fight: RtFight, r: RtBody, i: number, worldDt: number) {
   const part = r.parts[r.part]!;
   if (part.delivery === 'orbit') {
     const next = r.parts[r.part + 1];
-    const seeker = next?.delivery === 'seeker' ? next : null;
+    const seeker = next?.delivery === 'bolt' && next.homing ? next.homing : null;
     if (seeker && !r.told && r.t >= r.go - seeker.tell && r.target >= 0) {
       // Its tell (R2b): a moment before it turns, it shows its mark.
       r.told = true;
@@ -1606,7 +1811,7 @@ function stepHunter(fight: RtFight, r: RtBody, i: number, worldDt: number) {
     r.x = owner.x + Math.cos(r.a) * r.d;
     r.y = owner.y + Math.sin(r.a) * r.d;
     if (r.t >= r.go) {
-      // Loosed: it hands on to the seeker from where it rests, its way out, speeding up.
+      // Loosed: it hands on to the homing bolt from where it rests, its way out, speeding up.
       if (!seeker) {
         endBody(fight, r, i);
         return;
@@ -1619,7 +1824,8 @@ function stepHunter(fight: RtFight, r: RtBody, i: number, worldDt: number) {
     }
     return;
   }
-  const sk = part as RtSeekerPart;
+  const bolt = part as RtBoltPart;
+  const sk = bolt.homing!;
   r.age += dt;
   let tgt = fight.fighters[r.target];
   if (!tgt || !tgt.alive || tgt.fled) {
@@ -1627,7 +1833,7 @@ function stepHunter(fight: RtFight, r: RtBody, i: number, worldDt: number) {
     tgt = next ?? undefined;
     r.target = next ? next.index : -1;
   }
-  const top = sk.speed * owner.reach;
+  const top = bolt.speed * owner.reach;
   if (tgt && !r.committed) {
     const want = Math.atan2(tgt.y - r.y, tgt.x - r.x);
     const rate =
@@ -1686,7 +1892,7 @@ function clashes(fight: RtFight) {
       if (!b.active) continue;
       const ob = fighters[b.owner]!;
       if (ob.side === oa.side) continue;
-      const r = a.radius + b.radius;
+      const r = a.cr + b.cr;
       if ((a.x - b.x) ** 2 + (a.y - b.y) ** 2 > r * r) continue;
       clash(fight, a, i, oa, b, j, ob);
     }
@@ -1696,7 +1902,7 @@ function clashes(fight: RtFight) {
       if (!n.active) continue;
       const on = fighters[n.owner]!;
       if (on.side === oa.side) continue;
-      const r = a.radius + n.radius;
+      const r = a.cr + n.cr;
       if ((a.x - n.x) ** 2 + (a.y - n.y) ** 2 > r * r) continue;
       clash(fight, a, i, oa, n, j, on);
     }
@@ -1729,11 +1935,11 @@ function clash(
     breakBody(fight, b, bi);
     oa.clashEven++;
     ob.clashEven++;
-    // Two sweeps that meet even: both swingers reel (R2c, a parry exchange).
+    // Two blows in the hand that meet even: both fighters reel (R2c, a parry exchange). Not a wave: its swinger is far.
     const cuts =
       fight.feel.clashes &&
-      rtSweeps(a.parts[a.part]!.delivery) &&
-      rtSweeps(b.parts[b.part]!.delivery);
+      rtInHand(a.parts[a.part]!.delivery) &&
+      rtInHand(b.parts[b.part]!.delivery);
     fight.events.push({ kind: 'clash', x, y, broke: a.art, both: true, stagger: cuts });
     if (cuts)
       for (const o of [oa, ob]) {
@@ -1755,9 +1961,9 @@ function clash(
   }
 }
 
-/** A body's clash weight: its payload's, but a sweep's only on R2c's clash switch (R2b's cut weighed 1). */
+/** A body's clash weight: its payload's, but a blow in the hand's only on R2c's clash switch (R2b's cut weighed 1). */
 function clashWeight(fight: RtFight, b: RtBody): number {
-  if (rtSweeps(b.parts[b.part]!.delivery) && !fight.feel.clashes) return 1;
+  if (rtInHand(b.parts[b.part]!.delivery) && !fight.feel.clashes) return 1;
   return (b.parts[b.pay] as RtPayload).clash ?? 1;
 }
 

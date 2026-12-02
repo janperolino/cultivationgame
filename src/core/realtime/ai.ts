@@ -4,9 +4,11 @@
 // crowded, and stays off the edge. It thinks a few times a second, not every step, so it reacts
 // late the way a person does, and every choice rolls from the fighter's own seeded stream.
 //
-// It still names the prototype's arts (RA4 has it read whatever kit it is given), but casts them as a player does,
-// by pressing the slots on its bar that hold them.
-import { RT_ARTS, RT_BODY } from '../../content/realtime.ts';
+// It plays its bar by role (RA2), not by the arts' names: its blade or fist, its shot, its ring and its charge are the
+// first arts on its bar that open with a blow in the hand, a plain bolt, an orbit and a charging dash. On R2c's bar
+// those are Iron Edge Sword, Ice Shard and the Kindling Ring, as it named them before, so it plays that kit as it did.
+// RA4 has it read whatever kit it is given; it casts as a player does, by pressing the slots on its bar.
+import { RT_ARTS, RT_BODY, type RtForm } from '../../content/realtime.ts';
 import {
   rtBodyArea,
   rtCanAfford,
@@ -18,20 +20,78 @@ import {
   type RtFight,
   type RtFighter,
 } from './fight.ts';
-import { rtFormRange, rtFormSpeed } from './parts.ts';
+import { rtFormRange, rtFormSpeed, rtHunts, rtInHand } from './parts.ts';
 
 const THINK = 0.2;
-const range = (id: keyof typeof RT_ARTS) => rtFormRange(RT_ARTS[id].forms[0]!);
-// the prototype's numbers it reads, once
-const CUT_RANGE = range('crescent');
-const SHARD_RANGE = range('ice-shard');
-const RING_RANGE = range('kindling-ring');
-const ESCAPE_RANGE = range('water-escape');
-const SHARD_SPEED = rtFormSpeed(RT_ARTS['ice-shard'].forms[0]!);
+const ESCAPE_RANGE = rtFormRange(RT_ARTS['water-escape'].forms[0]!);
+
+/**
+ * The arts on a fighter's bar it plays by role, each its first form's art, with the numbers it reads off them; a role
+ * its bar has no art for is null, and its numbers are R2c's arts' so the spacing still has something to go by.
+ */
+interface Kit {
+  /** A blade or a fist: its form opens with a blow in the hand. */
+  melee: string | null;
+  meleeRange: number;
+  /** A shot: its form opens with a bolt that flies straight. */
+  shot: string | null;
+  shotRange: number;
+  shotSpeed: number;
+  /** A ring: its form opens with an orbit. */
+  ring: string | null;
+  ringRange: number;
+  /** A charge: its form opens with a dash that hits along its path (Mountain Ram). */
+  charge: string | null;
+  chargeRange: number;
+}
+
+const kits = new WeakMap<RtFighter, Kit>();
+
+/** The fighter's kit by role, read once off its bar. */
+function kitOf(fight: RtFight, f: RtFighter): Kit {
+  let kit = kits.get(f);
+  if (kit) return kit;
+  const pick = (is: (form: RtForm) => boolean): string | null => {
+    for (const slot of f.bar) {
+      const form = slot && fight.arts[slot.art]?.forms[slot.form];
+      if (slot && slot.form === 0 && form && is(form)) return slot.art;
+    }
+    return null;
+  };
+  const first = (form: RtForm) => form.parts[0]!;
+  const melee = pick((form) => rtInHand(first(form).delivery));
+  const shot = pick((form) => first(form).delivery === 'bolt' && !rtHunts(first(form)));
+  const ring = pick((form) => first(form).delivery === 'orbit');
+  const charge = pick((form) => {
+    const p = first(form);
+    return p.delivery === 'dash' && !!p.charge;
+  });
+  const form = (id: string | null, fallback: string) => (fight.arts[id ?? fallback] ?? RT_ARTS[fallback as 'crescent']).forms[0]!;
+  kit = {
+    melee,
+    meleeRange: rtFormRange(form(melee, 'crescent')),
+    shot,
+    shotRange: rtFormRange(form(shot, 'ice-shard')),
+    shotSpeed: rtFormSpeed(form(shot, 'ice-shard')),
+    ring,
+    ringRange: rtFormRange(form(ring, 'kindling-ring')),
+    charge,
+    chargeRange: charge ? rtFormRange(form(charge, 'leap')) : 0,
+  };
+  kits.set(f, kit);
+  return kit;
+}
+
+/** Seconds left on the cooldown of a role's art; a role with no art is never ready. */
+const cool = (f: RtFighter, id: string | null) => (id ? rtCooldown(f, id) : Infinity);
+
+/** Whether f can pay for a role's art. */
+const affords = (fight: RtFight, f: RtFighter, id: string | null, extra = 0) =>
+  !!id && rtCanAfford(fight, f, id, extra);
 
 /** Presses the slot on f's bar that holds the art's first form, if it has one. */
-function pressArt(f: RtFighter, c: RtControls, id: string) {
-  const i = rtSlotOf(f, id);
+function pressArt(f: RtFighter, c: RtControls, id: string | null) {
+  const i = id ? rtSlotOf(f, id) : -1;
   if (i >= 0) c.press.push(i);
 }
 
@@ -53,7 +113,7 @@ function threat(
     const cy = s.y + s.vy * t - f.y;
     if (cx * cx + cy * cy < (s.radius + RT_BODY.radius + 0.6) ** 2) return s;
   }
-  // A seeker homing on f and close (R2b): a dodge breaks its lock, so it is worth one.
+  // A homing bolt on f and close (R2b): a dodge breaks its lock, so it is worth one.
   for (const i of fight.hunters) {
     const r = fight.bodies[i]!;
     if (!r.active || !r.homing || r.committed || r.target !== f.index) continue;
@@ -92,6 +152,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
     return;
   }
   const b = f.brain;
+  const kit = kitOf(fight, f);
   const dx = foe.x - f.x;
   const dy = foe.y - f.y;
   const dist = Math.hypot(dx, dy) || 1;
@@ -99,7 +160,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   const uy = dy / dist;
 
   // Aim with a lead on the foe's motion, roughened by the fighter's hand.
-  const shardSpeed = SHARD_SPEED * f.reach;
+  const shardSpeed = kit.shotSpeed * f.reach;
   const lead = Math.min(0.8, dist / shardSpeed) * Math.min(1, 0.1 + 1.8 * skill);
   const ax = foe.x + foe.vx * lead - f.x;
   const ay = foe.y + foe.vy * lead - f.y;
@@ -108,7 +169,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   c.aimX = f.x + ax * ca - ay * sa;
   c.aimY = f.y + ax * sa + ay * ca;
 
-  const cutReach = CUT_RANGE * f.reach;
+  const cutReach = kit.meleeRange * f.reach;
 
   // A shard coming: flow out of it if the dash is ready, else step aside (after a reaction delay).
   let shot = threat(fight, f);
@@ -167,7 +228,8 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
     if (skill < 0.5) b.aimErr = (f.rng.next() * 2 - 1) * (0.5 - skill) * 1.2;
     if (f.rng.next() < 0.12) b.strafe = -b.strafe;
     // Keep a shard's distance, or close for the cut when the foe is hurt or the shard is cooling.
-    const wantCut = rtCooldown(f, 'ice-shard') > 0.3 && f.rng.next() < 0.45;
+    // (a kit with nothing to throw always closes in)
+    const wantCut = (!kit.shot && !kit.ring) || (cool(f, kit.shot) > 0.3 && f.rng.next() < 0.45);
     const want = wantCut ? cutReach * 0.8 : 9 * f.reach;
     const close = (dist - want) / want;
     const toward = Math.max(-1, Math.min(1, close * 2));
@@ -187,17 +249,18 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
     // A sharp hand casts the cut beside a shard's windup when the foe is close (simultaneous casting).
     if (
       skill >= 0.6 &&
-      f.cast?.art === 'ice-shard' &&
+      !!kit.shot &&
+      f.cast?.art === kit.shot &&
       !f.cast2 &&
-      rtCooldown(f, 'crescent') === 0 &&
+      cool(f, kit.melee) === 0 &&
       dist < cutReach * 1.3 &&
-      rtCanAfford(fight, f, 'crescent', 0.15)
+      affords(fight, f, kit.melee, 0.15)
     )
-      pressArt(f, c, 'crescent');
+      pressArt(f, c, kit.melee);
     // A sharp read: the foe stuck in a recovery or a stagger and in reach is the moment to strike.
     const open = foe.recover > 0 || foe.stagger > 0;
     if (reads && open && !f.cast && f.recover === 0 && dist < cutReach * 1.3) {
-      if (rtCooldown(f, 'crescent') === 0 && rtCanAfford(fight, f, 'crescent')) pressArt(f, c, 'crescent');
+      if (cool(f, kit.melee) === 0 && affords(fight, f, kit.melee)) pressArt(f, c, kit.melee);
       else c.basic = true;
     }
     // Gathering the Shield (R2c), when it is low and the foe far; a careless hand gathers closer in.
@@ -216,22 +279,31 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
       !f.cast &&
       f.recover === 0 &&
       dist < cutReach * 1.1 &&
-      (rtCooldown(f, 'crescent') > 0 || f.rng.next() < 0.4)
+      (cool(f, kit.melee) > 0 || f.rng.next() < 0.4)
     ) {
       // Up close: the sword string (R2b), the AI's basic, often in place of the full cut.
       c.basic = true;
     } else if (!f.cast) {
-      const ringReach = RING_RANGE * f.reach;
-      if (rtCooldown(f, 'kindling-ring') === 0 && dist < ringReach * 1.1 && f.rng.next() < 0.7)
-        pressArt(f, c, 'kindling-ring');
-      else if (rtCooldown(f, 'crescent') === 0 && dist < cutReach * 1.4) pressArt(f, c, 'crescent');
+      const ringReach = kit.ringRange * f.reach;
+      if (cool(f, kit.ring) === 0 && dist < ringReach * 1.1 && f.rng.next() < 0.7)
+        pressArt(f, c, kit.ring);
+      else if (cool(f, kit.melee) === 0 && dist < cutReach * 1.4) pressArt(f, c, kit.melee);
+      // A charge (RA2): from beyond the blade's reach and inside its own, it rams in.
       else if (
-        rtCooldown(f, 'ice-shard') === 0 &&
+        cool(f, kit.charge) === 0 &&
+        dist > cutReach * 1.2 &&
+        dist < kit.chargeRange * f.reach * 0.95 &&
+        affords(fight, f, kit.charge) &&
+        f.rng.next() < 0.5
+      )
+        pressArt(f, c, kit.charge);
+      else if (
+        cool(f, kit.shot) === 0 &&
         !(reads && rtUntouchable(fight, foe)) &&
-        dist < SHARD_RANGE * f.reach &&
+        dist < kit.shotRange * f.reach &&
         f.rng.next() < 0.75
       )
-        pressArt(f, c, 'ice-shard');
+        pressArt(f, c, kit.shot);
       else if (
         rtCooldown(f, 'water-escape') === 0 &&
         f.recover === 0 &&

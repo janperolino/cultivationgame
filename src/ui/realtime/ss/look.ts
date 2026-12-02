@@ -3,13 +3,37 @@
 // real-time fight's rules instead of the Studio's simulation. The rules decide where a shot is and what it hit;
 // a look only draws (src/core/realtime is never touched from here).
 //
-// The knobs keep the Studio's names, ranges and labels, and start at Jan's saved values (the Studio row's
-// `look` block), so a slider here reads the same as its twin in the Studio.
+// The knobs keep the Studio's names, ranges and labels, and start at Jan's saved values: the Studio row's `look` block
+// at first, and since RA2 whatever he saves from the look viewer (our studio's first step, design § A studio of our
+// own). They live in ss/saved/<look>.json, one file a look, which the viewer's Save writes through the dev server.
 import type { RtFight, RtFighter } from '../../../core/realtime/fight.ts';
 import { U, type Particles, type Vec } from './engine.ts';
 
-export type LookId =
-  'ice-shard' | 'iron-edge' | 'kindling-ring' | 'water-escape' | 'ember-bolt' | 'blood-drop-needle';
+export const LOOK_IDS = [
+  'ice-shard',
+  'iron-edge',
+  'kindling-ring',
+  'water-escape',
+  'ember-bolt',
+  'blood-drop-needle',
+  'iron-fist',
+  'waxing-moon',
+  'mountain-ram',
+] as const;
+export type LookId = (typeof LOOK_IDS)[number];
+
+/** Each art with a look of its own, and its look (the crescent's is Iron Edge Sword's). */
+export const ART_LOOKS: Readonly<Record<string, LookId>> = {
+  crescent: 'iron-edge',
+  'ice-shard': 'ice-shard',
+  'ember-bolt': 'ember-bolt',
+  'blood-drop-needle': 'blood-drop-needle',
+  'kindling-ring': 'kindling-ring',
+  'water-escape': 'water-escape',
+  'iron-fist': 'iron-fist',
+  'waxing-moon': 'waxing-moon',
+  'mountain-ram': 'mountain-ram',
+};
 
 export interface KnobDef {
   name: string;
@@ -37,37 +61,23 @@ export const BIG: readonly { name: BigName; label: string }[] = [
 ];
 export type BigName = 'gather' | 'launch' | 'hit' | 'linger' | 'kick' | 'size';
 
-/** Jan's saved values from the Studio rows (the `look` blocks, M9s): big sliders as big*, knobs by name. */
-const SAVED: Record<LookId, Record<string, number>> = {
-  'ice-shard': { bigSize: 1.45, burst: 1.6, hitSize: 1.25 },
-  'ember-bolt': { bigHit: 1.35, bigSize: 1.15 },
-  'blood-drop-needle': { bead: 7.6, eddy: 24, wobble: 2.1, star: 1.15, starTime: 0.3 },
-  'iron-edge': {},
-  'kindling-ring': { gap: 0.09, turn: 230, width: 16 },
-  'water-escape': {
-    flowTime: 0.4,
-    bow: 0.33,
-    drops: 4,
-    tide: 1.1,
-    tideLen: 80,
-    tideWidth: 17,
-    sway: 6,
-    drain: 0.3,
-    shedDrops: 0.6,
-    bodyShow: 0.45,
-    crown: 0,
-  },
-};
+/**
+ * Jan's saved values (ss/saved/<look>.json): big sliders as big*, knobs by name; a look with no file starts at the
+ * Studio code's own values. The first came from the Studio rows (the `look` blocks, M9s).
+ */
+const SAVED_FILES = import.meta.glob<Record<string, number>>('./saved/*.json', {
+  eager: true,
+  import: 'default',
+});
+const SAVED = Object.fromEntries(
+  LOOK_IDS.map((id) => [id, SAVED_FILES[`./saved/${id}.json`] ?? {}]),
+) as Record<LookId, Record<string, number>>;
 
 /** Every look's knobs, by look: shared by all fighters, so a slider moves every caster's look at once. */
-const KNOBS: Record<LookId, Map<string, KnobDef>> = {
-  'ice-shard': new Map(),
-  'ember-bolt': new Map(),
-  'blood-drop-needle': new Map(),
-  'iron-edge': new Map(),
-  'kindling-ring': new Map(),
-  'water-escape': new Map(),
-};
+const KNOBS = Object.fromEntries(LOOK_IDS.map((id) => [id, new Map<string, KnobDef>()])) as Record<
+  LookId,
+  Map<string, KnobDef>
+>;
 let knobsChanged = 0;
 
 function bigKnob(look: LookId, name: BigName): KnobDef {
@@ -138,6 +148,20 @@ export function setKnob(look: LookId, name: string, value: number) {
 }
 export function resetKnobs(look: LookId) {
   for (const k of KNOBS[look].values()) k.value = k.start;
+}
+
+/**
+ * What the viewer's Save writes for a look (ss/saved/<look>.json): every slider it has shown that sits off the Studio
+ * code's own value, big sliders as big*. The saved values become where the sliders start.
+ */
+export function knobsToSave(look: LookId): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const k of knobsOf(look)) if (Math.abs(k.value - k.def) > 1e-9) out[k.name] = k.value;
+  return out;
+}
+/** After a save: the sliders' values are the saved ones now. */
+export function markSaved(look: LookId) {
+  for (const k of KNOBS[look].values()) k.start = k.value;
 }
 
 /** A foe as the Studio's looks ask after it: where it is (u), its facing (degrees), alive, its radius. */
