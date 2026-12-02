@@ -421,7 +421,14 @@ export class IronEdgeLook extends Look {
   nextSign() {
     return this.varyK() > 0 && this.swingN % 2 ? 1 : -1;
   }
+  /** The blade's angle off the facing in degrees (toward the hand's side), for the rig's arm (R4). */
+  get bladeAngle(): number | null {
+    return this.bladeRel;
+  }
   private hand(): Vec {
+    // R4: the rig's hand holds it, once the rig draws
+    const held = this.w.handOf?.(this.fi);
+    if (held) return held;
     const l = this.loc();
     const f = this.facing();
     const s = this.big('size');

@@ -197,6 +197,8 @@ export interface LookWorld {
   target(index: number): Target;
   /** Every look's Overall size, times this (the launcher's Look size). */
   lookScale: number;
+  /** R4: where a fighter's right hand is in u while its rig draws (a held blade starts there), else null. */
+  handOf?(fighter: number): Vec | null;
 }
 
 /** The fighter as a Target, its place kept in u. */

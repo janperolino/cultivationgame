@@ -42,10 +42,11 @@ import {
   type Lift,
   type Terrain,
 } from './view.ts';
+import { RIG, Rig, auraRadius, realmIndex, type RigTier } from './rig.ts';
 
 const SIDE_COLOURS = [
-  { robe: 0xd8dde6, trim: 0x4fb3a5, aura: new Color(127, 224, 208) },
-  { robe: 0x6b2730, trim: 0xd9a441, aura: new Color(255, 122, 106) },
+  { robe: 0xd8dde6, trim: 0x4fb3a5, aura: new Color(127, 224, 208), glow: 0x7fe0d0 },
+  { robe: 0x6b2730, trim: 0xd9a441, aura: new Color(255, 122, 106), glow: 0xff7a6a },
 ];
 const SMOKE = new Color(42, 38, 34, 200);
 /** The soft target's mark under a foe's feet, and a rune's tell (R2b). */
@@ -81,10 +82,8 @@ const plainColour = (art: string) =>
   ELEMENT_COLOURS[RT_ARTS[art as RtArtId]?.element ?? 'qi'] ?? Color.WHITE;
 
 interface Figure {
-  root: Container;
-  body: Graphics;
-  /** R3: the figure standing up, for the angled view (a stand-in until R4's rig), and its shadow on the ground. */
-  stand: Graphics;
+  /** R4: the cultivator's figure (rig.ts); R3's shadow on the ground. */
+  rig: Rig;
   shadow: Graphics;
   lift: Lift;
   bars: Container;
@@ -116,6 +115,10 @@ export class RtScene implements LookWorld {
   private readonly floor = new Graphics();
   private readonly figures: Figure[] = [];
   private readonly figureLayer = new Container();
+  /** R4: the Dharma Avatars, faint and large, under the figures. */
+  private readonly avatarLayer = new Container();
+  /** R4: which tier the rigs draw at (by the figure's length on screen), kept with a margin so it doesn't flicker. */
+  private tier: RigTier = 'full';
   /** R3: the ground's height (drawn only), the shadows on it, and the bars, kept over everything. */
   private readonly terrainLayer = new Graphics();
   private readonly shadowLayer = new Container();
@@ -189,6 +192,7 @@ export class RtScene implements LookWorld {
       this.floor,
       this.terrainLayer,
       this.shadowLayer,
+      this.avatarLayer,
       this.fxLayerUnder,
       this.figureLayer,
       this.fxLayerOver,
@@ -235,7 +239,8 @@ export class RtScene implements LookWorld {
     this.tells = [];
     this.locks = [];
     for (const f of this.figures) {
-      f.root.destroy({ children: true });
+      f.rig.root.destroy({ children: true });
+      f.rig.avatar?.destroy({ children: true });
       f.bars.destroy({ children: true });
       f.shadow.destroy();
     }
@@ -311,32 +316,8 @@ export class RtScene implements LookWorld {
 
   private makeFigure(f: RtFighter): Figure {
     const col = SIDE_COLOURS[f.side % 2]!;
-    const root = new Container();
-    const body = new Graphics();
+    const rig = new Rig(f, { robe: col.robe, trim: col.trim, aura: col.glow });
     const r = RT_BODY.radius;
-    // Top-down: robe skirt, shoulders, head (facing +x). The sword is the crescent's look's, in the hand.
-    body.ellipse(-0.05, 0, r * 0.95, r * 1.05).fill({ color: col.robe });
-    body.ellipse(0, 0, r * 0.55, r * 0.95).fill({ color: col.trim, alpha: 0.85 });
-    body.circle(0.06, 0, r * 0.42).fill({ color: 0x1b1612 });
-    // R3, standing up (drawn in metres, up is -y, scaled by the tilt): robe, sash, head, and a sword held low on the
-    // side it faces. A placeholder until R4's rig, not art.
-    const stand = new Graphics();
-    stand.poly([-0.34, 0, 0.34, 0, 0.22, -1.32, -0.22, -1.32]).fill({ color: col.robe });
-    stand.poly([-0.22, -1.32, 0.22, -1.32, 0.3, -1.1, -0.3, -1.1]).fill({ color: col.robe });
-    stand.rect(-0.25, -0.92, 0.5, 0.1).fill({ color: col.trim });
-    stand.rect(-0.05, -1.3, 0.1, 0.5).fill({ color: col.trim, alpha: 0.8 });
-    stand.circle(0, -1.52, 0.17).fill({ color: 0x1b1612 });
-    stand.circle(-0.04, -1.72, 0.08).fill({ color: 0x1b1612 });
-    stand
-      .moveTo(0.2, -1.05)
-      .lineTo(0.42, -0.85)
-      .stroke({ color: col.robe, width: 0.12, cap: 'round' });
-    stand
-      .moveTo(0.4, -0.86)
-      .lineTo(1.05, -0.55)
-      .stroke({ color: 0xdfe6ee, width: 0.05, cap: 'round' });
-    stand.visible = false;
-    root.addChild(body, stand);
     const shadow = new Graphics();
     shadow.ellipse(0, 0, r * 1.05, r * 1.05).fill({ color: 0x000000, alpha: 0.4 });
     shadow.visible = false;
@@ -353,12 +334,11 @@ export class RtScene implements LookWorld {
       s.anchor.set(0, 0.5);
       bars.addChild(s);
     }
-    this.figureLayer.addChild(root);
+    this.figureLayer.addChild(rig.root);
+    if (rig.avatar) this.avatarLayer.addChild(rig.avatar);
     this.barLayer.addChild(bars);
     return {
-      root,
-      body,
-      stand,
+      rig,
       shadow,
       lift: { z: 0, vz: 0 },
       bars,
@@ -376,7 +356,10 @@ export class RtScene implements LookWorld {
     for (const e of events) {
       if (e.kind === 'hit') {
         const fig = this.figures[e.fighter];
-        if (fig) fig.flash = 1;
+        if (fig) {
+          fig.flash = 1;
+          fig.rig.struck(e.angle);
+        }
         // R3: a hit at the standing stone's foot topples it, away from whoever struck
         const st = this.terrain?.stone;
         if (st && Math.hypot(e.x - st.x, e.y - st.y) < st.w / 2 + 1.6) {
@@ -395,6 +378,7 @@ export class RtScene implements LookWorld {
           this.basics.push({ fighter: e.fighter, art: e.art, t: 0, windup: c.windup, rel: null });
       }
       if (e.kind === 'release') {
+        this.figures[e.fighter]?.rig.released(e.art);
         const b = this.basics.find((x) => x.fighter === e.fighter && x.art === e.art && !x.rel);
         if (b) {
           b.rel = { x: e.x, y: e.y, f: e.angle };
@@ -549,6 +533,7 @@ export class RtScene implements LookWorld {
     this.drawBasics(fight);
     this.particles.render(1);
     this.drawTells(fight);
+    this.drawSymbols(fight);
     this.over.end();
     drawInto(null);
   }
@@ -632,10 +617,11 @@ export class RtScene implements LookWorld {
         if (!f.alive || f.fled) continue;
         const u = Math.min(1, b.t / Math.max(0.03, b.windup));
         const deg = (f.facing * 180) / Math.PI;
-        // the hand: a small bright mark sweeping across the front of the body
+        // the hand: a small bright mark sweeping across the front of the body (R4: the rig's own hand, once it draws)
         const sweep = deg - 55 + 75 * u;
         const hr = (RT_BODY.radius + 0.12) * U * k;
-        M.blob(
+        if (this.tier === 'symbol')
+          M.blob(
           f.x * U + Math.cos((sweep * Math.PI) / 180) * hr,
           f.y * U + Math.sin((sweep * Math.PI) / 180) * hr,
           9 * k,
@@ -672,22 +658,55 @@ export class RtScene implements LookWorld {
     }
   }
 
-  /** The aura: soft light under a living fighter, its side's colour. */
+  /**
+   * The aura (R4): soft light under a living fighter in its side's colour, as wide as its realm makes it (Qi
+   * Condensation 1.5 m across, Foundation 3, Core Formation 6, Nascent Soul 15). Zoomed out past the rig's last tier
+   * it is the symbol standing for the figure (drawSymbols), never smaller than a mark on the screen.
+   */
   private drawAuras(fight: RtFight) {
+    const ppm = this.world.scale.x || 1;
     for (const f of fight.fighters) {
       if (!f.alive || f.fled) continue;
       const fig = this.figures[f.index]!;
       const col = fig.flash > 0 ? Color.WHITE : SIDE_COLOURS[f.side % 2]!.aura;
-      const r = 40 * Math.sqrt(f.reach) * this.figureScale();
-      M.blob(
-        f.x * U,
-        (f.y - this.zOf(f.index) * this.lean) * U,
-        r,
-        r,
-        0,
-        col,
-        (0.18 + fig.flash * 0.4) * (f.dash ? this.kits[f.index]!.water.bodyAlpha() : 1),
-      );
+      const r = Math.max(auraRadius(f) * U, this.tier === 'symbol' ? (14 / ppm) * U : 0);
+      const x = f.x * U;
+      const y = (f.y - this.zOf(f.index) * this.lean) * U;
+      const a = (f.dash ? this.kits[f.index]!.water.bodyAlpha() : 1) * fig.fade;
+      M.blob(x, y, r, r, 0, col, (0.16 + fig.flash * 0.4) * a);
+      M.blob(x, y, r * 0.45, r * 0.45, 0, col, (0.1 + fig.flash * 0.3) * a);
+    }
+  }
+
+  /**
+   * Far out (R4): each fighter is its symbol, a disc in its side's colour with a tick where it faces and a thin ring
+   * for each major realm; from Nascent Soul its Dharma Avatar's outline stands behind it. Sized in screen px.
+   */
+  private drawSymbols(fight: RtFight) {
+    if (this.tier !== 'symbol') return;
+    const px = U / (this.world.scale.x || 1);
+    for (const f of fight.fighters) {
+      if (!f.alive || f.fled) continue;
+      const fig = this.figures[f.index]!;
+      const side = SIDE_COLOURS[f.side % 2]!;
+      const col = fig.flash > 0.3 ? Color.WHITE : side.aura;
+      const x = f.x * U;
+      const y = (f.y - this.zOf(f.index) * this.lean) * U;
+      const a = fig.fade * (f.dash ? this.kits[f.index]!.water.bodyAlpha() : 1);
+      const deg = (f.facing * 180) / Math.PI;
+      const realm = realmIndex(f.realm);
+      if (realm >= realmIndex(RIG.avatarFrom)) {
+        // the avatar's outline: a tall robe and a head, behind the disc, along the facing
+        const L = Math.max(RIG.length * (RIG.avatarSize + RIG.avatarGrow * (realm - realmIndex(RIG.avatarFrom))) * U, 34 * px);
+        const fx = Math.cos(f.facing);
+        const fy = Math.sin(f.facing);
+        M.blob(x - fx * L * 0.1, y - fy * L * 0.1, L * 0.55, L * 0.22, deg, col, 0.18 * a);
+        M.blob(x + fx * L * 0.33, y + fy * L * 0.33, L * 0.1, L * 0.1, 0, col, 0.22 * a);
+      }
+      M.blob(x, y, 5 * px, 5 * px, 0, col, 0.95 * a);
+      M.blob(x, y, 2.2 * px, 2.2 * px, 0, Color.WHITE, 0.8 * a);
+      M.seg(x, y, x + Math.cos(f.facing) * 10 * px, y + Math.sin(f.facing) * 10 * px, 1.6 * px, col, 0.9 * a);
+      for (let i = 0; i <= realm; i++) M.ring(x, y, 0, (8 + 3 * i) * px, 1, 1 * px, col, 0.55 * a);
     }
   }
 
@@ -829,45 +848,62 @@ export class RtScene implements LookWorld {
     return Math.max(1, 16 / (RT_BODY.radius * 2 * ppm));
   }
 
+  /** R4: the rig's tier by how long a figure is on screen, with a 10% margin either way so it doesn't flicker. */
+  private stepTier() {
+    const px = RIG.length * (this.world.scale.x || 1);
+    const m = this.tier;
+    const full = RIG.tierFull * (m === 'full' ? 0.9 : 1.1);
+    const sym = RIG.tierSymbol * (m === 'symbol' ? 1.1 : 0.9);
+    this.tier = px >= full ? 'full' : px >= sym ? 'frozen' : 'symbol';
+  }
+
+  /** Where a fighter's right hand is in u while its rig draws, for the blade it holds (LookWorld.handOf). */
+  handOf(fighter: number): Vec | null {
+    const h = this.figures[fighter]?.rig.handAt();
+    return h ? { x: h.x * U, y: h.y * U } : null;
+  }
+
   private drawFigures(fight: RtFight, dt: number) {
     const least = this.figureScale();
     const k = this.lean;
-    const standing = this.tiltDeg >= VIEW.standUp;
     const topDown = this.topDown;
+    this.stepTier();
     for (const f of fight.fighters) {
       const fig = this.figures[f.index]!;
+      const rig = fig.rig;
       if (!f.alive || f.fled) fig.fade = Math.max(0, fig.fade - dt * (f.fled ? 3 : 0.6));
-      const sway = f.cast ? Math.sin(this.now * 7 + f.index) * 0.05 : 0;
-      // R3: drawn at its height; standing up once the view tilts, else seen from above (and, looking straight
-      // down, a touch bigger the higher it is, its shadow cast off by the sun)
+      // (R2c: a staggered fighter reels)
+      const sway = f.stagger > 0 && f.alive ? Math.sin(this.now * 9 + f.index) * 0.14 : 0;
+      // R3: drawn at its height (looking straight down, a touch bigger the higher it is, its shadow cast off by the
+      // sun); R4: the rig lies in the ground's plane, so a tilt squashes it with the ground
       const z = fig.lift.z;
       const ground = this.terrain ? groundAt(this.terrain, f.x, f.y) : 0;
+      const air = Math.max(0, z - ground);
       const alpha = fig.fade * this.kits[f.index]!.water.bodyAlpha();
-      fig.root.position.set(f.x, f.y - z * k);
-      fig.body.visible = !standing;
-      fig.stand.visible = standing;
-      if (standing) {
-        // a fallen fighter lies down; the figure turns to the side it faces
-        const side = Math.cos(f.facing) < 0 ? -1 : 1;
-        fig.root.rotation = f.alive ? sway * 0.5 : (side * Math.PI) / 2;
-        fig.root.scale.set(least * side, least * (f.alive ? k : 1));
-      } else {
-        fig.root.rotation = f.facing + sway;
-        fig.root.scale.set(least * (f.alive ? 1 : 1.1) * (1 + 0.06 * Math.max(0, z - ground)));
-      }
-      fig.root.alpha = alpha;
-      fig.root.zIndex = f.y + (ground > 0.2 || z > 0.4 ? 10000 : 0);
-      const shadowOn = this.terrain !== null || standing;
+      const rc = rig.recoil;
+      const x = f.x + rc.x;
+      const y = f.y - z * k + rc.y;
+      rig.root.position.set(x, y);
+      rig.root.rotation = f.facing + sway;
+      rig.root.scale.set(1 + 0.06 * air);
+      rig.root.alpha = alpha;
+      rig.root.zIndex = f.y + (ground > 0.2 || z > 0.4 ? 10000 : 0);
+      rig.blade = this.kits[f.index]!.iron.bladeAngle;
+      rig.step(f, dt, dt * f.tempo, x, y, air);
+      rig.stepAvatar(dt, x, y, f.facing);
+      if (rig.avatar) rig.avatar.alpha = RIG.avatarAlpha * alpha;
+      rig.draw(this.tier, f.index);
+      const shadowOn = this.terrain !== null && this.tier !== 'symbol';
       fig.shadow.visible = shadowOn && alpha > 0.05;
       if (shadowOn) {
-        const off = sunOffset(Math.max(0, z - ground), topDown);
+        const off = sunOffset(air, topDown);
         fig.shadow.position.set(f.x + off.x, f.y - ground * k + off.y);
-        fig.shadow.scale.set(least / (1 + 0.08 * Math.max(0, z - ground)));
+        fig.shadow.scale.set(1 / (1 + 0.08 * air));
         fig.shadow.alpha = alpha;
       }
       fig.flash = Math.max(0, fig.flash - dt * 6);
       // (R2c: a staggered fighter reels, drawn a dim gold; one gathering its Shield glows pale blue)
-      fig.body.tint =
+      rig.tint =
         fig.flash > 0.5
           ? 0xfff0e0
           : !f.alive
@@ -877,11 +913,10 @@ export class RtScene implements LookWorld {
               : f.gathering > 0
                 ? 0x9fd8ff
                 : 0xffffff;
-      // Bars over the head (R3: over the standing head, kept unsquashed by the tilt).
+      // Bars over the head (kept unsquashed by the tilt).
       const w = 1.4 * least;
-      const y = standing ? f.y - z * k - (2.0 * k + 0.3) * least : f.y - z * k - 1.1 * least;
       fig.bars.visible = f.alive && !f.fled;
-      fig.bars.position.set(f.x - w / 2, y);
+      fig.bars.position.set(f.x - w / 2, f.y - z * k - (this.tier === 'symbol' ? 1.1 * least : 1.3));
       fig.bars.scale.set(1, 1 / Math.cos(Math.atan(k)));
       fig.barBack.width = w;
       fig.barBack.height = 0.22 * least;

@@ -7,8 +7,8 @@
 // z·tan(tilt) up the container's y, which comes out on screen as z·sin(tilt), as it would in a real tilted camera.
 import { Graphics } from 'pixi.js';
 
-/** Degrees: the 3/4 preset V flips to, the slider's top, a [ or ] step, and where figures stand up off the floor. */
-export const VIEW = { preset: 50, max: 65, step: 5, standUp: 18 };
+/** Degrees: the 3/4 preset V flips to, the slider's top and a [ or ] step (R4: the rig lies flat under any tilt). */
+export const VIEW = { preset: 50, max: 65, step: 5 };
 
 /** Metres a second squared a drawn fall runs on (a little above the world's, so a drop reads snappy). */
 const GRAVITY = 20;
