@@ -44,6 +44,7 @@ import {
 } from './view.ts';
 import { RIG, Rig, auraRadius, realmIndex, type RigTier } from './rig.ts';
 import { OUTFITS, outfitOf } from './outfits.ts';
+import { Assets } from 'pixi.js';
 
 const SIDE_COLOURS = [
   { robe: 0xd8dde6, trim: 0x4fb3a5, aura: new Color(127, 224, 208), glow: 0x7fe0d0 },
@@ -206,7 +207,12 @@ export class RtScene implements LookWorld {
 
   /** Draws the looks' texture atlas; call once before load(). */
   async init() {
-    await Promise.all([this.under.load(), this.over.load()]);
+    await Promise.all([
+      this.under.load(),
+      this.over.load(),
+      // R4: the outfits' paintings (the rig falls back to drawing one that isn't loaded)
+      ...OUTFITS.flatMap((o) => (o.painted ? [Assets.load(o.painted.src)] : [])),
+    ]);
   }
 
   // ── LookWorld: what the ported looks ask of the fight ──

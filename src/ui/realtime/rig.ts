@@ -26,7 +26,7 @@
 // Drawn in code for now, cut into the parts a painted sheet can drop onto later.
 // From Nascent Soul a Dharma Avatar, the same figure large and faint in the aura's light, stands over it. Far out the
 // rig gives way to the aura's symbol (scene.ts).
-import { Container, Graphics } from 'pixi.js';
+import { Assets, Container, Graphics, Mesh, MeshGeometry, type Texture } from 'pixi.js';
 import { REALMS, type RealmId } from '../../content/realms.ts';
 import { RT_ARTS, type RtArt } from '../../content/realtime.ts';
 import type { RtFighter } from '../../core/realtime/fight.ts';
@@ -290,6 +290,13 @@ export class Rig {
   private sweeping = false;
   /** Fallen (the feet lie where FALLEN puts them). */
   private dead = false;
+  /**
+   * A painted outfit (Outfit.painted): the painting on a grid of vertices the robe's springs and the lean move, under
+   * the figure's drawn arms; and what draws under it (the shadow, the smear, the feet). Null for a drawn outfit.
+   */
+  private paintMesh: Mesh | null = null;
+  private paintRest: Float32Array | null = null;
+  private readonly underG = new Graphics();
 
   // the state
   private ready = false;
@@ -350,8 +357,8 @@ export class Rig {
   ) {
     this.realm = realmIndex(f.realm);
     this.fallen = FALLEN[(f.index * 7 + 3) % FALLEN.length]!;
+    this.root.addChild(this.underG, this.g);
     this.setOutfit(outfit);
-    this.root.addChild(this.g);
     for (let i = 0; i < RIG.robeNodes; i++) this.rim.push(node());
     for (let i = 0; i < RIG.hairSegs; i++) this.hair.push(node());
     for (const r of this.ribbons) for (let i = 0; i < RIG.hairSegs; i++) r.push(node());
@@ -378,6 +385,91 @@ export class Rig {
     this.innerCol = lerpColour(lerpColour(o.robe, 0x000000, 0.22), o.inner, 0.6);
     this.ready = false;
     this.dirty = true;
+    this.buildPainting();
+  }
+
+  /** The grid the painting is drawn on: its rest positions in local metres (x forward, y right), and its UVs. */
+  private buildPainting() {
+    if (this.paintMesh) {
+      this.paintMesh.destroy();
+      this.paintMesh = null;
+      this.paintRest = null;
+    }
+    this.underG.clear();
+    const p = this.outfit.painted;
+    const tex = p ? (Assets.get(p.src) as Texture | undefined) : undefined;
+    if (!p || !tex) return;
+    const N = PAINT_GRID;
+    const h = (p.width * tex.height) / tex.width;
+    const pos = new Float32Array(N * N * 2);
+    const uvs = new Float32Array(N * N * 2);
+    for (let j = 0; j < N; j++)
+      for (let i = 0; i < N; i++) {
+        const u = i / (N - 1);
+        const v = j / (N - 1);
+        const k = (j * N + i) * 2;
+        uvs[k] = u;
+        uvs[k + 1] = v;
+        // the painting's top is the figure's front
+        pos[k] = (p.cy - v) * h;
+        pos[k + 1] = (u - p.cx) * p.width;
+      }
+    const idx = new Uint32Array((N - 1) * (N - 1) * 6);
+    let n = 0;
+    for (let j = 0; j < N - 1; j++)
+      for (let i = 0; i < N - 1; i++) {
+        const a = j * N + i;
+        idx.set([a, a + 1, a + N, a + 1, a + N + 1, a + N], n);
+        n += 6;
+      }
+    this.paintRest = pos;
+    this.paintMesh = new Mesh({
+      geometry: new MeshGeometry({ positions: pos.slice(), uvs, indices: idx }),
+      texture: tex,
+    });
+    // between what lies under the figure and its drawn arms
+    this.root.addChildAt(this.paintMesh, 1);
+  }
+
+  /**
+   * Moves the painting's grid: the hem follows the robe's rim springs (its swing, flare, wind and swish), fading to
+   * nothing at the middle; the top (the head and shoulders) follows the lean and the lunge, fading out toward the hem.
+   */
+  private warpPainting(rimLocal: number[]) {
+    const mesh = this.paintMesh;
+    const rest = this.paintRest;
+    if (!mesh || !rest) return;
+    const buf = mesh.geometry.getBuffer('aPosition');
+    const out = buf.data as Float32Array;
+    const n = this.rim.length;
+    // each rim node's move off its rest, in local metres
+    const dx: number[] = [];
+    const dy: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const [rx, ry] = rimRest(this.outfit, i, n);
+      dx.push(rimLocal[i * 2]! - rx);
+      dy.push(rimLocal[i * 2 + 1]! - ry);
+    }
+    for (let k = 0; k < rest.length; k += 2) {
+      const x = rest[k]!;
+      const y = rest[k + 1]!;
+      // which way from the bell's middle, and how far out toward its rest rim
+      const cx = x + 0.04;
+      const a = Math.atan2(y, cx);
+      const f = (((a / (Math.PI * 2)) % 1) + 1) % 1;
+      const fi = f * n;
+      const i0 = Math.floor(fi) % n;
+      const i1 = (i0 + 1) % n;
+      const t = fi - Math.floor(fi);
+      const [r0x, r0y] = rimRest(this.outfit, i0, n);
+      const rr = Math.hypot(r0x + 0.04, r0y) || 1;
+      const out01 = Math.min(1.3, Math.hypot(cx, y) / rr);
+      const wHem = smooth(0.35, 1, out01);
+      const wTop = 1 - smooth(0.1, 0.7, out01);
+      out[k] = x + (dx[i0]! * (1 - t) + dx[i1]! * t) * wHem + this.topX * wTop;
+      out[k + 1] = y + (dy[i0]! * (1 - t) + dy[i1]! * t) * wHem + this.topY * wTop;
+    }
+    buf.update();
   }
 
   private avatarScale() {
@@ -754,6 +846,7 @@ export class Rig {
     if (this.avatar) this.avatar.visible = true;
     const redraw = tier === 'full' || this.dirty || (this.frame + index) % 3 === 0;
     this.g.tint = this.tint;
+    if (this.paintMesh) this.paintMesh.tint = this.tint;
     if (!redraw) return;
     this.dirty = false;
     this.paint(this.g, null);
@@ -782,9 +875,81 @@ export class Rig {
 
   // ── drawing ──
 
+  /**
+   * A painted outfit's frame: under it the shadow, the dash's smear and the feet; the painting warped by the springs;
+   * over it only arms that reach out of the painting's own (a strike, a cast, a held sword, a dash's sweep).
+   */
+  private paintPainted() {
+    const g = this.g;
+    const u = this.underG;
+    u.clear();
+    const r = this.root;
+    const fc = Math.cos(r.rotation);
+    const fs = Math.sin(r.rotation);
+    const k = r.scale.x || 1;
+    const toLocal = (wx: number, wy: number): [number, number] => {
+      const dx = (wx - r.position.x) / k;
+      const dy = (wy - r.position.y) / k;
+      return [dx * fc + dy * fs, -dx * fs + dy * fc];
+    };
+    const rim: number[] = [];
+    for (const nd of this.rim) rim.push(...toLocal(nd.x, nd.y));
+    for (const gh of this.ghosts) {
+      const pts: number[] = [];
+      for (let i = 0; i < gh.pts.length; i += 2) pts.push(...toLocal(gh.pts[i]!, gh.pts[i + 1]!));
+      u.poly(pts).fill({ color: 0xffffff, alpha: RIG.smearAlpha * (1 - gh.age / RIG.smearLife) });
+    }
+    const ox = (RIG.shadowX * fc + RIG.shadowY * fs) / k;
+    const oy = (-RIG.shadowX * fs + RIG.shadowY * fc) / k;
+    const sh: number[] = [];
+    for (let i = 0; i < rim.length; i += 2) sh.push(rim[i]! * 0.92 + ox, rim[i + 1]! * 0.92 + oy);
+    u.poly(sh).fill({ color: 0x000000, alpha: RIG.shadowAlpha });
+    const reach = Math.min(RIG.footMax, RIG.footReach + RIG.footReachK * this.gaitSpeed);
+    for (const side of [1, -1]) {
+      let fx: number;
+      let fy: number;
+      if (this.dead) [fx, fy] = this.fallen.feet[side > 0 ? 0 : 1]!;
+      else {
+        const a = -Math.sin(this.phase) * side;
+        const walkX = 0.04 + a * reach * this.stepping;
+        const stanceX = side < 0 ? RIG.stanceFront : -RIG.stanceBack;
+        const groundX = walkX + (stanceX - walkX) * this.stance;
+        fx = groundX + (side * 0.17 - groundX) * this.flying;
+        fy = side * RIG.feetW * (1 - 0.5 * this.flying);
+      }
+      u.ellipse(fx, fy, 0.09, 0.045)
+        .fill({ color: SHOE })
+        .stroke({ color: INK, width: INK_W * 0.6 });
+    }
+    this.warpPainting(rim);
+    // arms reaching out of the painting's own: a wide sleeve, shaded like the painting's, inked, its cuff trimmed
+    const shade = lerpColour(this.sleeveCol, 0x000000, 0.18);
+    for (let s = 0; s < 2; s++) {
+      if (this.drop[s]! > 0.5 && !this.sweeping && !this.hold) continue;
+      const j = this.joints[s]!;
+      const up = sleevePoly(j.sx, j.sy, j.ex, j.ey, RIG.armW * 1.7, RIG.armW * 1.6);
+      const fore = sleevePoly(j.ex, j.ey, j.hx, j.hy, RIG.armW * 1.6, RIG.armW * 2.4);
+      g.poly(up)
+        .fill({ color: shade })
+        .stroke({ color: INK, width: INK_W * 0.7 });
+      g.poly(fore)
+        .fill({ color: this.sleeveCol })
+        .stroke({ color: INK, width: INK_W * 0.7 });
+      // a fold down the sleeve, lit along its edge
+      g.moveTo(j.ex, j.ey).lineTo(j.hx, j.hy).stroke({ color: 0xffffff, width: 0.012, alpha: 0.5 });
+      g.circle(j.hx, j.hy, RIG.hand)
+        .fill({ color: SKIN })
+        .stroke({ color: INK, width: INK_W * 0.6 });
+    }
+  }
+
   /** Draws the figure into g in local metres, bottom to top; `mono` draws it in one colour (the avatar). */
   private paint(g: Graphics, mono: number | null) {
     g.clear();
+    if (mono === null && this.paintMesh) {
+      this.paintPainted();
+      return;
+    }
     const r = this.root;
     const fc = Math.cos(r.rotation);
     const fs = Math.sin(r.rotation);
@@ -1061,6 +1226,13 @@ export class Rig {
   }
 }
 
+/** How finely the painting's grid is cut (vertices a side). */
+const PAINT_GRID = 12;
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
 /**
  * A tapering strip along a chain (the hair, a ribbon): from its root through the links, `wa` wide at the root to `wb`
  * at the tip, inked when `ink`.
@@ -1092,6 +1264,25 @@ function strip(
   for (let i = right.length - 2; i >= 0; i -= 2) poly.push(right[i]!, right[i + 1]!);
   g.poly(poly).fill({ color });
   if (ink) g.poly(poly).stroke({ color: INK, width: INK_W * 0.6 });
+}
+
+/** The corners of a tapered strip from a to b, widths wa to wb. */
+function sleevePoly(ax: number, ay: number, bx: number, by: number, wa: number, wb: number) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const d = Math.hypot(dx, dy) || 1;
+  const nx = -dy / d;
+  const ny = dx / d;
+  return [
+    ax + (nx * wa) / 2,
+    ay + (ny * wa) / 2,
+    bx + (nx * wb) / 2,
+    by + (ny * wb) / 2,
+    bx - (nx * wb) / 2,
+    by - (ny * wb) / 2,
+    ax - (nx * wa) / 2,
+    ay - (ny * wa) / 2,
+  ];
 }
 
 /** A tapered strip from a to b, widths wa to wb. */
