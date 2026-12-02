@@ -6,9 +6,11 @@
 <title>Rig Study</title>
 <!--
   R4's 3D study (Jan, 2026-12-02: "cant we just use a 3d model first to see how shit moves? Like a robe and a cape or the
-  hands and the lean"). A rigged figure (three.js's Xbot, its idle, walk and run) seen from above, wearing cloth that is
-  simulated: a robe skirt hung from the hips, a wide sleeve off each forearm, a cape off the shoulders and a hair tail off
-  the head. Move it, dash it, turn it, tilt the camera, and watch what the cloth and the lean do from the top. A study for
+  hands and the lean"). Rigged figures seen from above: KayKit's Adventurers (CC0, KayKit-Game-Assets on GitHub: the
+  Mage in robes, with one-handed sword cuts, punches, a kick, spells, dodges and strafes), Quaternius's Animated Wizard
+  (CC-BY 3.0, via Poly Pizza) and three.js's Xbot, all loaded from the CDNs at run time, nothing kept in the repo. Over
+  any of them, cloth that is simulated: a robe skirt off the hips, a wide sleeve off each forearm, a cape and a hair tail.
+  Move it, dash it, strike, tilt the camera, and watch what the cloth, the arms and the lean do from the top. A study for
   the 2D rig, not game code: open it on the dev server at /tools/rig-study/ (npm run dev).
 -->
 <style>
@@ -30,8 +32,10 @@
   <div id="sliders"></div>
   <div class="row" id="toggles"></div>
   <div class="row" id="views"></div>
+  <div class="row" id="models"></div>
+  <div class="row" id="moves"></div>
 </div>
-<div id="help">WASD move · mouse aims (with "Face the aim") · Space dash · Shift walk · Q / E turn on the spot · P pause</div>
+<div id="help">WASD move · mouse aims (with "Face the aim") · Space dodge · Shift walk · Q / E turn on the spot · 1–9 or click: strike · P pause</div>
 <script type="module">
 // (jsdelivr's +esm builds, so the dev server leaves the imports alone and the loader shares this copy of three)
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/+esm';
@@ -41,7 +45,7 @@ import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/
 const K = {
   tilt: 0, zoom: 4.5, flare: 1.4, sleeve: 1.6, lean: 1.0, robeLen: 1.0, wind: 1.0, stiff: 0.6, speed: 4.5,
 };
-const T = { robe: true, sleeves: true, cape: false, hair: true, faceAim: false, body: true };
+const T = { robe: false, sleeves: false, cape: false, hair: false, faceAim: true, body: true, sword: true };
 const SLIDERS = [
   ['tilt', 'Camera tilt°', 0, 50, 1], ['zoom', 'View (m)', 2, 12, 0.5], ['flare', 'Robe flare', 0.6, 2.6, 0.05],
   ['sleeve', 'Sleeve size', 0.6, 2.6, 0.05], ['robeLen', 'Robe length', 0.5, 1.3, 0.05], ['lean', 'Lean', 0, 3, 0.05],
@@ -56,7 +60,7 @@ for (const [k, name, min, max, step] of SLIDERS) {
   sl.appendChild(l);
 }
 const tg = document.getElementById('toggles');
-for (const [k, name] of [['robe', 'Robe'], ['sleeves', 'Sleeves'], ['cape', 'Cape'], ['hair', 'Hair'], ['faceAim', 'Face the aim'], ['body', 'Body']]) {
+for (const [k, name] of [['robe', 'Sim robe'], ['sleeves', 'Sim sleeves'], ['cape', 'Sim cape'], ['hair', 'Sim hair'], ['faceAim', 'Face the aim'], ['body', 'Body'], ['sword', 'Sword']]) {
   const b = document.createElement('button');
   b.textContent = name; b.className = T[k] ? 'on' : '';
   b.onclick = () => { T[k] = !T[k]; b.className = T[k] ? 'on' : ''; apply(); };
@@ -102,46 +106,136 @@ addEventListener('resize', resize);
 resize();
 
 // ── the figure ──
-let model, mixer, actions = {}, bones = {};
+const KK = 'https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@main/addons/kaykit_character_pack_adventures';
+const KAYKIT = {
+  idle: 'Idle', walk: 'Walking_A', run: 'Running_A', back: 'Walking_Backwards', left: 'Running_Strafe_Left', right: 'Running_Strafe_Right',
+  dodge: { F: 'Dodge_Forward', B: 'Dodge_Backward', L: 'Dodge_Left', R: 'Dodge_Right' },
+  moves: [['Chop', '1H_Melee_Attack_Chop'], ['Slice', '1H_Melee_Attack_Slice_Horizontal'], ['Diagonal', '1H_Melee_Attack_Slice_Diagonal'],
+    ['Stab', '1H_Melee_Attack_Stab'], ['Punch A', 'Unarmed_Melee_Attack_Punch_A'], ['Punch B', 'Unarmed_Melee_Attack_Punch_B'],
+    ['Kick', 'Unarmed_Melee_Attack_Kick'], ['Spell', 'Spellcast_Shoot'], ['Spell long', 'Spellcast_Long'], ['2H spin', '2H_Melee_Attack_Spin'],
+    ['Block', 'Block'], ['Hit', 'Hit_A'], ['Death', 'Death_A']],
+  sword: KK + '/Assets/gltf/sword_1handed.gltf', hand: /handslot\.r/i,
+};
+const MODELS = [
+  { name: 'Mage', url: KK + '/Characters/gltf/Mage.glb', ...KAYKIT },
+  { name: 'Rogue (hooded)', url: KK + '/Characters/gltf/Rogue_Hooded.glb', ...KAYKIT },
+  { name: 'Knight', url: KK + '/Characters/gltf/Knight.glb', ...KAYKIT },
+  { name: 'Wizard (Quaternius)', url: 'https://static.poly.pizza/7e77cc7a-eff9-4ebd-90a6-7728c265b092.glb', prefix: 'CharacterArmature|',
+    idle: 'Idle', walk: 'Walk', run: 'Run', dodge: { F: 'Roll', B: 'Roll', L: 'Roll', R: 'Roll' },
+    moves: [['Punch', 'Punch'], ['Staff', 'Staff_Attack'], ['Spell 1', 'Spell1'], ['Spell 2', 'Spell2'], ['Hit', 'RecieveHit'], ['Death', 'Death']] },
+  { name: 'Mannequin (Xbot)', url: 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/Xbot.glb', mannequin: true,
+    idle: 'idle', walk: 'walk', run: 'run', moves: [] },
+];
+let model = null, mixer = null, actions = {}, bones = {}, spec = MODELS[0];
+let loco = null, oneShot = null;
 const root = new THREE.Group();
 scene.add(root);
 const lean = new THREE.Group(); // tilts about the feet
 root.add(lean);
 
-const ROBE = 0xd8dde6, TRIM = 0x4fb3a5, HAIR = 0x17120f, INNER = 0xeef1f5;
+const ROBE = 0xd8dde6, TRIM = 0x4fb3a5, HAIR = 0x17120f;
 const cloths = [];
+const loader = new GLTFLoader();
+/** A bone by the names the rigs use (Mixamo's or KayKit's). */
+const BONE_NAMES = {
+  Hips: [/^hips$/i], Spine2: [/^spine2$/i, /^chest$/i, /^spine$/i], Head: [/^head$/i],
+  LeftForeArm: [/^leftforearm$/i, /^lowerarm\.l$/i], RightForeArm: [/^rightforearm$/i, /^lowerarm\.r$/i],
+  LeftHand: [/^lefthand$/i, /^wrist\.l$/i, /^hand\.l$/i], RightHand: [/^righthand$/i, /^wrist\.r$/i, /^hand\.r$/i],
+};
 
-new GLTFLoader().load('https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/Xbot.glb', (g) => {
-  model = g.scene;
-  model.traverse((o) => {
-    if (o.isMesh) { o.castShadow = true; o.material = new THREE.MeshStandardMaterial({ color: 0xc9b9a6, roughness: 0.8 }); }
-    if (o.isBone) {
-      const n = o.name.replace(/^mixamorig:?/, '');
-      bones[n] = o;
+const mv = document.getElementById('models');
+for (const m of MODELS) {
+  const b = document.createElement('button');
+  b.textContent = m.name;
+  b.onclick = () => load(m);
+  mv.appendChild(b);
+}
+
+const act = (n) => actions[(spec.prefix ?? '') + n] ?? actions[n];
+
+function load(m) {
+  spec = m;
+  for (const b of mv.children) b.className = b.textContent === m.name ? 'on' : '';
+  loader.load(m.url, (g) => {
+    if (model) lean.remove(model);
+    for (const c of cloths) c.dispose();
+    cloths.length = 0;
+    oneShot = null;
+    model = g.scene;
+    bones = {};
+    const raw = {};
+    model.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        if (m.mannequin) o.material = new THREE.MeshStandardMaterial({ color: 0xc9b9a6, roughness: 0.8 });
+      }
+      raw[o.name.replace(/^mixamorig:?/, '')] = o;
+    });
+    for (const [key, pats] of Object.entries(BONE_NAMES))
+      for (const pat of pats) { const k = Object.keys(raw).find((n) => pat.test(n)); if (k) { bones[key] = raw[k]; break; } }
+    // a common height: 1.8 m to the top of the head
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model);
+    model.scale.multiplyScalar(1.8 / Math.max(0.1, box.max.y - box.min.y));
+    lean.add(model);
+    mixer = new THREE.AnimationMixer(model);
+    actions = {};
+    for (const clip of g.animations) actions[clip.name] = mixer.clipAction(clip);
+    mixer.addEventListener('finished', (e) => {
+      if (oneShot && e.action === oneShot) { oneShot.fadeOut(0.15); oneShot = null; if (loco) loco.reset().fadeIn(0.15).play(); }
+    });
+    loco = null;
+    setLoco(m.idle);
+    // the sword in the right hand
+    if (m.sword && m.hand) {
+      const hand = Object.values(raw).find((o) => m.hand.test(o.name));
+      if (hand) loader.load(m.sword, (sg) => { sg.scene.name = 'held-sword'; sg.scene.traverse((o) => { if (o.isMesh) o.castShadow = true; }); hand.add(sg.scene); apply(); });
     }
+    // the moves
+    const mvs = document.getElementById('moves');
+    mvs.innerHTML = '';
+    (m.moves ?? []).forEach(([label, clip], i) => {
+      const b = document.createElement('button');
+      b.textContent = (i < 9 ? i + 1 + ' ' : '') + label;
+      b.onclick = () => strike(clip);
+      mvs.appendChild(b);
+    });
+    model.updateMatrixWorld(true);
+    buildRobe();
+    buildSleeves();
+    buildCape();
+    buildHair();
+    apply();
+    window.study = { cloths, bones, root, K, T, actions };
   });
-  lean.add(model);
-  mixer = new THREE.AnimationMixer(model);
-  for (const clip of g.animations) {
-    if (!['idle', 'walk', 'run'].includes(clip.name)) continue;
-    const a = mixer.clipAction(clip);
-    a.play();
-    a.setEffectiveWeight(clip.name === 'idle' ? 1 : 0);
-    actions[clip.name] = a;
-  }
-  model.updateMatrixWorld(true);
-  buildRobe();
-  buildSleeves();
-  buildCape();
-  buildHair();
-  apply();
-  window.study = { cloths, bones, root, K, T };
-  requestAnimationFrame(loop);
-});
+}
+
+/** The looping clip under everything (idle, walk, run, strafes), crossfaded. */
+function setLoco(name) {
+  const a = act(name);
+  if (!a || a === loco) return;
+  a.reset().setLoop(THREE.LoopRepeat).fadeIn(0.18).play();
+  if (loco) loco.fadeOut(0.18);
+  loco = a;
+}
+/** A one-shot over the loop (a strike, a dodge, a hit), back to the loop when it ends. */
+function strike(name) {
+  const a = act(name);
+  if (!a) return;
+  if (oneShot && oneShot !== a) oneShot.fadeOut(0.08);
+  a.reset().setLoop(THREE.LoopOnce, 1);
+  a.clampWhenFinished = true;
+  a.fadeIn(0.08).play();
+  if (loco) loco.fadeOut(0.08);
+  oneShot = a;
+}
+load(MODELS[0]);
+requestAnimationFrame(loop);
 
 function apply() {
   if (!model) return;
   model.traverse((o) => { if (o.isMesh && !o.userData.cloth) o.visible = T.body; });
+  model.traverse((o) => { if (o.name === 'held-sword') o.visible = T.sword; });
   for (const c of cloths) c.mesh.visible = T[c.kind];
 }
 
@@ -334,7 +428,25 @@ function buildHair() {
 
 // ── control ──
 const keys = new Set();
-addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'Space') dash = 0.22; if (e.code === 'KeyP') paused = !paused; });
+addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code === 'Space' && !e.repeat) dodge();
+  if (e.code === 'KeyP') paused = !paused;
+  const n = /^Digit([1-9])$/.exec(e.code);
+  if (n && spec.moves?.[+n[1] - 1]) strike(spec.moves[+n[1] - 1][1]);
+});
+addEventListener('mousedown', (e) => { if (e.target === renderer.domElement && spec.moves?.[0]) strike(spec.moves[0][1]); });
+/** Space: a burst along the keys held (or forward), its clip by the side it goes relative to the facing. */
+function dodge() {
+  dash = 0.22;
+  const want = new THREE.Vector3((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), 0, (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0));
+  dashDir.copy(want.lengthSq() > 0 ? want.normalize() : new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing)));
+  if (!spec.dodge) return;
+  const fwd = new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing));
+  const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+  const f = dashDir.dot(fwd), r = dashDir.dot(right);
+  strike(Math.abs(f) >= Math.abs(r) ? (f >= 0 ? spec.dodge.F : spec.dodge.B) : (r >= 0 ? spec.dodge.R : spec.dodge.L));
+}
 addEventListener('keyup', (e) => keys.delete(e.code));
 const mouse = new THREE.Vector2();
 addEventListener('mousemove', (e) => { mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
@@ -342,6 +454,7 @@ const ray = new THREE.Raycaster();
 const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
 let paused = false, dash = 0, facing = 0;
+const dashDir = new THREE.Vector3();
 const vel = new THREE.Vector3();
 const prevVel = new THREE.Vector3();
 let leanF = 0, leanS = 0, turnRate = 0;
@@ -355,7 +468,7 @@ function loop() {
   const want = new THREE.Vector3((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), 0, (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0));
   const top = keys.has('ShiftLeft') ? 1.6 : K.speed;
   if (want.lengthSq() > 0) want.normalize().multiplyScalar(top);
-  if (dash > 0) { dash -= dt; const d = vel.lengthSq() > 0.1 ? vel.clone().normalize() : new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing)); want.copy(d.multiplyScalar(16)); }
+  if (dash > 0) { dash -= dt; want.copy(dashDir).multiplyScalar(12); }
   prevVel.copy(vel);
   vel.lerp(want, 1 - Math.exp(-(dash > 0 ? 30 : 10) * dt));
   root.position.addScaledVector(vel, dt);
@@ -384,15 +497,17 @@ function loop() {
   leanF += (Math.max(-0.6, Math.min(0.6, wantF)) - leanF) * (1 - Math.exp(-8 * dt));
   leanS += (Math.max(-0.5, Math.min(0.5, wantS)) - leanS) * (1 - Math.exp(-8 * dt));
   lean.rotation.set(leanF, 0, leanS);
-  // the clips by speed
+  // the loop by speed and the way it goes relative to the facing (strafes and backing off where the model has them)
   if (mixer) {
-    const s = sp;
-    const wIdle = Math.max(0, 1 - s / 1.4), wWalk = s < 1.4 ? s / 1.4 : Math.max(0, 1 - (s - 1.4) / 2.4), wRun = Math.min(1, Math.max(0, (s - 1.4) / 2.4));
-    actions.idle?.setEffectiveWeight(wIdle);
-    actions.walk?.setEffectiveWeight(wWalk);
-    actions.run?.setEffectiveWeight(wRun);
-    if (actions.run) actions.run.timeScale = Math.max(0.6, s / 5);
-    if (actions.walk) actions.walk.timeScale = Math.max(0.6, s / 1.4);
+    const f = vel.dot(fwd), r = vel.dot(right);
+    let clip = spec.idle;
+    if (sp > 0.4) {
+      if (spec.left && Math.abs(r) > Math.abs(f) * 1.2) clip = r > 0 ? spec.left : spec.right;
+      else if (spec.back && f < -0.4) clip = spec.back;
+      else clip = sp > 2.2 ? spec.run : spec.walk;
+    }
+    if (!oneShot) setLoco(clip);
+    if (loco && (clip === spec.run || clip === spec.walk)) loco.timeScale = Math.max(0.6, sp / (clip === spec.run ? 5 : 1.6));
     mixer.update(dt);
   }
   scene.updateMatrixWorld(true);
