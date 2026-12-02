@@ -1943,31 +1943,35 @@ Designed 2026-12-01 with Jan, after R2c's playtest; not built yet. Its build pha
 
 **Where the parts come from.** The Starsector mod's library (Jlaxion Ships, parked 2026-11-30: 133 techniques, 13 movement arts and a damage budget) was taken apart for this. Most of its techniques are already recombinations of a few shapes, written one field at a time, so the same idea has several names there. This section names one vocabulary. The mod's techniques come over as the real-time library, a batch at a time, each with its Studio look (Porting the mod's library, below); the 66 turn-based techniques in `src/content/techniques.ts` are placeholders and stay as they are until real-time moves into the game (plan.md, Open questions).
 
-**The shape.** A technique is an identity (name, line and chapter, colour, realm, tags), a class, and its forms. A form is what one press does: a chain of one to three parts, each with its numbers, and the form's costs and timing (qi, Focus, cooldown, windup, recovery, clash weight). A basic string is a list of light forms. A chain says what follows what: the Kindling Ring is an orbit of eight, then seekers, then a blast where each strikes; Great Sun Fireball is a bolt, then a blast; Mountain Leap is a dash, then a burst.
+**The shape.** A technique is an identity (name, line and chapter, colour, realm, tags), a class, and its forms. A form is what one press does: a chain of one to three **steps**, played in order, each starting where the one before ended, and the form's costs and timing (qi, Focus, cooldown, windup, recovery, clash weight). Each step is one **kind** from the thirteen below, with its modifiers and its payload. A basic string is a list of light forms. So the ladder is technique, forms, steps, and a kind for each step, with nothing underneath. A chain says what follows what: the Kindling Ring is an orbit of eight, then homing bolts, then a blast where each strikes; Great Sun Fireball is a bolt, then a blast; Mountain Leap is a dash, then a blast on yourself.
 
-**Deliveries**, what a part is:
+**Two words, kept apart** (Jan, 2026-12-01: "the several stages of a technique vs the different types of stages"). A **kind** is what a thing is, and there are only ever thirteen. A **step** is where it sits in a form's chain. "Bolt" is a kind; "first a bolt, then a blast" is a form of two steps. "Part" is the loose word for the whole idea, and the code's `delivery` is a kind.
 
-| Part | What it is | From the mod |
-|---|---|---|
-| cut | an arc swept from the body | every held sword |
-| thrust | a narrow line from the body, with a lunge | Star-Piercing Edge's third swing |
-| strike | a point-blank fist or palm, short and heavy | Iron Fist, Mountain Palm |
-| bolt | flies straight and hits the first thing | Ember Bolt, Ice Shard |
-| volley | several bolts: a fan, a row, one after another | Ice Needle Rain |
-| seeker | a shot that homes, with a tell (How a real-time fight feels, Fair homing) | Fox Fire Orbs' darts |
-| orbit | formed round or behind the caster, held, then loosed | the Kindling Ring, Falling Leaf Swords |
-| wave | a wide front that travels and passes through | a held sword's crescent, Azure Tide |
-| blast | an area where something lands | Great Sun Fireball |
-| burst | an area round the caster | Heavy Earth Pull |
-| beam | a line that lands at once, held or pulsed | Spirit Thread |
-| zone | an area that stays and acts over time | Red Lotus Seeds, Blazing Comet's patch |
-| roamer | a long body that swims through foes | Ink Serpent |
-| summon | something that stays and fights beside you | flying swords, floating orbs |
-| mark | left on the foe, to burst or bite later | Great Iron Pillar, Echoing Palm |
-| ward | a temporary bar round you (The sheet, One meaning a name) | Verdant Barrier |
-| dash | a move; a charge is a dash that hits along its path | Water Escape, Mountain Ram |
+**Few kinds, kept general; a technique gets specific through its choices** (Jan, 2026-12-01: "keep them general but able to go specific", since they have to mix and match). A kind is never made for one technique. What makes two techniques of the same kinds different is what is chosen on each step: its numbers, its modifiers, its payload and its look. Any kind may follow any other in a chain, and a modifier goes on any kind it makes sense for. The Kindling Ring, Fox Fire Orbs and Great Iron Pillar look nothing alike and are one skeleton, gather by the caster, release, fly: an orbit, then a bolt, then what it does on arrival. They differ in what gathers (runes, fires, a pillar), whether the bolt homes (the first two do), and the arrival (a blast, a burn, a mark that holds and bursts).
 
-**Modifiers** change how a part behaves: homing, pierce (and what each further foe keeps), chain, count and spread, a curved path, one foe each, intercepting shots, knockback, pull, delay, sweep, cast on the move, lingering. **Payload** is what a hit carries: its power, its element and that element's status (Combos come from rules), its clash weight, and for a soul art that it skips the Shield.
+**The thirteen kinds** (settled 2026-12-01 with Jan, from seventeen, each checked against the mod's techniques). Go down the list and stop at the first yes:
+
+| | Ask | Kind | Example | The nearest thing it isn't |
+|---|---|---|---|---|
+| 1 | Does it move the caster? | **dash** | Water Escape | |
+| 2 | Is it a temporary bar on the caster? | **ward** | Verdant Barrier | the Shield, which a fighter always has (The sheet, One meaning a name) |
+| 3 | Does it have its own body that can be struck, stay, and choose what to do? | **summon** | none in the mod; flying swords are the closest | an orbit, which only waits; a long-lived shot like Ink Serpent, which can't be struck |
+| 4 | Is it stuck on a foe or the ground, waiting to go off? | **mark** | Great Iron Pillar's pillar, which holds and then bursts; a mine | a status, which only ticks or stacks (Iron Spike's spikes); a zone, which is always on |
+| 5 | Does it hang by the caster, waiting to be loosed? | **orbit** | the Kindling Ring's eight runes, Fox Fire Orbs | a summon: an orbit does nothing until it becomes the next step |
+| 6 | Is it an area whose effect is on you for as long as you are inside? | **zone** | Sinking Earth Field, the ink Ink Serpent leaves, a formation | a blast, which hits once; a mark on the ground, which waits and goes off once |
+| 7 | Is it an area that hits once? | **blast** | Great Sun Fireball's explosion, Mountain Leap's landing | a zone, which stays |
+| 8 | Is it a line that lands the moment it fires, held or pulsed? | **beam** | Twin Frost Rays, Firefly Lamp | a bolt, which takes time to arrive and can be dodged in flight |
+| 9 | Is it a point that flies and stops at the first thing it hits? | **bolt** | Ice Shard, Ember Bolt | a wave; a beam |
+| 10 | Is it a wide front that flies and passes through? | **wave** | the crescent Waxing Moon Edge's cut throws, Azure Tide | a cut, which ends at the blade's reach; a bolt with pierce, which is still a point |
+| 11 | Is it swung from the body in an arc? | **cut** | Iron Edge Sword | a wave, which flies on |
+| 12 | Is it driven from the body in a narrow line, with a lunge? | **thrust** | Iron Edge Sword's third swing | a beam, which is long and isn't the arm's reach |
+| 13 | Is it a point-blank hit on one foe, short and heavy? | **strike** | Iron Fist | a cut: no arc, one target, the shortest reach and the heaviest shove |
+
+Four of the seventeen folded, each being another kind with a choice on it: a **volley** is a bolt with a count and a spread; a **seeker** is a bolt with homing; a **burst** is a blast placed on yourself; a **roamer** is a bolt with homing, pierce, a long body and a long life. RA1's code still has `seeker` and `burst` as deliveries of their own, and RA2 folds them.
+
+**A summon is held to a strict test** (Jan): its own body that can be struck, staying, and choosing what to do. The mod's floating orbs are orbits that keep loosing shots, and its serpents and dragons are long-lived shots, so by that test the mod has no summon. Flying swords are the closest, and RA7's spike is where the kind is first built.
+
+**Modifiers** change how a step behaves, and go on any kind they make sense for: homing (with a tell: How a real-time fight feels, Fair homing), a count and a spread, pierce (and what each further foe keeps), chain, a curved path, a long body, a long life, placed on yourself, hitting along a dash (a charge), one foe each, intercepting shots, knockback, pull, delay, sweep, cast on the move. **Payload** is what a hit carries: its power, its element and that element's status (Combos come from rules), its clash weight, and for a soul art that it skips the Shield.
 
 **Tags are the words everything else refers to.** Each technique carries the tags its parts and payload give it (sword, fist, fire, bolt, homing, area, summon) and any its author adds (demonic, a sect's name). Nothing reads a technique's name or id: a Dao's points go to arts with its tag, kinship is shared tags, a trait or a keystone triggers on a tag ("sword arts cast twice on a staggered foe"), the AI computes its features from the parts, an epiphany comes from an experience that shares a tag, and the library screen filters by them.
 
@@ -1978,7 +1982,7 @@ Designed 2026-12-01 with Jan, after R2c's playtest; not built yet. Its build pha
 | A series 式: weapon and fist arts | a basic string, heavy forms by colour, a finisher | 27 |
 | A spell with a light basic: quick small shots | a light string that costs a little qi, and the full cast | 3 |
 | A spell 法术 or divine ability 神通 | one cast, no string | 70 |
-| A sustained summon: orbs and the like | cast once, then it fights by itself while it lasts | 10 |
+| Orbs and the like: an orbit that keeps loosing shots | cast once, then it looses by itself while it lasts; not a summon, which has a body of its own (The thirteen kinds) | 10 |
 | Flying swords | steered (plan.md, Open questions: the river, commands, the formation) | 15 |
 | A passive body or guard art | never cast; it feeds the sheet | 8 |
 | A movement art | a dash, no string | 13 |
@@ -1991,7 +1995,7 @@ The mod had strings without the name: Three Strokes Sword's authored combo (a di
 - **Authored from parts** (mostly purple and gold): a combination picked by hand, with one twist.
 - **Signature** (red and pristine, and a few lower): a look and a rule of its own, made by hand. The mod's bespoke eleven (Golden Crow Rises, Kun Crosses the Northern Sea, the demonic set) are these.
 
-A **template** is a delivery chain with its ranges open: "a bolt, then a blast", "a three-cut string and a flying finisher". Every library technique is a template filled in by a named author, so the library, a sect's canon and a player's own art are the same kind of thing.
+A **template** is a chain of kinds with its choices open, the skeleton several techniques share (gather by the caster, release, fly, with what gathers, whether it homes and what it does on arrival left open): "a bolt, then a blast", "a three-cut string and a flying finisher". Every library technique is a template filled in by a named author, so the library, a sect's canon and a player's own art are the same kind of thing.
 
 **The budget.** An art's size is its realm and colour (The stats overhaul, How full a share gets), and a cast lands that size on one still target. Each delivery has a make-up for how often it misses (the mod's damage pipeline, measured in fights: a volley is paid far more than a seeker), and reach, area, homing, speed and extra foes are bought from the same budget, so a part never adds power, it only moves it. The make-ups are measured in `npm run sim -- realtime`, never guessed.
 
@@ -2022,7 +2026,25 @@ Threats are read the same way: anything hostile with a path or an area gives a p
 
 ### Porting the mod's library
 
-**Parked the day it was planned** (Jan, 2026-12-01: "lets just not bother with them for now"; plan.md, Status has the reasons). What follows is the plan as it stands for when the port is picked up, after R3 has settled the view; none of it is built.
+**Parked the day it was planned** (Jan, 2026-12-01: "lets just not bother with them for now"; plan.md, Status has the reasons). What follows is the plan as it stands for when the port is picked up, after R3 has settled the view; none of it is built. Its tables were written before the kinds were cut to thirteen, so a volley, a seeker, a burst and a roamer there read as the folds above.
+
+**One technique for each kind comes over now** (Jan's compromise, 2026-12-01), so every unbuilt kind and the modifiers that change a rule are proven in play by an art that was already designed and tuned, with its Studio look. Eleven arts, in RA2 and RA3, each by the recipe below with its look brought over by hand as the five so far were (no converter and no Studio layer for eleven):
+
+| Proves | Technique | Realm |
+|---|---|---|
+| strike | Iron Fist | Qi Condensation |
+| wave | Waxing Moon Edge | Foundation |
+| hitting along a dash | Mountain Ram | Core Formation |
+| a count and a spread | Ice Needle Rain | Foundation |
+| chain | Spark Needle | Qi Condensation |
+| beam, held | Twin Frost Rays | Core Formation |
+| beam, pulsed, and intercepting shots | Firefly Lamp | Qi Condensation |
+| mark | Great Iron Pillar | Core Formation |
+| zone | Sinking Earth Field | Core Formation |
+| ward | Verdant Barrier | Core Formation |
+| pierce, a long body and a long life, ending in a zone | Ink Serpent | Core Formation |
+
+Sinking Earth Field and Verdant Barrier are always on in the mod; here each is a cast, a field put down and a ward raised. Neither has a reworked look, so theirs are simple. Great Iron Pillar has none either and draws from the family's pillars. The summon has no row: RA7 builds it.
 
 Planned 2026-12-01 with Jan, after RA1 ("it's not enough to just decide how"). The whole library comes over, 133 techniques and 13 movement arts, the low realms first (Jan). Every one has a row in `docs/technique-port.md`, the port's ledger, and the phases that work it down are `plan.md`'s TP1 to TP8.
 
@@ -2074,7 +2096,7 @@ Planned 2026-12-01 with Jan, after RA1 ("it's not enough to just decide how"). T
 
 At the end of a batch its kit is measured in the sim against the kits before it, and Jan reviews the batch side by side and signs it off. His notes go in the Log, and a look he sends back stays unticked.
 
-**A studio of our own** (Jan's question, 2026-12-01: yes, grown from the look viewer, not started fresh). The mod's Studio is the source for the port and is frozen with the mod. Ours grows in three steps: in TP1 the look viewer gains the compare view and saves a look's sliders into the repo; as each batch lands it is the place every ported art is watched and tuned; and at RA6 the workshop pane joins it, so one screen holds an art's parts, its numbers against the budget and its look. That is where the arts the mod never had are made (spear, sabre and soul), and it is the dev face of the workshop a player gets.
+**A studio of our own** (Jan, 2026-12-01: ours in place of the old one, and it uses the game). It is the look viewer grown up, running the game's own rules and renderer, so what is tuned there is exactly what plays in a fight. The mod's Studio stays only as the place a look is copied from, frozen with the mod. Ours grows in steps: in RA2 the look viewer picks any art in the library and saves a look's sliders into the repo; as RA2's and RA3's arts land it is where each is watched and tuned; and at RA6 the workshop pane joins it, so one screen holds an art's steps, its numbers against the budget and its look. The compare view beside the mod's Studio comes with the port, if it is picked up. That is where the arts the mod never had are made (spear, sabre and soul), and it is the dev face of the workshop a player gets.
 
 ## Combat: rules underneath, free text on top
 

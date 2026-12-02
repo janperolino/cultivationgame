@@ -4,6 +4,8 @@ Every technique and movement art of the Starsector mod (Jlaxion Ships, parked 20
 
 **Parked** (Jan, 2026-12-01, the day it was written; plan.md, Status). Nothing here is being worked down. It is kept as the list for when the port is picked up.
 
+Eleven of its rows come over ahead of the port, one for each kind still unbuilt (plan.md, RA2 and RA3; design § Techniques as parts, Porting the mod's library): Iron Fist, Waxing Moon Edge, Mountain Ram, Ice Needle Rain, Spark Needle, Twin Frost Rays, Firefly Lamp, Great Iron Pillar, Sinking Earth Field, Verdant Barrier and Ink Serpent. The batches below were drawn before the kinds were cut to thirteen, so a volley, a seeker, a burst, a roamer and the orbs as summons read as design's folds.
+
 Written 2026-12-01 from the mod at commit `58cc7d60` (`C:\Program Files (x86)\Fractal Softworks\Starsector\mods\jlaxionships-main`; the copy under `Projects\jlaxionsships` is an old branch with no Studio). 133 techniques and 13 movement arts.
 
 ## How to read a row
