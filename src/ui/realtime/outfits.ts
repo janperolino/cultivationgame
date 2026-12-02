@@ -4,8 +4,6 @@
 // mixed clothes stay apart. Looks only: an outfit never changes the fight. Read off docs/fight-references.md (the
 // overhead wuxia tokens: the crown of the head and the garment's footprint carry who someone is from above).
 
-import scholarPng from './rig-art/scholar.png';
-
 export type HairStyle = 'topknot' | 'ponytail' | 'loose' | 'bald' | 'short';
 export type Hat = 'none' | 'guan' | 'lotus' | 'douli' | 'headband' | 'hood';
 
@@ -36,12 +34,6 @@ export interface Outfit {
   hatCol?: number;
   /** Ribbons trailing: from the head (a headband's or a hair ribbon's) or the shoulders (a shawl's), their length. */
   ribbons?: { from: 'head' | 'shoulders'; len: number; col: number };
-  /**
-   * A painted figure from above (R4's spike, Jan's sheet docs/mockups/r4-outfits-target.webp): the image, its width in
-   * metres, and where the figure's middle (the hips) sits in it, as shares of its width and height. The rig warps it
-   * with the robe's springs and the lean in place of drawing the robe, sleeves, torso and head.
-   */
-  painted?: { src: string; width: number; cx: number; cy: number };
 }
 
 export const OUTFITS: Outfit[] = [
@@ -61,7 +53,6 @@ export const OUTFITS: Outfit[] = [
     hairCol: 0x17120f,
     hat: 'guan',
     hatCol: 0xc9a24a,
-    painted: { src: scholarPng, width: 1.2, cx: 0.5, cy: 0.56 },
   },
   {
     id: 'swordsman',
