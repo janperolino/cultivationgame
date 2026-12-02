@@ -21,13 +21,16 @@
 // From Jan's reference brief (docs/fight-references.md): an ink outline round the figure and its pose carrying the
 // action (End of Edge), light from above and a soft drop shadow for volume (the overhead tokens, The Hong Kong
 // Massacre), a lunge and a split stance on every strike, and a white smear left behind a dash.
-// Drawn in code for now, cut into the parts a painted sheet can drop onto later. Colours by side (a sect's later).
+// What it wears is an outfit (outfits.ts: the robe's colours and bell, the sleeves, the hair, the hat, ribbons); the
+// side shows in the trim. Several ways to lie fallen, picked by the fighter. A dash sweeps the arms back.
+// Drawn in code for now, cut into the parts a painted sheet can drop onto later.
 // From Nascent Soul a Dharma Avatar, the same figure large and faint in the aura's light, stands over it. Far out the
 // rig gives way to the aura's symbol (scene.ts).
 import { Container, Graphics } from 'pixi.js';
 import { REALMS, type RealmId } from '../../content/realms.ts';
 import { RT_ARTS, type RtArt } from '../../content/realtime.ts';
 import type { RtFighter } from '../../core/realtime/fight.ts';
+import { OUTFITS, type Outfit } from './outfits.ts';
 
 /** The rig's knobs. Lengths in metres, local x forward and y to the right. */
 export const RIG = {
@@ -137,7 +140,6 @@ export interface RigColours {
   aura: number;
 }
 
-const HAIR = 0x17120f;
 const HAIR_LIT = 0x3a2c24;
 const SKIN = 0xe3c2a0;
 const SHOE = 0x1d1916;
@@ -176,12 +178,59 @@ const POSES = {
   /** The clap's hold: both hands forward, meeting; a spell's charge gathers there. */
   gather: pose(30, 8, -30, -8),
   /** Flying: the arms out for balance, a little back (a skateboard's). */
-  ride: pose(-115, -15, 115, 15),
+  ride: pose(-135, -12, 135, 12),
+  /** A dash: the arms swept back behind (Jan: "arms further back instead of t posing"). */
+  sweep: pose(-168, -4, 168, 4),
   /** Mountain Ram's charge: braced, forearms across the front. */
   brace: pose(-30, 115, 30, -115),
-  /** Fallen: flung wide. */
-  fallen: pose(-100, 20, 105, -15),
 };
+
+/**
+ * Ways to lie fallen, seen from above (picked by the fighter, so a crowd's dead don't all lie alike): the arms, where
+ * the top lies from the hips (local metres), where the feet lie, and how far the robe spreads.
+ */
+const FALLEN: { arms: Pose; top: [number, number]; feet: [number, number][]; spread: number }[] = [
+  // sprawled forward, arms flung wide
+  {
+    arms: pose(-100, 20, 105, -15),
+    top: [0.45, 0],
+    feet: [
+      [-0.5, 0.14],
+      [-0.46, -0.16],
+    ],
+    spread: 0.12,
+  },
+  // on its back, one arm thrown over the head, the other at its side
+  {
+    arms: pose(10, 30, 160, -10),
+    top: [0.42, 0.06],
+    feet: [
+      [-0.52, 0.2],
+      [-0.42, -0.06],
+    ],
+    spread: 0.08,
+  },
+  // on its side, curled, both arms drawn in front
+  {
+    arms: pose(20, 110, 40, 90),
+    top: [0.3, -0.18],
+    feet: [
+      [-0.25, 0.32],
+      [-0.36, 0.22],
+    ],
+    spread: 0.05,
+  },
+  // face down, arms under it, the robe spread wide
+  {
+    arms: pose(-170, 0, 170, 0),
+    top: [0.5, 0],
+    feet: [
+      [-0.55, 0.08],
+      [-0.55, -0.08],
+    ],
+    spread: 0.18,
+  },
+];
 
 const tagged = (art: string | null | undefined, tag: string) =>
   !!art && !!(RT_ARTS as Record<string, RtArt | undefined>)[art]?.tags.includes(tag);
@@ -209,12 +258,12 @@ const lerpColour = (a: number, b: number, t: number) => {
   };
   return ch(16) | ch(8) | ch(0);
 };
-/** The robe's rim at rest, node i of n: an egg wider behind (local metres). */
-const rimRest = (i: number, n: number): [number, number] => {
+/** The robe's rim at rest, node i of n: an egg wider behind (local metres), shaped by the outfit. */
+const rimRest = (o: Outfit, i: number, n: number): [number, number] => {
   const a = (i / n) * Math.PI * 2;
   const c = Math.cos(a);
-  const reach = c >= 0 ? RIG.robeFront : RIG.robeBack;
-  return [c * reach - 0.04, Math.sin(a) * RIG.robeSide * (c >= 0 ? 0.9 : 1)];
+  const reach = c >= 0 ? RIG.robeFront * o.front : RIG.robeBack * o.back;
+  return [c * reach - 0.04, Math.sin(a) * RIG.robeSide * o.side * (c >= 0 ? 0.9 : 1)];
 };
 
 /** One fighter's figure: its springs, its arms and its Graphics. */
@@ -226,10 +275,21 @@ export class Rig {
   readonly avatar: Container | null;
   private readonly ag: Graphics | null;
   private readonly realm: number;
-  private readonly skirtCol: number;
-  private readonly foldCol: number;
-  private readonly torsoCol: number;
-  private readonly sleeveCol: number;
+  /** What it wears (outfits.ts), and the colours drawn from it. */
+  outfit: Outfit = OUTFITS[0]!;
+  private skirtCol = 0;
+  private foldCol = 0;
+  private torsoCol = 0;
+  private sleeveCol = 0;
+  private innerCol = 0;
+  /** Which way it lies once fallen (FALLEN), picked by the fighter. */
+  private readonly fallen: (typeof FALLEN)[number];
+  /** Two ribbons (a headband's, a hair ribbon's or a shawl's), each a chain like the hair. */
+  private readonly ribbons: Node[][] = [[], []];
+  /** A dash sweeps the arms back, drawn at full length behind. */
+  private sweeping = false;
+  /** Fallen (the feet lie where FALLEN puts them). */
+  private dead = false;
 
   // the state
   private ready = false;
@@ -286,15 +346,15 @@ export class Rig {
   constructor(
     f: RtFighter,
     readonly col: RigColours,
+    outfit: Outfit = OUTFITS[0]!,
   ) {
     this.realm = realmIndex(f.realm);
-    this.skirtCol = lerpColour(col.robe, 0x000000, 0.22);
-    this.foldCol = lerpColour(col.robe, 0x000000, 0.4);
-    this.torsoCol = lerpColour(col.robe, 0xffffff, 0.1);
-    this.sleeveCol = lerpColour(col.robe, 0x000000, 0.08);
+    this.fallen = FALLEN[(f.index * 7 + 3) % FALLEN.length]!;
+    this.setOutfit(outfit);
     this.root.addChild(this.g);
     for (let i = 0; i < RIG.robeNodes; i++) this.rim.push(node());
     for (let i = 0; i < RIG.hairSegs; i++) this.hair.push(node());
+    for (const r of this.ribbons) for (let i = 0; i < RIG.hairSegs; i++) r.push(node());
     if (this.realm >= realmIndex(RIG.avatarFrom)) {
       this.avatar = new Container();
       this.ag = new Graphics();
@@ -306,6 +366,18 @@ export class Rig {
       this.avatar = null;
       this.ag = null;
     }
+  }
+
+  /** Puts it in another outfit (the dev screen's O). */
+  setOutfit(o: Outfit) {
+    this.outfit = o;
+    this.skirtCol = lerpColour(o.robe, 0x000000, 0.22);
+    this.foldCol = lerpColour(o.robe, 0x000000, 0.4);
+    this.torsoCol = lerpColour(o.robe, 0xffffff, 0.1);
+    this.sleeveCol = o.sleeve;
+    this.innerCol = lerpColour(lerpColour(o.robe, 0x000000, 0.22), o.inner, 0.6);
+    this.ready = false;
+    this.dirty = true;
   }
 
   private avatarScale() {
@@ -343,7 +415,7 @@ export class Rig {
         n.vx += kx;
         n.vy += ky;
       }
-    for (const n of this.hair) {
+    for (const n of [...this.hair, ...this.ribbons[0]!, ...this.ribbons[1]!]) {
       n.vx += kx * 0.6;
       n.vy += ky * 0.6;
     }
@@ -405,8 +477,8 @@ export class Rig {
     this.lungeT = Math.max(0, this.lungeT - own);
     const lu = this.lungeT > 0 ? Math.sin((1 - this.lungeT / RIG.lunge) * Math.PI) : 0;
     this.stance += ((this.lungeT > 0 ? 1 : 0) - this.stance) * (1 - Math.exp(-14 * dt));
-    const tx = f.alive ? lvx * k + RIG.lungeReach * lu : 0.45;
-    const ty = f.alive ? lvy * k : 0;
+    const tx = f.alive ? lvx * k + RIG.lungeReach * lu : this.fallen.top[0];
+    const ty = f.alive ? lvy * k : this.fallen.top[1];
     this.topX += (tx - this.topX) * ease;
     this.topY += (ty - this.topY) * ease;
     this.recoilX *= Math.exp(-10 * dt);
@@ -422,11 +494,13 @@ export class Rig {
     const windX = Math.max(-2, Math.min(2, -vx * RIG.wind));
     const windY = Math.max(-2, Math.min(2, -vy * RIG.wind));
     const flare =
-      Math.min(0.25, Math.abs(spin) * RIG.spin) + Math.min(0.15, air * 0.1) + (f.alive ? 0 : 0.12);
+      Math.min(0.25, Math.abs(spin) * RIG.spin) +
+      Math.min(0.15, air * 0.1) +
+      (f.alive ? 0 : this.fallen.spread);
     const n = this.rim.length;
     for (let i = 0; i < n; i++) {
       const nd = this.rim[i]!;
-      const [rx, ry] = rimRest(i, n);
+      const [rx, ry] = rimRest(this.outfit, i, n);
       const d = Math.hypot(rx, ry) || 1;
       const wob = RIG.flutter * (0.5 + share) * Math.sin(this.clock * 6 + i * 1.3 + f.index);
       const out = flare + wob;
@@ -434,7 +508,7 @@ export class Rig {
       const swish = RIG.swish * this.stepping * Math.sin(this.phase) * (rx < 0 ? 1 : 0.4);
       const t = this.toWorld(rx + (rx / d) * out, ry + (ry / d) * out + swish, x, y, c, sn);
       // the back of the bell takes the wind more than the front
-      const back = 0.5 + 0.5 * Math.max(0, -rx / RIG.robeBack);
+      const back = 0.5 + 0.5 * Math.max(0, -rx / (RIG.robeBack * this.outfit.back));
       const gx = t.x + windX * back;
       const gy = t.y + windY * back;
       this.spring(nd, gx, gy, t.x, t.y, vx, vy, dt, jump, RIG.maxOut * (0.4 + 0.6 * back));
@@ -451,7 +525,7 @@ export class Rig {
         const ix = j.ex + (j.hx - j.ex) * u;
         const iy = j.ey + (j.hy - j.ey) * u;
         // hanging off the forearm: out to its side and back, wider toward the cuff
-        const w = 0.6 + 0.4 * i;
+        const w = (0.6 + 0.4 * i) * Math.max(0.15, this.outfit.sleeves);
         const t = this.toWorld(ix - RIG.sleeveBack * w, iy + side * RIG.sleeveOut * w, x, y, c, sn);
         this.spring(
           this.sleeves[s]![i]!,
@@ -469,15 +543,71 @@ export class Rig {
     }
 
     // the hair: each link follows the one before, toward its rest down the back, held within its length
-    const seg = RIG.hairLen / RIG.hairSegs;
-    const root = this.toWorld(this.topX + RIG.headX - 0.06, this.topY, x, y, c, sn);
-    const follow = 1 - Math.exp(-RIG.hairFollow * dt);
-    let px = root.x;
-    let py = root.y;
-    for (let i = 0; i < this.hair.length; i++) {
-      const h = this.hair[i]!;
-      const wave = Math.sin(this.clock * 2.3 - i * 0.7 + f.index) * 0.14 * (0.3 + share) * (i / 5);
-      const a = facing + Math.PI + wave;
+    const o = this.outfit;
+    const crown = o.hair === 'ponytail' ? 0.0 : -0.06;
+    const hairRoot = this.toWorld(this.topX + RIG.headX + crown, this.topY, x, y, c, sn);
+    this.chain(
+      this.hair,
+      hairRoot.x,
+      hairRoot.y,
+      facing + Math.PI,
+      o.hairLen,
+      RIG.hairFollow,
+      0.14,
+      f,
+      dt,
+      jump,
+      share,
+    );
+    // the ribbons: lighter, so they trail further and wave more
+    if (o.ribbons) {
+      for (let r = 0; r < 2; r++) {
+        const side = r === 0 ? 1 : -1;
+        const j = this.joints[r]!;
+        const at =
+          o.ribbons.from === 'head'
+            ? this.toWorld(this.topX + RIG.headX - 0.08, this.topY + side * 0.05, x, y, c, sn)
+            : this.toWorld(j.sx - 0.02, j.sy + side * 0.04, x, y, c, sn);
+        const out = facing + Math.PI - side * (o.ribbons.from === 'head' ? 0.25 : 0.45);
+        this.chain(this.ribbons[r]!, at.x, at.y, out, o.ribbons.len, 7, 0.3, f, dt, jump, share);
+      }
+    }
+    // a dash leaves a smear of the robe behind it, fading
+    for (const gh of this.ghosts) gh.age += dt;
+    this.ghosts = this.ghosts.filter((gh) => gh.age < RIG.smearLife);
+    this.ghostIn -= dt;
+    if (f.dash && f.alive && this.ready && this.ghostIn <= 0) {
+      this.ghostIn = RIG.smearEvery;
+      const pts: number[] = [];
+      for (const nd of this.rim) pts.push(nd.x, nd.y);
+      this.ghosts.push({ pts, age: 0 });
+    }
+    this.ready = true;
+  }
+
+  /**
+   * A chain of links from (px, py), each following the one before toward its rest along `dir`, held within its
+   * length (the mod's Celeste-style hair): the hair and the ribbons.
+   */
+  private chain(
+    nodes: Node[],
+    px: number,
+    py: number,
+    dir: number,
+    len: number,
+    followK: number,
+    waveK: number,
+    f: RtFighter,
+    dt: number,
+    jump: boolean,
+    share: number,
+  ) {
+    const seg = Math.max(0.001, len / nodes.length);
+    const follow = 1 - Math.exp(-followK * dt);
+    for (let i = 0; i < nodes.length; i++) {
+      const h = nodes[i]!;
+      const wave = Math.sin(this.clock * 2.3 - i * 0.7 + f.index) * waveK * (0.3 + share) * (i / 5);
+      const a = dir + wave;
       const hx = px + Math.cos(a) * seg;
       const hy = py + Math.sin(a) * seg;
       if (!this.ready || jump) {
@@ -499,17 +629,6 @@ export class Rig {
       px = h.x;
       py = h.y;
     }
-    // a dash leaves a smear of the robe behind it, fading
-    for (const gh of this.ghosts) gh.age += dt;
-    this.ghosts = this.ghosts.filter((gh) => gh.age < RIG.smearLife);
-    this.ghostIn -= dt;
-    if (f.dash && f.alive && this.ready && this.ghostIn <= 0) {
-      this.ghostIn = RIG.smearEvery;
-      const pts: number[] = [];
-      for (const nd of this.rim) pts.push(nd.x, nd.y);
-      this.ghosts.push({ pts, age: 0 });
-    }
-    this.ready = true;
   }
 
   /** A node on a spring toward (gx, gy), damped against the body's motion, kept within `max` of (ax, ay). */
@@ -549,8 +668,10 @@ export class Rig {
     let want: Pose = POSES.idle;
     const cast = f.cast ?? f.cast2;
     const swordHeld = tagged(f.stance, 'sword');
-    if (!f.alive) want = POSES.fallen;
-    else if (f.dash) want = f.dash.art === 'mountain-ram' ? POSES.brace : POSES.ride;
+    this.sweeping = f.alive && !!f.dash && f.dash.art !== 'mountain-ram';
+    this.dead = !f.alive;
+    if (!f.alive) want = this.fallen.arms;
+    else if (f.dash) want = f.dash.art === 'mountain-ram' ? POSES.brace : POSES.sweep;
     else if (this.hold) want = this.hold.pose;
     else if (cast && tagged(cast.art, 'fist'))
       want = this.punchLeft ? POSES.chamberL : POSES.chamberR;
@@ -590,7 +711,7 @@ export class Rig {
   /** The arms' joints in local metres; behind the shoulders an arm hangs down, so it draws shorter from above. */
   private placeArms() {
     const fore = (x: number, sx: number) =>
-      x >= sx ? x : sx + (x - sx) * (this.hold ? 1 : RIG.hang);
+      x >= sx ? x : sx + (x - sx) * (this.hold || this.sweeping ? 1 : RIG.hang);
     // the shoulders twist against the stride (the right one forward as the left foot steps), the free arms swing
     const st = Math.sin(this.phase) * this.stepping;
     for (let s = 0; s < 2; s++) {
@@ -698,19 +819,27 @@ export class Rig {
       g.poly(sh).fill({ color: 0x000000, alpha: RIG.shadowAlpha });
     }
 
+    const o = this.outfit;
+
     // the feet (drawn first, so the robe covers them but at the far end of a step): striding on the ground, set fore
-    // and aft like a skateboard stance in flight
+    // and aft like a skateboard stance in flight, lying out past the hem once fallen
     if (mono === null) {
       const reach = Math.min(RIG.footMax, RIG.footReach + RIG.footReachK * this.gaitSpeed);
       for (const side of [1, -1]) {
-        const a = -Math.sin(this.phase) * side;
-        const walkX = 0.04 + a * reach * this.stepping;
-        const rideX = side * 0.17;
-        // a strike splits the feet into a stance: the leading foot out front, the other back
-        const stanceX = side < 0 ? RIG.stanceFront : -RIG.stanceBack;
-        const groundX = walkX + (stanceX - walkX) * this.stance;
-        const fx = groundX + (rideX - groundX) * this.flying;
-        const fy = side * RIG.feetW * (1 - 0.5 * this.flying);
+        let fx: number;
+        let fy: number;
+        if (this.dead) {
+          [fx, fy] = this.fallen.feet[side > 0 ? 0 : 1]!;
+        } else {
+          const a = -Math.sin(this.phase) * side;
+          const walkX = 0.04 + a * reach * this.stepping;
+          const rideX = side * 0.17;
+          // a strike splits the feet into a stance: the leading foot out front, the other back
+          const stanceX = side < 0 ? RIG.stanceFront : -RIG.stanceBack;
+          const groundX = walkX + (stanceX - walkX) * this.stance;
+          fx = groundX + (rideX - groundX) * this.flying;
+          fy = side * RIG.feetW * (1 - 0.5 * this.flying);
+        }
         g.ellipse(fx, fy, 0.09, 0.045)
           .fill({ color: SHOE })
           .stroke({ color: INK, width: INK_W * 0.6 });
@@ -726,7 +855,7 @@ export class Rig {
       const inner: number[] = [];
       for (let i = 0; i < rim.length; i += 2)
         inner.push(tX * 0.5 + rim[i]! * 0.62, tY * 0.5 + rim[i + 1]! * 0.62);
-      g.poly(inner).fill({ color: lerpColour(this.skirtCol, this.col.robe, 0.6) });
+      g.poly(inner).fill({ color: this.innerCol });
       for (let i = 0; i < rim.length; i += 4) {
         g.moveTo(tX * 0.6 + rim[i]! * 0.3, tY * 0.6 + rim[i + 1]! * 0.3).lineTo(
           rim[i]! * 0.95,
@@ -734,21 +863,38 @@ export class Rig {
         );
       }
       g.stroke({ color: this.foldCol, width: 0.022, alpha: 0.55 });
+      // an open outer coat: over the back and sides from the shoulders, open at the front
+      if (o.coat !== undefined) {
+        const coat: number[] = [tX + 0.02, tY - RIG.torsoW];
+        const n = rim.length / 2;
+        for (let i = 0; i < n; i++) {
+          // from the left side round the back to the right side (the rim runs from the front through the right)
+          const idx = (Math.round(n * 0.3) + i) % n;
+          const a = (idx / n) * Math.PI * 2;
+          if (Math.cos(a) > 0.35) continue;
+          coat.push(tX * 0.3 + rim[idx * 2]! * 0.93, tY * 0.3 + rim[idx * 2 + 1]! * 0.93);
+        }
+        coat.push(tX + 0.02, tY + RIG.torsoW);
+        g.poly(coat)
+          .fill({ color: o.coat })
+          .stroke({ color: INK, width: INK_W * 0.8 });
+      }
     }
 
     // the sleeves: the open sleeve hanging off each forearm, its outer edge from the springs
-    for (let s = 0; s < 2; s++) {
-      const j = this.joints[s]!;
-      const pts: number[] = [j.ex, j.ey, j.hx, j.hy];
-      for (let i = 2; i >= 0; i--)
-        pts.push(...toLocal(this.sleeves[s]![i]!.x, this.sleeves[s]![i]!.y));
-      g.poly(pts).fill({ color: mono ?? this.sleeveCol });
-      if (mono === null) {
-        g.poly(pts).stroke({ color: INK, width: INK_W });
-        const [cx, cy] = toLocal(this.sleeves[s]![2]!.x, this.sleeves[s]![2]!.y);
-        g.moveTo(j.hx, j.hy).lineTo(cx, cy).stroke({ color: trim, width: 0.03 });
+    if (o.sleeves > 0.05)
+      for (let s = 0; s < 2; s++) {
+        const j = this.joints[s]!;
+        const pts: number[] = [j.ex, j.ey, j.hx, j.hy];
+        for (let i = 2; i >= 0; i--)
+          pts.push(...toLocal(this.sleeves[s]![i]!.x, this.sleeves[s]![i]!.y));
+        g.poly(pts).fill({ color: mono ?? this.sleeveCol });
+        if (mono === null) {
+          g.poly(pts).stroke({ color: INK, width: INK_W });
+          const [cx, cy] = toLocal(this.sleeves[s]![2]!.x, this.sleeves[s]![2]!.y);
+          g.moveTo(j.hx, j.hy).lineTo(cx, cy).stroke({ color: trim, width: 0.03 });
+        }
       }
-    }
 
     // the torso from above: the shoulders, the collar crossing at the front
     const tw = (this.joints[0]!.sx - this.joints[1]!.sx) / (2 * RIG.shoulderW);
@@ -761,7 +907,7 @@ export class Rig {
       const ey = Math.sin(a) * RIG.torsoW;
       torso.push(tX + ex * tc - ey * ts, tY + ex * ts + ey * tc);
     }
-    g.poly(torso).fill({ color: mono ?? this.torsoCol });
+    g.poly(torso).fill({ color: mono ?? o.coat ?? this.torsoCol });
     if (mono === null) {
       // lit from above: the shoulders brighter toward the light
       g.ellipse(tX + lx * 0.035, tY + ly * 0.06, RIG.torsoD * 0.7, RIG.torsoW * 0.72).fill({
@@ -773,55 +919,179 @@ export class Rig {
         .moveTo(tX + RIG.torsoD * 0.9, tY + 0.09)
         .lineTo(tX + 0.04, tY - 0.02)
         .stroke({ color: trim, width: 0.028 });
+      // a monk's sash, from the right shoulder across the chest
+      if (o.sash !== undefined)
+        g.moveTo(tX + 0.06, tY + RIG.torsoW * 0.95)
+          .lineTo(tX - 0.07, tY - RIG.torsoW * 0.7)
+          .stroke({ color: o.sash, width: 0.07 });
     }
 
-    // the arms: upper arm and forearm in the sleeve's colour, then the hand
+    // the arms: upper arm and forearm in the sleeve's colour (or bare), then the hand
     for (let s = 0; s < 2; s++) {
       const j = this.joints[s]!;
-      const col = mono ?? this.torsoCol;
-      quad(g, j.sx, j.sy, j.ex, j.ey, RIG.armW * 1.3, RIG.armW * 1.1, col);
-      quad(g, j.ex, j.ey, j.hx, j.hy, RIG.armW * 1.1, RIG.armW * 1.3, col);
-      if (mono === null)
+      const col = mono ?? (o.bareArms ? SKIN : this.torsoCol);
+      const w = o.bareArms ? 0.85 : 1;
+      quad(g, j.sx, j.sy, j.ex, j.ey, RIG.armW * 1.3 * w, RIG.armW * 1.1 * w, col);
+      quad(g, j.ex, j.ey, j.hx, j.hy, RIG.armW * 1.1 * w, RIG.armW * 1.3 * w, col);
+      if (mono === null) {
+        if (o.bareArms)
+          // wrist wraps
+          g.moveTo(j.hx + (j.ex - j.hx) * 0.2, j.hy + (j.ey - j.hy) * 0.2)
+            .lineTo(j.hx + (j.ex - j.hx) * 0.35, j.hy + (j.ey - j.hy) * 0.35)
+            .stroke({ color: 0xe8e0d0, width: RIG.armW * 1.25 });
         g.circle(j.hx, j.hy, RIG.hand)
           .fill({ color: SKIN })
           .stroke({ color: INK, width: INK_W * 0.6 });
+      }
     }
 
-    // the hair down the back, then the head: the crown, the bun and its pin
-    const hairCol = mono ?? HAIR;
-    const left: number[] = [];
-    const right: number[] = [];
-    let px = tX + RIG.headX - 0.06;
-    let py = tY;
-    for (let i = 0; i < this.hair.length; i++) {
-      const h = this.hair[i]!;
-      const [lx, ly] = toLocal(h.x, h.y);
-      const dx = lx - px;
-      const dy = ly - py;
-      const d = Math.hypot(dx, dy) || 1;
-      const w = RIG.hairW * (1 - (i / this.hair.length) * 0.75) * 0.5;
-      left.push(px - (dy / d) * w, py + (dx / d) * w);
-      right.push(px + (dy / d) * w, py - (dx / d) * w);
-      px = lx;
-      py = ly;
+    // the ribbons, under the hair: a headband's tails, a hair ribbon, or a shawl off the shoulders
+    if (o.ribbons)
+      for (let r = 0; r < 2; r++) {
+        const nodes = this.ribbons[r]!;
+        const side = r === 0 ? 1 : -1;
+        const j = this.joints[r]!;
+        const from: [number, number] =
+          o.ribbons.from === 'head'
+            ? [tX + RIG.headX - 0.08, tY + side * 0.05]
+            : [j.sx - 0.02, j.sy + side * 0.04];
+        strip(
+          g,
+          from,
+          nodes.map((n) => toLocal(n.x, n.y)),
+          0.055,
+          0.035,
+          mono ?? o.ribbons.col,
+          mono === null,
+        );
+      }
+
+    // the hair down the back, then the head: the crown, and what sits on it
+    const hairCol = mono ?? o.hairCol;
+    const hx0 = tX + RIG.headX;
+    if (o.hair !== 'bald' && o.hairLen > 0) {
+      const crown = o.hair === 'ponytail' ? 0 : -0.06;
+      const w = o.hairW;
+      strip(
+        g,
+        [hx0 + crown, tY],
+        this.hair.map((n) => toLocal(n.x, n.y)),
+        w,
+        w * 0.25,
+        hairCol,
+        mono === null,
+      );
     }
-    const strand = [...left, px, py];
-    for (let i = right.length - 2; i >= 0; i -= 2) strand.push(right[i]!, right[i + 1]!);
-    g.poly(strand).fill({ color: hairCol });
-    g.circle(tX + RIG.headX, tY, RIG.headR).fill({ color: hairCol });
-    if (mono === null) {
-      g.circle(tX + RIG.headX, tY, RIG.headR).stroke({ color: INK, width: INK_W });
-      // the crown's sheen toward the light
-      g.circle(tX + RIG.headX + lx * 0.04, tY + ly * 0.04, RIG.headR * 0.55).fill({
-        color: HAIR_LIT,
-        alpha: 0.7,
-      });
-      g.circle(tX + RIG.headX - 0.01, tY, RIG.bunR).fill({ color: HAIR_LIT });
-      g.moveTo(tX + RIG.headX - 0.01, tY - 0.1)
-        .lineTo(tX + RIG.headX - 0.01, tY + 0.1)
-        .stroke({ color: trim, width: 0.022 });
+    const headCol =
+      mono ?? (o.hair === 'bald' ? SKIN : o.hat === 'hood' ? (o.hatCol ?? o.robe) : o.hairCol);
+    const headR = o.hat === 'hood' ? RIG.headR * 1.35 : RIG.headR;
+    g.circle(hx0, tY, headR).fill({ color: headCol });
+    if (mono !== null) return;
+    g.circle(hx0, tY, headR).stroke({ color: INK, width: INK_W });
+    // the crown's sheen toward the light
+    g.circle(hx0 + lx * 0.04, tY + ly * 0.04, headR * 0.55).fill({
+      color: o.hair === 'bald' ? 0xfff0e0 : HAIR_LIT,
+      alpha: o.hair === 'bald' ? 0.45 : 0.7,
+    });
+    if (o.hair === 'bald')
+      // a monk's ordination marks
+      for (const [dx, dy] of [
+        [0.03, -0.03],
+        [0.03, 0.03],
+        [-0.02, 0],
+      ] as const)
+        g.circle(hx0 + dx, tY + dy, 0.009).fill({ color: 0x8a5a3a });
+    if (o.hair === 'topknot' || o.hair === 'ponytail')
+      g.circle(hx0 - 0.01, tY, RIG.bunR)
+        .fill({ color: HAIR_LIT })
+        .stroke({ color: INK, width: INK_W * 0.6 });
+    const hatCol = o.hatCol ?? trim;
+    switch (o.hat) {
+      case 'guan': {
+        // a small crown over the topknot, its pin through it
+        g.roundRect(hx0 - 0.045, tY - 0.035, 0.09, 0.07, 0.015)
+          .fill({ color: hatCol })
+          .stroke({ color: INK, width: INK_W * 0.6 });
+        g.moveTo(hx0 - 0.01, tY - 0.1)
+          .lineTo(hx0 - 0.01, tY + 0.1)
+          .stroke({ color: hatCol, width: 0.02 });
+        break;
+      }
+      case 'lotus': {
+        // a lotus crown: petals round the topknot
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          g.ellipse(hx0 + Math.cos(a) * 0.045, tY + Math.sin(a) * 0.045, 0.035, 0.035).fill({
+            color: hatCol,
+          });
+        }
+        g.circle(hx0, tY, 0.04)
+          .fill({ color: lerpColour(hatCol, 0xffffff, 0.35) })
+          .stroke({ color: INK, width: INK_W * 0.6 });
+        break;
+      }
+      case 'douli': {
+        // a broad straw hat: it hides the head and most of the shoulders; woven rings and its peak
+        g.circle(hx0, tY, 0.3).fill({ color: hatCol }).stroke({ color: INK, width: INK_W });
+        for (const rr of [0.22, 0.14])
+          g.circle(hx0, tY, rr).stroke({ color: lerpColour(hatCol, 0x000000, 0.25), width: 0.012 });
+        g.circle(hx0 + lx * 0.08, tY + ly * 0.08, 0.16).fill({ color: 0xffffff, alpha: 0.12 });
+        g.circle(hx0, tY, 0.035).fill({ color: lerpColour(hatCol, 0x000000, 0.3) });
+        break;
+      }
+      case 'headband':
+        g.circle(hx0, tY, RIG.headR * 0.92).stroke({ color: hatCol, width: 0.03 });
+        break;
+      case 'hood':
+        // the hood's peak, falling back
+        g.poly([
+          hx0 - headR * 0.7,
+          tY - headR * 0.5,
+          hx0 - headR * 1.5,
+          tY,
+          hx0 - headR * 0.7,
+          tY + headR * 0.5,
+        ]).fill({ color: lerpColour(headCol, 0x000000, 0.2) });
+        break;
+      default:
+        if (o.hair === 'loose' && o.hatCol !== undefined)
+          // a hairpin's ornament
+          g.circle(hx0 - 0.03, tY + 0.06, 0.022).fill({ color: o.hatCol });
     }
   }
+}
+
+/**
+ * A tapering strip along a chain (the hair, a ribbon): from its root through the links, `wa` wide at the root to `wb`
+ * at the tip, inked when `ink`.
+ */
+function strip(
+  g: Graphics,
+  root: [number, number],
+  pts: [number, number][],
+  wa: number,
+  wb: number,
+  color: number,
+  ink: boolean,
+) {
+  const left: number[] = [];
+  const right: number[] = [];
+  let [px, py] = root;
+  for (let i = 0; i < pts.length; i++) {
+    const [x, y] = pts[i]!;
+    const dx = x - px;
+    const dy = y - py;
+    const d = Math.hypot(dx, dy) || 1;
+    const w = (wa + (wb - wa) * (i / pts.length)) * 0.5;
+    left.push(px - (dy / d) * w, py + (dx / d) * w);
+    right.push(px + (dy / d) * w, py - (dx / d) * w);
+    px = x;
+    py = y;
+  }
+  const poly = [...left, px, py];
+  for (let i = right.length - 2; i >= 0; i -= 2) poly.push(right[i]!, right[i + 1]!);
+  g.poly(poly).fill({ color });
+  if (ink) g.poly(poly).stroke({ color: INK, width: INK_W * 0.6 });
 }
 
 /** A tapered strip from a to b, widths wa to wb. */

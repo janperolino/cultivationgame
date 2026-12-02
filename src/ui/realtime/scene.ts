@@ -43,6 +43,7 @@ import {
   type Terrain,
 } from './view.ts';
 import { RIG, Rig, auraRadius, realmIndex, type RigTier } from './rig.ts';
+import { OUTFITS, outfitOf } from './outfits.ts';
 
 const SIDE_COLOURS = [
   { robe: 0xd8dde6, trim: 0x4fb3a5, aura: new Color(127, 224, 208), glow: 0x7fe0d0 },
@@ -117,6 +118,8 @@ export class RtScene implements LookWorld {
   private readonly figureLayer = new Container();
   /** R4: the Dharma Avatars, faint and large, under the figures. */
   private readonly avatarLayer = new Container();
+  /** R4: which outfit the first fighter wears (outfits.ts); each after it the next. O moves it on. */
+  outfitShift = 0;
   /** R4: which tier the rigs draw at (by the figure's length on screen), kept with a margin so it doesn't flicker. */
   private tier: RigTier = 'full';
   /** R3: the ground's height (drawn only), the shadows on it, and the bars, kept over everything. */
@@ -316,7 +319,11 @@ export class RtScene implements LookWorld {
 
   private makeFigure(f: RtFighter): Figure {
     const col = SIDE_COLOURS[f.side % 2]!;
-    const rig = new Rig(f, { robe: col.robe, trim: col.trim, aura: col.glow });
+    const rig = new Rig(
+      f,
+      { robe: col.robe, trim: col.trim, aura: col.glow },
+      outfitOf(f.index + this.outfitShift),
+    );
     const r = RT_BODY.radius;
     const shadow = new Graphics();
     shadow.ellipse(0, 0, r * 1.05, r * 1.05).fill({ color: 0x000000, alpha: 0.4 });
@@ -855,6 +862,13 @@ export class RtScene implements LookWorld {
     const full = RIG.tierFull * (m === 'full' ? 0.9 : 1.1);
     const sym = RIG.tierSymbol * (m === 'symbol' ? 1.1 : 0.9);
     this.tier = px >= full ? 'full' : px >= sym ? 'frozen' : 'symbol';
+  }
+
+  /** O (R4's dev screen): everyone into the next outfit; says which the first fighter wears. */
+  cycleOutfits(): string {
+    this.outfitShift = (this.outfitShift + 1) % OUTFITS.length;
+    this.figures.forEach((fig, i) => fig.rig.setOutfit(outfitOf(i + this.outfitShift)));
+    return outfitOf(this.outfitShift).name;
   }
 
   /** Where a fighter's right hand is in u while its rig draws, for the blade it holds (LookWorld.handOf). */
