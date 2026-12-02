@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { CultivateScreen } from './CultivateScreen.tsx';
 import { CreationScreen } from './CreationScreen.tsx';
 import { DevConsole } from './dev/DevConsole.tsx';
+import { RealtimeDev } from './realtime/RealtimeDev.tsx';
 import { RoutineScreen } from './RoutineScreen.tsx';
 import { GlassBackground } from './GlassBackground.tsx';
 import { ShellHeader } from './ShellHeader.tsx';
@@ -373,6 +374,8 @@ export function App() {
 
             <Toasts />
             <SlotNotice />
+            {/* The real-time prototype opens on ?rt in every build, so friends can try it (Jan). */}
+            <RealtimeDev />
             {import.meta.env.DEV && <DevConsole />}
           </div>
         </div>

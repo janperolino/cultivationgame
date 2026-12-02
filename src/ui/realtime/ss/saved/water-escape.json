@@ -1,0 +1,13 @@
+{
+  "flowTime": 0.4,
+  "bow": 0.33,
+  "drops": 4,
+  "tide": 1.1,
+  "tideLen": 80,
+  "tideWidth": 17,
+  "sway": 6,
+  "drain": 0.3,
+  "shedDrops": 0.6,
+  "bodyShow": 0.45,
+  "crown": 0
+}

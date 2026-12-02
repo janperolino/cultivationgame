@@ -1,0 +1,10 @@
+{
+  "braceTime": 0.35,
+  "chargeTime": 0.38,
+  "wedgeSize": 1,
+  "slabRough": 2.5,
+  "dust": 1,
+  "grit": 1,
+  "chunks": 1,
+  "rebound": 1
+}

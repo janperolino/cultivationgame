@@ -1,0 +1,1310 @@
+// The real-time fight prototype's screen (plan.md, R0): a launcher, then the PixiJS canvas with a
+// thin HUD over it. Opened by ?rt in any build, or the dev console's `rt`. WASD moves, the mouse
+// aims, and the number keys 1 to 6 press the slots on your bar (RA1; by default 1 the crescent, 2 Ice Shard, 3 the
+// Kindling Ring, 4 Mountain Leap to the cursor). Space uses the picked movement art the way you're moving, or to the cursor from a
+// stand (the wheel or Q and E pick among Water Escape, Wind Step and Mountain Leap; a
+// move breaks off a windup unless that art casts on the move). Alt toggles the slow-down, which spends
+// focus. Esc leaves the fight. Ctrl and the wheel zoom.
+//
+// The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
+// readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
+import { useEffect, useRef, useState } from 'react';
+import { Application } from 'pixi.js';
+import { REALMS, type RealmId } from '../../content/realms.ts';
+import {
+  RT_ARENA_NAMES,
+  RT_ARTS,
+  RT_ART_IDS,
+  RT_BAR,
+  RT_BAR_SLOTS,
+  RT_FEEL_R2B,
+  RT_FEEL_R2C,
+  RT_MOVES,
+  type RtArtId,
+  type RtClass,
+  type RtFeel,
+  type RtMap,
+} from '../../content/realtime.ts';
+import {
+  RT_DT,
+  arenaRealm,
+  createFight,
+  lineUp,
+  rtCooldown,
+  rtTempo,
+  stepFight,
+  type RtControls,
+  type RtFight,
+} from '../../core/realtime/fight.ts';
+import { controlsFor, thinkAll } from '../../core/realtime/run.ts';
+import {
+  RtRecorder,
+  RtReplayHands,
+  createDuel,
+  duelWorldDt,
+  formatSummary,
+  parseRecord,
+  recordFileName,
+  replayMatches,
+  rtSettleHands,
+  type RtDuelSetup,
+  type RtRecord,
+} from '../../core/realtime/record.ts';
+import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
+import { RtScene } from './scene.ts';
+import { LookViewer } from './LookViewer.tsx';
+import { useRtOpen } from './open.ts';
+import './realtime.css';
+
+const REALM_CHOICES = REALMS.slice(0, 4);
+
+/**
+ * The launcher's settings: a duel's (RtDuelSetup, which a duel record keeps: the realms, the map, mastery, the seed,
+ * whether the foe fights and its skill (R2b's slider; 0.5 is R2's AI), the clock (R2: yours, so a realm below
+ * crawls, or the world's, so a realm above is a blur) and the feel switches (R2b's and R2c's; off is R2 as it was,
+ * so each can be felt on its own)), and the screen's own.
+ */
+interface Setup extends RtDuelSetup {
+  crowd: number;
+  /** How big the looks draw over the body's true scale. */
+  lookScale: number;
+  /** R2b: a few frames' freeze and a shake on a hit you deal or take, by its weight. */
+  impact: boolean;
+  /** The Loadout tab's: the arts on your bar's keys 1 to 6 (RA1), and the movement arts Space cycles, in order. */
+  hotbar: (RtArtId | null)[];
+  moves: RtArtId[];
+}
+
+const HOTBAR_KEYS = RT_BAR_SLOTS;
+
+/** A library art by id (the dev screen knows only the library's). */
+const artOf = (id: string) => RT_ARTS[id as RtArtId];
+/** Whether an art is a movement art (Space can use it). */
+const isMove = (id: string) => rtMoves(artOf(id).forms[0]!);
+
+const START: Setup = {
+  youRealm: 'qi-condensation',
+  youStage: 5,
+  foeRealm: 'qi-condensation',
+  foeStage: 5,
+  map: 'ground',
+  mastery: 0.3,
+  crowd: 30,
+  seed: 1,
+  foeFights: true,
+  skill: 0.5,
+  lookScale: 1,
+  clock: 'mine',
+  feel: RT_FEEL_R2C,
+  impact: true,
+  hotbar: RT_BAR.map((slot) => (slot ? (slot.art as RtArtId) : null)),
+  moves: [...RT_MOVES],
+};
+
+type Mode =
+  | { kind: 'duel' }
+  | { kind: 'stress'; count: number }
+  /** A duel record played back (R2c): its setup, your hands as they were, the foe's AI seeded the same. */
+  | { kind: 'replay'; record: RtRecord };
+
+/** A rolling window of frame samples: mean, 95th percentile and worst. */
+class Samples {
+  private readonly buf = new Float64Array(240);
+  private readonly sorted = new Float64Array(240);
+  private n = 0;
+  private i = 0;
+  push(v: number) {
+    this.buf[this.i] = v;
+    this.i = (this.i + 1) % this.buf.length;
+    this.n = Math.min(this.n + 1, this.buf.length);
+  }
+  stats(): { mean: number; p95: number; max: number } {
+    if (this.n === 0) return { mean: 0, p95: 0, max: 0 };
+    let sum = 0;
+    for (let k = 0; k < this.n; k++) {
+      this.sorted[k] = this.buf[k]!;
+      sum += this.buf[k]!;
+    }
+    const view = this.sorted.subarray(0, this.n).sort();
+    return {
+      mean: sum / this.n,
+      p95: view[Math.floor(this.n * 0.95)] ?? 0,
+      max: view[this.n - 1] ?? 0,
+    };
+  }
+}
+
+export function FightScreen() {
+  const setOpen = useRtOpen((s) => s.setOpen);
+  const [setup, setSetup] = useState<Setup>(START);
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [run, setRun] = useState(0);
+  // ?rt&look=ice-shard opens the look viewer straight away (with &at=seconds, paused there; &dist=metres)
+  const [viewer, setViewer] = useState(() => new URLSearchParams(location.search).has('look'));
+  return (
+    <div className="rt-overlay">
+      {viewer ? (
+        <LookViewer map={setup.map} onBack={() => setViewer(false)} />
+      ) : mode ? (
+        <FightCanvas
+          key={run}
+          setup={setup}
+          mode={mode}
+          onBack={() => setMode(null)}
+          onAgain={() => {
+            setSetup((s) => ({ ...s, seed: s.seed + 1 }));
+            setRun((r) => r + 1);
+          }}
+        />
+      ) : (
+        <Launcher
+          setup={setup}
+          onChange={setSetup}
+          onDuel={() => {
+            setMode({ kind: 'duel' });
+            setRun((r) => r + 1);
+          }}
+          onStress={() => {
+            setMode({ kind: 'stress', count: setup.crowd });
+            setRun((r) => r + 1);
+          }}
+          onReplay={(record) => {
+            // the record's duel settings; the screen's own (look size, impact) stay yours
+            setSetup((s) => ({
+              ...s,
+              ...record.setup,
+              hotbar: (record.setup.bar ?? RT_BAR).map((x) => (x ? (x.art as RtArtId) : null)),
+            }));
+            setMode({ kind: 'replay', record });
+            setRun((r) => r + 1);
+          }}
+          onClose={() => setOpen(false)}
+          onViewer={() => setViewer(true)}
+        />
+      )}
+    </div>
+  );
+}
+
+function RealmPick(props: {
+  label: string;
+  realm: RealmId;
+  stage: number;
+  onChange(realm: RealmId, stage: number): void;
+}) {
+  const r = REALMS.find((x) => x.id === props.realm)!;
+  return (
+    <label className="rt-field">
+      <span>{props.label}</span>
+      <select value={props.realm} onChange={(e) => props.onChange(e.target.value as RealmId, 1)}>
+        {REALM_CHOICES.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+          </option>
+        ))}
+      </select>
+      <input
+        type="range"
+        min={1}
+        max={r.stages}
+        step={1}
+        value={props.stage}
+        onChange={(e) => props.onChange(props.realm, Number(e.target.value))}
+      />
+      <span className="rt-num">stage {props.stage}</span>
+    </label>
+  );
+}
+
+type Tab = 'fight' | 'loadout' | 'feel' | 'tests';
+const TABS: { id: Tab; name: string }[] = [
+  { id: 'fight', name: 'Fight' },
+  { id: 'loadout', name: 'Loadout' },
+  { id: 'feel', name: 'Feel switches' },
+  { id: 'tests', name: 'Tests' },
+];
+
+/** The foe's battle IQ as words (R2c's wider slider; ai.ts reads the same number). */
+function battleIq(skill: number): string {
+  const slow = 2 ** ((0.5 - skill) * 3);
+  const dodge = skill < 0.5 ? skill : 0.2 + 0.6 * skill;
+  const who =
+    skill < 0.2
+      ? 'a pampered brat: slow, rarely dodges, aims wild'
+      : skill < 0.45
+        ? 'green: late to react, aims loosely'
+        : skill <= 0.55
+          ? 'R2’s AI'
+          : skill < 0.7
+            ? 'seasoned: a cut beside its shard, Wind Step when Water Escape cools'
+            : 'a genius: reads your locked windups, punishes your recovery, holds its shard while you dodge';
+  return `${Math.round(skill * 100)}% · ${who} · reacts ×${slow.toFixed(2)} as slow, dodges ${Math.round(dodge * 100)}%`;
+}
+
+function Launcher(props: {
+  setup: Setup;
+  onChange(s: Setup): void;
+  onDuel(): void;
+  onStress(): void;
+  onReplay(record: RtRecord): void;
+  onClose(): void;
+  onViewer(): void;
+}) {
+  const s = props.setup;
+  const set = (patch: Partial<Setup>) => props.onChange({ ...s, ...patch });
+  const [tab, setTab] = useState<Tab>('fight');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const load = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      props.onReplay(parseRecord(await file.text()));
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <section className="rt-launcher panel" aria-label="Real-time fight prototype">
+      <h2>Real-time fight (prototype)</h2>
+      <nav className="rt-tabs" role="tablist">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            className={`rt-tab${tab === t.id ? ' is-on' : ''}`}
+            onClick={() => setTab(t.id)}
+          >
+            {t.name}
+          </button>
+        ))}
+      </nav>
+      <div className="rt-tabbody">
+        {tab === 'fight' && (
+          <>
+            <p className="muted">
+              WASD moves · mouse aims · 1 to 6: your bar (Loadout) · left click: the basic of the
+              technique you last pressed, and its key right as the string ends links a finisher ·
+              Space: the picked movement art, the way you&apos;re moving (wheel or Q/E pick) · F:
+              gather your Shield (rooted, a hit breaks it) · Alt: slow-down · Ctrl+wheel zooms · Esc
+              leaves. A heavy hit breaks a windup and staggers; a windup&apos;s aim locks 60% in (the
+              red line); past halfway a dodge waits for it; a dodge is untouchable only in its
+              middle. Every duel is recorded: the end screen copies a summary and saves the record.
+            </p>
+            <RealmPick
+              label="You"
+              realm={s.youRealm}
+              stage={s.youStage}
+              onChange={(realm, stage) => set({ youRealm: realm, youStage: stage })}
+            />
+            <RealmPick
+              label="Foe"
+              realm={s.foeRealm}
+              stage={s.foeStage}
+              onChange={(realm, stage) => set({ foeRealm: realm, foeStage: stage })}
+            />
+            <label className="rt-field">
+              <span>Map</span>
+              <select value={s.map} onChange={(e) => set({ map: e.target.value as RtMap })}>
+                <option value="ground">Ground</option>
+                <option value="sky">Sky</option>
+              </select>
+            </label>
+            <label className="rt-field">
+              <span>Mastery</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={s.mastery}
+                onChange={(e) => set({ mastery: Number(e.target.value) })}
+              />
+              <span className="rt-num">
+                {Math.round(s.mastery * 100)}% · cooldowns −{Math.round(s.mastery * 40)}%
+              </span>
+            </label>
+            <label className="rt-field">
+              <span>Foe</span>
+              <input
+                type="checkbox"
+                checked={s.foeFights}
+                onChange={(e) => set({ foeFights: e.target.checked })}
+              />
+              <span className="rt-num">
+                {s.foeFights ? 'fights back' : 'stands still (a dummy for judging looks)'}
+              </span>
+            </label>
+            <label className="rt-field">
+              <span>Foe battle IQ</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={s.skill}
+                onChange={(e) => set({ skill: Number(e.target.value) })}
+              />
+              <span className="rt-num">{battleIq(s.skill)}</span>
+            </label>
+            <label className="rt-field">
+              <span>Clock</span>
+              <select
+                value={s.clock}
+                onChange={(e) => set({ clock: e.target.value as Setup['clock'] })}
+              >
+                <option value="mine">Mine</option>
+                <option value="world">The world&apos;s</option>
+              </select>
+              <span className="rt-num">
+                {s.clock === 'mine'
+                  ? 'the screen runs at your realm’s speed'
+                  : 'the screen runs at one world second a second'}
+                {' · you ×'}
+                {rtTempo(s.youRealm, s.youStage, s.feel).toFixed(2)}
+                {', foe ×'}
+                {rtTempo(s.foeRealm, s.foeStage, s.feel).toFixed(2)}
+              </span>
+            </label>
+          </>
+        )}
+        {tab === 'loadout' && <Loadout setup={s} onChange={props.onChange} />}
+        {tab === 'feel' && <FeelSwitches setup={s} onChange={props.onChange} />}
+        {tab === 'tests' && (
+          <>
+            <h3>Duel records</h3>
+            <p className="muted">
+              Load a record saved from a duel&apos;s end screen to watch it replayed. Records dropped
+              in docs/playtests/realtime are replayed by <code>npm run sim -- realtime</code>.
+            </p>
+            <div className="rt-actions">
+              <label className="button rt-load">
+                Load record
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={(e) => {
+                    setLoadError(null);
+                    void load(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+            {loadError && <p className="rt-error">{loadError}</p>}
+            <h3>Looks</h3>
+            <label className="rt-field">
+              <span>Look size</span>
+              <input
+                type="range"
+                min={0.5}
+                max={4}
+                step={0.1}
+                value={s.lookScale}
+                onChange={(e) => set({ lookScale: Number(e.target.value) })}
+              />
+              <span className="rt-num">
+                ×{s.lookScale.toFixed(1)} of the mod&apos;s own size (effects only; hit areas stay
+                true)
+              </span>
+            </label>
+            <div className="rt-actions">
+              <button type="button" className="button" onClick={props.onViewer}>
+                Look viewer
+              </button>
+            </div>
+            <h3>Stress test</h3>
+            <label className="rt-field">
+              <span>Fighters</span>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                step={2}
+                value={s.crowd}
+                onChange={(e) => set({ crowd: Number(e.target.value) })}
+              />
+              <span className="rt-num">{s.crowd}, two sides at your realm</span>
+            </label>
+            <div className="rt-actions">
+              <button type="button" className="button" onClick={props.onStress}>
+                Run stress test
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+      <div className="rt-actions rt-foot">
+        <button type="button" className="button" onClick={props.onDuel}>
+          Fight
+        </button>
+        <button type="button" className="button" onClick={props.onClose}>
+          Close
+        </button>
+      </div>
+    </section>
+  );
+}
+
+const CLASS_NAMES: Record<RtClass, string> = {
+  series: 'Series 式',
+  'spell-light': 'Spell with a light basic',
+  spell: 'Spell 法术',
+  summon: 'Summon',
+  'flying-swords': 'Flying swords',
+  passive: 'Passive',
+  movement: 'Movement art',
+};
+
+/** Which loadout slot the library's next pick goes to: a hotbar key, or the movement list. */
+type LoadoutSlot = { bar: 'hotbar'; i: number } | { bar: 'moves' };
+
+/**
+ * A mock of the loadout (Jan after R2c's play: "a mock UI for equipping techniques and movement arts"): the
+ * hotbar's four keys and the movement arts Space cycles, filled from the arts you know. It is the launcher's
+ * (the screen's) and drives the keys only; the real inventory, with pills and talismans and more bars, is R6's.
+ */
+function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
+  const s = props.setup;
+  const [slot, setSlot] = useState<LoadoutSlot>({ bar: 'hotbar', i: 0 });
+  const setBar = (hotbar: (RtArtId | null)[]) => props.onChange({ ...s, hotbar });
+  const setMoves = (moves: RtArtId[]) => props.onChange({ ...s, moves });
+  const pick = (id: RtArtId) => {
+    if (slot.bar === 'hotbar') {
+      // an art already on the bar moves to the picked key (the two keys swap)
+      const bar = [...s.hotbar];
+      const was = bar.indexOf(id);
+      if (was >= 0) bar[was] = bar[slot.i] ?? null;
+      bar[slot.i] = id;
+      setBar(bar);
+      setSlot({ bar: 'hotbar', i: Math.min(HOTBAR_KEYS - 1, slot.i + 1) });
+    } else if (isMove(id) && !s.moves.includes(id)) setMoves([...s.moves, id]);
+  };
+  const shift = (i: number, by: number) => {
+    const m = [...s.moves];
+    const j = i + by;
+    if (j < 0 || j >= m.length) return;
+    [m[i], m[j]] = [m[j]!, m[i]!];
+    setMoves(m);
+  };
+  return (
+    <div className="rt-loadout">
+      <p className="muted">
+        Pick a slot, then an art from what you know. A movement art can sit on the hotbar too (cast
+        to the cursor). Space uses the movement arts in this order; Q, E or the wheel pick.
+      </p>
+      <h3>Hotbar</h3>
+      <div className="rt-lo-row">
+        {s.hotbar.map((id, i) => (
+          <div
+            key={i}
+            role="button"
+            tabIndex={0}
+            className={`rt-lo-slot${slot.bar === 'hotbar' && slot.i === i ? ' is-on' : ''}`}
+            onClick={() => setSlot({ bar: 'hotbar', i })}
+          >
+            <b>{i + 1}</b>
+            <span>{id ? artOf(id).name : 'empty'}</span>
+            {id && (
+              <span className="rt-lo-tools">
+                <button
+                  type="button"
+                  aria-label="Clear"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const bar = [...s.hotbar];
+                    bar[i] = null;
+                    setBar(bar);
+                  }}
+                >
+                  ×
+                </button>
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+      <h3>Movement arts (Space)</h3>
+      <div className="rt-lo-row">
+        {s.moves.map((id, i) => (
+          <div key={id} className="rt-lo-slot">
+            <b>{i === 0 ? 'first' : i + 1}</b>
+            <span>{artOf(id).name}</span>
+            <span className="rt-lo-tools">
+              <button type="button" onClick={() => shift(i, -1)} aria-label="Earlier">
+                ‹
+              </button>
+              <button type="button" onClick={() => shift(i, 1)} aria-label="Later">
+                ›
+              </button>
+              <button
+                type="button"
+                onClick={() => setMoves(s.moves.filter((m) => m !== id))}
+                aria-label="Remove"
+              >
+                ×
+              </button>
+            </span>
+          </div>
+        ))}
+        <div
+          role="button"
+          tabIndex={0}
+          className={`rt-lo-slot is-add${slot.bar === 'moves' ? ' is-on' : ''}`}
+          onClick={() => setSlot({ bar: 'moves' })}
+        >
+          <b>+</b>
+          <span>add a movement art</span>
+        </div>
+      </div>
+      <h3>Arts you know</h3>
+      <div className="rt-lo-library">
+        {RT_ART_IDS.map((id) => {
+          const a = RT_ARTS[id];
+          const form = a.forms[0]!;
+          const range = rtFormRange(form);
+          const fits = slot.bar === 'hotbar' || (isMove(id) && !s.moves.includes(id));
+          const where = [
+            s.hotbar.includes(id) ? `key ${s.hotbar.indexOf(id) + 1}` : '',
+            s.moves.includes(id) ? 'Space' : '',
+          ]
+            .filter(Boolean)
+            .join(', ');
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`rt-lo-art${fits ? '' : ' is-off'}`}
+              disabled={!fits}
+              onClick={() => pick(id)}
+            >
+              <b>{a.name}</b>
+              <span className="rt-lo-kind">
+                {CLASS_NAMES[a.class]} · {a.element} · {form.parts.map((p) => p.delivery).join(' → ')}
+                {where && ` · on ${where}`}
+              </span>
+              <span className="rt-lo-stats">
+                qi {Math.round(form.qi * 100)}% · Focus {form.focus.toFixed(2)} · cooldown{' '}
+                {form.cooldown} s · windup {form.windup} s{range ? ` · ${range} m` : ''}
+              </span>
+              <span className="rt-lo-tags">
+                {a.basic && <i>basic string + finisher</i>}
+                {form.onTheMove && <i>casts on the move</i>}
+                {form.parts[1]?.delivery === 'blast' && <i>lands a blow</i>}
+                {form.parts[0]?.delivery === 'dash' && form.parts[0].charge && <i>hits on the way</i>}
+                {form.parts[1]?.delivery === 'wave' && <i>throws a wave</i>}
+              </span>
+            </button>
+          );
+        })}
+        <div className="rt-lo-art is-off">
+          <b>Pills, talismans, treasures</b>
+          <span className="rt-lo-kind">the real hotbar&apos;s, with more bars to flip (R6)</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * R2b's switches (Jan was on the fence about the recovery, the faster windups and how dodges pay focus): each
+ * off is R2 as it was, so they can be felt one at a time (the first three on by default since Jan's playtest,
+ * RT_FEEL_R2B). Buffering, fair homing, the soft target and
+ * simultaneous casting are always on.
+ */
+function FeelSwitches(props: { setup: Setup; onChange(s: Setup): void }) {
+  const s = props.setup;
+  const feel = (patch: Partial<RtFeel>) => props.onChange({ ...s, feel: { ...s.feel, ...patch } });
+  const box = (label: string, on: boolean, set: (v: boolean) => void, says: string) => (
+    <label className="rt-field">
+      <span>{label}</span>
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+      <span className="rt-num">{says}</span>
+    </label>
+  );
+  return (
+    <>
+      <h3>Feel (R2b)</h3>
+      {box(
+        'Recovery',
+        s.feel.recovery,
+        (v) => feel({ recovery: v }),
+        s.feel.recovery
+          ? 'a beat after a cast (cut 0.12 s, Ring 0.3 s): no casting or dodging; Ice Shard casts on the move and skips it'
+          : 'off: free again the moment an art releases (R2)',
+      )}
+      {box(
+        'Faster',
+        s.feel.fast,
+        (v) => feel({ fast: v }),
+        s.feel.fast
+          ? 'windups about 30% shorter, feet 7.5 m/s and quicker off the mark'
+          : 'off: R2’s windups and feet (6 m/s)',
+      )}
+      {box(
+        'Dodge cost',
+        s.feel.dodgeByDistance,
+        (v) => feel({ dodgeByDistance: v }),
+        s.feel.dodgeByDistance
+          ? 'by length: Wind Step 0.17 of the bar, Water Escape 0.26, Mountain Leap 0.35, the same at every realm'
+          : 'off: R2’s light costs (Wind Step 0.05, Water Escape 0.1, Mountain Leap 0.12)',
+      )}
+      <label className="rt-field">
+        <span>Feet by realm</span>
+        <input
+          type="range"
+          min={0.3}
+          max={1}
+          step={0.05}
+          value={s.feel.walkReach}
+          onChange={(e) => feel({ walkReach: Number(e.target.value) })}
+        />
+        <span className="rt-num">
+          reach ^ {s.feel.walkReach.toFixed(2)}: ×{(2 ** s.feel.walkReach).toFixed(1)} at Foundation, ×
+          {(5 ** s.feel.walkReach).toFixed(1)} at Core (R2: ^0.50), on top of the clock
+        </span>
+      </label>
+      {box(
+        'Impact',
+        s.impact,
+        (v) => props.onChange({ ...s, impact: v }),
+        s.impact
+          ? 'hit-stop (3 to 8 frames) and a shake, by the hit’s weight, on hits you deal or take'
+          : 'off: no freeze, only the looks’ own kicks',
+      )}
+      <h3>
+        Feel (R2c){' '}
+        <button
+          type="button"
+          className="button rt-small"
+          onClick={() => props.onChange({ ...s, feel: { ...RT_FEEL_R2C, walkReach: s.feel.walkReach } })}
+        >
+          all on
+        </button>{' '}
+        <button
+          type="button"
+          className="button rt-small"
+          onClick={() => props.onChange({ ...s, feel: { ...RT_FEEL_R2B, walkReach: s.feel.walkReach } })}
+        >
+          R2b as it was
+        </button>
+      </h3>
+      {box(
+        'Commitment',
+        s.feel.commit,
+        (v) => feel({ commit: v }),
+        s.feel.commit
+          ? 'a hit over 8% of Vitality breaks a windup (not one cast on the move) and staggers 0.2 s; aim locks 60% into a windup; past halfway a dodge waits for it; a dodge is untouchable only in its middle, Mountain Leap not as it lands'
+          : 'off: windups re-aim to the end, any dodge cancels them, nothing interrupts, a whole dash is untouchable',
+      )}
+      {box(
+        'Homing',
+        !s.feel.dodgeBreaksLock,
+        (v) => feel({ dodgeBreaksLock: !v }),
+        !s.feel.dodgeBreaksLock
+          ? 'runes keep their lock through a dodge: beat them with speed, a sidestep as one commits, or cut them far out'
+          : 'off: a dodge breaks the lock of runes homing on you (R2b)',
+      )}
+      {box(
+        'Clashes',
+        s.feel.clashes,
+        (v) => feel({ clashes: v }),
+        s.feel.clashes
+          ? 'a sword’s edge weighs ×4 (a basic cut breaks a peer’s shard or rune); hits within 25% both break, and two cuts stagger both swingers 0.2 s'
+          : 'off: a cut weighs as its power; only exactly even clashes break both (R2b)',
+      )}
+      {box(
+        'Lunge',
+        s.feel.lunge,
+        (v) => feel({ lunge: v }),
+        s.feel.lunge
+          ? 'each swing of the sword string steps you in 0.5 m, the thrust 1.4 m (× reach)'
+          : 'off: the string swings in place',
+      )}
+      {box(
+        'Focus loop',
+        s.feel.focusLoop,
+        (v) => feel({ focusLoop: v }),
+        s.feel.focusLoop
+          ? 'Focus holds 0.4 s after a spend before it empties; each hit taken fills it up to 0.03, by its weight (slows the pace: turn off to compare)'
+          : 'off: Focus empties at once and hits don’t touch it (R2b)',
+      )}
+      {box(
+        'Gather Shield',
+        s.feel.gather,
+        (v) => feel({ gather: v }),
+        s.feel.gather
+          ? 'F: rooted for 1 s, the Shield fills 20% of its size from qi (0.5 qi a point) for 0.15 Focus; any hit breaks it, a heavy one staggers; an art or a dodge ends it early'
+          : 'off: F does nothing',
+      )}
+      {box(
+        'Shield refill',
+        s.feel.shieldRefill,
+        (v) => feel({ shieldRefill: v }),
+        s.feel.shieldRefill
+          ? 'after 2 s unhurt the Shield refills 3% a second by itself, from the qi above half your pool (less qi to cast with)'
+          : 'off (since your play: unnoticed, and it drained the qi you cast with)',
+      )}
+      {box(
+        'Hit areas',
+        s.feel.trueAreas,
+        (v) => feel({ trueAreas: v }),
+        s.feel.trueAreas
+          ? 'shards and needles hit as wide as they look at every realm (× reach)'
+          : 'off: a bolt’s hit area grows with √reach while its look grows with reach (R2b)',
+      )}
+      {box(
+        'Lighter gap',
+        s.feel.lighterGap,
+        (v) => feel({ lighterGap: v }),
+        s.feel.lighterGap
+          ? 'a hit counts the hitter’s size once, and each realm’s clock is ×1.75 (protective qi as ever)'
+          : 'off: size counted twice, ×2 a realm (R2)',
+      )}
+      {box(
+        'Aim snap',
+        s.feel.aimSnap,
+        (v) => feel({ aimSnap: v }),
+        s.feel.aimSnap
+          ? 'your cuts and bolts turn onto a foe within 12° of your aim as they leave your hand'
+          : 'off: they go exactly where you aim',
+      )}
+      {box(
+        'Aim bend',
+        s.feel.aimBend,
+        (v) => feel({ aimBend: v }),
+        s.feel.aimBend
+          ? 'your bolts bend very slightly (15°/s) toward a foe just ahead of them'
+          : 'off: your bolts fly dead straight',
+      )}
+    </>
+  );
+}
+
+function makeFight(setup: Setup, mode: Mode): RtFight {
+  if (mode.kind === 'stress') {
+    const half = Math.floor(mode.count / 2);
+    return createFight(
+      setup.seed,
+      lineUp([
+        {
+          realm: setup.youRealm,
+          stage: setup.youStage,
+          count: half,
+          ai: true,
+          mastery: setup.mastery,
+          skill: setup.skill,
+        },
+        {
+          realm: setup.youRealm,
+          stage: setup.youStage,
+          count: mode.count - half,
+          ai: true,
+          mastery: setup.mastery,
+          skill: setup.skill,
+        },
+      ]),
+      setup.map,
+      setup.feel,
+    );
+  }
+  // the duel's settings as a record keeps them, your Loadout's bar among them
+  return createDuel(mode.kind === 'replay' ? mode.record.setup : duelSetup(setup));
+}
+
+/** The duel settings a record keeps, out of the launcher's. */
+const duelSetup = (s: Setup): RtDuelSetup => ({
+  youRealm: s.youRealm,
+  youStage: s.youStage,
+  foeRealm: s.foeRealm,
+  foeStage: s.foeStage,
+  map: s.map,
+  mastery: s.mastery,
+  seed: s.seed,
+  foeFights: s.foeFights,
+  skill: s.skill,
+  clock: s.clock,
+  feel: { ...s.feel },
+  bar: s.hotbar.map((id) => (id ? { art: id, form: 0 } : null)),
+});
+
+/** Hands a file to the player to keep (a duel record). */
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * The hotbar (R2 playtest, Jan: no binds, a bar of techniques, pills and the like on the number keys; two or
+ * three bars to flip between come with the real hotbar, R6). A press casts; nothing is held.
+ */
+/**
+ * Hit-stop by weight (R2b, Jan's pick: subtle). A hit's weight is its share of the target's Vitality and
+ * Shield; at `heavy` and over it freezes `heavyFrames` frames, the lightest `light`, straight between.
+ */
+const IMPACT = { light: 3, heavyFrames: 8, heavy: 0.08 };
+
+
+function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(): void }) {
+  const host = useRef<HTMLDivElement>(null);
+  const hud = useRef<HTMLDivElement>(null);
+  const [ended, setEnded] = useState<string | null>(null);
+  // the duel's record once it ends (R2c), and what the copy button last did
+  const [record, setRecord] = useState<RtRecord | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const { setup, mode } = props;
+  const lookScale = setup.lookScale;
+  // the loadout as the fight began (it can't change mid-fight)
+  const [{ hotbar, moves }] = useState(() => ({ hotbar: setup.hotbar, moves: setup.moves }));
+  const [fight] = useState(() => makeFight(setup, mode));
+  // the duel's settings as it began, for its record
+  const [atStart] = useState(() => duelSetup(setup));
+  const back = useRef(props.onBack);
+  useEffect(() => {
+    back.current = props.onBack;
+  });
+  const onBack = () => back.current();
+  const realmName = (id: RealmId) => REALMS.find((r) => r.id === id)!.name;
+  const arenaName = RT_ARENA_NAMES[arenaRealm(fight)] ?? RT_ARENA_NAMES.default;
+  const title =
+    mode.kind !== 'stress'
+      ? `${mode.kind === 'replay' ? 'Replay · ' : ''}${arenaName} · ${Math.round(fight.radius * 2)} m across · you ${realmName(setup.youRealm)} ${setup.youStage} (×${fight.fighters[0]!.tempo.toFixed(2)}) vs ${realmName(setup.foeRealm)} ${setup.foeStage} (×${fight.fighters[1]!.tempo.toFixed(2)}) · ${setup.clock === 'mine' ? 'your clock' : 'the world’s clock'}`
+      : `Stress test · ${fight.fighters.length} fighters · ${arenaName}, ${Math.round(fight.radius * 2)} m across`;
+
+  useEffect(() => {
+    const el = host.current!;
+    const hudEl = hud.current!;
+    let disposed = false;
+    let raf = 0;
+    const app = new Application();
+    const controls = controlsFor(fight);
+    const me = mode.kind === 'stress' ? -1 : 0;
+    // R2: on your clock the world advances 1 ÷ your tempo of a second for each of yours, so you move as
+    // ever and a realm below you crawls; still a fixed step a frame, so a seed replays. Your tempo is read
+    // each step, as the slow-down (Alt, RT_FOCUS) quickens it.
+    const clock = mode.kind === 'replay' ? mode.record.setup.clock : setup.clock;
+    const worldDtNow = () => (me >= 0 ? duelWorldDt(fight, clock) : RT_DT);
+    let worldDt = worldDtNow();
+    // R2c: a duel writes down your hands as it goes; a replay plays a record's back.
+    const recorder = mode.kind === 'duel' ? new RtRecorder(atStart) : null;
+    const replay = mode.kind === 'replay' ? new RtReplayHands(mode.record) : null;
+    const replaySteps = mode.kind === 'replay' ? mode.record.steps : Infinity;
+
+    // Input: keys held, presses waiting for the next step, the mouse on the canvas.
+    const keys = new Set<string>();
+    const pressed = {
+      // the bar's slots pressed since the last step, in order (a movement art there goes to the cursor; Space's
+      // goes along your feet)
+      slots: [] as number[],
+      dash: false,
+      basic: false,
+      slow: false,
+      gather: false,
+    };
+    // The movement art Space uses: Q and E or the wheel cycle them; the player orders them, no chaining.
+    let move = 0;
+    const cycle = (by: number) => {
+      if (moves.length === 0) return;
+      move = (move + by + moves.length) % moves.length;
+      hudEl
+        .querySelectorAll('.rt-move')
+        .forEach((m, i) => m.classList.toggle('is-picked', i === move));
+    };
+    let mouseX = 0;
+    let mouseY = 0;
+    // Read by the physical key (e.code), so Alt or a layout can't change what a key is between its press
+    // and its release (a release that doesn't match left you walking on, Jan's playtest).
+    const keyName = (e: KeyboardEvent) => {
+      const code = e.code;
+      if (code.startsWith('Key')) return code.slice(3).toLowerCase();
+      if (code.startsWith('Digit')) return code.slice(5);
+      if (code.startsWith('Numpad') && /\d$/.test(code)) return code.slice(6);
+      if (code === 'AltLeft' || code === 'AltRight') return 'alt';
+      if (code === 'Space') return ' ';
+      return e.key.toLowerCase();
+    };
+    const onKey = (down: boolean) => (e: KeyboardEvent) => {
+      const k = keyName(e);
+      if (down && k === 'escape') {
+        back.current();
+        return;
+      }
+      const slot = /^\d$/.test(k) ? hotbar[Number(k) - 1] : undefined;
+      if (['w', 'a', 's', 'd', 'q', 'e', 'f', ' ', 'alt'].includes(k) || slot) e.preventDefault();
+      if (down) {
+        if (k === 'alt' && !keys.has(k)) pressed.slow = true;
+        if (k === ' ' && !keys.has(k) && moves.length > 0) pressed.dash = true;
+        if (k === 'f' && !keys.has(k)) pressed.gather = true;
+        if (k === 'q' && !keys.has(k)) cycle(-1);
+        if (k === 'e' && !keys.has(k)) cycle(1);
+        if (slot && !keys.has(k)) pressed.slots.push(Number(k) - 1);
+        keys.add(k);
+      } else keys.delete(k);
+    };
+    const down = onKey(true);
+    const up = onKey(false);
+    // A page that loses the keyboard (Alt can hand it to the browser's or app's menu) never hears the
+    // releases: let go of everything then.
+    const letGo = () => keys.clear();
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', letGo);
+    document.addEventListener('visibilitychange', letGo);
+
+    let scene: RtScene | null = null;
+    const toCanvas = (e: MouseEvent) => {
+      const rect = app.canvas.getBoundingClientRect();
+      mouseX = ((e.clientX - rect.left) * app.screen.width) / rect.width;
+      mouseY = ((e.clientY - rect.top) * app.screen.height) / rect.height;
+    };
+    const onMove = (e: MouseEvent) => toCanvas(e);
+    // The left button plays the basic of the technique you hold (R2b).
+    const onDown = (e: MouseEvent) => {
+      toCanvas(e);
+      if (e.button === 0) pressed.basic = true;
+    };
+    // The wheel cycles the movement arts (R2 playtest); Ctrl and the wheel zoom.
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (!e.ctrlKey) cycle(e.deltaY > 0 ? 1 : -1);
+      else if (scene)
+        scene.zoom = Math.min(4, Math.max(0.1, scene.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+    };
+    const noMenu = (e: Event) => e.preventDefault();
+
+    const stepT = new Samples();
+    const drawT = new Samples();
+    const frameT = new Samples();
+    let readoutAt = 0;
+    let endedShown = false;
+
+    (async () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      const rect = el.getBoundingClientRect();
+      const resolution = Math.min(2, (rect.width / w) * (window.devicePixelRatio || 1));
+      await app.init({
+        width: w,
+        height: h,
+        background: 0x07080b,
+        antialias: true,
+        autoStart: false,
+        resolution,
+        autoDensity: true,
+        preference: 'webgl',
+      });
+      if (disposed) {
+        app.destroy(true);
+        return;
+      }
+      el.appendChild(app.canvas);
+      app.canvas.addEventListener('mousemove', onMove);
+      app.canvas.addEventListener('mousedown', onDown);
+      app.canvas.addEventListener('wheel', onWheel, { passive: false });
+      app.canvas.addEventListener('contextmenu', noMenu);
+      scene = new RtScene(app, mode.kind === 'stress' ? 12000 : 6000);
+      await scene.init();
+      if (disposed) return;
+      scene.lookScale = lookScale;
+      scene.load(fight, me);
+      // A first camera pass, so the first mouse position maps to the arena.
+      scene.frame(0);
+
+      let acc = 0;
+      let last = performance.now();
+      // Hit-stop (R2b): real seconds the fight stays frozen after a hit you deal or take, by its weight.
+      let stop = 0;
+      const impacts = (events: RtFight['events']) => {
+        if (me < 0 || !setup.impact) return;
+        for (const e of events) {
+          if (e.kind !== 'hit' || (e.fighter !== me && e.by !== me)) continue;
+          const t = fight.fighters[e.fighter]!;
+          const k = Math.min(1, e.damage / (t.hpMax + t.shieldMax) / IMPACT.heavy);
+          stop = Math.max(stop, (IMPACT.light + (IMPACT.heavyFrames - IMPACT.light) * k) / 60);
+          scene!.impact(k);
+        }
+      };
+      /** True once __rtStep has taken the loop over: the frames are then stepped by hand only. */
+      let manual = false;
+      const tick = (now: number) => {
+        if (disposed || !scene || manual) return;
+        raf = requestAnimationFrame(tick);
+        const frameDt = Math.min(0.1, (now - last) / 1000);
+        frameT.push(now - last);
+        last = now;
+        acc += frameDt;
+        const t0 = performance.now();
+        if (stop > 0) {
+          // Frozen: the fight and its looks hold; the camera's shake runs on, and presses wait.
+          stop -= frameDt;
+          acc = 0;
+        }
+        while (acc >= RT_DT) {
+          acc -= RT_DT;
+          if (replay) {
+            replay.apply(fight.steps, controls[me]!);
+            // a record ends where its fight ended, or where it was left
+            if (fight.steps >= replaySteps && fight.winner === -1) break;
+          } else if (me >= 0) {
+            const c = controls[me]!;
+            c.moveX = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
+            c.moveY = (keys.has('s') ? 1 : 0) - (keys.has('w') ? 1 : 0);
+            const aim = scene.toWorld(mouseX, mouseY);
+            c.aimX = aim.x;
+            c.aimY = aim.y;
+            c.press = pressed.slots;
+            pressed.slots = [];
+            c.dash = pressed.dash;
+            c.move = moves[move] ?? RT_MOVES[0]!;
+            c.dashAlong = true;
+            c.slow = pressed.slow;
+            c.basic = pressed.basic;
+            c.gather = pressed.gather;
+            pressed.dash = pressed.slow = false;
+            pressed.gather = false;
+            pressed.basic = false;
+            rtSettleHands(c);
+            recorder?.note(fight.steps, c);
+          }
+          worldDt = worldDtNow();
+          thinkAll(fight, controls, worldDt);
+          stepFight(fight, controls, worldDt);
+          scene.onEvents(fight.events);
+          impacts(fight.events);
+          if (stop > 0) {
+            acc = 0;
+            break;
+          }
+        }
+        const t1 = performance.now();
+        scene.mark = me >= 0 ? controls[me]! : null;
+        scene.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), frameDt);
+        app.renderer.render(app.stage);
+        const t2 = performance.now();
+        stepT.push(t1 - t0);
+        drawT.push(t2 - t1);
+        updateHud(hudEl, fight, me);
+        if (now - readoutAt > 250) {
+          readoutAt = now;
+          const s = stepT.stats();
+          const d = drawT.stats();
+          const f = frameT.stats();
+          const perf = hudEl.querySelector<HTMLElement>('.rt-perf');
+          if (perf)
+            perf.textContent =
+              `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · worst ${f.max.toFixed(1)}\n` +
+              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}\n` +
+              `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight`;
+        }
+        const replayDone = fight.steps >= replaySteps;
+        if ((fight.winner !== -1 || replayDone) && !endedShown) {
+          endedShown = true;
+          const won = fight.winner === 0;
+          const fled = fight.fighters[0]?.fled;
+          const how =
+            mode.kind === 'stress'
+              ? `Side ${(fight.winner ?? 0) + 1} holds the field after ${fight.time.toFixed(0)} s`
+              : fight.winner === -1
+                ? `Stopped at ${fight.time.toFixed(1)} s`
+                : fled
+                  ? 'You retreated'
+                  : won
+                    ? `Victory in ${fight.time.toFixed(1)} s`
+                    : `You fell after ${fight.time.toFixed(1)} s`;
+          if (mode.kind === 'replay') {
+            setEnded(
+              `${how} · ${replayMatches(mode.record, fight) ? 'replayed as recorded' : 'the replay drifted from the record (another browser’s maths, or a newer build)'}`,
+            );
+            setRecord(mode.record);
+          } else {
+            setEnded(how);
+            if (recorder) setRecord(recorder.finish(fight, new Date()));
+          }
+        }
+      };
+      raf = requestAnimationFrame(tick);
+      // A hand on the loop for checking the looks where animation frames are held back (a hidden pane):
+      // steps the fight and draws n frames of 1/60 s, with your hands set to `hands` for them.
+      (window as unknown as { __rtScene?: unknown }).__rtScene = scene;
+      (window as unknown as { __rtStep?: unknown }).__rtStep = (
+        n: number,
+        hands: Partial<RtControls> = {},
+      ) => {
+        if (disposed || !scene) return;
+        manual = true;
+        for (let i = 0; i < n; i++) {
+          if (me >= 0) Object.assign(controls[me]!, hands);
+          worldDt = worldDtNow();
+          thinkAll(fight, controls, worldDt);
+          stepFight(fight, controls, worldDt);
+          scene.onEvents(fight.events);
+          if (me >= 0)
+            Object.assign(controls[me]!, {
+              cut: false,
+              shard: false,
+              ring: false,
+              dash: false,
+              slow: false,
+            });
+          scene.frame(worldDt, RT_DT);
+        }
+        app.renderer.render(app.stage);
+        return { time: fight.time, me: fight.fighters[0], foe: fight.fighters[1] };
+      };
+    })();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', letGo);
+      document.removeEventListener('visibilitychange', letGo);
+      scene?.destroy();
+      if (app.renderer) app.destroy(true, { children: true });
+    };
+  }, [fight, mode, lookScale, setup.clock, setup.impact, atStart, hotbar, moves]);
+
+  return (
+    <div className="rt-fight">
+      <div className="rt-canvas" ref={host} />
+      <div className="rt-hud" ref={hud}>
+        <div className="rt-title">{title}</div>
+        <pre className="rt-perf" />
+        <div className="rt-foe">
+          <div className="rt-bar rt-shield">
+            <i />
+          </div>
+          <div className="rt-bar rt-hp is-foe">
+            <i />
+          </div>
+        </div>
+        {mode.kind !== 'stress' && (
+          <div className="rt-me">
+            <div className="rt-bars">
+              <div className="rt-bar rt-hp">
+                <i />
+              </div>
+              <div className="rt-bar rt-shield">
+                <i />
+              </div>
+              <div className="rt-bar rt-qi">
+                <i />
+              </div>
+              <div className="rt-bar rt-focus">
+                <i />
+              </div>
+            </div>
+            <div className="rt-slots">
+              {hotbar.map((id, i) =>
+                id ? (
+                  <div key={i} className="rt-slot" data-art={id}>
+                    <i />
+                    <b>{i + 1}</b>
+                    <span>{artOf(id).name}</span>
+                  </div>
+                ) : (
+                  <div key={i} className="rt-slot is-empty">
+                    <b>{i + 1}</b>
+                  </div>
+                ),
+              )}
+            </div>
+            <div className="rt-slots rt-moves">
+              {moves.map((id, i) => (
+                <div
+                  key={id}
+                  className={`rt-slot rt-move${i === 0 ? ' is-picked' : ''}`}
+                  data-art={id}
+                >
+                  <i />
+                  <b />
+                  <span>{artOf(id).name}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      {ended && (
+        <div className="rt-end panel">
+          <p>{ended}</p>
+          {record && (
+            <>
+              <pre className="rt-summary">{formatSummary(record)}</pre>
+              <div className="rt-actions">
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(formatSummary(record)).then(
+                      () => setCopied('Copied: paste it in Discord with the saved file.'),
+                      () => setCopied('The clipboard said no: select the summary above and copy it.'),
+                    );
+                  }}
+                >
+                  Copy summary
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => download(recordFileName(record), JSON.stringify(record))}
+                >
+                  Save record
+                </button>
+              </div>
+              {copied && <p className="muted">{copied}</p>}
+            </>
+          )}
+          <div className="rt-actions">
+            {mode.kind !== 'replay' && (
+              <button type="button" className="button" onClick={props.onAgain}>
+                Again
+              </button>
+            )}
+            <button type="button" className="button" onClick={onBack}>
+              Back
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Writes the bars and cooldowns straight to the DOM each frame, so React never re-renders mid-fight. */
+function updateHud(el: HTMLElement, fight: RtFight, me: number) {
+  const setBar = (sel: string, v: number) => {
+    const bar = el.querySelector<HTMLElement>(sel);
+    if (bar) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, v))})`;
+  };
+  const foe =
+    fight.fighters.find((f) => f.side === 1 && f.alive) ?? fight.fighters.find((f) => f.side === 1);
+  if (foe) {
+    setBar('.rt-foe .rt-hp i', foe.hp / foe.hpMax);
+    setBar('.rt-foe .rt-shield i', foe.shield / foe.shieldMax);
+  }
+  const f = fight.fighters[me];
+  if (!f) return;
+  setBar('.rt-me .rt-hp i', f.hp / f.hpMax);
+  setBar('.rt-me .rt-shield i', f.shield / f.shieldMax);
+  setBar('.rt-me .rt-qi i', f.qi / f.qiMax);
+  setBar('.rt-me .rt-focus i', f.focus);
+  el.querySelector('.rt-me .rt-focus')?.classList.toggle('is-slowing', f.slowing);
+  // the technique whose basic the left button plays
+  el.querySelectorAll<HTMLElement>('.rt-slots:not(.rt-moves) .rt-slot').forEach((slot) =>
+    slot.classList.toggle('is-stance', slot.dataset.art === f.stance),
+  );
+  RT_ART_IDS.forEach((id) => {
+    // an art can sit in more than one place (Mountain Leap on the bar and among the movement arts)
+    const cd = rtCooldown(f, id);
+    const full = RT_ARTS[id].forms[0]!.cooldown;
+    el.querySelectorAll<HTMLElement>(`.rt-slot[data-art="${id}"] i`).forEach((slot) => {
+      slot.style.transform = `scaleY(${Math.min(1, cd / full)})`;
+    });
+  });
+}

@@ -1,9 +1,17 @@
 <!-- The source of truth for the game's rules; edit it here. The claude.ai copy it came from is a frozen archive. -->
 # Severed Heaven: Design
 
-Build it as a web game where idle seclusion and an AI-narrated world are two views of one simulation. Your code owns every number; GLM 5.2 only interprets what you type and narrates what the rules decided.
+Build it as a web game where idle seclusion (while you're away) and the world (the map, its places, its fights) are two views of one simulation. Your code owns every number. The AI is an expansion (The AI's place, below): the game is complete without it, and a player with a key gets more on top, with GLM 5.2 interpreting what you type and narrating what the rules decided.
 
 Numbers are starting values the sims tune; when a sim moves one, change it here too.
+
+## The main goal: emergent play
+
+Jan's call, 2026-11-30: "my main thing for Severed Heaven is emergent gameplay". The world plays itself. People, sects,
+clans, caravans, hunters and beasts act for their own reasons, and your stories come from running into them, not from
+scripted chains. Where a system can either script something or give the world a rule that lets it happen, it takes the
+rule. Cards stay the screen format for what reaches you (Story, below), but what a card says should come from what the
+world actually did. Every design session checks its phase against this.
 
 ## Decisions so far
 
@@ -11,14 +19,16 @@ The calls everything else builds on.
 
 | Decision | Choice | Why |
 |---|---|---|
-| Engine | Web: TypeScript, React, Vite | An idle game is menus and numbers, and the adventure is streamed text. Browsers do both best. |
+| Engine | Web: TypeScript, React, Vite; PixiJS draws the real-time fights and the map; a desktop .exe through Electron. Confirmed 2026-11-30 (Jan: no consoles, the download's size matters less than how well it runs), on the condition that the busy-map spike proves the ceiling (`plan.md`, the real-time line) | An idle game is menus and numbers, and React does menus best. The web's ceiling is raised by simulating at levels of detail (full near you, scheduled far away, coarse while you're away), workers sharing number arrays, WebAssembly for hot loops if needed, and WebGPU for effects. Shader and VFX know-how (GLSL, WGSL) carries over. |
+| The AI's place | An expansion, like a DLC (Jan's calls, 2026-11-30): the base game is complete without it, and a store release would have to be. A player who adds a key unlocks AI content on top: going in (free-text scenes in places), talking with people in your own words, narration, and cards rewritten from what actually happened. Every system works first without it, and the AI adds to it rather than standing in for a missing part. Jan, 2026-11-30: "i want the ai shit to actually be extra content. Not just another way to do something". So talking with people, acting inside a place's rooms and fighting inside a scene, reachable today only by going in, each need their own base-game version (Still to design, Before the living world) | Emergent play (The main goal) means the world's rules make the stories, so the AI deepens them rather than carrying them. No key and no backend are needed to play the base game. |
 | Players and AI bill | You and friends, on your own OpenRouter key | No accounts or backend for now; Tech stack covers how friends get access. |
-| Cultivation | Three paths, qi, body and soul: your realm is your highest ladder and the others never count below half of it; each ladder climbs with its own method in the twelve double-hours of your day | The Mortal's Journey model. A routine reads as a cultivator's life, not a budget sheet, and finding a body or soul method is an event. |
+| Cultivation | (Going to one cultivation bar with a method's lean over three aspects, Jan's call 2026-11-30: The stats overhaul. Built today:) Three paths, qi, body and soul: your realm is your highest ladder and the others never count below half of it; each ladder climbs with its own method in the twelve double-hours of your day | The Mortal's Journey model. A routine reads as a cultivator's life, not a budget sheet, and finding a body or soul method is an event. |
 | Progression | The big three, each with a level and a tree, plus Dao and Way trees; insight buys nodes, and mastery is for techniques, methods and recipes | Trees hold what you understand and how you live; mastery holds what you practice. |
-| Power and pedigree | One rarity scale for everything, as a band: purple is the half-step, gold, red and pristine the next realm; a six-line sheet with no dice, compared by ratio; a fighting-up ledger the fight sim enforces | Geniuses fight up and ordinary cultivators don't, through the same rules for players and NPCs, and the sheet says in stage words where each line stands. |
+| Power and pedigree | (Going to colours for what you are and know, grade and quality for what is made, and an eight-line sheet of flat points, Jan's calls 2026-11-30: The stats overhaul. Built today:) One rarity scale for everything, as a band: purple is the half-step, gold, red and pristine the next realm; a six-line sheet with no dice, compared by ratio; a fighting-up ledger the fight sim enforces | Geniuses fight up and ordinary cultivators don't, through the same rules for players and NPCs, and the sheet says in stage words where each line stands. |
 | World | Severed Heaven: a prosperous middle thousand world about a million li across, written by hand in the atlas; nested, fog of war, random start | Each area feels like everything until you outgrow it. |
+| World map | Busy, like Starsector's (Jan's call, 2026-11-30): patrols, caravans, sect fleets, hunting parties, beasts and wandering cultivators travel the map where you can see them, each after its own goal. Meeting one is an encounter; a fight opens a smaller fight map sized by the strongest fighter's realm (The stats overhaul, The fight map at scale); big battles come later | An empty map is a menu. A busy one is where emergent stories start (The main goal), and it is what made Starsector's sector feel alive. |
 | Tone | Cutthroat by default; warmth is earned | GLM leans agreeable, so the rules, not the prose, decide who betrays whom. |
-| Combat | Text only: a turn-based rules engine, with free-text input on top | Creative moves earn bonuses, but your cultivation still decides who wins. |
+| Combat | Text only: a turn-based rules engine, with free-text input on top. Real-time fights are coming over from the Starsector mod (Jan's call, 2026-11-18; `plan.md`, the real-time line), with the turn-based engine kept as the auto-resolve | Creative moves earn bonuses, but your cultivation still decides who wins. |
 | AI model | GLM 5.2, thinking off but for the narrator | Unlike GLM 5.3, its thinking can be switched off, which roughly halves the cost and cuts the wait. The narrator thinks (talk first, 2026-10-23, Jan's call): a short hidden ledger holds people to their station and your choices to you, for about twice the cost and a longer wait. |
 | Multiplayer | After v1: friends as NPCs in your world, then co-op go-in sessions; no shared persistent world | Most of the fun of playing with friends, with no server that owns the world, so personal calendars and editable saves stay. The core is built for it: rules take any cultivator, events are typed, randomness runs in named streams and fight turns take many actors. |
 | Story | One card format for everything that happens to you, idle or in the world, working without the AI | A seclusion event, a summons, an encounter and the coming-back summary share one engine and one screen pattern, so the game reads as a life rather than a ledger, and the AI only rewrites text. |
@@ -315,6 +325,7 @@ Builds fall out on their own: the Demonic Way plus Sword techniques is a demonic
 - A technique's next chapter needs the one before at Comprehension, and starts below it: one mastery level down, or two if the new chapter is of a higher rarity, never below Glimpse. The old chapter stays known and usable.
 - A method's chapters follow the same rule through the method's own mastery: the next chapter starts one level below the old one, two if it is rarer, and a method of a new line starts at Glimpse. The bar is never touched. A fresh method runs at little more than half speed and a deep one above full (Mastery below), so leaving a method costs more the deeper you were: staying in your sect's line pays, and a stolen demonic method has a real price.
 - Kinship: two different lines that share a Dao and a form, two sword thrusts say, speed each other's practice by about a quarter while a kin sits at Comprehension or above, without carrying mastery over.
+- **A better art spans more realms** (Jan's call, 2026-12-01). What lets an art fight up is that it uses something of the next realm, a principle or a concept, in the realm below (The stats overhaul, Fighting up is holding something of the next realm), and an art that reaches that far naturally has a chapter for that realm too. So a line's length follows its colour: gray, white and green arts are one chapter, most blue arts two, purple two or three, gold three, red four or more, and a pristine art climbs as far as its author did. A first value for each, set when the arts are rebuilt (Techniques as parts). And its mastery spans them: **Perfection needs the art's second chapter and Origin its last**, so a one-chapter art can be brought to Origin in its own realm, while a gold art is perfected only a realm or two after it was learned, as the novels have it.
 
 **Manuals are nodes the world gives you.** Trees are yours and grow by realm; manuals are found, bought, inherited, written or stolen. A manual is anything learnable that carries nodes, one mechanical kind with a `nodes` list, from a single node to a small external tree with its own branches, requirements between its nodes, a capstone, and chapters per realm tier like a method's, the next chapter coming from a sect by contribution, rank or a master's favor, or from the world. The fiction supplies the size and the name, never a new mechanic: a *Formula* (口诀) is one or two nodes; a *Style* bundles craft nodes onto a craft Dao, *Clear Fire Sect's Alchemy Style*, and holds the sect's own recipes as nodes, so its pills are brewed by nobody else without stealing the manual; an *Art* is a technique and its nodes, which wake as the technique masters; a *Method* a ladder and its nodes, unsealed by mastery rather than realm; a *Scripture* (经) a big gold or red bundle; an *Inheritance* a ruin's or dead master's whole tree. Manual nodes cost insight like any node, by rarity, with requirements where they make sense. Hold two styles and both count: a cultivator who has read a hundred manuals should feel it, so there is no slot limit, small effects add without limit on the same stat, and multipliers and rule changes come only from purple up and go through the fighting-up ledger with gear and nodes, so the ledger stays the one place that caps a build. A white formula is +5% qi gain; a gold scripture changes how overfill works. Every manual is written by hand, a place at a time (Catalogs by place). Manuals and trees never unlock each other: trees link to trees, and a manual is self-contained. *Write a manual* turns any knowledge you hold, nodes or recipes, into a manual item to teach, sell or lose.
 
@@ -815,6 +826,7 @@ Checkpoints inside a sphere charge tolls from the Economy's fee list, and your f
 | A sect's gate | its access | behind it, the members' shop |
 | A wild site | none | its features and depth, stay or pin it; inside is a scene |
 
+- **A place is never one map you walk** (Jan's call, 2026-12-01). A city 150 li across would take a Qi Condensation walker hours of real time to cross, and an errand should stay two clicks, so a place keeps its doors. What you walk is the fight map, when a fight breaks out there (The stats overhaul, The fight map at scale).
 - **The watch** reads the realm you show. Renown 3 in the region waives the toll; infamy 3 and it knows your face and turns you away, unless the sergeant takes a 5 low-grade bribe, a persuade check offering greed, who remembers a refusal.
 - **A gated place** asks for its token, rank, invitation or toll; forcing it needs your realm above its array's. A secret realm's way in is under Ruins, inheritances and secret realms.
 - **The teahouse**: a pot of tea, 5 taels, buys one rumor a day of one of the three nearest places you don't know within 6,000 li, hidden ones included, told in a teller's voice ("There's a spring south, three days out, that doesn't freeze"). A village elder tells one within 4,500 li for news of your own.
@@ -1672,7 +1684,7 @@ Stones are also fuel: you can absorb them for qi or burn them to power arrays, s
 - **How far a lot moves it**, for a good in the sum: 100 × the lot's pieces ÷ that market's month of use of it, at most the table's points (2, 10, 25), in place of the market's size. The City's healing pills, used about 10,000 a month across its three healing goods, move about 0.1 points a lot of three; the Foot of the Wall's, about 100 a month and one good, move about 3 a lot, so about fifty pills fill its need; spirit rice at Sinkhole Terraces, about 1,900 sacks a month, moves about 10 points for a full Bag, so a haul's margin holds for the trip. Goods outside the sum (gear above wear, treasures, coveted things, copies, mounts) keep the written supply, the table and the market's size.
 
 - **The guards**, from what sank other games' economies:
-  - **No agents.** The sum is arithmetic per market; named people live their own lives in the living world, and nobody simulates a shopper.
+  - **No agents.** The sum is arithmetic per market; named people live their own lives in the living world, and nobody simulates a shopper. (This is about shoppers and prices only. The groups on the world map are agents that travel and act: Decisions, World map.)
   - **One line of why.** The place screen names a market's biggest gap and its cause, made from the sum's own terms: "Grain runs short: the terraces eat more than they grow, and the March is far", "Frontier millet is cheap: Grain Ford grows half again what it eats", or a pressure's written reason ("Gathering pills run short: the cadet school eats them faster than the sutler stocks them, on thin qi"). A shortage of a written need comes first, the biggest by worth (pieces short times their price); otherwise the biggest gap by worth, a shortage or a surplus. So Sinkhole Terraces' line names its gathering pills, pressed ×3, before its grain. A price you can't explain is a bug.
   - **Partial steps.** A supply moves a third of the way a month and prosperity a step a year, so a shortage never spirals.
   - **The haul keeps its mark**, about one and a half times the wages for its days (`npm run sim -- haul`), and the stones sim counts what the world mints and drains (What the balance sims measure).
@@ -1738,6 +1750,355 @@ Income follows the realm curve (Wages, above): a day's work is 1 low at Qi Conde
 - deaths per trip out, by the realm gap to the region's dangers
 - four craft hours' net (`npm run sim -- craft`): at least 0.4 of four gather hours at Glimpse, 13.5 low at Comprehension and 25 at Mastery
 - win rates per matchup, in the fight sims, with the path rows: pure qi, body and soul at the same top rung each win 35–65% against the others, and a balanced cultivator beats a pure one about 75%
+
+## The stats overhaul
+
+Designed 2026-11-30 with Jan, block by block; not built yet. Its build phases are in `plan.md` (the core line, ST1 to ST8, before R6). Until they land, Combat below describes what the code does, and where the two differ this section is where the game is going. It covers the whole stat system, not only fights: the sheet, the realm, every source's share, trees, pacing. NPCs and groups use the same sheet, so the world's fights resolve by the same rules (The main goal).
+
+**What came over from the Starsector mod's balance restart** (Jan's lessons from balancing it, 2026-11-23): a fighter is three numbers, damage a second, uptime (how much of the fight its qi lets it cast) and toughness; pedigrees are targets a kit's sum should land on, not stats; every source has a share of the budget and one job; bonuses add into one sum and few things multiply; quantities (HP, shield, armor) are flat points paid from the thing's own realm, so old things fade, and only rates and chances are percents; toughness is never cut to balance, the hit side is fixed instead; and one model is shared by the game and its checks, with numbers settled on the model before a playtest confirms them. The mod's yardstick was a vanilla ship. Here it is our own: **an ordinary cultivator at a realm's first stage is 1.0 of that realm.**
+
+**The realm gap is three pieces**, each counted once (today a fight counts the step five times over, in hit chance, art base, Attack, Defense and HP, which nobody chose):
+
+1. **Size.** A realm up hits harder by the step and is tougher by the step: ×3.1 into Foundation, ×4.6 into Core Formation, ×6.7, ×10, ×14, ×22, ×31 and ×46, as now (Combat, Realms are sizes). The steps and the sizes stay.
+2. **Speed.** A realm up lives faster: it moves, casts and recovers on its realm's clock (R2's time dilation: ×2 a major realm and up to ×1.25 across its stages, R2's placeholder).
+3. **Protective qi.** A junior's hit that doesn't beat your guard does a twentieth or less (Combat, Protective qi).
+
+**The half-step is a stage.** Past a realm's peak sits the half-step 半步, exactly halfway through the jump to the next realm: Qi Condensation's layer 9 is 17.6, half-step Foundation 23.4, early Foundation 31. It is optional: a cultivator at the peak who keeps cultivating drifts into it in time, with no breakthrough check, and one who has the gate breaks through from the peak without it. So the world holds many people who sat at the half-step for years for want of a Foundation Pill. A line of the sheet lifted past the peak by a kit still reads "half-step" in the sheet's stage words.
+
+**Fight targets**, set before any number (real-time first; the auto-resolve reads the same sheet):
+
+| Fight | Target |
+|---|---|
+| An even duel, ordinary against ordinary | 30 s to a minute (45 s as the model's middle; Jan, R2b, 2026-12-01: fast but intentional) |
+| The biggest single hit between equals | a third of toughness at most, so no one-blow kills |
+| Qi between equals | an ordinary casts about 60% of the fight, a chosen 70% |
+| One realm up, ordinary against ordinary | the junior lasts about 19 s against Foundation, 13 s against Core Formation, 9 s against Nascent Soul, and 6 s down to 1 s above; time to flee or burn a talisman, never to win |
+| A crowd | one early Foundation beats 50 layer 9s in white; they break once a third have fallen (Combat, A crowd that can't scratch you breaks) |
+| Fighting up | the ledger's four rows stay: ordinary and great-sect kits never cross a realm, a genius crosses about half the time, a chosen nearly always, nobody crosses two |
+
+If a realm up should end faster, the lever is the speed gap, not the step.
+
+**Flat numbers a realm.** Each realm has its own points: an ordinary's damage is 100 at Qi Condensation's first stage, 310 at Foundation's, 1,430 at Core Formation's, and toughness and qi the same way. A thing gives points of its own realm whoever holds it, so a Qi Condensation sword worth 15 of Qi Condensation's 100 is 15 of Foundation's 310 in Foundation hands, and outgrown things fade with no rule of their own.
+
+**An ordinary's budget**, the share each source carries of its realm's 100 (a first cut the model tunes):
+
+| Source | Damage | Toughness | Qi |
+|---|---|---|---|
+| Your cultivation: realm, stage, the method's mark and the grade | 40 | 50 | 50 |
+| Arts: the technique, the guard art, the method's qi | 20 | 10 | 20 |
+| Gear: weapon, armor, treasures | 15 | 20 | 5 |
+| Trees: the big three and the Daos | 20 | 15 | 20 |
+| Talents | 5 | 5 | 5 |
+
+Pills, talismans and formations sit outside the 100: they are temporary and add on top, under a cap. A better thing fills its share fuller, up to the next realm's ordinary share, so a kit's sum lands on the same ladder the stages climb: every share at its realm's best lands near the half-step, and a chosen, with a foundation to match, on the next realm's first stage.
+
+**Your foundation compounds, by carrying.** The cultivation share is the ordinary's times your foundation's quality at that realm, which is what you built it with: the method that climbed it and the grade you broke in at, from ×0.7 (a gray method, a flawed grade) through ×1 (white, ordinary), ×1.5 (blue, superior) and ×2.5 (gold, perfect) to ×3.5 (red, heavenly). Each new realm's quality is 70% what you build there and 30% what you carried in. A heavenly Foundation on a gold scripture (×2.5) then an ordinary Core Formation stands at ×1.45 there; a genius at every realm stays ×2.5; a flawed Foundation (×0.7) drags a gold Core Formation from ×2.5 to ×1.96 until a re-refining pill. Carried, never multiplied, so it cannot run away. (Today a fight reads the latest grade alone and the method's mark as a fading average.)
+
+**The sheet** is seven lines and Focus (below), one meaning each, built for real-time first (Jan's yes, 2026-11-30):
+
+| Line | What it is | Fed mainly by |
+|---|---|---|
+| **Vitality** | the body's points; at zero you fall | the body ladder, the Body tree |
+| **Qi** | the pool that arts and movement spend | the qi ladder, the method, the Qi tree |
+| **Shield** | the qi around you: a bar that takes hits first and refills from Qi | the qi ladder, the shield art |
+| **Power** | how hard you hit, one line for each path you fight with: qi, body, soul | that ladder, the art, the weapon, the Daos |
+| **Guard** | the wall: the size a hit must beat or it only scratches (protective qi) | your realm, the hardening art, armor |
+| **Speed** | your clock: moving, casting, recovering | your realm, the movement art, a few nodes |
+| **Sense** | the soul's reach: seeing hidden realms and foes, resisting pressure and illusions, how many swords you steer and how well your arts track | the soul ladder, the Soul tree |
+
+Two small rates sit beside them: a resist for each damage type, and crit.
+
+- **Armor is a second bar with its own toughness** (Jan's call): flat points between the Shield and Vitality, which wear and are mended as now, and while it stands it takes a flat bite off every hit that reaches it, so many small hits do little and one heavy blow goes through. A flurry and a heavy blow are different tools against it.
+- **Each path has a job.** Qi shields and casts: Qi, Shield, qi Power. Body absorbs and strikes: Vitality, body Power, a share of Guard. Soul senses and steers: Sense and soul Power; soul damage skips the Shield and armor, and Sense is what resists it.
+- **What goes.** Accuracy and Evasion: in real-time you aim and dodge, and the auto-resolve works a hit chance out of Speed and Sense. Defense as a divider: toughness is points, and Guard is only the wall against weaker hits. The doubles: hold, harm, technique power beside harm, three hit stats. The four speed models: turn order, tempo, fleeing and walking all read Speed. Agility as a birth attribute folds into Speed; Fortune and Aptitude stay.
+- **One meaning a name.** Guard is the wall's number. Shield is the qi bar. A ward is any temporary extra bar from a talisman or an array. Reach is how far an art strikes, in metres.
+
+**Colours for what you are and know, grade and quality for what is made** (Jan's call, 2026-11-30; it replaces "one rarity scale for everything" for items). Talents, spirit roots, methods and techniques keep the colours, gray to pristine: they say how good the thing is, and lean least on realm. Made things lose them:
+
+- **Gear has a grade that spans two realms**, as in Mortal's Journey: Dharma tool 法器 (Qi Condensation and Foundation), Dharma treasure 法宝 (Core Formation and Nascent Soul), Spirit treasure 灵宝 (Deity Transformation and Void Refinement), Heaven-reaching treasure 通天灵宝 (Body Integration and Mahayana), Profound heaven treasure 玄天之宝 (Tribulation Transcendence).
+- **One quality ladder of five for everything made**: crude, common, fine, superior, perfect. On gear it says where in the grade's two realms the piece's numbers sit: crude below the first realm's ordinary, common at it, fine at the half-step, superior at the second realm's ordinary and perfect at the second realm's peak. A Dharma sword is 12, 15, 35, 46 and 100 points, against a Qi Condensation ordinary's 15.
+- **Pills** keep a level a realm and take the five qualities: crude to superior sit inside the realm's share (×0.7, ×1, ×1.3, ×1.7) and a perfect pill equals the next realm's common one; better quality is also cleaner (toxicity).
+- **Herbs** belong to a realm by species, and age says where in it a herb sits (young, ten-year, hundred-year, thousand-year; Spirit farming, Herb age). A bundle stacks by species and age. A herb's colour, if it keeps one, means only how rare the species is, never its strength. Better seeds raise the cap, the yield or the species.
+- **Talismans and formations**: a realm and a quality on the same ladder, balanced later.
+- The few red and pristine items become named treasures placed by hand, as they already were. Crafting, shops and loot roll a quality where they rolled a colour, and prices follow grade and quality.
+
+**How full a share gets.** A colour, a quality and a grade are all sized the same way, in steps toward the next realm, so they mean the same at every realm:
+
+| | Sized at | A Qi Condensation art (an ordinary's 20) |
+|---|---|---|
+| gray | below your realm's ordinary | 16 |
+| white | your realm's ordinary | 20 |
+| green | a little above | 24 |
+| blue | mid realm | 30 |
+| purple | the half-step | 47 |
+| gold | the next realm's ordinary | 62 |
+| red | past it | 87 |
+| pristine | far past it | 153 |
+
+In the model's numbers a thing's fill is the step out of its realm to a power: gray −0.2, white 0, green 0.16, blue 0.36, purple 0.75, gold 1, red 1.3, pristine 1.8; gear's qualities crude −0.2, common 0, fine 0.75, superior 1, perfect 1.5; a breakthrough's grade flawed −0.3, ordinary 0, superior 0.5, perfect 1, heavenly 1.3. Your foundation's quality at a realm is half the method's colour and half the grade, so a gold method and a perfect grade build a cultivation share the size of the next realm's ordinary one (this replaces the fixed ×0.7 to ×3.5 above; the 70 and 30 carry stands, counted on these powers). Qi Condensation has no breakthrough into it, so there the spirit root's colour stands in the grade's half: everyone has one, and it is what you entered the first realm with (Jan's yes), so a gold root on a gold method is a Qi Condensation cultivator whose base stands at Foundation. The measure is always the same ruler, steps toward the next realm, and each lever on your own stats is a known piece of a step: half the method's colour, half the grade or the root, 30% of what you carried in, half a step by the peak and three quarters at the half-step, and Fortune's flat points; the sheet says where each share stands in stage words. A thing of the next realm is therefore very strong among peers of your own, which is wanted (Jan: "I actually love that"): one gold art wins about 84% against the same kit without it.
+
+**Fortune is the sixth share** (Jan's yes): what encounters leave for good, a heaven-and-earth treasure eaten, a spirit spring, a tempering bath, an inheritance. It is nothing for an ordinary cultivator and flat points of the realm the thing came from, so it is also what the world fights over.
+
+**A genius crosses from anywhere** (Jan's call), and the kit that does it is the sum of everything a genius has: a gold method and a perfect grade, gold arts at Perfection, superior gear, a share of the next tier's nodes, gold talents and what a few encounters left. The model (a scratch file until the first build phase rebuilds it as the game's own functions) on R2's clock, ×2 a realm:
+
+| Against an ordinary one realm up, first stage against first stage | Qi Condensation | Foundation | Core Formation | Nascent Soul |
+|---|---|---|---|---|
+| Ordinary, and a great-sect kit in purple | 0% | 0% | 0% | 0% |
+| A genius in gold | 54% | 47% | 31% | 22% |
+| A chosen in red | 95% | 97% | 98% | 99% |
+
+A great-sect disciple at the peak beats an early ordinary of the next realm about three times in ten, today's half-step fight. Between peers of one realm and stage, against an ordinary: one blue art wins 61%, a fine sword and robe 78%, one gold art 84%, a layer 9 against a layer 1 about 95%. The junior a realm down lasts 15 s against Foundation, 10 s against Core Formation and 7 s against Nascent Soul; an early Foundation among 50 layer 9s would take eleven minutes to fall, and they break in two and a half.
+
+**Mastery opens an art** and never touches its cooldown or windup, since a cooldown cut is hidden damage (the mod's lesson). A level does three things: it opens the art's power (Glimpse 60%, Comprehension 80%, Mastery 100%, Perfection 110%, Origin 120%), it lightens the art on your Focus, to half its weight at Origin, and it wakes the art's traits.
+
+**Focus is the eighth line of the sheet, and the soul's** (from the R2 playtest, Jan's design): a mind bar beside Qi. Every cast fills it by the art's weight, a cast that would overfill it isn't made, and it empties by itself; the same bar pays for the slow-down, which quickens your own clock while it fills. Its size and refill come from the soul aspect and the Soul limb; how strong the slow-down is comes from the body, which has to keep up with what the mind sees. So qi fuels, the soul focuses and the body keeps up.
+
+**Traits are an art's own nodes** (Cultivation, Where manuals live: 1 to 6 by colour, waking at Comprehension, Mastery, Perfection and Origin), and they are where arts differ: casting on the move (a light art is born with it, others wake it), a second cast (multicast, each cast paying its Focus), a status, a wider cut. The R2 playtest's two open questions are answered as traits.
+
+**Arts in series, spells alone** (Jan, R2b, 2026-12-01; as the genre has it: a sword art's numbered forms 式, against single spells 法术 and divine abilities 神通). Most fighting arts are a line of forms; some techniques are genuinely spells.
+
+- **The basic string is an art's light forms.** Left click plays the held art's string, one swing a press, the next if pressed within the string's window, back to the first otherwise: a sword art's cut, cut, thrust; a frost art's needles. It has no cooldown and no Focus; a melee string costs no qi, and most ranged ones a little. Its windups and recoveries are its rhythm. Mastery lengthens it: a heavier final swing joins the end at a higher level.
+- **Heavy forms are their own hotbar entries.** Each form an art opens is a thing to slot, cast on its key with its own cooldown and Focus. Pressing any form of an art also makes that art's string the left button's. A spell or a divine ability is a single cast with no string and leaves the held art as it was.
+- **Finishers link off the string.** A form marked a finisher, pressed in time right as the string's last swing lands, links: a shorter windup and a harder hit (R2b's dev screen: windup ×0.35, power ×1.3). Pressed any other time it is the plain form. The first heavy form is a finisher by default.
+- **How many heavy forms by colour**, at least one: gray, white and green 1, blue 2, purple 3, gold 4, red 5, pristine 6. The first is known when the art is learned and the rest open at the mastery steps that wake its traits (Comprehension, Mastery, Perfection, Origin), so a better art gives more of everything and mastery is how you get it out. ST6 builds it.
+
+**Simultaneous casting** (Jan's "multicast" from the R2 playtest): an art begun while another winds up is cast beside it, paying a surcharge of the Focus bar on top of its own (R2b's dev screen: 0.15, two at once). How many at once comes from the sheet (Focus and Sense) when ST6 builds it. It sits beside the trait above, a second cast of one art, which stays a high-mastery trait for later.
+
+**The fight map at scale** (planning, 2026-12-01, Jan's calls; the numbers are the dev screen's placeholders, and R5 and R6 build it). A fight opens a window on the place where it starts, as wide as the strongest fighter's realm makes it: about 40 m across at Qi Condensation 1, 80 m at Foundation, 200 m at Core Formation and 600 m to 1.2 km at Nascent Soul. So a Qi Condensation fight in a city is a street, a Core Formation one a district, and a realm high enough takes the whole city and the land round it. Nothing else in a place is walked (The world, Entering a place). A fight is measured in reach, not metres: the map is about 40 reaches across and takes 4 to 5 real seconds to cross at every realm, so only the world under it changes scale.
+
+- **Bodies stay human-sized, so from far out they are specks.** A figure is read by its aura, which grows with its realm; zoomed out far enough the aura is the symbol, and a Dharma Avatar may stand behind it (R4). The hit area stays the body's. The dev screen does not do this well yet.
+- **Terrain by scale** (proposed, for R5's talk): what stands on the map as an object is what the strongest fighter there can break (Scale of destruction), and anything smaller is ground. One seeded generator a place gives each scale.
+- **The edge** (proposed, for R6's talk): a window wider than the place takes in the land round it, and crossing the edge is fleeing.
+- **Past Nascent Soul the placeholder formula runs away** (12 km at Void Refinement, 6,000 km at Tribulation Transcendence); ST1 checks it against Scale of destruction.
+
+**How a real-time fight feels** (R2b, built in the dev screen with placeholder numbers; Jan's calls):
+
+- **Dodges pay Focus by their length**: a base and a share of the bar a metre of the art's length at Qi Condensation (dev screen: 0.05 and 0.03, so Wind Step 0.17, Water Escape 0.26, Mountain Leap 0.35). The art decides a dodge's shape, its length and so its cost; the realm decides how far that length carries you (× reach) and how fast (its clock), for the same share of a bar that is the soul's at that realm. So dodge spam comes from a build (light movement arts, mastery, a big bar), and a high realm's arts can grow as big as they like as long as its dodges grow with them. What makes one Water Escape better than another at the same realm is the art's own colour, mastery and traits.
+- **A short recovery after a cast**, no casting or dodging, unless the art casts on the move (dev screen: a cut 0.12 s, the Kindling Ring 0.3 s). Windups are about 30% shorter than R2's and feet faster; walking still grows only with about √reach, so at high realms you dodge rather than walk out of things.
+- **Input buffering**: a press that can't act yet waits a quarter second of the fighter's time and fires when it can; a newer press takes its place.
+- **Hit-stop and shake by weight**, a hit's share of the target's Vitality and Shield: a few frames to about eight, drawn on the screen only, on hits you deal or take.
+- **Fair homing**: a homing art gives a tell before it turns, aims itself quickly, then tracks slowly enough that a timed sidestep beats it; mastery turns it a little faster. A dodge no longer breaks its lock (R2c, Jan: too good; homing is real for cultivators): the counters are your speed, a sidestep as it commits, cutting runes far out (they erupt where cut), terrain (R5) and a Sense trait later. No lock-on: a **soft target**, the foe nearest the cursor, is what homing and targeted arts seek.
+- **Commitment** (R2c, from a second opinion on R2b: a windup re-aimed until it released, a dodge cancelled any of it and nothing interrupted one). **Poise**: a hit worth more than 8% of the target's Vitality, after protective qi, breaks off a windup that isn't cast on the move and staggers its fighter 0.2 s (no casting or dodging, slow feet), so a junior's hits never break a senior's; stagger as earth's status stays the general case for later. A windup's **aim locks** 60% of the way in, and the lock is its tell, a line where a cut or a shard will land. Past halfway through a windup a dodge waits for it to go off. A dodge is **untouchable only in its middle** (its first and last fifth can be hit), and Mountain Leap can be hit as it lands.
+- **Basics move**: each swing of a string steps you in (a sword's cut half a metre, the thrust a lunge of 1.4, × reach), so the sword doesn't swing in place.
+- **Focus as the limiter** (R2c): the bar holds 0.4 s after a spend before it empties, so a cast at its cooldown or a dodge spammed fills it (Wind Step after ten, the full cut after about eighteen), and each hit you take fills it by its weight (0.03 from a hit of 2% of Vitality up, next to nothing from a junior's sliver), "a flurry or a crowd fills your Focus". Landing hits gives nothing back (Jan: Focus is not a charge-up; it may be a trait). The loop makes a fight less frantic, and Jan keeps it: a cultivator builds toward a better loop (a quicker refill, a shorter hold, lighter arts) through traits and mastery (ST6). **Gathering the Shield is an action** (Jan after playing R2c: a passive refill went unnoticed, and its drain on qi slowed the pace; "it should be an action to recover shield and to commit"): a press (F) roots you for a second while qi pours into the Shield (a fifth of it, half a point of qi a point, 0.15 of the Focus bar); any hit that lands breaks it off and a heavy one staggers, and an art or a dodge ends it early. So it is a gamble taken at range or behind a stagger, never mid-exchange. The passive refill stays a switch, off.
+- **Battle IQ** (Jan, R2c): how well a cultivator fights is its own axis, apart from the realm and the kit, so a genius beats a stronger pampered brat on reads alone. For the AI it is the skill number: how slowly it reacts, how often it dodges, how true it aims, and at the top its reads (sidestepping a locked windup's line, punishing a recovery or a stagger, holding a shot while you are untouchable). Widened in R2c so the ends are plainly apart (a 0.75 foe beats R2's AI 17 times in 20, a 0.25 foe never). Where it lives on the sheet (a mind stat, a trait, a temperament, experience) is the overhaul's.
+- **Projectiles clash.** Two from opposing sides that meet: the heavier (power × the caster's size × the art's clash weight) flies on, less the lighter's weight, and the lighter is gone; within 25% of each other, both go (R2c), and two cuts that meet even stagger both swingers 0.2 s, a parry exchange with no prompt. So a cut breaks a shard, two peer shards shatter, and a higher realm's arts plough through a lower one's. A sword's edge is heavy (×4), so even a basic cut breaks a peer's shard or rune (Jan, R2c: a swing simply strong enough to break what it meets, in place of a deflect; a body-leaning or heavier kit breaks more by the same rule, since cultivators aren't hexagons). A homing rune is heavy for its small hit (×4), so one cut stops one rune, and a cut rune erupts where it is cut. Elements in a clash (water on fire) are for later.
+- **Hit areas match the looks** at every realm: a shard's grows with the full reach, as its look does (R2c).
+- **The realm gap, a little lighter** (R2c, Jan): a hit counts the hitter's size once, as § The stats overhaul counts it, and the clock is ×1.75 a realm; protective qi stands, so the junior still only dents the senior's Shield, a sliver. In the dev screen a Qi Condensation 9 lasts about 10 s against Foundation 1 (8 s before; the target above is 15 to 19), and Foundation 1 still breaks a crowd of thirty in about eight minutes.
+- **A realm up is a time to flee** (Jan, 2026-12-01). "Souls-like above" is only its feel: the foe is a blur, a hit is deadly and its tells are what you read while you get away. Beating it takes a genius's skill or an aspect of you that fights at that realm (Fighting up is holding something of the next realm). The slow-down is the player's alone: no cultivator in the world has it, and it is the player's chance.
+- **A foe's skill** is its reaction time, how often it dodges and how true it aims (the dev screen's slider); the world's NPCs will read it from who they are.
+
+**Pools and multipliers.** Everything adds points into Power, toughness (Vitality, Shield, armor), Qi or Focus. Five things multiply: protective qi, Speed, the element cycle (×1.25), a crit (×1.5), and the rule changes of keystones, capstones, traits and named treasures. Pills, talismans and arrays sit on top of the 100: a talisman is a hit of its own realm, and one pill effect and one ward hold at a time.
+
+**One cultivation bar, and a method's lean** (Jan's call, 2026-11-30; it replaces the three ladders of Cultivation, Three paths). "Your soul a realm behind" was a weird way to count it: your soul is at your realm, leaner or fuller. So there is one bar, and it is your realm. Qi, body and soul are three **aspects** at that realm, each a number where 1.0 is an ordinary cultivator of your realm and stage, and the sheet says each in stage words ("Body · Foundation late", "Soul · half-step Core"). Qi feeds Qi, Shield and qi Power; body feeds Vitality, Guard and body Power; soul feeds Focus, Sense and soul Power.
+
+- **The method's lean sets them**, one method at a time. A lean always adds up to 3, and colour lifts all three through the foundation's quality:
+
+| Method | Qi | Body | Soul |
+|---|---|---|---|
+| Balanced | 1.0 | 1.0 | 1.0 |
+| Leaning one way (most scriptures lean to qi) | 1.3 | 0.85 | 0.85 |
+| Leaning two ways | 1.2 | 1.2 | 0.6 |
+| Pure, a rare one-path method (the body refiner's, the soul cultivator's) | 0.7 | 1.6 | 0.7 |
+
+- **The lean is a share of a share**: it moves only the cultivation share, never the whole sheet. A pure body refiner at an ordinary kit strikes at about 124 of the realm's 100 and stands at about 112 toughness, on 85 Qi and a thin Focus: one side of the sheet near the realm's peak and the others behind. So the lean is a lever for fighting up on one line, as a body ahead was, and it is why nobody is the same shape.
+- **Switching keeps what you had.** Each aspect holds the best any method of yours built it to. Go from a qi-leaning method to a body-refining one and qi stays at 1.3 while the body catches up to 1.3 in time; the bar doesn't climb while it does, which is the price.
+- **Nobody is a hexagon unless they can afford it.** Three methods found and the years spent make 1.3, 1.3 and 1.3: stronger than anyone on one method, still inside the realm, and paid for in lifespan.
+- **Tempering from the world**, a medicinal bath, beast blood, a soul pearl, raises one aspect directly: Fortune's share.
+- What it folds: the body and soul bars and their hours on the wheel, "your realm is your highest ladder", the half floor, and the body's and soul's gates (the Marrow-Washing and Soul-Condensing Pills become tempering); a breakthrough's grade reads how full your three aspects are where it read the other two ladders.
+
+**One cultivation tree.** The Qi, Body and Soul trees merge into one: a trunk every cultivator wants (a little of everything, cultivation speed, breakthrough odds), a limb for each aspect, and the Breath side path. A limb's nodes lean on its aspect, so a body refiner gets more out of the Body limb. About 60 to 70 nodes a tier (the three trees are about 90 today; 40 was too few, Jan), and about the same count at every realm: the nodes never multiply as the realm gap does. Its exact count, its layout and its look (bigger nodes, the tiers you aren't on shaded out) belong to the tree rework; this settles only the proportions it builds on:
+
+- **The trees' share is the same at every realm**: about 20 of damage, 15 of toughness and 20 of qi for an ordinary, who owns about half a tier, from that realm's own tier. A node is flat points of its tier's realm, so an old tier fades as old gear does, and what lasts from it is its keystones' rule changes.
+- **Two kinds of tree, two jobs.** The cultivation tree carries toughness, Qi and Focus and a little Power. The Dao trees carry most of the damage and nearly all the combos, at about 13 nodes a tier; a Dao tier held gives flat points to that Dao's arts, in place of ×1.05 a tier on Accuracy and Attack. The Ways stay 10 to 15 nodes a tier, bought with deeds.
+- **Insight** is priced so an ordinary life reaches about half its cultivation tier and half of one Dao tier by a realm's peak, and a genius the whole tier and a Dao and a half; each tier costs about ×5.5 the one before, as now. From the mod's insight runaway: a fight or a find pays insight as a fraction of a node at your tier's price, so one battle never buys a tier, and a node above your realm costs triple.
+
+**Fighting up is holding something of the next realm** (Jan's rule, 2026-11-30). A stat, a weapon, an artifact, a technique, a formation or a consumable that belongs to the next realm takes its share from the next realm's 100, not yours: a superior Dharma sword in Qi Condensation hands is Foundation's sword share, a gold art Foundation's art share, a gold method and a perfect grade Foundation's cultivation share, a talisman an ancestor drew a hit of its own realm. Each piece carries one share across, and a kit crosses a realm when enough of its shares have. The lean is not this lever: it only moves your own realm's cultivation share between the three aspects.
+
+**Combos come from rules, never from bigger numbers** (the Rift Wizard goal: systems that interact wildly, so you find combos and feel overpowered, and something can still kill you). The numbers stay plain and additive; the interactions are these:
+
+- **Statuses land on every hit and build up**, one for each damage type (burn, chill, root, bleed, stagger and the rest), in real-time and in the auto-resolve alike.
+- **Statuses react with each other and with the ground.** A rooted foe burns hotter, as wood feeds fire; a chilled foe struck with water freezes; lightning jumps between wet foes; fire spreads through grass and water puts it out (R5's terrain). The reactions follow the element cycle, as data.
+- **Keystones, capstones, traits and named treasures are triggers and effects**: "your burns spread to foes within 3 m", "breaking a Shield releases a blast", "a crit gives back the art's Focus", "sword arts cast twice on a staggered foe". A trigger from one tree sets off an effect from another, and that is the combo a player finds.
+- **Focus is the limiter.** Every extra cast a combo sets off pays its Focus, so a loop runs until the mind bar is full and then stops.
+- **No single hit lands for more than half an equal's toughness**, however it was built (a third without a combo). A first value: Jan isn't sure of the cap, and the first playtest on the sheet decides whether it stays.
+- **NPCs build on the same sheet**, so a sect's disciples and a named rival carry combos too, and the world's fights resolve by the same rules.
+
+**What can still kill you**, each the answer to a one-trick build: a foe immune or resistant to your element (one element); a soul attacker, who skips the Shield and armor (all Shield on a thin soul); heavy armor's flat bite (flurries); a flurry or a crowd, which fills your Focus and wears the Shield (one big hit); a faster foe (slow arts with long windups); intent meeting intent (leaning on one Dao); and the realm above, for everyone short of a genius.
+
+**Pacing inside a realm.** A fresh breakthrough is weaker than a settled one until the new arts are practised and the new tier is bought, the novels' "consolidate your realm". An ordinary cultivator's sum, of the realm's 100:
+
+| | First stage | Peak | Half-step |
+|---|---|---|---|
+| Cultivation | 40 | 70 | 94 |
+| Arts, Glimpse to Mastery | 12 | 20 | 20 |
+| Gear | 15 | 15 | 15 |
+| Trees, a quarter of the tier to half | 10 | 20 | 20 |
+| Talents | 5 | 5 | 5 |
+| Sum | about 80 | 130 | about 155 |
+
+**What the overhaul clears** from the map of what feeds a fight ("What decides a fight", 2026-11-30): the five bugs go with the formulas they lived in (harm twice on physical techniques, bare hands never degrading, body and soul arts scaled by qi purity, the basic strike outgrowing tier-1 arts, weakened missing floored ladders); the four speed models are Speed; the doubles are single lines; guard, shield, ward and reach mean one thing each; the lines nothing read have jobs (soul defense and perception are Sense, regeneration is the Shield's and Vitality's refill); wounds take points off the same sheet in a fight as outside one; realm pressure is Sense against the realm above; and real-time and the auto-resolve read one sheet.
+
+## Techniques as parts
+
+Designed 2026-12-01 with Jan, after R2c's playtest; not built yet. Its build phases are in `plan.md` (the fight line, RA1 and RA4 to RA7, with the port's TP1 to TP8 between them). Jan's reasons: six placeholder arts are too few to judge how the real-time fight feels; the AI is hand-written for those six and has to read whatever kit it is given; and making techniques should be a big part of the game, for the player and for whoever fills the world with content. One answer covers all three: **a technique is data built from a small set of parts**, which the engine runs, the AI reads, a generator fills and a player edits.
+
+**Where the parts come from.** The Starsector mod's library (Jlaxion Ships, parked 2026-11-30: 133 techniques, 13 movement arts and a damage budget) was taken apart for this. Most of its techniques are already recombinations of a few shapes, written one field at a time, so the same idea has several names there. This section names one vocabulary. The mod's techniques come over as the real-time library, a batch at a time, each with its Studio look (Porting the mod's library, below); the 66 turn-based techniques in `src/content/techniques.ts` are placeholders and stay as they are until real-time moves into the game (plan.md, Open questions).
+
+**The shape.** A technique is an identity (name, line and chapter, colour, realm, tags), a class, and its forms. A form is what one press does: a chain of one to three **steps**, played in order, each starting where the one before ended, and the form's costs and timing (qi, Focus, cooldown, windup, recovery, clash weight). Each step is one **kind** from the thirteen below, with its modifiers and its payload. A basic string is a list of light forms. So the ladder is technique, forms, steps, and a kind for each step, with nothing underneath. A chain says what follows what: the Kindling Ring is an orbit of eight, then homing bolts, then a blast where each strikes; Great Sun Fireball is a bolt, then a blast; Mountain Leap is a dash, then a blast on yourself.
+
+**Two words, kept apart** (Jan, 2026-12-01: "the several stages of a technique vs the different types of stages"). A **kind** is what a thing is, and there are only ever thirteen. A **step** is where it sits in a form's chain. "Bolt" is a kind; "first a bolt, then a blast" is a form of two steps. "Part" is the loose word for the whole idea, and the code's `delivery` is a kind.
+
+**Few kinds, kept general; a technique gets specific through its choices** (Jan, 2026-12-01: "keep them general but able to go specific", since they have to mix and match). A kind is never made for one technique. What makes two techniques of the same kinds different is what is chosen on each step: its numbers, its modifiers, its payload and its look. Any kind may follow any other in a chain, and a modifier goes on any kind it makes sense for. The Kindling Ring, Fox Fire Orbs and Great Iron Pillar look nothing alike and are one skeleton, gather by the caster, release, fly: an orbit, then a bolt, then what it does on arrival. They differ in what gathers (runes, fires, a pillar), whether the bolt homes (the first two do), and the arrival (a blast, a burn, a mark that holds and bursts).
+
+**The thirteen kinds** (settled 2026-12-01 with Jan, from seventeen, each checked against the mod's techniques). Go down the list and stop at the first yes:
+
+| | Ask | Kind | Example | The nearest thing it isn't |
+|---|---|---|---|---|
+| 1 | Does it move the caster? | **dash** | Water Escape | |
+| 2 | Is it a temporary bar on the caster? | **ward** | Verdant Barrier | the Shield, which a fighter always has (The sheet, One meaning a name) |
+| 3 | Does it have its own body that can be struck, stay, and choose what to do? | **summon** | none in the mod; flying swords are the closest | an orbit, which only waits; a long-lived shot like Ink Serpent, which can't be struck |
+| 4 | Is it stuck on a foe or the ground, waiting to go off? | **mark** | Great Iron Pillar's pillar, which holds and then bursts; a mine | a status, which only ticks or stacks (Iron Spike's spikes); a zone, which is always on |
+| 5 | Does it hang by the caster, waiting to be loosed? | **orbit** | the Kindling Ring's eight runes, Fox Fire Orbs | a summon: an orbit does nothing until it becomes the next step |
+| 6 | Is it an area whose effect is on you for as long as you are inside? | **zone** | Sinking Earth Field, the ink Ink Serpent leaves, a formation | a blast, which hits once; a mark on the ground, which waits and goes off once |
+| 7 | Is it an area that hits once? | **blast** | Great Sun Fireball's explosion, Mountain Leap's landing | a zone, which stays |
+| 8 | Is it a line that lands the moment it fires, held or pulsed? | **beam** | Twin Frost Rays, Firefly Lamp | a bolt, which takes time to arrive and can be dodged in flight |
+| 9 | Is it a point that flies and stops at the first thing it hits? | **bolt** | Ice Shard, Ember Bolt | a wave; a beam |
+| 10 | Is it a wide front that flies and passes through? | **wave** | the crescent Waxing Moon Edge's cut throws, Azure Tide | a cut, which ends at the blade's reach; a bolt with pierce, which is still a point |
+| 11 | Is it swung from the body in an arc? | **cut** | Iron Edge Sword | a wave, which flies on |
+| 12 | Is it driven from the body in a narrow line, with a lunge? | **thrust** | Iron Edge Sword's third swing | a beam, which is long and isn't the arm's reach |
+| 13 | Is it a point-blank hit on one foe, short and heavy? | **strike** | Iron Fist | a cut: no arc, one target, the shortest reach and the heaviest shove |
+
+Four of the seventeen folded, each being another kind with a choice on it: a **volley** is a bolt with a count and a spread; a **seeker** is a bolt with homing; a **burst** is a blast placed on yourself; a **roamer** is a bolt with homing, pierce, a long body and a long life. RA2 folded the two RA1's code still had: the Kindling Ring's runes are bolts with homing (`homing` on the bolt), and Mountain Leap's landing is a blast placed on yourself (`self`). No duel record changed, since a record names slots and arts, never kinds.
+
+**A summon is held to a strict test** (Jan): its own body that can be struck, staying, and choosing what to do. The mod's floating orbs are orbits that keep loosing shots, and its serpents and dragons are long-lived shots, so by that test the mod has no summon. Flying swords are the closest, and RA7's spike is where the kind is first built.
+
+**Modifiers** change how a step behaves, and go on any kind they make sense for: homing (with a tell: How a real-time fight feels, Fair homing), a count and a spread, pierce (and what each further foe keeps), chain, a curved path, a long body, a long life, placed on yourself, hitting along a dash (a charge), one foe each, intercepting shots, knockback, pull, delay, sweep, cast on the move. **Payload** is what a hit carries: its power, its element and that element's status (Combos come from rules), its clash weight, and for a soul art that it skips the Shield.
+
+**Tags are the words everything else refers to.** Each technique carries the tags its parts and payload give it (sword, fist, fire, bolt, homing, area, summon) and any its author adds (demonic, a sect's name). Nothing reads a technique's name or id: a Dao's points go to arts with its tag, kinship is shared tags, a trait or a keystone triggers on a tag ("sword arts cast twice on a staggered foe"), the AI computes its features from the parts, an epiphany comes from an experience that shares a tag, and the library screen filters by them.
+
+**Which techniques get a basic string and forms** (Arts in series, spells alone, above, sorted over the mod's library):
+
+| Class | What it gets | The mod's count |
+|---|---|---|
+| A series 式: weapon and fist arts | a basic string, heavy forms by colour, a finisher | 27 |
+| A spell with a light basic: quick small shots | a light string that costs a little qi, and the full cast | 3 |
+| A spell 法术 or divine ability 神通 | one cast, no string | 70 |
+| Orbs and the like: an orbit that keeps loosing shots | cast once, then it looses by itself while it lasts; not a summon, which has a body of its own (The thirteen kinds) | 10 |
+| Flying swords | steered (plan.md, Open questions: the river, commands, the formation) | 15 |
+| A passive body or guard art | never cast; it feeds the sheet | 8 |
+| A movement art | a dash, no string | 13 |
+
+The mod had strings without the name: Three Strokes Sword's authored combo (a diagonal, the reverse, a wide finisher at ×1.3), Star-Piercing Edge's thrust on every third swing, Iron Fist's left and right. Those are the model for a string as data. It has no spear, sabre or soul art; those are written new on the same parts.
+
+**Three ways an art is made**, on one shape:
+
+- **Generated** (mostly white to blue): a template, an element and up to two modifiers under the budget, named by rule. Sects, wandering cultivators, shops and loot are filled this way, each from its own seed (a sect and its founding, a ruin and its era), so the same world always holds the same arts.
+- **Authored from parts** (mostly purple and gold): a combination picked by hand, with one twist.
+- **Signature** (red and pristine, and a few lower): a look and a rule of its own, made by hand. The mod's bespoke eleven (Golden Crow Rises, Kun Crosses the Northern Sea, the demonic set) are these.
+
+A **template** is a chain of kinds with its choices open, the skeleton several techniques share (gather by the caster, release, fly, with what gathers, whether it homes and what it does on arrival left open): "a bolt, then a blast", "a three-cut string and a flying finisher". Every library technique is a template filled in by a named author, so the library, a sect's canon and a player's own art are the same kind of thing.
+
+**The budget.** An art's size is its realm and colour (The stats overhaul, How full a share gets), and a cast lands that size on one still target. Each delivery has a make-up for how often it misses (the mod's damage pipeline, measured in fights: a volley is paid far more than a seeker), and reach, area, homing, speed and extra foes are bought from the same budget, so a part never adds power, it only moves it. The make-ups are measured in `npm run sim -- realtime`, never guessed.
+
+**Looks are built from parts too.** A look is a forming, a flight and a landing for each delivery, skinned by element and scaled by realm, on the kit R1 brought over. Looks were the mod's largest single cost, and a generated art with no look of its own would make the generator worthless, so a new delivery isn't done until its look kit is. Signature arts keep hand-made looks.
+
+**Parts must change how you play.** A fire bolt against an ice bolt is a recolour; a bolt against a volley against a zone is a different fight. The count of arts comes from deliveries, chains and the modifiers that change a rule, and number sliders count for little.
+
+**Changing and founding an art** (Jan's sketch, 2026-12-01; the numbers are first guesses for RA6's spike):
+
+- **It comes from play, as an epiphany.** An art you hold at Perfection or Origin gathers inspiration from what you live through that shares one of its tags: watching or fighting a sword duel, being struck by a chain art, sitting in a flame secret realm, reading a manual that shares a part. When it fills: "Epiphany: a change to Iron Edge Sword is available." It is a meter with a seeded roll on top, so a player can chase it on purpose.
+- **You can only use parts you have witnessed.** Seeing a part cast, or being hit by it, adds it to what you know. The world is where parts come from, so travel, duels and secret realms feed building.
+- **The workshop** opens from the art on the technique library screen: the art's parts as slots, what this epiphany offers, and the budget as a bar. Committing costs insight.
+- **One epiphany, one change:** retune (move budget between power, reach, speed and cost); swap or add a modifier, if the colour has a free slot; change the element, if you hold that Dao; **ascend**, writing the art's next chapter yourself when its line has ended, which carries it up to your realm at its colour and is how a favourite keeps up; or, at Origin only, **found** a new art from it, with its own name and line.
+- **Limits.** Your realm sets the art's realm. The Daos you hold set which parts and elements you may use. Colour sets the budget and the modifier slots. Mastery gates it (Perfection or Origin, so a better art, which spans more realms, is changed later: Lines, chapters and kinship). An art takes one change at Perfection and a second at Origin. Power rises only by ascending, which keeps pace and never gets ahead, or by a rare great epiphany that lifts the colour one step.
+- **Everyone makes arts this way.** A genius arrives with a changed art, and a sect's canon is its founder's templates, since nobody in the world is special-cased (The main goal).
+
+**Why an old art falls behind.** An art gives points of its own realm whoever holds it. On the art's share of damage a red Foundation art is worth about 450, between a green Core Formation art (about 365) and a blue one (about 495), against a white Core Formation art's 286 and a white Nascent Soul art's 1,900. So a red art carries you through the realm above its own, and two realms up it is worth less than a gray one. Its later chapters, or ascending it yourself, are what keep it.
+
+**The AI reads the kit.** Each think, an AI fighter scores every option it has ready (each form, its basic, a dodge, gathering the Shield, where to stand) and takes the best, with noise. A score is built from features computed from the art's data and the moment, never from which art it is:
+
+- whether it lands: the foe's distance against the reach, the windup and flight time against what the foe can still do (its speed, a dodge ready, a stagger or a recovery it is stuck in), the area, the homing;
+- what it is worth: its damage and status against this foe's Shield, Vitality and resists, and what it sets up;
+- what it costs: qi, Focus, and how long it commits the caster while threats are in the air.
+
+Threats are read the same way: anything hostile with a path or an area gives a place and a time to not be. Where it wants to stand falls out of the kit, the range at which its options score best against the foe's. So a new technique needs no AI code, and a generated one is fought with as well as a written one.
+
+**Battle IQ** is a born number on a cultivator for now (Jan's call, 2026-12-01), beside Aptitude and Fortune, and whether real fights grow it waits on how closely the map's NPCs are simulated (plan.md, Open questions). It sets how the scores are used, not which arts a fighter owns: how late it reacts and how often it thinks; how much noise sits on its scores; how much it sees (a low one ignores the foe's cooldowns and Focus and throws its strongest art whenever it is ready, the pampered brat with a strong kit); and at the top, prediction (leading a shot, reading a locked windup), baiting (drawing the dodge, then casting into its recovery) and punishing. Personality weights sit on top of it: boldness, caution and pride tilt the same scores, from the personality a person already has. For the player it matters only where the game fights for them.
+
+### Porting the mod's library
+
+**Parked the day it was planned** (Jan, 2026-12-01: "lets just not bother with them for now"; plan.md, Status has the reasons). What follows is the plan as it stands for when the port is picked up, after R3 has settled the view; none of it is built. Its tables were written before the kinds were cut to thirteen, so a volley, a seeker, a burst and a roamer there read as the folds above.
+
+**One technique for each kind comes over now** (Jan's compromise, 2026-12-01), so every unbuilt kind and the modifiers that change a rule are proven in play by an art that was already designed and tuned, with its Studio look. Eleven arts, in RA2 and RA3, each by the recipe below with its look brought over by hand as the five so far were (no converter and no Studio layer for eleven):
+
+| Proves | Technique | Realm |
+|---|---|---|
+| strike | Iron Fist | Qi Condensation |
+| wave | Waxing Moon Edge | Foundation |
+| hitting along a dash | Mountain Ram | Core Formation |
+| a count and a spread | Ice Needle Rain | Foundation |
+| chain | Spark Needle | Qi Condensation |
+| beam, held | Twin Frost Rays | Core Formation |
+| beam, pulsed, and intercepting shots | Firefly Lamp | Qi Condensation |
+| mark | Great Iron Pillar | Core Formation |
+| zone | Sinking Earth Field | Core Formation |
+| ward | Verdant Barrier | Core Formation |
+| pierce, a long body and a long life, ending in a zone | Ink Serpent | Core Formation |
+
+Sinking Earth Field and Verdant Barrier are always on in the mod; here each is a cast, a field put down and a ward raised. Neither has a reworked look, so theirs are simple. Great Iron Pillar has none either and draws from the family's pillars. The summon has no row: RA7 builds it.
+
+Planned 2026-12-01 with Jan, after RA1 ("it's not enough to just decide how"). The whole library comes over, 133 techniques and 13 movement arts, the low realms first (Jan). Every one has a row in `docs/technique-port.md`, the port's ledger, and the phases that work it down are `plan.md`'s TP1 to TP8.
+
+**A technique is two halves, ported separately.** The **rules** are what it does: the mod keeps them as one flat row of fields in `techniques.json`, and ours are forms and parts in `src/content/realtime.ts`. The **look** is what gets drawn: the mod's Studio keeps it as a file of drawing code for each technique (`docs/atlas/fam_*.js`), and ours is a look in `src/ui/realtime/ss/` that listens to what the rules say happened and draws. An art is ported when both halves are in and checked.
+
+**The rules half is drafted by a converter** (`tools/port-techniques.cjs`, TP1). It reads the mod's `techniques.json`, `arts.json` and `tech_budget.json` and writes a draft of each art in our shape, and a session finishes the draft. What it does with each thing in a row:
+
+| | What | How |
+|---|---|---|
+| One to one | name, element, tint; the grade as the realm and the rarity as the colour | copied |
+| | `cast`, `hold`, `cooldown`, and every status's seconds | seconds stay seconds: the Studio was tuned in real seconds at the technique's own realm, which is our fighter's own clock |
+| | reach, radius, widths, blast and zone sizes, range, speed | lengths at R1's 22.2 units a metre |
+| | counts and their geometry (`volley`, `spread`, `gap`, `swords`, `orbs`), `pierce` and its falloff, `chain` and its range | copied onto the part |
+| | the mod's field for a delivery (a blast is `burst`, `blast`, `shatter`, `quake` or `scatter`) | folded onto the one part it names (the table of deliveries above) |
+| | the element's status (burn, slow, shock, spikes, root, pull, knockback) | our status of the same name, with slow as chill and spikes as a mark; its seconds copied, its strength a share of the hit |
+| Written new | the class | from the family, then corrected by hand (a held sword and a fist art are a series; a conjured art is a spell, or a spell with a light basic when it is a quick small shot) |
+| | forms and the basic string | the mod's techniques fire by themselves, so it has none. The mod's cast becomes the art's main form. A series also gets a basic string from its family's template: a sword's is the look's own swings (forehand, backhand, and a third that is the art's own, as Three Strokes Sword's combo and Star-Piercing Edge's thrust are); a fist's is left, right and the palm. More forms by colour wait for ST6, which opens them by mastery |
+| | power, qi, Focus, clash weight | The numbers, below |
+| | homing and top speeds | retuned to Fair homing and to what a peer can dodge (How a real-time fight feels): the Studio's were tuned on ships 20 m off, and R1's Kindling Ring circled a cultivator at them. The cap is written beside the number |
+| | tags | read off the parts by `rtTags`; the author's tags (demonic) from the mod's row |
+| Dropped | `qi` as upkeep while equipped; `damageType`; the tree passives a runner asks for; ship hull effects; the Studio's proposal toggles and guides | the game has no equivalent, or its own rule already covers it |
+| Waits | a delivery or modifier with no shape yet | the row stays in its batch until that batch's phase builds the part |
+
+**The numbers** (Jan: the mod's budget, by rule, until ST6 sets the real ones). No ported art gets a number by feel.
+
+- **Power.** The mod's budget says what one cast should land: more for a longer cycle, at its cadence exponent (a cast twice as often hits for about 60% as much), times a make-up for how often that delivery misses. Ours takes the same rule and leaves the realm out, since the fighter's realm sizes the hit until ST6 gives an art its own: power = K × (cycle ÷ the median cycle of the art's grade) ^ 0.75 × the delivery's make-up, with the cycle as windup plus cooldown, and K set once so the arts already built land near their numbers today. RA2 set it at 0.72, Ice Shard's (Jan tuned it through R2c; Ember Bolt's and Blood Drop Needle's guesses gave 0.68 and 0.78, and both were brought to the rule then); it is `RT_PORT` in `src/content/realtime.ts`. A form's power is split over its parts by the shares the mod's bench measured (`units` and `peak` in `tech_budget.json`), and the mod's own notes on a row (a cast cut for the burst ceiling, capped for an area) carry over.
+- **The make-ups** start at the mod's (bolt 1.9, homing 2.4, cut, palm, beam and arc 2.0, volley 6.0, flying swords and roamers 1.0) and each is replaced as soon as `npm run sim -- realtime` has measured that delivery in our fight, where a foe dodges and a ship didn't. RA6's budget takes over from there. The first replaced (RA2): the melee kinds (cut, thrust, strike, wave) are paid 5.0, read off Iron Edge Sword as R2c tuned it, since a blade must close in where the mod's ships didn't. A charge (hitting along a dash) is paid a bolt's 1.9 until it is measured. The mod sized its swords and fists for ships, so a melee art's lengths and speeds are taken at R1's cut of Iron Edge's reach (0.284: 250 u, 11.3 m, to 3.2 m); a spell's are the mod's own.
+- **Qi, Focus and clash weight** follow from the power by one ratio for each delivery, taken from the six arts R2c tuned, so a ported art costs what an art of its size already costs.
+- **The six arts built before the port keep their numbers**, so the recorded duels still replay. ST6 retunes everything together.
+
+**The looks half runs the Studio's own files.** Rewriting a look by hand, as R1 and RA1 did for five, is about a session each, and the library has about 86 reworked look files and the family files behind the rest. So TP1 builds **the Studio layer** in `ss/`: the half of the Studio a look file talks to that `ss/engine.ts` doesn't cover yet (the runner it extends, its hit and strike lists, its target, its knobs and big sliders, `Studio.define`), answered from our fight's events. A look file then comes over nearly as it is, with Jan's saved slider values, and the session changes only what must change:
+
+- **The rules decide; a look only draws.** The Studio flies its own shots and decides its own hits. In the game the rules do, so the layer pins what a look draws to the rules' bodies and feeds its hits from the rules' events. This is the layer's hard part and TP1's test: Ember Bolt and Ice Shard are brought through it and compared with their hand ports.
+- **Ground, not space.** What assumed a ship (flames along a hull, a strike sized to a frigate) is redrawn for a cultivator, as R1 redrew the blade rig.
+- **A crowd thins it.** Every look draws through `DETAIL`, so a hundred fighters stay inside the frame.
+- **The reworked look wins** (Jan). Where the Studio has a reworked look for a technique (its row names a `style`, and its file sets its own timings), that one is ported, and the built family look only where no rework exists.
+
+**A look kit comes out of the ported looks**, not before them. Once a delivery has several looks in, what they share (a forming, a flight, a landing) is lifted into that delivery's kit, skinned by element, and that kit is what a generated art wears (Looks are built from parts too). Until then an art with no look is drawn plain in its element's colour.
+
+**The recipe for one art**, the same every time:
+
+1. Take the next row of the batch in the ledger, lowest realm first.
+2. Run the converter for it and read the draft against the mod's row and its description.
+3. Finish the rules by hand: the class, the forms and the string, any cap, and the tags.
+4. Bring the look file through the Studio layer with its saved sliders, and fix what the list above names.
+5. Check the rules: the library test (every art loads, casts, and lands on a still target the power its row says, inside the band), and the recorded duels still replay to the same end.
+6. Check the look: in the compare view, our look viewer beside the Studio on the same technique, screenshots at the forming's end, mid-flight, the hit, and a second after.
+7. Tick Rules and Look in the ledger.
+
+At the end of a batch its kit is measured in the sim against the kits before it, and Jan reviews the batch side by side and signs it off. His notes go in the Log, and a look he sends back stays unticked.
+
+**A studio of our own** (Jan, 2026-12-01: ours in place of the old one, and it uses the game). It is the look viewer grown up, running the game's own rules and renderer, so what is tuned there is exactly what plays in a fight. The mod's Studio stays only as the place a look is copied from, frozen with the mod. Ours grows in steps: in RA2 the look viewer picks any art in the library and saves a look's sliders into the repo (built: its Save, on the dev server only, writes `src/ui/realtime/ss/saved/<look>.json`, which every fight's looks start from); as RA2's and RA3's arts land it is where each is watched and tuned; and at RA6 the workshop pane joins it, so one screen holds an art's steps, its numbers against the budget and its look. The compare view beside the mod's Studio comes with the port, if it is picked up. That is where the arts the mod never had are made (spear, sabre and soul), and it is the dev face of the workshop a player gets.
 
 ## Combat: rules underneath, free text on top
 
@@ -2182,7 +2543,9 @@ Settle each before the stage that needs it (Roadmap), grouped by the layer that 
 
 - [ ] Sects' resource nodes (a sketch, Jan's idea in K8's talk, 2026-10-20; for the living world): a sect holds mines, herb grounds, spirit fields, training grounds and beast ranges outside its gate but inside its sphere, each a site on K9's record with its own density and worth. Disciples and elders hold them by worth, in rotation or as a post (outer disciples rotate through a herb ground, an elder keeps a mine): O4's posts given a place, so the medicine garden post becomes a node on the map. Sects find new nodes, take them and grow by them; a node on the edge of two spheres is the novels' sect war, and a hidden vein you found inside a sect's sphere is one it will covet.
 - [ ] The world comes to you for your name (a sketch, Jan's note in D4): renown and craft renown bring cards, as heat brings hunters (The resolver, The world comes to you). Built: people asking for a known crafter by name (Production, commissions and the craft deck). Waiting: a robber who knows a rich crafter's face on the road, a rival come to test a famed fighter. Cards and encounters, never the regional cast seeking you out
+- [ ] The base game without going in (Jan's call, 2026-11-30; Decisions, The AI's place): talking with people, acting inside a place's rooms and fighting inside a scene, each by the game's own rules and screens, so going in becomes extra content on top, not the only way in. No phase yet: a design session places it.
 - [ ] World simulation: events calendar, secret realms, auctions, tournaments, wars
+- [ ] The busy map (Jan's call, 2026-11-30; Decisions, World map; its own layer ahead of the rest of the living world since 2026-12-01, with a design session of its own: `plan.md`, The layers, The busy map): groups on the map you can see, each with a goal, a route and a strength. Sect patrols in their sphere, caravans between markets, hunters after beasts, beasts roaming their ranges, rogues and robbers on the roads, cultivators wandering, seeking or fleeing. They meet each other as well as you: a robbed caravan, a sect patrol chasing a rogue, two sects' disciples clashing at a resource node. What they do feeds prices, prosperity, rumors and the powers' standing, so the events calendar and powers' events above happen on the map, not only on cards.
 - [ ] Powers' events (a sketch, Jan's idea in O3, 2026-10-19): organizations act between themselves, as the novels' sects do. Sect wars, tournaments between sects, knowledge exchanges (a library opened to another sect's disciples for a season), alliances and their breaking; for clans, marriage alliances that bind two clans by a match. Each is an event on the calendar between powers along their ties, a deed on the resolver that moves their standing with each other, and you take part where you belong or stand: a disciple fights in the tournament, a clan child is the match. The regional cast and NPC lives take part too; sect wars share their rules with the Sects item (Before the organizations layer).
 - [ ] Lasting changes to places (a sketch, Jan's idea after E2): events that move a place for good, not by an offset that eases back. A power taking a town, or a clan settling in it, moves its written prosperity in the save (so it eases back toward the new value) and can hand its shops to the newcomer, whose catalog then lends through reach. A spirit vein dug up and carried off, stolen, dying or planted, as the novels move them, makes the save hold a place's vein, and its market's grade, top tier, purses, vein yield and qi density follow (Economy, Prosperity). Growth and decline, as Starsector's colonies grow (Jan's question in E4's talk): a place's population is its written value plus an offset the save keeps (E4), so a place gains people each year it is fed (its basket at or above rest) and safe, up to what its vein and land carry, and loses them when it starves, is raided or its vein dies; its shops open and close by Shops by people as it does, a town emptied of people becomes a ruin site on the map, and a power can plant a new one. Slow, a step a year, and the place screen says why ("thinning: two years short of rice"). A changed place's pictures follow it (plan.md, Art's open questions: place art that keeps up with the world, and art for places that don't exist yet).
 
