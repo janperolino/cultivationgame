@@ -4,7 +4,8 @@
 // Kindling Ring, 4 Mountain Leap to the cursor). Space uses the picked movement art the way you're moving, or to the cursor from a
 // stand (the wheel or Q and E pick among Water Escape, Wind Step and Mountain Leap; a
 // move breaks off a windup unless that art casts on the move). Alt toggles the slow-down, which spends
-// focus. Esc leaves the fight. Ctrl and the wheel zoom.
+// focus. Esc leaves the fight. Ctrl and the wheel zoom. R3's view test: V flips top-down and the 3/4 view, [ and ]
+// tilt the camera, T topples the standing stone (or stands it back up).
 //
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
@@ -52,6 +53,7 @@ import {
 } from '../../core/realtime/record.ts';
 import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
 import { RtScene } from './scene.ts';
+import { VIEW } from './view.ts';
 import { LookViewer } from './LookViewer.tsx';
 import { useRtOpen } from './open.ts';
 import './realtime.css';
@@ -70,6 +72,8 @@ interface Setup extends RtDuelSetup {
   lookScale: number;
   /** R2b: a few frames' freeze and a shake on a hit you deal or take, by its weight. */
   impact: boolean;
+  /** R3: degrees the camera tilts back from straight down (0 top-down; V flips it mid-fight). */
+  tilt: number;
   /** The Loadout tab's: the arts on your bar's keys 1 to 6 (RA1), and the movement arts Space cycles, in order. */
   hotbar: (RtArtId | null)[];
   moves: RtArtId[];
@@ -94,6 +98,8 @@ const START: Setup = {
   foeFights: true,
   skill: 0.5,
   lookScale: 1,
+  // R3's pick (Jan, 2026-12-02): top-down; the tilt stays as a dev switch
+  tilt: 0,
   clock: 'mine',
   feel: RT_FEEL_R2C,
   impact: true,
@@ -406,6 +412,21 @@ function Launcher(props: {
               <span className="rt-num">
                 ×{s.lookScale.toFixed(1)} of the mod&apos;s own size (effects only; hit areas stay
                 true)
+              </span>
+            </label>
+            <label className="rt-field">
+              <span>View</span>
+              <input
+                type="range"
+                min={0}
+                max={VIEW.max}
+                step={VIEW.step}
+                value={s.tilt}
+                onChange={(e) => set({ tilt: Number(e.target.value) })}
+              />
+              <span className="rt-num">
+                {s.tilt === 0 ? 'top-down' : `tilted ${s.tilt}° (3/4 at ${VIEW.preset}°)`} · R3&apos;s
+                test: in a fight V flips top-down and the tilt, [ and ] tilt, T topples the stone
               </span>
             </label>
             <div className="rt-actions">
@@ -858,6 +879,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
   const [copied, setCopied] = useState<string | null>(null);
   const { setup, mode } = props;
   const lookScale = setup.lookScale;
+  // R3: the view's tilt, changed mid-fight by V, [ and ] (the scene reads it; the fight never does)
+  const tilt = useRef({ now: setup.tilt, last: setup.tilt || VIEW.preset });
   // the loadout as the fight began (it can't change mid-fight)
   const [{ hotbar, moves }] = useState(() => ({ hotbar: setup.hotbar, moves: setup.moves }));
   const [fight] = useState(() => makeFight(setup, mode));
@@ -942,6 +965,14 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         if (k === 'q' && !keys.has(k)) cycle(-1);
         if (k === 'e' && !keys.has(k)) cycle(1);
         if (slot && !keys.has(k)) pressed.slots.push(Number(k) - 1);
+        if (!keys.has(k) && (k === 'v' || k === '[' || k === ']')) {
+          const v = tilt.current;
+          if (k === 'v') v.now = v.now > 0 ? 0 : v.last;
+          else v.now = Math.min(VIEW.max, Math.max(0, v.now + (k === ']' ? VIEW.step : -VIEW.step)));
+          if (v.now > 0) v.last = v.now;
+          if (scene) scene.tiltDeg = v.now;
+        }
+        if (k === 't' && !keys.has(k)) scene?.toggleStone();
         keys.add(k);
       } else keys.delete(k);
     };
@@ -1010,6 +1041,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       await scene.init();
       if (disposed) return;
       scene.lookScale = lookScale;
+      scene.withTerrain = mode.kind !== 'stress';
+      scene.tiltDeg = tilt.current.now;
       scene.load(fight, me);
       // A first camera pass, so the first mouse position maps to the arena.
       scene.frame(0);
@@ -1098,7 +1131,9 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             perf.textContent =
               `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · worst ${f.max.toFixed(1)}\n` +
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}\n` +
-              `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight`;
+              `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
+` +
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · T the stone`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {

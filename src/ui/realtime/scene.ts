@@ -28,6 +28,20 @@ import { WaterEscapeLook } from './ss/water.ts';
 import { IronFistLook } from './ss/ironFist.ts';
 import { WaxingMoonLook } from './ss/waxingMoon.ts';
 import { MountainRamLook } from './ss/mountainRam.ts';
+import {
+  VIEW,
+  drawStone,
+  drawTerrain,
+  groundAt,
+  makeTerrain,
+  raiseStone,
+  stepLift,
+  stepStone,
+  sunOffset,
+  topple,
+  type Lift,
+  type Terrain,
+} from './view.ts';
 
 const SIDE_COLOURS = [
   { robe: 0xd8dde6, trim: 0x4fb3a5, aura: new Color(127, 224, 208) },
@@ -69,6 +83,10 @@ const plainColour = (art: string) =>
 interface Figure {
   root: Container;
   body: Graphics;
+  /** R3: the figure standing up, for the angled view (a stand-in until R4's rig), and its shadow on the ground. */
+  stand: Graphics;
+  shadow: Graphics;
+  lift: Lift;
   bars: Container;
   barBack: Sprite;
   barShield: Sprite;
@@ -98,6 +116,19 @@ export class RtScene implements LookWorld {
   private readonly floor = new Graphics();
   private readonly figures: Figure[] = [];
   private readonly figureLayer = new Container();
+  /** R3: the ground's height (drawn only), the shadows on it, and the bars, kept over everything. */
+  private readonly terrainLayer = new Graphics();
+  private readonly shadowLayer = new Container();
+  private readonly stoneShadow = new Graphics();
+  private readonly stone = new Graphics();
+  private readonly barLayer = new Container();
+  /** The test arena's ground (R3), or null for none (the look viewer, the water map). */
+  terrain: Terrain | null = null;
+  /** Whether a duel gets R3's test ground. */
+  withTerrain = false;
+  /** Degrees the camera tilts back from straight down (R3): 0 top-down, VIEW.preset the 3/4 view. */
+  tiltDeg = 0;
+  private drawnTilt = -1;
   /** The looks' layers, in the mod's units: under the figures, and over them. */
   private readonly under = new Batch();
   private readonly over = new Batch();
@@ -152,7 +183,17 @@ export class RtScene implements LookWorld {
       layer.scale.set(1 / U);
       layer.addChild(batch.container);
     }
-    this.world.addChild(this.floor, this.fxLayerUnder, this.figureLayer, this.fxLayerOver);
+    this.figureLayer.sortableChildren = true;
+    this.shadowLayer.addChild(this.stoneShadow);
+    this.world.addChild(
+      this.floor,
+      this.terrainLayer,
+      this.shadowLayer,
+      this.fxLayerUnder,
+      this.figureLayer,
+      this.fxLayerOver,
+      this.barLayer,
+    );
     app.stage.addChild(this.world);
   }
 
@@ -196,9 +237,17 @@ export class RtScene implements LookWorld {
     for (const f of this.figures) {
       f.root.destroy({ children: true });
       f.bars.destroy({ children: true });
+      f.shadow.destroy();
     }
     this.figures.length = 0;
     this.drawFloor(fight);
+    this.terrain = this.withTerrain && fight.map === 'ground' ? makeTerrain(fight.radius) : null;
+    this.drawnTilt = -1;
+    this.terrainLayer.clear();
+    this.stone.clear();
+    this.stoneShadow.clear();
+    if (this.terrain) this.figureLayer.addChild(this.stone);
+    else this.stone.removeFromParent();
     this.targets = fight.fighters.map((f) => new FighterTarget(f));
     this.kits = fight.fighters.map((f) => {
       const iron = new IronEdgeLook(this, f.index);
@@ -269,7 +318,29 @@ export class RtScene implements LookWorld {
     body.ellipse(-0.05, 0, r * 0.95, r * 1.05).fill({ color: col.robe });
     body.ellipse(0, 0, r * 0.55, r * 0.95).fill({ color: col.trim, alpha: 0.85 });
     body.circle(0.06, 0, r * 0.42).fill({ color: 0x1b1612 });
-    root.addChild(body);
+    // R3, standing up (drawn in metres, up is -y, scaled by the tilt): robe, sash, head, and a sword held low on the
+    // side it faces. A placeholder until R4's rig, not art.
+    const stand = new Graphics();
+    stand.poly([-0.34, 0, 0.34, 0, 0.22, -1.32, -0.22, -1.32]).fill({ color: col.robe });
+    stand.poly([-0.22, -1.32, 0.22, -1.32, 0.3, -1.1, -0.3, -1.1]).fill({ color: col.robe });
+    stand.rect(-0.25, -0.92, 0.5, 0.1).fill({ color: col.trim });
+    stand.rect(-0.05, -1.3, 0.1, 0.5).fill({ color: col.trim, alpha: 0.8 });
+    stand.circle(0, -1.52, 0.17).fill({ color: 0x1b1612 });
+    stand.circle(-0.04, -1.72, 0.08).fill({ color: 0x1b1612 });
+    stand
+      .moveTo(0.2, -1.05)
+      .lineTo(0.42, -0.85)
+      .stroke({ color: col.robe, width: 0.12, cap: 'round' });
+    stand
+      .moveTo(0.4, -0.86)
+      .lineTo(1.05, -0.55)
+      .stroke({ color: 0xdfe6ee, width: 0.05, cap: 'round' });
+    stand.visible = false;
+    root.addChild(body, stand);
+    const shadow = new Graphics();
+    shadow.ellipse(0, 0, r * 1.05, r * 1.05).fill({ color: 0x000000, alpha: 0.4 });
+    shadow.visible = false;
+    this.shadowLayer.addChild(shadow);
     const bars = new Container();
     const barBack = new Sprite(Texture.WHITE);
     const barShield = new Sprite(Texture.WHITE);
@@ -282,8 +353,21 @@ export class RtScene implements LookWorld {
       s.anchor.set(0, 0.5);
       bars.addChild(s);
     }
-    this.figureLayer.addChild(root, bars);
-    return { root, body, bars, barBack, barShield, barHp, flash: 0, fade: 1 };
+    this.figureLayer.addChild(root);
+    this.barLayer.addChild(bars);
+    return {
+      root,
+      body,
+      stand,
+      shadow,
+      lift: { z: 0, vz: 0 },
+      bars,
+      barBack,
+      barShield,
+      barHp,
+      flash: 0,
+      fade: 1,
+    };
   }
 
   /** Hands one step's events to the looks. Called after every fixed step. */
@@ -293,6 +377,12 @@ export class RtScene implements LookWorld {
       if (e.kind === 'hit') {
         const fig = this.figures[e.fighter];
         if (fig) fig.flash = 1;
+        // R3: a hit at the standing stone's foot topples it, away from whoever struck
+        const st = this.terrain?.stone;
+        if (st && Math.hypot(e.x - st.x, e.y - st.y) < st.w / 2 + 1.6) {
+          const by = this.fight.fighters[e.by];
+          this.toppleStone(by ? Math.atan2(st.y - by.y, st.x - by.x) : 0);
+        }
       }
       if (e.kind === 'tell') this.tells.push({ body: e.body, target: e.target, t: TELL_SECONDS });
       if (e.kind === 'windup') {
@@ -440,6 +530,7 @@ export class RtScene implements LookWorld {
       const kdt = dt * (fight.fighters[i]?.tempo ?? 1);
       for (const l of k.all) l.step(kdt);
     });
+    this.stepView(fight, dt);
     this.drawFigures(fight, dt);
     this.camera(fight, realDt);
     if (!this.over.ready) return;
@@ -590,7 +681,7 @@ export class RtScene implements LookWorld {
       const r = 40 * Math.sqrt(f.reach) * this.figureScale();
       M.blob(
         f.x * U,
-        f.y * U,
+        (f.y - this.zOf(f.index) * this.lean) * U,
         r,
         r,
         0,
@@ -608,7 +699,7 @@ export class RtScene implements LookWorld {
     const foe = rtSoftTarget(fight.fighters, me, c.aimX, c.aimY);
     if (!foe) return;
     const r = (RT_BODY.radius + 0.35) * this.figureScale() * U;
-    M.ring(foe.x * U, foe.y * U, 0, r, 1, r * 0.25, MARK, 0.35);
+    M.ring(foe.x * U, (foe.y - this.zOf(foe.index) * this.lean) * U, 0, r, 1, r * 0.25, MARK, 0.35);
   }
 
   /** A rune's tell (R2b): just before it turns, it flares, so the fighter it hunts sees which rune and when. */
@@ -624,6 +715,114 @@ export class RtScene implements LookWorld {
     // shows its charge instead, drawCharges)
   }
 
+  // ── R3, the view test ──
+
+  /** tan(tilt): how far up the world container's y a metre of height sits. */
+  private get lean() {
+    return Math.tan((Math.min(VIEW.max, Math.max(0, this.tiltDeg)) * Math.PI) / 180);
+  }
+  /** 1 looking straight down, 0 by 30°: how much the sun's shadows carry the height. */
+  private get topDown() {
+    return Math.max(0, 1 - this.tiltDeg / 30);
+  }
+  /** A fighter's drawn height, in metres over z = 0. */
+  private zOf(i: number) {
+    return this.figures[i]?.lift.z ?? 0;
+  }
+
+  /** Topples the standing stone the way `dir` points (a hit at its foot, a body through it, or T). */
+  toppleStone(dir: number) {
+    if (this.terrain) topple(this.terrain, dir);
+  }
+  /** T: topples the stone away from the fighter followed, or stands a fallen one back up. */
+  toggleStone() {
+    const t = this.terrain;
+    if (!t) return;
+    if (t.stone.lean > 0) {
+      raiseStone(t);
+      this.drawnTilt = -1;
+      return;
+    }
+    const me = this.fight.fighters[Math.max(0, this.focus)];
+    this.toppleStone(me ? Math.atan2(t.stone.y - me.y, t.stone.x - me.x) : 0);
+  }
+
+  /** Dust thrown up where something lands: a fighter's fall, a leap's end, the stone. */
+  private dust(x: number, y: number, count: number, size: number) {
+    const at = { x: x * U, y: y * U };
+    for (let i = 0; i < count; i++) {
+      const a = this.rand() * tau;
+      const sp = 40 + this.rand() * 60;
+      this.particles.addSmokeParticle(
+        at,
+        { x: Math.cos(a) * sp, y: Math.sin(a) * sp * 0.6 },
+        size * (0.6 + this.rand() * 0.8),
+        0.45,
+        0.9 + this.rand() * 0.6,
+        SMOKE,
+        this.rand,
+      );
+    }
+  }
+
+  /** Steps the drawn heights (each figure's lift, the stone's fall) and redraws the ground when the tilt changes. */
+  private stepView(fight: RtFight, dt: number) {
+    const t = this.terrain;
+    const k = this.lean;
+    for (const f of fight.fighters) {
+      const fig = this.figures[f.index]!;
+      if (!t) {
+        fig.lift.z = 0;
+        continue;
+      }
+      const ground = groundAt(t, f.x, f.y);
+      const d = f.dash;
+      const leap =
+        d && d.art === 'leap'
+          ? {
+              u: Math.min(1, d.t / Math.max(0.01, d.seconds)),
+              from: groundAt(t, d.x0, d.y0),
+              to: groundAt(t, d.x1, d.y1),
+              length: Math.hypot(d.x1 - d.x0, d.y1 - d.y0),
+            }
+          : null;
+      const landed = stepLift(fig.lift, ground, dt, leap);
+      if (landed > 6) this.dust(f.x, f.y - ground * k, 10, 14);
+      // a body through the stone, or a fighter knocked into it, topples it too
+      const st = t.stone;
+      if (
+        f.alive &&
+        Math.hypot(f.kx, f.ky) > 2 &&
+        Math.hypot(f.x - st.x, f.y - st.y) < st.w / 2 + RT_BODY.radius
+      )
+        this.toppleStone(Math.atan2(f.ky, f.kx));
+    }
+    if (!t) return;
+    const st = t.stone;
+    if (!st.falling && st.lean === 0)
+      for (const b of fight.bodies) {
+        if (!b.active || Math.hypot(b.x - st.x, b.y - st.y) > st.w / 2 + b.radius) continue;
+        this.toppleStone(Math.atan2(b.vy, b.vx));
+        break;
+      }
+    const was = st.falling;
+    if (stepStone(t, dt)) {
+      // where it struck, along its length
+      for (let i = 1; i <= 4; i++) {
+        const u = i / 4;
+        this.dust(st.x + Math.cos(st.dir) * st.h * u, st.y + Math.sin(st.dir) * st.h * u, 8, 22);
+      }
+      this.shakes.shake(this.now, 10, 0.35);
+    }
+    if (this.drawnTilt !== this.tiltDeg) {
+      this.drawnTilt = this.tiltDeg;
+      drawTerrain(this.terrainLayer, t, k, this.topDown);
+      drawStone(this.stone, this.stoneShadow, t, k, this.topDown);
+    } else if (was) drawStone(this.stone, this.stoneShadow, t, k, this.topDown);
+    // the stone sorts with the figures by where its foot (or, fallen, its far end) meets the ground
+    this.stone.zIndex = st.y + Math.max(0, Math.sin(st.dir) * Math.sin(st.lean) * st.h);
+  }
+
   /** Figures keep a least size on screen, so a Core Formation valley still shows who is where. */
   private figureScale() {
     const ppm = this.world.scale.x || 1;
@@ -632,14 +831,40 @@ export class RtScene implements LookWorld {
 
   private drawFigures(fight: RtFight, dt: number) {
     const least = this.figureScale();
+    const k = this.lean;
+    const standing = this.tiltDeg >= VIEW.standUp;
+    const topDown = this.topDown;
     for (const f of fight.fighters) {
       const fig = this.figures[f.index]!;
       if (!f.alive || f.fled) fig.fade = Math.max(0, fig.fade - dt * (f.fled ? 3 : 0.6));
       const sway = f.cast ? Math.sin(this.now * 7 + f.index) * 0.05 : 0;
-      fig.root.position.set(f.x, f.y);
-      fig.root.rotation = f.facing + sway;
-      fig.root.scale.set(least * (f.alive ? 1 : 1.1));
-      fig.root.alpha = fig.fade * this.kits[f.index]!.water.bodyAlpha();
+      // R3: drawn at its height; standing up once the view tilts, else seen from above (and, looking straight
+      // down, a touch bigger the higher it is, its shadow cast off by the sun)
+      const z = fig.lift.z;
+      const ground = this.terrain ? groundAt(this.terrain, f.x, f.y) : 0;
+      const alpha = fig.fade * this.kits[f.index]!.water.bodyAlpha();
+      fig.root.position.set(f.x, f.y - z * k);
+      fig.body.visible = !standing;
+      fig.stand.visible = standing;
+      if (standing) {
+        // a fallen fighter lies down; the figure turns to the side it faces
+        const side = Math.cos(f.facing) < 0 ? -1 : 1;
+        fig.root.rotation = f.alive ? sway * 0.5 : (side * Math.PI) / 2;
+        fig.root.scale.set(least * side, least * (f.alive ? k : 1));
+      } else {
+        fig.root.rotation = f.facing + sway;
+        fig.root.scale.set(least * (f.alive ? 1 : 1.1) * (1 + 0.06 * Math.max(0, z - ground)));
+      }
+      fig.root.alpha = alpha;
+      fig.root.zIndex = f.y + (ground > 0.2 || z > 0.4 ? 10000 : 0);
+      const shadowOn = this.terrain !== null || standing;
+      fig.shadow.visible = shadowOn && alpha > 0.05;
+      if (shadowOn) {
+        const off = sunOffset(Math.max(0, z - ground), topDown);
+        fig.shadow.position.set(f.x + off.x, f.y - ground * k + off.y);
+        fig.shadow.scale.set(least / (1 + 0.08 * Math.max(0, z - ground)));
+        fig.shadow.alpha = alpha;
+      }
       fig.flash = Math.max(0, fig.flash - dt * 6);
       // (R2c: a staggered fighter reels, drawn a dim gold; one gathering its Shield glows pale blue)
       fig.body.tint =
@@ -652,11 +877,12 @@ export class RtScene implements LookWorld {
               : f.gathering > 0
                 ? 0x9fd8ff
                 : 0xffffff;
-      // Bars over the head.
+      // Bars over the head (R3: over the standing head, kept unsquashed by the tilt).
       const w = 1.4 * least;
-      const y = f.y - 1.1 * least;
+      const y = standing ? f.y - z * k - (2.0 * k + 0.3) * least : f.y - z * k - 1.1 * least;
       fig.bars.visible = f.alive && !f.fled;
       fig.bars.position.set(f.x - w / 2, y);
+      fig.bars.scale.set(1, 1 / Math.cos(Math.atan(k)));
       fig.barBack.width = w;
       fig.barBack.height = 0.22 * least;
       fig.barShield.width = (w * f.shield) / f.shieldMax;
@@ -725,10 +951,12 @@ export class RtScene implements LookWorld {
     this.impactShakes.offset(this.realNow, this.impactKick);
     this.kick.x += this.impactKick.x;
     this.kick.y += this.impactKick.y;
-    this.world.scale.set(scale);
+    // R3: the tilt squashes the ground on y; heights are drawn up it (view.ts)
+    const squash = Math.cos(Math.atan(this.lean));
+    this.world.scale.set(scale, scale * squash);
     this.world.position.set(
       W / 2 - (this.camX + this.kick.x / U) * scale,
-      H / 2 - (this.camY + this.kick.y / U) * scale,
+      H / 2 - (this.camY + this.kick.y / U) * scale * squash,
     );
   }
 
