@@ -2022,6 +2022,8 @@ Threats are read the same way: anything hostile with a path or an area gives a p
 
 ### Porting the mod's library
 
+**Parked the day it was planned** (Jan, 2026-12-01: "lets just not bother with them for now"; plan.md, Status has the reasons). What follows is the plan as it stands for when the port is picked up, after R3 has settled the view; none of it is built.
+
 Planned 2026-12-01 with Jan, after RA1 ("it's not enough to just decide how"). The whole library comes over, 133 techniques and 13 movement arts, the low realms first (Jan). Every one has a row in `docs/technique-port.md`, the port's ledger, and the phases that work it down are `plan.md`'s TP1 to TP8.
 
 **A technique is two halves, ported separately.** The **rules** are what it does: the mod keeps them as one flat row of fields in `techniques.json`, and ours are forms and parts in `src/content/realtime.ts`. The **look** is what gets drawn: the mod's Studio keeps it as a file of drawing code for each technique (`docs/atlas/fam_*.js`), and ours is a look in `src/ui/realtime/ss/` that listens to what the rules say happened and draws. An art is ported when both halves are in and checked.
