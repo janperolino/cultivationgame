@@ -18,6 +18,7 @@
     "atlas:build": "tsx tools/atlas-build.ts",
     "atlas:serve": "node tools/atlas-serve.cjs",
     "art": "tsx tools/art.ts",
+    "figure": "tsx tools/figure.ts",
     "sound": "tsx tools/sound.ts",
     "sound:find": "tsx tools/sound-find.ts",
     "sound:pick": "tsx tools/sound-pick.ts",

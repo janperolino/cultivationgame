@@ -907,6 +907,7 @@ export class RtScene implements LookWorld {
       rig.stepAvatar(dt, x, y, f.facing);
       if (rig.avatar) rig.avatar.alpha = RIG.avatarAlpha * alpha;
       rig.draw(this.tier, f.index);
+      rig.stepFigure(dt * f.tempo);
       const shadowOn = this.terrain !== null && this.tier !== 'symbol';
       fig.shadow.visible = shadowOn && alpha > 0.05;
       if (shadowOn) {

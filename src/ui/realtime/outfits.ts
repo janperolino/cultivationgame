@@ -34,6 +34,8 @@ export interface Outfit {
   hatCol?: number;
   /** Ribbons trailing: from the head (a headband's or a hair ribbon's) or the shoulders (a shawl's), their length. */
   ribbons?: { from: 'head' | 'shoulders'; len: number; col: number };
+  /** R4.1: its frames rendered in 3D (public/figure/<id>/, `npm run figure`), played in place of the drawn body. */
+  figure?: string;
 }
 
 export const OUTFITS: Outfit[] = [
@@ -53,6 +55,7 @@ export const OUTFITS: Outfit[] = [
     hairCol: 0x17120f,
     hat: 'guan',
     hatCol: 0xc9a24a,
+    figure: 'scholar',
   },
   {
     id: 'swordsman',

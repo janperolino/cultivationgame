@@ -31,6 +31,10 @@ import { REALMS, type RealmId } from '../../content/realms.ts';
 import { RT_ARTS, type RtArt } from '../../content/realtime.ts';
 import type { RtFighter } from '../../core/realtime/fight.ts';
 import { OUTFITS, type Outfit } from './outfits.ts';
+import { Figure3D, figureSet } from './figure3d.ts';
+
+/** R4.1's switch (the dev screen's G): an outfit with rendered frames plays them, else everyone is drawn. */
+export const FIGURE_3D = { on: true };
 
 /** The rig's knobs. Lengths in metres, local x forward and y to the right. */
 export const RIG = {
@@ -290,6 +294,9 @@ export class Rig {
   private sweeping = false;
   /** Fallen (the feet lie where FALLEN puts them). */
   private dead = false;
+  /** R4.1: the rendered body (figure3d.ts) while its outfit has one and it stands; and how fast it moves. */
+  private fig: Figure3D | null = null;
+  private speedNow = 0;
 
   // the state
   private ready = false;
@@ -427,6 +434,7 @@ export class Rig {
   /** A windup let go: a fist punches, a spell's palm pushes (a sword's arm follows its blade). */
   released(art: string) {
     if (!tagged(art, 'movement')) this.lungeT = RIG.lunge;
+    if (tagged(art, 'fist') || tagged(art, 'spell')) this.fig?.trigger('punch');
     if (tagged(art, 'fist')) {
       this.hold = { pose: this.punchLeft ? POSES.punchL : POSES.punchR, t: 0.14 };
       this.punchLeft = !this.punchLeft;
@@ -461,6 +469,7 @@ export class Rig {
     }
     this.lastFacing = facing;
     const speed = Math.hypot(vx, vy);
+    this.speedNow = speed;
     const share = Math.min(1, speed / 6);
     // the velocity in the figure's frame
     const lvx = vx * c + vy * sn;
@@ -752,12 +761,35 @@ export class Rig {
     }
     this.root.visible = true;
     if (this.avatar) this.avatar.visible = true;
-    const redraw = tier === 'full' || this.dirty || (this.frame + index) % 3 === 0;
+    const rendered = this.rendered();
+    const redraw = tier === 'full' || this.dirty || rendered || (this.frame + index) % 3 === 0;
     this.g.tint = this.tint;
     if (!redraw) return;
     this.dirty = false;
-    this.paint(this.g, null);
+    this.paint(this.g, null, rendered);
     if (this.ag) this.paint(this.ag, this.col.aura);
+  }
+
+  /** R4.1: whether the rendered body shows (made on first need, dropped when the outfit has none or it falls). */
+  private rendered(): boolean {
+    const id = this.outfit.figure;
+    const set = FIGURE_3D.on && id && !this.dead ? figureSet(id) : null;
+    if (!set) {
+      if (this.fig) this.fig.root.visible = false;
+      return false;
+    }
+    if (!this.fig || this.fig.set !== set) {
+      this.fig?.root.destroy({ children: true });
+      this.fig = new Figure3D(set);
+      this.root.addChild(this.fig.root);
+    }
+    this.fig.root.visible = true;
+    return true;
+  }
+
+  /** Steps the rendered body's frames (the scene calls it each frame after step). */
+  stepFigure(dt: number) {
+    if (this.fig?.root.visible) this.fig.step(dt, this.speedNow, this.root.rotation, this.tint);
   }
 
   /** The Dharma Avatar follows the figure lazily (it lags turns and trails a dash) and breathes. */
@@ -783,7 +815,7 @@ export class Rig {
   // ── drawing ──
 
   /** Draws the figure into g in local metres, bottom to top; `mono` draws it in one colour (the avatar). */
-  private paint(g: Graphics, mono: number | null) {
+  private paint(g: Graphics, mono: number | null, smearOnly = false) {
     g.clear();
     const r = this.root;
     const fc = Math.cos(r.rotation);
@@ -811,6 +843,8 @@ export class Rig {
         for (let i = 0; i < gh.pts.length; i += 2) pts.push(...toLocal(gh.pts[i]!, gh.pts[i + 1]!));
         g.poly(pts).fill({ color: 0xffffff, alpha: RIG.smearAlpha * (1 - gh.age / RIG.smearLife) });
       }
+      // R4.1: the rendered body draws itself and its shadow; the drawn rig keeps only the smear
+      if (smearOnly) return;
       // the drop shadow, cast down and to the right
       const ox = (RIG.shadowX * fc + RIG.shadowY * fs) / k;
       const oy = (-RIG.shadowX * fs + RIG.shadowY * fc) / k;

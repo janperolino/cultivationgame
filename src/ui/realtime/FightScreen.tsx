@@ -6,6 +6,7 @@
 // move breaks off a windup unless that art casts on the move). Alt toggles the slow-down, which spends
 // focus. Esc leaves the fight. Ctrl and the wheel zoom. R3's view test: V flips top-down and the 3/4 view, [ and ]
 // tilt the camera, T topples the standing stone (or stands it back up). R4: O puts everyone in the next outfit.
+// R4.1: G flips an outfit with rendered 3D frames (the scholar's) between them and the drawn rig.
 //
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
@@ -55,6 +56,7 @@ import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
 import { RtScene } from './scene.ts';
 import { VIEW } from './view.ts';
 import { OUTFITS } from './outfits.ts';
+import { FIGURE_3D } from './rig.ts';
 import { LookViewer } from './LookViewer.tsx';
 import { useRtOpen } from './open.ts';
 import './realtime.css';
@@ -976,6 +978,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         if (k === 't' && !keys.has(k)) scene?.toggleStone();
         // R4: O puts everyone in the next outfit (outfits.ts)
         if (k === 'o' && !keys.has(k)) scene?.cycleOutfits();
+        // R4.1: G flips the rendered figures and the drawn rig
+        if (k === 'g' && !keys.has(k)) FIGURE_3D.on = !FIGURE_3D.on;
         keys.add(k);
       } else keys.delete(k);
     };
@@ -1136,7 +1140,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · T the stone · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · T the stone · O outfit: ${OUTFITS[scene.outfitShift]!.name} · G ${FIGURE_3D.on ? '3D' : 'drawn'}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {
