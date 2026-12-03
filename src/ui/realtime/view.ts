@@ -216,7 +216,12 @@ export function drawStone(g: Graphics, shadow: Graphics, t: Terrain, k: number, 
   shadow
     .moveTo(s.x, s.y)
     .lineTo(tx + SUN.x * tz * SUN.k, ty + SUN.y * tz * SUN.k)
-    .stroke({ color: 0x000000, width: s.w * 1.1, alpha: 0.35 * Math.max(topDown, 0.4), cap: 'round' });
+    .stroke({
+      color: 0x000000,
+      width: s.w * 1.1,
+      alpha: 0.35 * Math.max(topDown, 0.4),
+      cap: 'round',
+    });
   const px = tx;
   const py = ty - tz * k;
   const dx = px - s.x;

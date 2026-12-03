@@ -43,7 +43,8 @@ const NOTES: Partial<Record<RtArtId, string>> = {
     'Blood drawn out of the palm in an eddy into a wobbling sphere of blood, loosed as a sharp drop that bursts and leaves a dripping wound.',
   'kindling-ring':
     'Runes flung to the ring, then homing into the foe one after another, each erupting into a column of fire.',
-  'water-escape': 'Flows past the foe on a curve and back, the running water draining into each landing.',
+  'water-escape':
+    'Flows past the foe on a curve and back, the running water draining into each landing.',
   'iron-fist':
     'The strike: left, right and the palm, each punch carrying a little Qi past the knuckles, then the heavy blow that shoves a peer away.',
   'waxing-moon':

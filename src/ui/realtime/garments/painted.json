@@ -1,0 +1,41 @@
+{
+  "note": "R4.2: the pieces each outfit's own sheet paints (garments/<id>.png, the requests in cross-agent comms/garments/<id>/); the rest of its sheet is flat grey and stays the code-made cloth. An outfit with its own `wear` ignores this.",
+  "sheets": {
+    "scholar": ["inner", "front", "panelL", "panelR", "back", "sleeve", "torso", "collar"],
+    "swordsman": ["front", "back", "sleeve", "torso", "collar", "trousers", "boot", "scarf"],
+    "monk": ["inner", "sleeve", "torso", "collar", "drape"],
+    "disciple": ["front", "back", "sleeve", "torso", "collar", "trousers", "boot", "belt"],
+    "daoist": ["inner", "front", "back", "sleeve", "torso", "collar"],
+    "brawler": ["back", "trousers", "belt"],
+    "assassin": ["jacket", "sleeve", "torso", "trousers", "boot", "drape"],
+    "general": [
+      "inner",
+      "front",
+      "panelL",
+      "panelR",
+      "back",
+      "sleeve",
+      "torso",
+      "drape",
+      "trousers",
+      "boot"
+    ],
+    "demonic": [
+      "front",
+      "panelL",
+      "panelR",
+      "back",
+      "sleeve",
+      "torso",
+      "collar",
+      "trousers",
+      "boot"
+    ],
+    "wanderer": ["jacket", "back", "sleeve", "torso", "trousers", "boot"],
+    "hunter": ["jacket", "back", "sleeve", "torso", "drape", "trousers", "boot"],
+    "swordswoman": ["front", "back", "sleeve", "torso", "trousers", "boot", "scarf"],
+    "archer": ["inner", "front", "panelL", "panelR", "back", "sleeve", "torso", "collar"],
+    "maiden": ["inner", "front", "panelL", "panelR", "back", "sleeve", "torso", "scarf", "collar"],
+    "official": ["inner", "front", "back", "sleeve", "torso", "collar", "belt"]
+  }
+}
