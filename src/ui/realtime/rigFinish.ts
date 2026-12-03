@@ -991,11 +991,15 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     const sx = -p.lx * 0.045;
     const sy = -p.ly * 0.045;
     const black = [0, 0, 0];
-    b.grid(U.length, V.length, REGION.flat, (i, j, out, k) => {
-      const u = U[i]! * 1.06;
-      const v = V[j]!;
+    // (a shadow is soft: half the hem's columns draw it, and a sheer tier's only the rows near its hem, where it
+    // shows; R4.3's tiers made the skirt's shadows a third of a figure's work)
+    const US = U.filter((_, i) => i % 2 === 0 || i === U.length - 1);
+    const VS = always > 0 ? [0.55, 0.75, 0.9, 0.97, 1.02] : V;
+    b.grid(US.length, VS.length, REGION.flat, (i, j, out, k) => {
+      const u = US[i]! * 1.06;
+      const v = VS[j]!;
       const [x, y] = pointAt(u, v, 1.08);
-      const edge = i === 0 || i === U.length - 1 || j === V.length - 1;
+      const edge = i === 0 || i === US.length - 1 || j === VS.length - 1 || (always > 0 && j === 0);
       // a sheer tier throws a faint shadow, and only from near its hem: the cloth over the one under it lets light by
       const shade = always > 0 ? 0.3 * smooth(0.55, 0.92, v) : 0.6 * smooth(0.1, 0.5, v);
       put(out, k, x + sx, y + sy, 0, 0, black, edge ? 0 : shade * alpha);
