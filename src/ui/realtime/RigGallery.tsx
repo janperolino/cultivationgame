@@ -9,8 +9,17 @@ import { OUTFITS } from './outfits.ts';
 import { CLOTH, FINISH, Rig } from './rig.ts';
 import { DECOR, FOLDS, PAINTED } from './rigFinish.ts';
 
-const ACTIONS = ['Rest', 'Run', 'Back', 'Dash', 'Punch', 'Spell'] as const;
-type Action = (typeof ACTIONS)[number];
+const ALL_ACTIONS = ['Rest', 'Run', 'Back', 'Dash', 'Punch', 'Spell', 'Turn', 'Dart'] as const;
+/** R4.3: the sudden moves (asked for by ?acts=Turn,Dart; not in the sheet's columns): Turn snaps the facing most of
+ *  the way round every 0.9 s, Dart throws the figure side to side. */
+const SUDDEN: readonly string[] = ['Turn', 'Dart'];
+type Action = (typeof ALL_ACTIONS)[number];
+/** The columns shown (?acts=Rest,Back for two, each at its biggest). */
+const ACTIONS: readonly Action[] = (() => {
+  const want = (new URLSearchParams(location.search).get('acts') ?? '').split(',');
+  const got = ALL_ACTIONS.filter((a) => want.includes(a));
+  return got.length > 0 ? got : ALL_ACTIONS.filter((a) => !SUDDEN.includes(a));
+})();
 /** The side's colour on the hems: the sheet's scholar's teal. */
 const COLOURS = { robe: 0xd8dde6, trim: 0x4fa9a6, aura: 0x9fd8e8 };
 const UP = -Math.PI / 2;
@@ -167,6 +176,9 @@ export function RigGallery(props: { onBack(): void }) {
         }
         if (c.action === 'Spell')
           f.cast = { art: 'ice-shard', form: 0, t: c.t % 2, windup: 2, aimX: 0, aimY: -1 };
+        f.facing = UP;
+        if (c.action === 'Turn') f.facing = UP + (Math.floor(c.t / 0.9) % 2 === 1 ? 2.6 : 0);
+        if (c.action === 'Dart') c.x += (Math.floor(c.t / 0.5) % 2 === 1 ? -9 : 9) * dt;
         c.y -= speed * dt;
         c.rig.root.position.set(c.x, c.y);
         c.rig.root.rotation = f.facing;
@@ -205,7 +217,15 @@ export function RigGallery(props: { onBack(): void }) {
           const holder = new Container();
           holder.addChild(rig.root);
           world.addChild(holder);
-          cells.push({ rig, f, action, holder, x: 0, y: 0, t: (i % 5) * 0.13 });
+          cells.push({
+            rig,
+            f,
+            action,
+            holder,
+            x: 0,
+            y: 0,
+            t: SUDDEN.includes(action) ? 0 : (i % 5) * 0.13,
+          });
         }
       // settle the cloth before the first look
       for (let k = 0; k < 90; k++) step(DT);
