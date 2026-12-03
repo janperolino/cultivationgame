@@ -22,6 +22,8 @@ export interface Outfit {
   front: number;
   back: number;
   side: number;
+  /** The skirt's tiers of ruffles, each with its own wavy hem over the next (1 to 3; 1 if left out). */
+  tiers?: number;
   /** The sleeves' size, as a share of the rig's (0 tight to the arm), and bare arms (no sleeves at all). */
   sleeves: number;
   bareArms?: boolean;
@@ -46,6 +48,7 @@ export const OUTFITS: Outfit[] = [
     front: 1,
     back: 1,
     side: 1,
+    tiers: 2,
     sleeves: 1,
     hair: 'topknot',
     hairLen: 0.34,
@@ -118,6 +121,7 @@ export const OUTFITS: Outfit[] = [
     front: 1.05,
     back: 1.25,
     side: 1.1,
+    tiers: 2,
     sleeves: 1.5,
     hair: 'topknot',
     hairLen: 0.5,
@@ -154,6 +158,7 @@ export const OUTFITS: Outfit[] = [
     front: 1.05,
     back: 1.6,
     side: 1.15,
+    tiers: 3,
     sleeves: 1.4,
     hair: 'loose',
     hairLen: 0.7,

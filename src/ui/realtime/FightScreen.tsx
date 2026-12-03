@@ -56,6 +56,7 @@ import { RtScene } from './scene.ts';
 import { VIEW } from './view.ts';
 import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
+import { Rig } from './rig.ts';
 import { useRtOpen } from './open.ts';
 import './realtime.css';
 
@@ -976,6 +977,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         if (k === 't' && !keys.has(k)) scene?.toggleStone();
         // R4: O puts everyone in the next outfit (outfits.ts)
         if (k === 'o' && !keys.has(k)) scene?.cycleOutfits();
+        // R4.2 spike: P flips the robe between the folded cloth and the flat bell
+        if (k === 'p' && !keys.has(k)) Rig.folds = !Rig.folds;
         keys.add(k);
       } else keys.delete(k);
     };

@@ -31,6 +31,7 @@ import { REALMS, type RealmId } from '../../content/realms.ts';
 import { RT_ARTS, type RtArt } from '../../content/realtime.ts';
 import type { RtFighter } from '../../core/realtime/fight.ts';
 import { OUTFITS, type Outfit } from './outfits.ts';
+import { RobeFolds } from './robeFolds.ts';
 
 /** The rig's knobs. Lengths in metres, local x forward and y to the right. */
 export const RIG = {
@@ -271,6 +272,12 @@ export class Rig {
   /** In the world's metres, turned to the facing; the scene places it. */
   readonly root = new Container();
   private readonly g = new Graphics();
+  /** R4.2 spike: the robe as folded cloth (robeFolds.ts), and what lies under it (the smear, shadow and feet). */
+  static folds = true;
+  /** This figure's own choice (the robe sheet shows both side by side), else the static one. */
+  foldsOwn: boolean | null = null;
+  private readonly under = new Graphics();
+  private readonly robe = new RobeFolds();
   /** The Dharma Avatar, in its own layer under the figures (null below its realm). */
   readonly avatar: Container | null;
   private readonly ag: Graphics | null;
@@ -351,7 +358,7 @@ export class Rig {
     this.realm = realmIndex(f.realm);
     this.fallen = FALLEN[(f.index * 7 + 3) % FALLEN.length]!;
     this.setOutfit(outfit);
-    this.root.addChild(this.g);
+    this.root.addChild(this.under, this.robe.mesh, this.g);
     for (let i = 0; i < RIG.robeNodes; i++) this.rim.push(node());
     for (let i = 0; i < RIG.hairSegs; i++) this.hair.push(node());
     for (const r of this.ribbons) for (let i = 0; i < RIG.hairSegs; i++) r.push(node());
@@ -376,6 +383,7 @@ export class Rig {
     this.torsoCol = lerpColour(o.robe, 0xffffff, 0.1);
     this.sleeveCol = o.sleeve;
     this.innerCol = lerpColour(lerpColour(o.robe, 0x000000, 0.22), o.inner, 0.6);
+    this.robe.setColours(o.robe, this.col.trim, INK, o.tiers ?? 1);
     this.ready = false;
     this.dirty = true;
   }
@@ -754,6 +762,7 @@ export class Rig {
     if (this.avatar) this.avatar.visible = true;
     const redraw = tier === 'full' || this.dirty || (this.frame + index) % 3 === 0;
     this.g.tint = this.tint;
+    this.under.tint = this.tint;
     if (!redraw) return;
     this.dirty = false;
     this.paint(this.g, null);
@@ -785,6 +794,13 @@ export class Rig {
   /** Draws the figure into g in local metres, bottom to top; `mono` draws it in one colour (the avatar). */
   private paint(g: Graphics, mono: number | null) {
     g.clear();
+    const folded = mono === null && (this.foldsOwn ?? Rig.folds);
+    if (mono === null) {
+      this.under.clear();
+      this.robe.mesh.visible = folded;
+    }
+    // with the folds on, what lies under the robe goes in its own layer beneath the cloth's mesh
+    const gu = folded ? this.under : g;
     const r = this.root;
     const fc = Math.cos(r.rotation);
     const fs = Math.sin(r.rotation);
@@ -809,14 +825,17 @@ export class Rig {
       for (const gh of this.ghosts) {
         const pts: number[] = [];
         for (let i = 0; i < gh.pts.length; i += 2) pts.push(...toLocal(gh.pts[i]!, gh.pts[i + 1]!));
-        g.poly(pts).fill({ color: 0xffffff, alpha: RIG.smearAlpha * (1 - gh.age / RIG.smearLife) });
+        gu.poly(pts).fill({
+          color: 0xffffff,
+          alpha: RIG.smearAlpha * (1 - gh.age / RIG.smearLife),
+        });
       }
       // the drop shadow, cast down and to the right
       const ox = (RIG.shadowX * fc + RIG.shadowY * fs) / k;
       const oy = (-RIG.shadowX * fs + RIG.shadowY * fc) / k;
       const sh: number[] = [];
       for (let i = 0; i < rim.length; i += 2) sh.push(rim[i]! * 0.92 + ox, rim[i + 1]! * 0.92 + oy);
-      g.poly(sh).fill({ color: 0x000000, alpha: RIG.shadowAlpha });
+      gu.poly(sh).fill({ color: 0x000000, alpha: RIG.shadowAlpha });
     }
 
     const o = this.outfit;
@@ -840,15 +859,28 @@ export class Rig {
           fx = groundX + (rideX - groundX) * this.flying;
           fy = side * RIG.feetW * (1 - 0.5 * this.flying);
         }
-        g.ellipse(fx, fy, 0.09, 0.045)
+        gu.ellipse(fx, fy, 0.09, 0.045)
           .fill({ color: SHOE })
           .stroke({ color: INK, width: INK_W * 0.6 });
       }
     }
 
     // the robe's bell: its rim from the springs, inked, darker toward the hem, its folds from the waist out
-    g.poly(rim).fill({ color: mono ?? this.skirtCol });
-    if (mono === null) {
+    if (folded) {
+      // the waist the folds fall from, and each rim node's sideways give from its rest, which twists them
+      const wx = tX * 0.7 - 0.02;
+      const wy = tY * 0.7;
+      const n = rim.length / 2;
+      const twist: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const [rx, ry] = rimRest(o, i, n);
+        let d = Math.atan2(rim[i * 2 + 1]! - wy, rim[i * 2]! - wx) - Math.atan2(ry - wy, rx - wx);
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        twist.push(Math.max(-0.35, Math.min(0.35, d)));
+      }
+      this.robe.shape(wx, wy, 0.09, 0.15, rim, twist, lx, ly, this.clock);
+    } else g.poly(rim).fill({ color: mono ?? this.skirtCol });
+    if (mono === null && !folded) {
       g.poly(rim).stroke({ color: INK, width: INK_W * 2, alignment: 1 });
       g.poly(rim).stroke({ color: trim, width: 0.035, alpha: 0.95 });
       // a lighter inner bell under the torso (the cloth falling from the waist), and the folds
@@ -863,6 +895,8 @@ export class Rig {
         );
       }
       g.stroke({ color: this.foldCol, width: 0.022, alpha: 0.55 });
+    }
+    if (mono === null) {
       // an open outer coat: over the back and sides from the shoulders, open at the front
       if (o.coat !== undefined) {
         const coat: number[] = [tX + 0.02, tY - RIG.torsoW];
