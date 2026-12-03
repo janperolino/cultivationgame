@@ -91,6 +91,8 @@ export interface FinishPose {
   shadow: { x: number; y: number; alpha: number };
   stepping: number;
   clock: number;
+  /** R4.3: the figure's own number, for how its cloth hangs unevenly. */
+  seed: number;
   headX: number;
   headR: number;
   bunR: number;
@@ -203,11 +205,17 @@ const PAINT_UNDERSIDE: [number, number, number] = [0.74, 0.75, 0.8];
 /** How each cloth's edges ripple when the outfit doesn't say: organza in fine deep waves that roll right over, the
  *  heavier cloths barely. */
 const RIPPLE: Record<Cloth, Ripple> = {
-  silk: { amp: 0.045, count: 2.2, roll: 0.07 },
-  brocade: { amp: 0.015, count: 1.6, roll: 0.025 },
-  hemp: { amp: 0.018, count: 1.6, roll: 0.02 },
-  kasaya: { amp: 0.012, count: 1.4, roll: 0.02 },
+  silk: { amp: 0.065, count: 2.2, roll: 0.04, always: 0.6, round: 12, lobe: 0.09 },
+  brocade: { amp: 0.015, count: 1.6, roll: 0.025, lobe: 0.025 },
+  hemp: { amp: 0.018, count: 1.6, roll: 0.02, lobe: 0.03 },
+  kasaya: { amp: 0.012, count: 1.4, roll: 0.02, lobe: 0.02 },
 };
+/** R4.3: how many tiers each cloth's skirt hangs in (Jan's concepts: sheer layers stepped one over the other). */
+const TIERS: Record<Cloth, number> = { silk: 3, brocade: 2, hemp: 1, kasaya: 1 };
+/** How much shorter each tier is than the one under it. */
+const TIER_STEP = 0.19;
+/** Where a painted panel's hem band starts, down its piece (garments/sheet.json's gold strip). */
+const BAND_FROM = 0.76;
 
 /** The cloth's own folds, coded (O in the gallery flips them, to compare with flat cloth and Sol's painted sheet). */
 export const FOLDS = { on: false };
@@ -884,21 +892,47 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   // pressing it) it ripples and rolls over; where it hangs free or is drawn out, it lies flat
   const flow = 0;
   const ripAmp = rip.amp;
-  const U: number[] = [-1.08];
-  for (let i = 0; i <= 20; i++) U.push(-1 + (2 * i) / 20);
-  U.push(1.08);
   const V = [0.06, 0.22, 0.42, 0.6, 0.75, 0.85, 0.92, 0.96, 0.985, 1, 1.02];
-  const panel = (spec: PanelSpec, col: [number, number, number], alpha: number, seed: number) => {
+  /** How many tiers a panel hangs in. */
+  const tiersOf = (spec: PanelSpec) =>
+    Math.max(1, spec.tiers ?? (spec.col !== undefined ? 1 : TIERS[o.cloth]));
+  /** R4.3: tier `tier` of `tiers` (0 the longest, lowest). */
+  const panel = (
+    spec: PanelSpec,
+    col: [number, number, number],
+    alpha: number,
+    seed0: number,
+    tier = 0,
+    tiers = 1,
+  ) => {
+    const seed = seed0 + tier * 5.3;
+    /** Shade on the tiers below the top one: they sit under it. */
+    const sunk = tiers > 1 ? 0.88 + (0.12 * tier) / (tiers - 1) : 1;
     const jc = facing((spec.at / 180) * Math.PI);
     const cols = (spec.width / 360) * M * 0.5;
+    /** The waves across this panel, and the columns it needs to draw them. */
+    const waves = rip.round !== undefined ? (spec.width / 360) * rip.round : rip.count;
+    const nU = clamp(Math.ceil(waves * 5), 14, 40);
+    const U: number[] = [-1.08];
+    for (let i = 0; i <= nU; i++) U.push(-1 + (2 * i) / nU);
+    U.push(1.08);
     const piece = SHEET[pieceOf(spec)];
     const pPanel = wears(pieceOf(spec));
     /** The folds across this panel (s runs u × ridges), and whether it's sheer gauze. */
     const ridges = Math.max(2, (spec.width / 360) * FOLDS_ROUND) * Math.PI;
     const gauze =
       foldK > 0 && (spec.alpha !== undefined ? spec.alpha < 1 : sheer && !spec.inner) ? 1 : 0;
-    const { hem, depth, length: len } = spec;
-    const train = spec.train ?? 0;
+    const { hem, depth } = spec;
+    const len = spec.length * (1 - TIER_STEP * tier);
+    const train = (spec.train ?? 0) * (1 - 0.22 * tier);
+    const always = rip.always ?? 0;
+    const lobeAmp = rip.lobe ?? 0;
+    /** The outline's broad lobes at u: each tier and each figure hangs its own way. */
+    const lobe = (u: number) => {
+      const th = ((jc + u * cols) / M) * TAU;
+      const ph = p.seed * 2.39 + tier * 1.7;
+      return 0.6 * Math.sin(3 * th + ph) + 0.4 * Math.sin(5 * th + ph * 1.9 + 1.3);
+    };
     // the column order runs one way or the other round the body: a slanted hem is longer on its side toward the back
     const jr = Math.round(jc);
     const tx = D[((jr + 1) % M) * 2]! - D[((jr - 1 + M) % M) * 2]!;
@@ -919,9 +953,17 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
                 0.5)
             : depth * u * backward;
     /** How folded the cloth is at u: 0 hanging free, 1 crowded right in (the bell's own crowding there). */
-    const folded = (u: number) => smooth(0.03, 0.055, lerpCol(Av, jc + u * cols));
-    /** The hem's wave at u: up to 1 at a crest, where the cloth rolls over most; nothing where it isn't folded. */
-    const wave = (u: number) => Math.sin(u * rip.count * Math.PI + seed * 2.7 + flow) * folded(u);
+    const crowded = (u: number) => smooth(0.03, 0.055, lerpCol(Av, jc + u * cols));
+    /** How much the hem ruffles at u: silk always some, and every cloth deeper where it folds. */
+    const folded = (u: number) => always + (1 - always) * crowded(u);
+    /** The hem's wave at u: up to 1 at a crest, where the cloth rolls over most; two sizes of wave, so no two
+     *  ruffles match. */
+    const wave = (u: number) =>
+      (0.68 * Math.sin(u * waves * Math.PI + seed * 2.7 + flow) +
+        0.32 * Math.sin(u * waves * Math.PI * 1.83 + seed * 4.1)) *
+      folded(u);
+    /** How far up from the hem the ruffle's flutes run. */
+    const fluteFrom = always > 0 ? 0.5 : 0.72;
     const pointAt = (u: number, v: number, grow: number): [number, number] => {
       const uc = clamp(u, -1, 1);
       // the sides waver down their length, more toward the hem
@@ -936,7 +978,10 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       const w = cols * (1.2 - 0.55 * Math.min(1, v)) * grow;
       const lenK =
         len *
-        (1 + hemAt(uc) * smooth(0.5, 1, v) + ripAmp * wave(uc) * smooth(0.72, 1, v)) *
+        (1 +
+          hemAt(uc) * smooth(0.5, 1, v) +
+          ripAmp * wave(uc) * smooth(fluteFrom, 1, v) +
+          lobeAmp * lobe(uc) * smooth(0.35, 1, v)) *
         (grow > 1 ? 1.015 : 1);
       return reach(jc + (u + sideWave) * w, v, lenK, train);
     };
@@ -949,7 +994,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       const v = V[j]!;
       const [x, y] = pointAt(u, v, 1.08);
       const edge = i === 0 || i === U.length - 1 || j === V.length - 1;
-      put(out, k, x + sx, y + sy, 0, 0, black, edge ? 0 : 0.6 * alpha * smooth(0.1, 0.5, v));
+      // a sheer tier throws a faint shadow, and only from near its hem: the cloth over the one under it lets light by
+      const shade = always > 0 ? 0.3 * smooth(0.55, 0.92, v) : 0.6 * smooth(0.1, 0.5, v);
+      put(out, k, x + sx, y + sy, 0, 0, black, edge ? 0 : shade * alpha);
     });
     /** The panel's normal at (u, v): a curved sheet, lit along one side and shaded along the other, one soft fold
      *  down it, and the ripple's waves turning toward and away from the light along the hem. */
@@ -958,9 +1005,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       const fold = 0.35 * Math.sin(u * Math.PI * 1.4 + seed);
       const ripple =
         0.9 *
-        Math.cos(u * rip.count * Math.PI + seed * 2.7 + flow) *
+        Math.cos(u * waves * Math.PI + seed * 2.7 + flow) *
         folded(u) *
-        smooth(0.8, 1, vv);
+        smooth(fluteFrom, 1, vv);
       const across = clamp(u * 1.3 + fold + ripple, -1.6, 1.6);
       const out1 = 0.35 + 0.65 * vv;
       return [
@@ -977,7 +1024,11 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       const [hx, hy, nz] = normal(u, vv);
       const c = lit(pPanel ? PAINT_OVER : col, hx, hy, nz, sheer ? 0.22 : 0.05, 10);
       // tucked under the waist it goes darker
-      const ao = 0.72 + 0.28 * smooth(0, 0.45, vv);
+      // and a sheer hem catches the light along its very edge
+      const ao =
+        (0.72 + 0.28 * smooth(0, 0.45, vv)) *
+        sunk *
+        (1 + (always > 0 ? 0.25 : 0) * smooth(0.95, 0.99, vv));
       fl[0] = u * ridges + seed * 7;
       fl[1] = vv;
       fl[2] = acrossAng;
@@ -986,7 +1037,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       c[1]! *= ao;
       c[2]! *= ao;
       const edge = i === 0 || i === U.length - 1 || j === V.length - 1;
-      if (pPanel) put(out, k, x, y, (u + 1) / 2, (vv - V[0]!) / (1 - V[0]!), c, edge ? 0 : alpha);
+      // only the lowest tier carries the painted hem band: the ones over it are cut from the cloth above it
+      const pv = ((vv - V[0]!) / (1 - V[0]!)) * (tier === 0 ? 1 : BAND_FROM);
+      if (pPanel) put(out, k, x, y, (u + 1) / 2, pv, c, edge ? 0 : alpha);
       else put(out, k, x, y, (jc / M) * 10 + u * 1.2 + seed, vv * 3, c, edge ? 0 : alpha);
     });
     // the hem rolled over: a strip of the cloth's underside turned up along it, widest at each wave's crest, its
@@ -1017,7 +1070,8 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         fl[1] = 1;
         fl[2] = acrossAng;
         fl[3] = foldK * 0.6;
-        if (pPanel) put(out, k, x, y, (u + 1) / 2, 1 - r * 0.12, c, a);
+        const pv = (1 - r * 0.12) * (tier === 0 ? 1 : BAND_FROM);
+        if (pPanel) put(out, k, x, y, (u + 1) / 2, pv, c, a);
         else put(out, k, x, y, (jc / M) * 10 + u * 1.2 + seed, 2.9 + r * 0.1, c, a);
       });
     }
@@ -1026,14 +1080,23 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     const a = sheer ? 0.94 : 1;
     // from the front round to the back, so the pieces behind (nearest the eye) lie over the ones before them
     const specs = o.panels ?? PANELS;
-    specs.forEach((s, i) =>
-      panel(
-        s,
-        s.col !== undefined ? rgb(s.col) : s.inner ? inner : mix(robe, under, s.tone ?? 0),
-        (s.inner ? 1 : a) * (s.alpha ?? 1),
-        0.3 + i * 1.37,
-      ),
-    );
+    // R4.3: tier by tier, the longest first all the way round, so each shorter tier lies whole over the one under it
+    const most = specs.reduce((n, s) => Math.max(n, tiersOf(s)), 1);
+    for (let back = most - 1; back >= 0; back--)
+      specs.forEach((s, i) => {
+        const n = tiersOf(s);
+        // a panel in fewer tiers joins the last rounds, so its top lies with the others' tops
+        const tier = n - 1 - back;
+        if (tier < 0) return;
+        panel(
+          s,
+          s.col !== undefined ? rgb(s.col) : s.inner ? inner : mix(robe, under, s.tone ?? 0),
+          (s.inner ? 1 : a) * (s.alpha ?? 1),
+          0.3 + i * 1.37,
+          tier,
+          n,
+        );
+      });
   }
   // the embroidery over the lower robe and its hem band, then the side's edge
   const hemBand = (
@@ -1102,6 +1165,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   const sleeve = rgb(o.sleeve);
   const hands: [number, number, number, number][] = [];
   const pSleeve = wears('sleeve');
+  const sleeveRip = o.ripple ?? RIPPLE[o.cloth];
   for (let s = 0; s < 2; s++) {
     const j = p.joints[s]!;
     const fa = Math.atan2(j.hy - j.ey, j.hx - j.ex);
@@ -1160,46 +1224,122 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         put(out, k, x, y, 0, 0, black, a);
       });
     }
-    const T = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.88, 1];
-    const W = [-0.12, -0.06, 0, 0.1, 0.2, 0.4, 0.6, 0.78, 0.92, 1, 1.06];
-    b.grid(W.length, T.length, pSleeve ? SHEET.sleeve : cloth, (wi, ti, out, k) => {
-      const t = T[ti]!;
-      const w = W[wi]!;
-      const [x, y] = at(t, w);
-      const [ix, iy] = inner(t);
-      const [ox, oy] = outer(t);
-      let ax = ox - ix;
-      let ay = oy - iy;
-      const al = Math.hypot(ax, ay) || 1;
-      ax /= al;
-      ay /= al;
-      const [gx, gy] = inner(Math.min(1, t + 0.05));
-      const [g0x, g0y] = inner(Math.max(0, t - 0.05));
-      const gl = Math.hypot(gx - g0x, gy - g0y) || 1;
-      // folds run along the sleeve, deeper toward its hanging edge
-      const ww = Math.max(0, w);
-      const f = Math.sin(ww * 7.5 + t * 3 + s * 1.7) * 0.55 * ww;
-      // over the arm the cloth faces up; inward of it, it rounds down the other way; outward it drops
-      const hx0 = w < 0 ? -ax : ax;
-      const hy0 = w < 0 ? -ay : ay;
-      const hx = hx0 * Math.cos(f) + ((gx - g0x) / gl) * Math.sin(f);
-      const hy = hy0 * Math.cos(f) + ((gy - g0y) / gl) * Math.sin(f);
-      const nz = w < 0 ? 0.95 + w * 0.9 : clamp(0.95 - 0.7 * ww, 0.2, 0.95);
-      const c = lit(pSleeve ? PAINT_OVER : sleeve, hx, hy, nz, o.cloth === 'silk' ? 0.14 : 0.04, 9);
-      // the inside of the drop goes darker toward its edge (the cloth turning under)
-      const ao = (1 - 0.18 * smooth(0.75, 1, ww)) * (0.62 + 0.38 * smooth(-0.1, 0.18, w));
-      c[0]! *= ao;
-      c[1]! *= ao;
-      c[2]! *= ao;
-      const a = w < -0.11 || w > 1.01 ? 0 : 1;
-      if (pSleeve) put(out, k, x, y, (w + 0.12) / 1.13, t, c, a);
-      else put(out, k, x, y, (w + 0.3) * 1.2, t * 2.2, c, a);
-    });
+    // R4.3: a wide silk sleeve spreads like a wing (Jan's concepts): its hanging edge fans out past the springs, more
+    // toward the cuff, ruffles all along, and hangs in tiers, the longest under; the other cloths keep the one fall
+    const wing = sleeveRip.always !== undefined ? clamp((sleeveSize(s) - 0.7) * 0.9, 0, 0.8) : 0;
+    const sTiers = wing > 0.15 ? Math.min(3, TIERS[o.cloth]) : 1;
+    const T =
+      wing > 0
+        ? [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.88, 0.94, 1]
+        : [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.88, 1];
+    const W =
+      wing > 0
+        ? [
+            -0.12, -0.06, 0, 0.08, 0.16, 0.24, 0.32, 0.4, 0.48, 0.56, 0.64, 0.72, 0.8, 0.87, 0.94,
+            1, 1.06,
+          ]
+        : [-0.12, -0.06, 0, 0.1, 0.2, 0.4, 0.6, 0.78, 0.92, 1, 1.06];
+    for (let tier = 0; tier < sTiers; tier++) {
+      /** How far this tier's edge reaches (the top one the springs' own edge, each under it further out). */
+      const reachK = 1 + wing * (0.35 + 0.3 * (sTiers - 1 - tier));
+      const sunk = sTiers > 1 ? 0.88 + (0.12 * tier) / (sTiers - 1) : 1;
+      const sAlpha = wing > 0 ? 0.93 : 1;
+      /** The hanging edge's ruffle along the sleeve, as a share of its drop. */
+      const ruffle = (t: number) =>
+        wing > 0
+          ? sleeveRip.amp *
+            1.6 *
+            (0.68 * Math.sin(t * 15 + s * 2.1 + tier * 3.3 + p.seed) +
+              0.32 * Math.sin(t * 27 + s + tier * 1.9)) *
+            smooth(0.05, 0.3, t)
+          : 0;
+      if (wing > 0) {
+        // each tier's faint shadow on the one under it
+        const black = [0, 0, 0];
+        const ox = -p.lx * 0.03;
+        const oy = -p.ly * 0.03;
+        const WW = [0.5, 0.7, 0.9, 1, 1.08];
+        b.grid(WW.length, T.length, REGION.flat, (wi, ti, out, k) => {
+          const t = T[ti]!;
+          const w = WW[wi]! * reachK * (1 + ruffle(t)) * (0.55 + 0.45 * smooth(0, 0.5, t));
+          const [x, y] = at(t, w);
+          const edge = wi === 0 || wi === WW.length - 1 || ti === 0 || ti === T.length - 1;
+          put(out, k, x + ox, y + oy, 0, 0, black, edge ? 0 : 0.28);
+        });
+      }
+      b.grid(W.length, T.length, pSleeve ? SHEET.sleeve : cloth, (wi, ti, out, k) => {
+        const t = T[ti]!;
+        const w = W[wi]!;
+        // the fan opens along the sleeve: snug at the shoulder, full at the cuff
+        const fan = w > 0 ? reachK * (0.55 + 0.45 * smooth(0, 0.5, t)) * (1 + ruffle(t) * w) : 1;
+        let [x, y] = at(t, wing > 0 ? w * fan : w);
+        const [ix, iy] = inner(t);
+        const [ox, oy] = outer(t);
+        let ax = ox - ix;
+        let ay = oy - iy;
+        const al = Math.hypot(ax, ay) || 1;
+        ax /= al;
+        ay /= al;
+        const [gx, gy] = inner(Math.min(1, t + 0.05));
+        const [g0x, g0y] = inner(Math.max(0, t - 0.05));
+        const gl = Math.hypot(gx - g0x, gy - g0y) || 1;
+        const ww = Math.max(0, w);
+        if (wing > 0) {
+          // the cuff's mouth: a broad curve longer toward the hanging edge, ruffled across like a skirt's hem
+          const mouth =
+            wing *
+            (0.16 * Math.sin(Math.min(1, ww) * Math.PI * 0.75) +
+              sleeveRip.amp *
+                1.3 *
+                (0.68 * Math.sin(ww * 13 + s * 1.3 + tier * 2.9 + p.seed * 1.7) +
+                  0.32 * Math.sin(ww * 23 + tier))) *
+            smooth(0.6, 1, t) *
+            (1 + 0.5 * (sTiers - 1 - tier));
+          x += ((gx - g0x) / gl) * mouth;
+          y += ((gy - g0y) / gl) * mouth;
+        }
+        // folds run along the sleeve, deeper toward its hanging edge
+        const f =
+          Math.sin(ww * 7.5 + t * 3 + s * 1.7) * 0.55 * ww +
+          (wing > 0
+            ? 0.8 * Math.cos(t * 15 + s * 2.1 + tier * 3.3 + p.seed) * smooth(0.5, 1, ww)
+            : 0);
+        // over the arm the cloth faces up; inward of it, it rounds down the other way; outward it drops
+        const hx0 = w < 0 ? -ax : ax;
+        const hy0 = w < 0 ? -ay : ay;
+        const hx = hx0 * Math.cos(f) + ((gx - g0x) / gl) * Math.sin(f);
+        const hy = hy0 * Math.cos(f) + ((gy - g0y) / gl) * Math.sin(f);
+        const nz = w < 0 ? 0.95 + w * 0.9 : clamp(0.95 - 0.7 * ww, 0.2, 0.95);
+        const c = lit(
+          pSleeve ? PAINT_OVER : sleeve,
+          hx,
+          hy,
+          nz,
+          o.cloth === 'silk' ? 0.14 : 0.04,
+          9,
+        );
+        // the inside of the drop goes darker toward its edge (the cloth turning under)
+        const ao =
+          wing > 0
+            ? (0.7 + 0.3 * smooth(-0.1, 0.18, w)) * sunk * (1 + 0.25 * smooth(0.9, 1, ww))
+            : (1 - 0.18 * smooth(0.75, 1, ww)) * (0.62 + 0.38 * smooth(-0.1, 0.18, w));
+        c[0]! *= ao;
+        c[1]! *= ao;
+        c[2]! *= ao;
+        const a = w < -0.11 || w > 1.01 ? 0 : sAlpha;
+        // a tier under the top one is cut from the cloth above the cuff's band
+        const pt = tier === sTiers - 1 ? t : t * 0.8;
+        if (pSleeve) put(out, k, x, y, (w + 0.12) / 1.13, pt, c, a);
+        else put(out, k, x, y, (w + 0.3) * 1.2, t * 2.2, c, a);
+      });
+    }
     // the cuff: embroidery, then the side's edge
     const [cx0, cy0] = inner(0.9);
     const [cx1, cy1] = inner(1);
     const cgx = cx1 - cx0;
     const cgy = cy1 - cy0;
+    // (a wing sleeve's cuff is its ruffled mouth: no straight band across it)
+    if (wing > 0) continue;
     if (emb !== undefined) {
       const g = rgb(emb);
       const rows = [0.8, 0.87, 0.94, 1];
@@ -1404,8 +1544,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     });
   }
 
-  // R4.2: armour on the shoulders: lames stepping out over the upper arm like a wing (a cultivation world's armour,
-  // broad and flared, not a knight's), the outermost first, each a hard plate on a rim of gold
+  // armour on the shoulders (R4.3; Jan, on R4.2's fan of gold-rimmed plates: "the general's pauldrons look dum"): a
+  // cap over the shoulder and lames stepping down the upper arm from under it, each no wider than the arm's own
+  // armour, the gilt showing only along each plate's lower edge
   if (o.pauldrons)
     for (let s = 0; s < 2; s++) {
       if (o.pauldrons.only !== undefined && o.pauldrons.only !== s) continue;
@@ -1413,25 +1554,41 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       const side = s === 0 ? 1 : -1;
       const k = o.pauldrons.size;
       const fl = o.pauldrons.flare ?? 1;
-      const ang = Math.atan2(j.ey - j.sy, j.ex - j.sx);
+      const al = Math.hypot(j.ex - j.sx, j.ey - j.sy) || 1;
+      // down the arm, turned a little out to the side so the plates still show with the arm hanging
+      let dx = (j.ex - j.sx) / al;
+      let dy = (j.ey - j.sy) / al + side * 0.6;
+      const dl = Math.hypot(dx, dy) || 1;
+      dx /= dl;
+      dy /= dl;
+      const ang = Math.atan2(dy, dx);
       for (let l = o.pauldrons.lames - 1; l >= 0; l--) {
-        const out = (0.03 + l * 0.05 * fl) * k;
-        const px = j.sx - 0.02 - l * 0.025 + (j.ex - j.sx) * l * 0.08;
-        const py = j.sy + side * out + (j.ey - j.sy) * l * 0.08;
-        // long flat plates across the shoulder, not domes: narrow along the arm, wide out to the side
-        const rx = 0.06 * k * (1 - l * 0.06);
-        const ry = 0.13 * k * (1 + 0.3 * (fl - 1)) * (1 - l * 0.1);
+        const down = (0.015 + l * 0.05 * fl) * k;
+        const px = j.sx - 0.01 + dx * down;
+        const py = j.sy + dy * down;
+        const rx = 0.07 * k * (1 - l * 0.08);
+        const ry = 0.1 * k * (1 - l * 0.1);
         if (o.pauldrons.trim !== undefined)
-          dome(px, py, rx + 0.01, ry + 0.01, ang, o.pauldrons.trim, REGION.flat, {
-            shine: 0.7,
-            tight: 24,
-            flat: 0.8,
-          });
+          // (smaller than the plate and slid down the arm, so only a sliver of it clears the plate's lower edge)
+          dome(
+            px + dx * 0.02,
+            py + dy * 0.02,
+            rx * 0.84,
+            ry * 0.84,
+            ang,
+            o.pauldrons.trim,
+            REGION.flat,
+            {
+              shine: 0.7,
+              tight: 24,
+              flat: 0.8,
+            },
+          );
         // the plates wear the torso's painted lacquer when there is one, so they match the painted armour
         dome(px, py, rx, ry, ang, o.pauldrons.col, sheetOr('torso', REGION.brocade), {
           shine: 0.3,
           tight: 14,
-          flat: 0.8,
+          flat: 0.6,
         });
       }
     }

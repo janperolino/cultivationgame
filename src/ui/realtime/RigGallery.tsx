@@ -9,8 +9,14 @@ import { OUTFITS } from './outfits.ts';
 import { CLOTH, FINISH, Rig } from './rig.ts';
 import { DECOR, FOLDS, PAINTED } from './rigFinish.ts';
 
-const ACTIONS = ['Rest', 'Run', 'Back', 'Dash', 'Punch', 'Spell'] as const;
-type Action = (typeof ACTIONS)[number];
+const ALL_ACTIONS = ['Rest', 'Run', 'Back', 'Dash', 'Punch', 'Spell'] as const;
+type Action = (typeof ALL_ACTIONS)[number];
+/** The columns shown (?acts=Rest,Back for two, each at its biggest). */
+const ACTIONS: readonly Action[] = (() => {
+  const want = (new URLSearchParams(location.search).get('acts') ?? '').split(',');
+  const got = ALL_ACTIONS.filter((a) => want.includes(a));
+  return got.length > 0 ? got : ALL_ACTIONS;
+})();
 /** The side's colour on the hems: the sheet's scholar's teal. */
 const COLOURS = { robe: 0xd8dde6, trim: 0x4fa9a6, aura: 0x9fd8e8 };
 const UP = -Math.PI / 2;

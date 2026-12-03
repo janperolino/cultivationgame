@@ -383,6 +383,8 @@ export class Rig {
   /** Set when it should redraw on the next frame whatever its tier (a hit). */
   private dirty = true;
 
+  /** R4.3: whose figure this is, so no two robes hang with the same lobes. */
+  private readonly seed: number;
   constructor(
     f: RtFighter,
     readonly col: RigColours,
@@ -390,6 +392,7 @@ export class Rig {
   ) {
     this.realm = realmIndex(f.realm);
     this.fallen = FALLEN[(f.index * 7 + 3) % FALLEN.length]!;
+    this.seed = f.index;
     this.setOutfit(outfit);
     this.root.addChild(this.g);
     for (let i = 0; i < RIG.robeNodes; i++) this.rim.push(node());
@@ -1352,6 +1355,7 @@ export class Rig {
       },
       stepping: this.stepping,
       clock: this.clock,
+      seed: this.seed,
       headX: RIG.headX,
       headR: RIG.headR,
       bunR: RIG.bunR,

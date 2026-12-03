@@ -173,6 +173,9 @@ export interface PanelSpec {
   /** Its own colour (a strip of another cloth, a plate of armour), and how see-through it is (1 opaque). */
   col?: number;
   alpha?: number;
+  /** R4.3: how many tiers it hangs in, each shorter than the one under it (by its cloth when unset: silk in three,
+   *  brocade in two, the rest in one; a piece with its own colour in one). */
+  tiers?: number;
 }
 /** How the edges ripple: the waves' size (a share of the length), how many across a panel, and how far the hem
  *  rolls over to show its underside (a share of the length, at a crest). */
@@ -180,6 +183,14 @@ export interface Ripple {
   amp: number;
   count: number;
   roll: number;
+  /** R4.3: how much of the wave shows where nothing folds the cloth (Jan: silk ruffles "all around. And folds
+   *  deepen"); none when unset, R4's rule. */
+  always?: number;
+  /** R4.3: how many waves run round a whole skirt (a panel carries its share by its width); `count` a panel when
+   *  unset. */
+  round?: number;
+  /** R4.3: how uneven the outline hangs, in broad lobes (a share of the length). */
+  lobe?: number;
 }
 
 export type PanelPiece = 'panelL' | 'panelR' | 'back' | 'front' | 'jacket';
@@ -261,22 +272,29 @@ export interface Drape {
   cloth?: Cloth;
 }
 
-/** Narrow pleats all the way round, longer toward the back (the maiden's skirt). */
-const PLEATS: PanelSpec[] = [
-  { at: 0, width: 50, length: 0.95, hem: 'round', depth: 0.03, inner: true, piece: 'front' },
-  ...[36, 72, 108, 144].flatMap((a, i) =>
-    pair({
-      at: a,
-      width: 42,
-      length: 0.97 + a / 1200,
-      train: a / 400,
-      hem: 'round',
-      depth: 0.04,
-      tone: i % 2 === 0 ? 0.25 : 0,
-      piece: 'panelL',
-    }),
-  ),
-  { at: 180, width: 44, length: 1.15, train: 0.5, hem: 'round', depth: 0.05, piece: 'back' },
+/** R4.3: a gown's skirt, six broad panels meeting all the way round, longer and drawn out toward the back; its
+ *  tiers come from its cloth. */
+const GOWN: PanelSpec[] = [
+  { at: 0, width: 100, length: 0.95, hem: 'round', depth: 0.03, piece: 'front' },
+  ...pair({
+    at: 60,
+    width: 100,
+    length: 1.0,
+    train: 0.1,
+    hem: 'round',
+    depth: 0.03,
+    piece: 'panelR',
+  }),
+  ...pair({
+    at: 120,
+    width: 100,
+    length: 1.08,
+    train: 0.3,
+    hem: 'round',
+    depth: 0.03,
+    piece: 'panelL',
+  }),
+  { at: 180, width: 100, length: 1.16, train: 0.5, hem: 'round', depth: 0.03, piece: 'back' },
 ];
 
 export interface Outfit {
@@ -567,33 +585,9 @@ export const OUTFITS: Outfit[] = [
     hat: 'phoenix',
     hatCol: 0xe0b85a,
     ribbons: { from: 'shoulders', len: 1.0, col: 0xcfe6ef },
-    // a court gown: pleats drawn out into a long train, and a sheer pale over-skirt over them
-    panels: [
-      ...PLEATS.map((pl) => ({
-        ...pl,
-        train: (pl.train ?? 0) * 1.1,
-        length: pl.length * (1 + Math.abs(pl.at) / 1200),
-      })),
-      ...pair({
-        at: 60,
-        width: 90,
-        length: 0.8,
-        hem: 'round',
-        depth: 0.05,
-        col: 0xfff6f8,
-        alpha: 0.45,
-      }),
-      {
-        at: 180,
-        width: 110,
-        length: 1.1,
-        train: 0.64,
-        hem: 'round',
-        depth: 0.06,
-        col: 0xfff6f8,
-        alpha: 0.45,
-      },
-    ],
+    // a court gown of sheer silk (R4.3, Jan's outfit-concept-01): six broad panels all the way round, each in three
+    // tiers, longer toward the back
+    panels: GOWN,
     trail: 0.7,
     trails: [
       { at: 'crown', kind: 'ribbon', len: 0.85, width: 0.032, col: 0xf6e3ea, angle: 18 },
@@ -683,7 +677,7 @@ export const OUTFITS: Outfit[] = [
       ...pair({ at: 115, width: 80, length: 0.78, hem: 'round', depth: 0.04, col: 0x3a4152 }),
       { at: 180, width: 90, length: 0.8, hem: 'round', depth: 0.04, col: 0x343a4a },
     ],
-    pauldrons: { col: 0x3a4152, size: 1.1, lames: 3, flare: 1.8, trim: 0xd4ae5a },
+    pauldrons: { col: 0x3a4152, size: 0.9, lames: 3, flare: 1, trim: 0xd4ae5a },
     gear: [{ kind: 'mirror', col: 0xc9ced8, col2: 0xd4ae5a }],
     trails: [{ at: 'crown', kind: 'plume', len: 0.45, width: 0.05, col: 0xb2241e }],
     drapes: [
