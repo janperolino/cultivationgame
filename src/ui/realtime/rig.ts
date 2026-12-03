@@ -117,6 +117,10 @@ export const RIG = {
   lungeReach: 0.12,
   stanceFront: 0.3,
   stanceBack: 0.2,
+  /** R4.3: how far round the body the hem may lag its place on a turn (radians), and the least of a sleeve's drop
+   *  its edge keeps out from the forearm. */
+  wrap: 0.85,
+  sleeveKeep: 0.3,
   /** A dash's smear: seconds between ghosts, how long one lasts, its strength. */
   smearEvery: 0.035,
   smearLife: 0.14,
@@ -639,6 +643,19 @@ export class Rig {
           jump,
           0.35,
         );
+        // R4.3: and a sleeve never swings across its own arm (a snap turn threw its edge through the body, the
+        // cloth drawn inside out): its edge keeps to its side of the forearm, at least a part of its drop out
+        const nd = this.sleeves[s]![i]!;
+        const dx = nd.x - x;
+        const dy = nd.y - y;
+        const lx = dx * c + dy * sn;
+        const ly = -dx * sn + dy * c;
+        const least = RIG.sleeveOut * w * RIG.sleeveKeep;
+        if ((ly - iy) * side < least) {
+          const k = this.toWorld(lx, iy + side * least, x, y, c, sn);
+          nd.x = k.x;
+          nd.y = k.y;
+        }
       }
     }
 
@@ -895,6 +912,22 @@ export class Rig {
         nd.vy += (pull * (gy - nd.y) - RIG.clothDamp * (nd.vy - vy)) * dt;
         nd.x += nd.vx * dt;
         nd.y += nd.vy * dt;
+        // R4.3 (Jan: "turning suddenly is so buggy"): cloth lags a turn by wrapping round the body, never by cutting
+        // through it. Each node stays within an angle of its own place round the waist (wider toward the hem); past
+        // that it's carried round with the body, at the reach it had
+        const ta = Math.atan2(t.y - o0.y, t.x - o0.x);
+        const ndx = nd.x - o0.x;
+        const ndy = nd.y - o0.y;
+        let da = Math.atan2(ndy, ndx) - ta;
+        da = Math.atan2(Math.sin(da), Math.cos(da));
+        const most = RIG.wrap * f;
+        if (Math.abs(da) > most) {
+          const tr = Math.hypot(t.x - o0.x, t.y - o0.y);
+          const nr = Math.max(Math.hypot(ndx, ndy), tr * RIG.hemMin);
+          const a = ta + Math.sign(da) * most;
+          nd.x = o0.x + Math.cos(a) * nr;
+          nd.y = o0.y + Math.sin(a) * nr;
+        }
       }
     }
     if (reset || dt <= 0) return;

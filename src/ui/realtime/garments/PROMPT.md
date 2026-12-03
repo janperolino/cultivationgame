@@ -43,7 +43,7 @@ The look to aim for is Sol's scholar (`scholar.png` here): painted silk with fol
 > - The gold-outlined strip along a piece's bottom edge is its hem band. Put trims, borders and embroidered hems there, running the full width.
 > - Pieces whose left and right edges have blue lines wrap all the way round (inner robe, belt, trouser leg, boot). Their left and right edges must match so the seam doesn't show.
 > - Patterns run along the cloth the way real cloth does: stripes and borders horizontal, a motif upright with the waist at the top.
-> - Keep the big shapes readable: the character is small on screen, so large motifs, clear borders and strong light-and-dark folds read best.
+> - Few and big: at most one or two large motifs a piece (a crane, a peony, a cloud band), each a quarter of the piece or more, with plain cloth round them. The character is small on screen and the rig folds, tiers and ruffles the cloth itself, so many small motifs read as noise. Clear borders and strong light-and-dark folds read best.
 > - Inspired by the reference, never copied. No text, logos or signatures.
 >
 > Output a 2048×2048 PNG with the same layout as the template.

@@ -214,8 +214,10 @@ const RIPPLE: Record<Cloth, Ripple> = {
 const TIERS: Record<Cloth, number> = { silk: 3, brocade: 2, hemp: 1, kasaya: 1 };
 /** How much shorter each tier is than the one under it. */
 const TIER_STEP = 0.19;
-/** Where a painted panel's hem band starts, down its piece (garments/sheet.json's gold strip). */
-const BAND_FROM = 0.76;
+/** R4.3: how far down a painted piece its cloth is plain, before the embroidery. The tiers over the lowest are cut
+ *  from there, so a skirt carries its motifs once, not once a tier (Jan, once the folds read: "the texture just reads
+ *  as noise ... the shapes in the texture should be bigger and fewer"). */
+const PLAIN_TO = 0.4;
 
 /** The cloth's own folds, coded (O in the gallery flips them, to compare with flat cloth and Sol's painted sheet). */
 export const FOLDS = { on: false };
@@ -1037,8 +1039,8 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       c[1]! *= ao;
       c[2]! *= ao;
       const edge = i === 0 || i === U.length - 1 || j === V.length - 1;
-      // only the lowest tier carries the painted hem band: the ones over it are cut from the cloth above it
-      const pv = ((vv - V[0]!) / (1 - V[0]!)) * (tier === 0 ? 1 : BAND_FROM);
+      // only the lowest tier carries the painted motifs and hem band: the ones over it are cut from the plain cloth
+      const pv = ((vv - V[0]!) / (1 - V[0]!)) * (tier === 0 ? 1 : PLAIN_TO);
       if (pPanel) put(out, k, x, y, (u + 1) / 2, pv, c, edge ? 0 : alpha);
       else put(out, k, x, y, (jc / M) * 10 + u * 1.2 + seed, vv * 3, c, edge ? 0 : alpha);
     });
@@ -1070,7 +1072,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         fl[1] = 1;
         fl[2] = acrossAng;
         fl[3] = foldK * 0.6;
-        const pv = (1 - r * 0.12) * (tier === 0 ? 1 : BAND_FROM);
+        const pv = (1 - r * 0.12) * (tier === 0 ? 1 : PLAIN_TO);
         if (pPanel) put(out, k, x, y, (u + 1) / 2, pv, c, a);
         else put(out, k, x, y, (jc / M) * 10 + u * 1.2 + seed, 2.9 + r * 0.1, c, a);
       });
@@ -1194,10 +1196,16 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     // a bell sleeve: the outer edge runs on past the last spring, so the cuff is a broad mouth, not a point
     const end = [(O[4]! + line[4]!) / 2 - 0.09, (O[5]! + line[5]!) / 2];
     const outer = along(openCurve([...shoulderOut, ...O, ...end], 4));
+    /** The most a wing's fan adds past the springs' edge: by the sleeve's size, not by how far a sudden move has
+     *  thrown the edge (stretching that with the fan drew the cloth folded back on itself). */
+    const fanMost = 0.2 * Math.min(1.6, sleeveSize(s));
     const at = (t: number, w: number): [number, number] => {
       const [ix, iy] = inner(t);
       const [ox, oy] = outer(t);
-      return [ix + (ox - ix) * w, iy + (oy - iy) * w];
+      if (w <= 1) return [ix + (ox - ix) * w, iy + (oy - iy) * w];
+      const dl = Math.hypot(ox - ix, oy - iy) || 1;
+      const k = 1 + (Math.min(dl, fanMost) * (w - 1)) / dl;
+      return [ix + (ox - ix) * k, iy + (oy - iy) * k];
     };
     // the sleeve's own shadow on the robe, thrown away from the light, so white over white still reads as two pieces
     {
@@ -1328,7 +1336,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         c[2]! *= ao;
         const a = w < -0.11 || w > 1.01 ? 0 : sAlpha;
         // a tier under the top one is cut from the cloth above the cuff's band
-        const pt = tier === sTiers - 1 ? t : t * 0.8;
+        const pt = tier === sTiers - 1 ? t : t * PLAIN_TO;
         if (pSleeve) put(out, k, x, y, (w + 0.12) / 1.13, pt, c, a);
         else put(out, k, x, y, (w + 0.3) * 1.2, t * 2.2, c, a);
       });
