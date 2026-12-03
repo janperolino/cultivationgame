@@ -30,7 +30,12 @@ import { Container, Graphics } from 'pixi.js';
 import { REALMS, type RealmId } from '../../content/realms.ts';
 import { RT_ARTS, type RtArt } from '../../content/realtime.ts';
 import type { RtFighter } from '../../core/realtime/fight.ts';
-import { OUTFITS, type Outfit } from './outfits.ts';
+import { LitBatch, lightFrom } from './finish.ts';
+import { HAIR_SHAPES, OUTFITS, trailRoot, type Outfit } from './outfits.ts';
+import { paintFinish, type FinishPose } from './rigFinish.ts';
+
+/** R4.2: the painted finish (rigFinish.ts); off, the figure draws as R4 left it, flat and inked (the gallery's F). */
+export const FINISH = { on: true };
 
 /** The rig's knobs. Lengths in metres, local x forward and y to the right. */
 export const RIG = {
@@ -51,9 +56,18 @@ export const RIG = {
   /** The rim's springs: pull to its shape, damping, the wind of moving (s), the most a node strays, flutter. */
   pull: 55,
   damp: 8,
-  wind: 0.06,
-  maxOut: 0.55,
+  wind: 0.054,
+  maxOut: 0.5,
   flutter: 0.025,
+  /** R4.2, the robe as cloth (Jan: "It feels like jelly instead of cloth"): each column of the bell a chain from the
+   *  waist to the hem that bends and bunches but never stretches past the cloth's length (Jakobsen's Verlet cloth,
+   *  Müller's long-range attachments). The waist ring's share of the bell's reach; how much longer the cloth is than
+   *  its hanging reach from above (lifted flat by wind it shows its whole length); its damping; the most it bunches. */
+  waistV: 0.3,
+  slack: 1.5,
+  clothDamp: 13,
+  bunch: 0.45,
+  clothIters: 4,
   /** How far a spin flares the rim (m per radian a second). */
   spin: 0.025,
   upper: 0.25,
@@ -68,8 +82,12 @@ export const RIG = {
   hipX: -0.05,
   hipY: 0.1,
   /** The sleeves: how far the open sleeve hangs off the forearm, out and back. */
-  sleeveOut: 0.13,
+  sleeveOut: 0.3,
   sleeveBack: 0.2,
+  /** How much of the wind pressing the hem inward is lost (it would blow through the legs), and the least share of
+   *  its reach the hem keeps from the body. */
+  windIn: 0.8,
+  hemMin: 0.65,
   /** Degrees a second the arms turn toward their pose (eased). */
   armRate: 22,
   /** The lean: metres the top runs ahead of the hem per m/s, its most on foot and flying, and how fast. */
@@ -243,6 +261,14 @@ interface Node {
 }
 const node = (): Node => ({ x: 0, y: 0, vx: 0, vy: 0 });
 
+/** The robe as cloth, or the old ring of springs (J in the rig gallery flips them, to compare). */
+export const CLOTH = { on: true };
+/** R4.2, the hair on bone chains (as Spine and Live2D rig long hair): the back piece hangs on the middle chain, twin
+ *  tails on the outer two. */
+const STRANDS = 3;
+/** The cloth's rows from the waist (row 0, pinned) to the hem (the rim's own nodes). */
+const CLOTH_ROWS = 4;
+
 const turnTo = (from: number, to: number) => {
   let d = (to - from) % 360;
   if (d > 180) d -= 360;
@@ -271,6 +297,8 @@ export class Rig {
   /** In the world's metres, turned to the facing; the scene places it. */
   readonly root = new Container();
   private readonly g = new Graphics();
+  /** R4.2's finish: the lit mesh, made on the first draw that wants it (a browser's). */
+  private lit: LitBatch | null = null;
   /** The Dharma Avatar, in its own layer under the figures (null below its realm). */
   readonly avatar: Container | null;
   private readonly ag: Graphics | null;
@@ -286,6 +314,11 @@ export class Rig {
   private readonly fallen: (typeof FALLEN)[number];
   /** Two ribbons (a headband's, a hair ribbon's or a shawl's), each a chain like the hair. */
   private readonly ribbons: Node[][] = [[], []];
+  /** The outfit's trails (a tassel, a plume, a crown's ribbons), each a chain; and the wind's lag on what hangs loose
+   *  (a veil), in the figure's frame. */
+  private trails: Node[][] = [];
+  private driftX = 0;
+  private driftY = 0;
   /** A dash sweeps the arms back, drawn at full length behind. */
   private sweeping = false;
   /** Fallen (the feet lie where FALLEN puts them). */
@@ -300,6 +333,13 @@ export class Rig {
   private topX = 0;
   private topY = 0;
   private readonly rim: Node[] = [];
+  /** The robe's cloth: a chain a column, from the waist to the rim's node at the hem. */
+  private readonly cloth: Node[][] = [];
+  /** The hair's strands, each a chain from the nape. */
+  private readonly strands: Node[][] = [];
+  /** Scratch for the cloth's solve: each node's target and where it stood before the step. */
+  private clothT = new Float64Array(0);
+  private clothPrev = new Float64Array(0);
   /** Each sleeve's outer edge, three nodes from the elbow to the cuff (right, then left). */
   private readonly sleeves: Node[][] = [
     [node(), node(), node()],
@@ -353,7 +393,16 @@ export class Rig {
     this.setOutfit(outfit);
     this.root.addChild(this.g);
     for (let i = 0; i < RIG.robeNodes; i++) this.rim.push(node());
+    for (const hem of this.rim) {
+      const col: Node[] = [];
+      for (let r = 0; r < CLOTH_ROWS; r++) col.push(node());
+      col.push(hem);
+      this.cloth.push(col);
+    }
+    this.clothT = new Float64Array(RIG.robeNodes * (CLOTH_ROWS + 1) * 2);
+    this.clothPrev = new Float64Array(RIG.robeNodes * (CLOTH_ROWS + 1) * 2);
     for (let i = 0; i < RIG.hairSegs; i++) this.hair.push(node());
+    for (let k = 0; k < STRANDS; k++) this.strands.push(Array.from({ length: RIG.hairSegs }, node));
     for (const r of this.ribbons) for (let i = 0; i < RIG.hairSegs; i++) r.push(node());
     if (this.realm >= realmIndex(RIG.avatarFrom)) {
       this.avatar = new Container();
@@ -371,6 +420,9 @@ export class Rig {
   /** Puts it in another outfit (the dev screen's O). */
   setOutfit(o: Outfit) {
     this.outfit = o;
+    this.trails = (o.trails ?? []).map((t) =>
+      Array.from({ length: t.kind === 'tassel' ? 5 : RIG.hairSegs }, node),
+    );
     this.skirtCol = lerpColour(o.robe, 0x000000, 0.22);
     this.foldCol = lerpColour(o.robe, 0x000000, 0.4);
     this.torsoCol = lerpColour(o.robe, 0xffffff, 0.1);
@@ -491,42 +543,87 @@ export class Rig {
     this.stepping += ((onFoot ? Math.min(1, speed / 2) : 0) - this.stepping) * ease;
 
     // the robe's rim: springs in the world toward the bell, blown back by the wind of moving, flared by a spin
-    const windX = Math.max(-2, Math.min(2, -vx * RIG.wind));
-    const windY = Math.max(-2, Math.min(2, -vy * RIG.wind));
+    const windK = RIG.wind * (this.outfit.trail ?? 1);
+    const windX = Math.max(-2, Math.min(2, -vx * windK));
+    const windY = Math.max(-2, Math.min(2, -vy * windK));
     const flare =
       Math.min(0.25, Math.abs(spin) * RIG.spin) +
       Math.min(0.15, air * 0.1) +
       (f.alive ? 0 : this.fallen.spread);
     const n = this.rim.length;
-    for (let i = 0; i < n; i++) {
-      const nd = this.rim[i]!;
-      const [rx, ry] = rimRest(this.outfit, i, n);
-      const d = Math.hypot(rx, ry) || 1;
-      const wob = RIG.flutter * (0.5 + share) * Math.sin(this.clock * 6 + i * 1.3 + f.index);
-      const out = flare + wob;
-      // the hem swishes side to side with the stride, more at the back
-      const swish = RIG.swish * this.stepping * Math.sin(this.phase) * (rx < 0 ? 1 : 0.4);
-      const t = this.toWorld(rx + (rx / d) * out, ry + (ry / d) * out + swish, x, y, c, sn);
-      // the back of the bell takes the wind more than the front
-      const back = 0.5 + 0.5 * Math.max(0, -rx / (RIG.robeBack * this.outfit.back));
-      const gx = t.x + windX * back;
-      const gy = t.y + windY * back;
-      this.spring(nd, gx, gy, t.x, t.y, vx, vy, dt, jump, RIG.maxOut * (0.4 + 0.6 * back));
-    }
+    if (CLOTH.on)
+      this.clothStep(x, y, c, sn, vx, vy, windX, windY, flare, share, f.index, dt, jump);
+    else
+      for (let i = 0; i < n; i++) {
+        const nd = this.rim[i]!;
+        const [rx, ry] = rimRest(this.outfit, i, n);
+        const d = Math.hypot(rx, ry) || 1;
+        const wob = RIG.flutter * (0.5 + share) * Math.sin(this.clock * 6 + i * 1.3 + f.index);
+        const out = flare + wob;
+        // the hem swishes side to side with the stride, more at the back
+        const swish = RIG.swish * this.stepping * Math.sin(this.phase) * (rx < 0 ? 1 : 0.4);
+        const t = this.toWorld(rx + (rx / d) * out, ry + (ry / d) * out + swish, x, y, c, sn);
+        // the back of the bell takes the wind more than the front
+        const back = 0.5 + 0.5 * Math.max(0, -rx / (RIG.robeBack * this.outfit.back));
+        // the wind can't blow the cloth in through the legs: walking backward it presses the hem's back against them,
+        // so most of its inward part is lost (Jan: "Let the robe show still when back pedalling. It pushes too far
+        // inward")
+        const o0 = this.toWorld(-0.04, 0, x, y, c, sn);
+        let rdx = t.x - o0.x;
+        let rdy = t.y - o0.y;
+        const rd = Math.hypot(rdx, rdy) || 1;
+        rdx /= rd;
+        rdy /= rd;
+        let wx = windX * back;
+        let wy = windY * back;
+        const inward = Math.min(0, wx * rdx + wy * rdy);
+        wx -= rdx * inward * RIG.windIn;
+        wy -= rdy * inward * RIG.windIn;
+        this.spring(
+          nd,
+          t.x + wx,
+          t.y + wy,
+          t.x,
+          t.y,
+          vx,
+          vy,
+          dt,
+          jump,
+          RIG.maxOut * (0.4 + 0.6 * back),
+        );
+        // and however it swings, the hem keeps most of its reach from the body
+        const ndx = nd.x - o0.x;
+        const ndy = nd.y - o0.y;
+        const nr = Math.hypot(ndx, ndy);
+        const minR = rd * RIG.hemMin;
+        if (nr < minR && nr > 1e-6) {
+          nd.x = o0.x + (ndx / nr) * minR;
+          nd.y = o0.y + (ndy / nr) * minR;
+        }
+      }
 
     // the arms: toward this moment's pose, on the fighter's own clock; then their joints, and the sleeves off them
     this.armsStep(f, own);
     this.placeArms();
     for (let s = 0; s < 2; s++) {
-      const j = this.joints[s]!;
       const side = s === 0 ? 1 : -1;
+      const line = this.sleeveLine(s);
+      const d = this.drop[s]!;
       for (let i = 0; i < 3; i++) {
         const u = 0.3 + 0.35 * i;
-        const ix = j.ex + (j.hx - j.ex) * u;
-        const iy = j.ey + (j.hy - j.ey) * u;
-        // hanging off the forearm: out to its side and back, wider toward the cuff
-        const w = (0.6 + 0.4 * i) * Math.max(0.15, this.outfit.sleeves);
-        const t = this.toWorld(ix - RIG.sleeveBack * w, iy + side * RIG.sleeveOut * w, x, y, c, sn);
+        const ix = line[2]! + (line[4]! - line[2]!) * u;
+        const iy = line[3]! + (line[5]! - line[3]!) * u;
+        // hanging off the forearm: out to its side and back, wider toward the cuff (less back when the arm hangs,
+        // its line already running back down the side)
+        const w = (0.85 + 0.12 * i) * Math.max(0.15, this.outfit.sleeves);
+        const t = this.toWorld(
+          ix - RIG.sleeveBack * w * (1 - 0.55 * d),
+          iy + side * RIG.sleeveOut * w,
+          x,
+          y,
+          c,
+          sn,
+        );
         this.spring(
           this.sleeves[s]![i]!,
           t.x + windX * 0.8,
@@ -559,18 +656,86 @@ export class Rig {
       jump,
       share,
     );
+    if (CLOTH.on)
+      for (let k = 0; k < STRANDS; k++) {
+        const [lx, ly] = this.strandRoot(k);
+        const r0 = this.toWorld(lx, ly, x, y, c, sn);
+        const off = k / (STRANDS - 1) - 0.5;
+        const shape = o.hair === 'bald' ? undefined : HAIR_SHAPES[o.hair];
+        this.strandStep(
+          this.strands[k]!,
+          r0.x,
+          r0.y,
+          facing + Math.PI + (shape?.sweep ?? 0) + off * (shape?.from === 'sides' ? 0.7 : 0.2),
+          o.hairLen / RIG.hairSegs,
+          // a light tail lags and swishes further
+          1 / (shape?.light ?? 1),
+          k * 1.9 + f.index,
+          vx,
+          vy,
+          dt,
+          jump,
+        );
+      }
     // the ribbons: lighter, so they trail further and wave more
     if (o.ribbons) {
       for (let r = 0; r < 2; r++) {
         const side = r === 0 ? 1 : -1;
-        const j = this.joints[r]!;
-        const at =
-          o.ribbons.from === 'head'
-            ? this.toWorld(this.topX + RIG.headX - 0.08, this.topY + side * 0.05, x, y, c, sn)
-            : this.toWorld(j.sx - 0.02, j.sy + side * 0.04, x, y, c, sn);
-        const out = facing + Math.PI - side * (o.ribbons.from === 'head' ? 0.25 : 0.45);
-        this.chain(this.ribbons[r]!, at.x, at.y, out, o.ribbons.len, 7, 0.3, f, dt, jump, share);
+        const [rx, ry] = this.ribbonRoot(r);
+        const at = this.toWorld(rx, ry, x, y, c, sn);
+        // a scarf is heavy cloth knotted at one side of the neck: its two tails (one long, one short) fall back over
+        // that shoulder, a little apart; standing they hang down (short from above), on the move they stream out
+        // behind, lagging and curling as they follow; a silk ribbon stays light and quick
+        const scarf = !!o.ribbons.garment;
+        const knot = (o.ribbons.only ?? 0) === 0 ? 1 : -1;
+        const out = scarf
+          ? facing + Math.PI - knot * 0.45 + knot * (r === 0 ? 0.12 : -0.3)
+          : facing + Math.PI - side * (o.ribbons.from === 'head' ? 0.25 : 0.45);
+        const reach = Math.min(1, speed / 4);
+        this.chain(
+          this.ribbons[r]!,
+          at.x,
+          at.y,
+          out,
+          scarf ? o.ribbons.len * (r === 0 ? 1 : 0.6) * (0.45 + 0.55 * reach) : o.ribbons.len,
+          scarf ? 3.5 : 7,
+          // and at speed it ripples harder, the wind snapping along it
+          scarf ? 0.55 + 0.6 * reach : 0.3,
+          f,
+          dt,
+          jump,
+          share,
+        );
       }
+    }
+    // the trails: a sword's tassel, a plume, a crown's ribbons; what hangs down standing streams out only on the move
+    const moving = Math.min(1, speed / 4);
+    (o.trails ?? []).forEach((t, i) => {
+      const [ax, ay] = trailRoot(o, t, this.topX, this.topY, RIG.headX);
+      const at = this.toWorld(ax, ay, x, y, c, sn);
+      const hang = t.hang ?? 0;
+      const len = t.len * (1 - hang + hang * moving);
+      const dir = facing + Math.PI + ((t.angle ?? 0) * Math.PI) / 180;
+      const light = t.kind === 'ribbon';
+      this.chain(
+        this.trails[i]!,
+        at.x,
+        at.y,
+        dir,
+        len,
+        light ? 7 : 11,
+        light ? 0.3 : 0.15,
+        f,
+        dt,
+        jump,
+        share,
+      );
+    });
+    // the wind's lag on a veil, in the figure's frame
+    {
+      const dk = 1 - Math.exp(-5 * dt);
+      this.driftX += (Math.max(-0.14, Math.min(0.14, -lvx * 0.03)) - this.driftX) * dk;
+      this.driftY += (Math.max(-0.14, Math.min(0.14, -lvy * 0.03)) - this.driftY) * dk;
     }
     // a dash leaves a smear of the robe behind it, fading
     for (const gh of this.ghosts) gh.age += dt;
@@ -583,6 +748,23 @@ export class Rig {
       this.ghosts.push({ pts, age: 0 });
     }
     this.ready = true;
+  }
+
+  /** Where a ribbon hangs from, in the figure's frame: a scarf's tails both from its knot, at the side of the neck
+   *  toward the shoulder it streams off; a headband's tails behind the head; a shawl's off each shoulder. */
+  private ribbonRoot(ri: number): [number, number] {
+    const rb = this.outfit.ribbons!;
+    const side = ri === 0 ? 1 : -1;
+    if (rb.garment) {
+      const j = this.joints[rb.only ?? 0]!;
+      const nx = this.topX + RIG.headX;
+      const ny = this.topY;
+      return [nx + (j.sx - nx) * 0.45 + 0.04, ny + (j.sy - ny) * 0.45];
+    }
+    const j = this.joints[ri]!;
+    return rb.from === 'head'
+      ? [this.topX + RIG.headX - 0.08, this.topY + side * 0.05]
+      : [j.sx - 0.02, j.sy + side * 0.04];
   }
 
   /**
@@ -629,6 +811,261 @@ export class Rig {
       px = h.x;
       py = h.y;
     }
+  }
+
+  /**
+   * The robe as cloth: every node pulled toward its place on the bell (the waist hard, the hem softly, so the hem
+   * lags and swings), the wind lifting the lower cloth; then the chains are held to the cloth's length a few times
+   * over (a link may shorten as the cloth bunches, never stretch past the cloth's length), and each node kept within
+   * the cloth's length of the waist. Velocities come back from the moves, so nothing springs back: it swings.
+   */
+  private clothStep(
+    x: number,
+    y: number,
+    c: number,
+    sn: number,
+    vx: number,
+    vy: number,
+    windX: number,
+    windY: number,
+    flare: number,
+    share: number,
+    who: number,
+    dt: number,
+    jump: boolean,
+  ) {
+    const n = this.cloth.length;
+    const R = CLOTH_ROWS;
+    const T = this.clothT;
+    const Pv = this.clothPrev;
+    const at = (i: number, r: number) => (i * (R + 1) + r) * 2;
+    const reset = !this.ready || jump;
+    const o0 = this.toWorld(-0.04, 0, x, y, c, sn);
+    for (let i = 0; i < n; i++) {
+      const [rx, ry] = rimRest(this.outfit, i, n);
+      const d = Math.hypot(rx, ry) || 1;
+      const wob = RIG.flutter * (0.5 + share) * Math.sin(this.clock * 6 + i * 1.3 + who);
+      const out = flare + wob;
+      const swish = RIG.swish * this.stepping * Math.sin(this.phase) * (rx < 0 ? 1 : 0.4);
+      const back = 0.5 + 0.5 * Math.max(0, -rx / (RIG.robeBack * this.outfit.back));
+      // the wind, less its part pressing in through the legs (as the springs had it)
+      const hem = this.toWorld(rx, ry, x, y, c, sn);
+      let rdx = hem.x - o0.x;
+      let rdy = hem.y - o0.y;
+      const rd = Math.hypot(rdx, rdy) || 1;
+      rdx /= rd;
+      rdy /= rd;
+      let wx = windX * back;
+      let wy = windY * back;
+      const inward = Math.min(0, wx * rdx + wy * rdy);
+      wx -= rdx * inward * RIG.windIn;
+      wy -= rdy * inward * RIG.windIn;
+      for (let r = 0; r <= R; r++) {
+        const f = r / R;
+        const v = RIG.waistV + (1 - RIG.waistV) * f;
+        const t = this.toWorld(
+          (rx + (rx / d) * out) * v,
+          (ry + (ry / d) * out) * v + swish * f,
+          x,
+          y,
+          c,
+          sn,
+        );
+        const k = at(i, r);
+        T[k] = t.x;
+        T[k + 1] = t.y;
+        const nd = this.cloth[i]![r]!;
+        Pv[k] = nd.x;
+        Pv[k + 1] = nd.y;
+        if (r === 0 || reset) {
+          // the waist goes with the body
+          nd.x = t.x;
+          nd.y = t.y;
+          nd.vx = vx;
+          nd.vy = vy;
+          continue;
+        }
+        const gx = t.x + wx * f;
+        const gy = t.y + wy * f;
+        const pull = RIG.pull * (1.3 - 0.7 * f);
+        nd.vx += (pull * (gx - nd.x) - RIG.clothDamp * (nd.vx - vx)) * dt;
+        nd.vy += (pull * (gy - nd.y) - RIG.clothDamp * (nd.vy - vy)) * dt;
+        nd.x += nd.vx * dt;
+        nd.y += nd.vy * dt;
+      }
+    }
+    if (reset || dt <= 0) return;
+    /** Holds two nodes between `lo` and `hi` apart; a pinned node (the waist) doesn't move. */
+    const hold = (a: Node, b: Node, lo: number, hi: number, aFixed: boolean) => {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dd = Math.hypot(dx, dy);
+      if (dd < 1e-9) return;
+      const want = dd > hi ? hi : dd < lo ? lo : dd;
+      if (want === dd) return;
+      const k = (dd - want) / dd;
+      if (aFixed) {
+        b.x -= dx * k;
+        b.y -= dy * k;
+      } else {
+        a.x += dx * k * 0.5;
+        a.y += dy * k * 0.5;
+        b.x -= dx * k * 0.5;
+        b.y -= dy * k * 0.5;
+      }
+    };
+    const restD = (k1: number, k2: number) => Math.hypot(T[k2]! - T[k1]!, T[k2 + 1]! - T[k1 + 1]!);
+    for (let it = 0; it < RIG.clothIters; it++) {
+      for (let i = 0; i < n; i++) {
+        const col = this.cloth[i]!;
+        const w = col[0]!;
+        for (let r = 1; r <= R; r++) {
+          // down the column: never longer than the cloth, shorter only as far as it bunches
+          const L = restD(at(i, r - 1), at(i, r));
+          hold(col[r - 1]!, col[r]!, L * RIG.bunch, L * RIG.slack, r === 1);
+          // across to the next column: it may bunch freely, but never tear apart
+          const j = (i + 1) % n;
+          const A = restD(at(i, r), at(j, r));
+          hold(col[r]!, this.cloth[j]![r]!, 0, A * RIG.slack, false);
+          // and never further from the waist than the cloth reaches (one-sided)
+          const Lw = restD(at(i, 0), at(i, r));
+          hold(w, col[r]!, 0, Lw * RIG.slack, true);
+        }
+      }
+    }
+    // the velocities from where the step and the solve left each node
+    for (let i = 0; i < n; i++)
+      for (let r = 1; r <= R; r++) {
+        const nd = this.cloth[i]![r]!;
+        const k = at(i, r);
+        nd.vx = (nd.x - Pv[k]!) / dt;
+        nd.vy = (nd.y - Pv[k + 1]!) / dt;
+      }
+    // and however it swings, the hem keeps most of its reach from the body
+    for (let i = 0; i < n; i++) {
+      const nd = this.rim[i]!;
+      const k = at(i, R);
+      const rd = Math.hypot(T[k]! - o0.x, T[k + 1]! - o0.y);
+      const ndx = nd.x - o0.x;
+      const ndy = nd.y - o0.y;
+      const nr = Math.hypot(ndx, ndy);
+      const minR = rd * RIG.hemMin;
+      if (nr < minR && nr > 1e-6) {
+        nd.x = o0.x + (ndx / nr) * minR;
+        nd.y = o0.y + (ndy / nr) * minR;
+      }
+    }
+  }
+
+  /** Where chain k leaves the head (local metres): inside the skull, so the crown covers the root; at the nape, a
+   *  bun at the back, the crown, or a tail each side. */
+  private strandRoot(k: number): [number, number] {
+    const o = this.outfit;
+    const off = k / (STRANDS - 1) - 0.5;
+    const hx = this.topX + RIG.headX;
+    const r = RIG.headR;
+    if (o.hair === 'bald') return [hx, this.topY];
+    const shape = HAIR_SHAPES[o.hair];
+    switch (shape.from) {
+      case 'sides':
+        return [hx - r * 0.3, this.topY + off * r * 1.6];
+      case 'crown':
+        return [hx - r * 0.05, this.topY + off * r * 0.2];
+      case 'bun':
+        return [hx - r * 0.35, this.topY + off * r * 0.3];
+      default:
+        // from under the crown, so the hair leaves the head as one piece, not at the skull's edge
+        return [hx - r * 0.05, this.topY + off * r * shape.w[0]];
+    }
+  }
+
+  /**
+   * A strand of hair as cloth is: each node pulled toward its place down the back (the root hard, the tip softly, so
+   * the tip lags), a slow sway along it; then each link held to its length (it may fold a little, never stretch), and
+   * the velocities from the moves, so it swings and settles instead of bouncing. `weight` 1 the heavy middle.
+   */
+  private strandStep(
+    nodes: Node[],
+    px: number,
+    py: number,
+    dir: number,
+    seg: number,
+    weight: number,
+    phase: number,
+    vx: number,
+    vy: number,
+    dt: number,
+    jump: boolean,
+  ) {
+    const n = nodes.length;
+    const reset = !this.ready || jump || dt <= 0;
+    const prev: number[] = [];
+    let tx = px;
+    let ty = py;
+    for (let i = 0; i < n; i++) {
+      const h = nodes[i]!;
+      const f = (i + 1) / n;
+      const a = dir + Math.sin(this.clock * 1.7 - i * 0.6 + phase) * 0.12 * f * (1.6 - weight);
+      tx += Math.cos(a) * seg;
+      ty += Math.sin(a) * seg;
+      prev.push(h.x, h.y);
+      if (reset) {
+        h.x = tx;
+        h.y = ty;
+        h.vx = vx;
+        h.vy = vy;
+        continue;
+      }
+      const pull = 70 * (1.2 - 0.75 * f) * (0.6 + 0.4 * weight);
+      h.vx += (pull * (tx - h.x) - 11 * (h.vx - vx)) * dt;
+      h.vy += (pull * (ty - h.y) - 11 * (h.vy - vy)) * dt;
+      h.x += h.vx * dt;
+      h.y += h.vy * dt;
+    }
+    if (reset) return;
+    for (let it = 0; it < 3; it++) {
+      let ax = px;
+      let ay = py;
+      for (let i = 0; i < n; i++) {
+        const h = nodes[i]!;
+        const dx = h.x - ax;
+        const dy = h.y - ay;
+        const d = Math.hypot(dx, dy) || 1;
+        const want = Math.min(seg, Math.max(seg * 0.6, d));
+        if (want !== d) {
+          // the root end doesn't move; down the strand, both ends of a link give
+          const k = (d - want) / d;
+          if (i === 0) {
+            h.x -= dx * k;
+            h.y -= dy * k;
+          } else {
+            const a = nodes[i - 1]!;
+            a.x += dx * k * 0.5;
+            a.y += dy * k * 0.5;
+            h.x -= dx * k * 0.5;
+            h.y -= dy * k * 0.5;
+          }
+        }
+        ax = h.x;
+        ay = h.y;
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const h = nodes[i]!;
+      h.vx = (h.x - prev[i * 2]!) / dt;
+      h.vy = (h.y - prev[i * 2 + 1]!) / dt;
+    }
+  }
+
+  /** The cloth's rows in local metres for the finish: row r of every column, waist to hem. */
+  private clothRows(toLocal: (wx: number, wy: number) => [number, number]): number[][] {
+    const rows: number[][] = [];
+    for (let r = 0; r <= CLOTH_ROWS; r++) {
+      const row: number[] = [];
+      for (const col of this.cloth) row.push(...toLocal(col[r]!.x, col[r]!.y));
+      rows.push(row);
+    }
+    return rows;
   }
 
   /** A node on a spring toward (gx, gy), damped against the body's motion, kept within `max` of (ax, ay). */
@@ -735,9 +1172,18 @@ export class Rig {
       j.hx = fore(hx, sx);
       j.hy = hy;
       if (this.swinging) {
-        const sw = side * RIG.armSwing * st * Math.min(1, 0.5 + this.gaitSpeed / 6);
+        // a bare arm swings less and is held in close (Jan: the bare arms' left-right-left-right run looked off; a
+        // sleeve hides the swing)
+        const o = this.outfit;
+        const bare = o.sleeves * (o.sleeveSides?.[s] ?? 1) <= 0.05;
+        const sw =
+          side * RIG.armSwing * (bare ? 0.35 : 1) * st * Math.min(1, 0.5 + this.gaitSpeed / 6);
         j.ex += sw * 0.45;
         j.hx += sw;
+        if (bare) {
+          j.hy -= side * 0.05 * this.stepping;
+          j.ey -= side * 0.02 * this.stepping;
+        }
       }
     }
   }
@@ -754,9 +1200,19 @@ export class Rig {
     if (this.avatar) this.avatar.visible = true;
     const redraw = tier === 'full' || this.dirty || (this.frame + index) % 3 === 0;
     this.g.tint = this.tint;
+    if (FINISH.on && !this.lit) {
+      this.lit = new LitBatch();
+      this.root.addChildAt(this.lit.mesh, 0);
+    }
+    if (this.lit) {
+      this.lit.mesh.renderable = FINISH.on;
+      this.lit.mesh.tint = this.tint;
+    }
+    this.g.visible = !FINISH.on;
     if (!redraw) return;
     this.dirty = false;
-    this.paint(this.g, null);
+    if (FINISH.on) this.paintLit(this.lit!);
+    else this.paint(this.g, null);
     if (this.ag) this.paint(this.ag, this.col.aura);
   }
 
@@ -778,6 +1234,135 @@ export class Rig {
     this.avatar.position.set(this.avatarX, this.avatarY);
     this.avatar.rotation = this.avatarA + Math.sin(this.clock * 0.9) * 0.025;
     this.avatar.scale.set(this.avatarScale() * (1 + 0.015 * Math.sin(this.clock * 1.3)));
+  }
+
+  /**
+   * The line a sleeve hangs from, local metres (shoulder, elbow, cuff as x, y pairs): the arm's, or, as the arm
+   * hangs, a line back down the body's side (from above a hanging arm is hidden, but its sleeve falls there).
+   */
+  sleeveLine(s: number): number[] {
+    const j = this.joints[s]!;
+    const d = this.drop[s]!;
+    const side = s === 0 ? 1 : -1;
+    const k = Math.max(0.6, Math.min(1.3, this.outfit.sleeves));
+    const dx1 = j.sx - 0.13 * k;
+    const dy1 = j.sy + side * 0.03;
+    const dx2 = j.sx - 0.27 * k;
+    const dy2 = j.sy + side * 0.05;
+    return [
+      j.sx,
+      j.sy,
+      j.ex + (dx1 - j.ex) * d,
+      j.ey + (dy1 - j.ey) * d,
+      j.hx + (dx2 - j.hx) * d,
+      j.hy + (dy2 - j.hy) * d,
+    ];
+  }
+
+  /** Where the feet are, local metres (right, then left): striding on the ground, set fore and aft like a skateboard
+   *  stance in flight, lying out past the hem once fallen. */
+  private feet(): [number, number][] {
+    const out: [number, number][] = [];
+    const reach = Math.min(RIG.footMax, RIG.footReach + RIG.footReachK * this.gaitSpeed);
+    for (const side of [1, -1]) {
+      let fx: number;
+      let fy: number;
+      if (this.dead) {
+        [fx, fy] = this.fallen.feet[side > 0 ? 0 : 1]!;
+      } else {
+        const a = -Math.sin(this.phase) * side;
+        const walkX = 0.04 + a * reach * this.stepping;
+        const rideX = side * 0.17;
+        // a strike splits the feet into a stance: the leading foot out front, the other back
+        const stanceX = side < 0 ? RIG.stanceFront : -RIG.stanceBack;
+        const groundX = walkX + (stanceX - walkX) * this.stance;
+        fx = groundX + (rideX - groundX) * this.flying;
+        fy = side * RIG.feetW * (1 - 0.5 * this.flying);
+      }
+      out.push([fx, fy]);
+    }
+    return out;
+  }
+
+  /** R4.2: hands this frame's pose to the finish (rigFinish.ts), in local metres, and paints it into the mesh. */
+  private paintLit(b: LitBatch) {
+    const r = this.root;
+    const fc = Math.cos(r.rotation);
+    const fs = Math.sin(r.rotation);
+    const k = r.scale.x || 1;
+    const toLocal = (wx: number, wy: number): [number, number] => {
+      const dx = (wx - r.position.x) / k;
+      const dy = (wy - r.position.y) / k;
+      return [dx * fc + dy * fs, -dx * fs + dy * fc];
+    };
+    const flat = (nodes: Node[], root?: [number, number]) => {
+      const out: number[] = root ? [...root] : [];
+      for (const n of nodes) out.push(...toLocal(n.x, n.y));
+      return out;
+    };
+    const o = this.outfit;
+    const tX = this.topX;
+    const tY = this.topY;
+    const lx = LIGHT_X * fc + LIGHT_Y * fs;
+    const ly = -LIGHT_X * fs + LIGHT_Y * fc;
+    b.setLight(lightFrom(lx, ly));
+    const n = this.rim.length;
+    const rest: number[] = [];
+    for (let i = 0; i < n; i++) rest.push(...rimRest(o, i, n));
+    const crown = o.hair === 'ponytail' ? 0 : -0.06;
+    const ribbons = this.ribbons.map((nodes, ri) => {
+      if (!o.ribbons) return [];
+      return flat(nodes, this.ribbonRoot(ri));
+    });
+    const pose: FinishPose = {
+      outfit: o,
+      trim: this.col.trim,
+      lx,
+      ly,
+      rim: flat(this.rim),
+      rest,
+      cloth: CLOTH.on ? this.clothRows(toLocal) : undefined,
+      strands: CLOTH.on
+        ? this.strands.map((nodes, k) => flat(nodes, this.strandRoot(k)))
+        : undefined,
+      clothV: RIG.waistV,
+      tX,
+      tY,
+      tw: (this.joints[0]!.sx - this.joints[1]!.sx) / (2 * RIG.shoulderW),
+      joints: this.joints,
+      sleeves: this.sleeves.map((nodes) => flat(nodes)),
+      sleeveLines: [this.sleeveLine(0), this.sleeveLine(1)],
+      drop: [this.drop[0]!, this.drop[1]!],
+      hair: flat(this.hair, [tX + RIG.headX + crown, tY]),
+      ribbons,
+      trails: (o.trails ?? []).map((t, i) =>
+        flat(this.trails[i] ?? [], trailRoot(o, t, tX, tY, RIG.headX)),
+      ),
+      drift: [this.driftX, this.driftY],
+      feet: this.feet(),
+      ghosts: this.ghosts.map((gh) => {
+        const pts: number[] = [];
+        for (let i = 0; i < gh.pts.length; i += 2) pts.push(...toLocal(gh.pts[i]!, gh.pts[i + 1]!));
+        return { pts, fade: 1 - gh.age / RIG.smearLife };
+      }),
+      shadow: {
+        x: (RIG.shadowX * fc + RIG.shadowY * fs) / k,
+        y: (-RIG.shadowX * fs + RIG.shadowY * fc) / k,
+        alpha: RIG.shadowAlpha,
+      },
+      stepping: this.stepping,
+      clock: this.clock,
+      headX: RIG.headX,
+      headR: RIG.headR,
+      bunR: RIG.bunR,
+      torsoD: RIG.torsoD,
+      torsoW: RIG.torsoW,
+      armW: RIG.armW,
+      hand: RIG.hand,
+    };
+    b.begin();
+    paintFinish(b, pose);
+    b.end();
   }
 
   // ── drawing ──
@@ -824,22 +1409,7 @@ export class Rig {
     // the feet (drawn first, so the robe covers them but at the far end of a step): striding on the ground, set fore
     // and aft like a skateboard stance in flight, lying out past the hem once fallen
     if (mono === null) {
-      const reach = Math.min(RIG.footMax, RIG.footReach + RIG.footReachK * this.gaitSpeed);
-      for (const side of [1, -1]) {
-        let fx: number;
-        let fy: number;
-        if (this.dead) {
-          [fx, fy] = this.fallen.feet[side > 0 ? 0 : 1]!;
-        } else {
-          const a = -Math.sin(this.phase) * side;
-          const walkX = 0.04 + a * reach * this.stepping;
-          const rideX = side * 0.17;
-          // a strike splits the feet into a stance: the leading foot out front, the other back
-          const stanceX = side < 0 ? RIG.stanceFront : -RIG.stanceBack;
-          const groundX = walkX + (stanceX - walkX) * this.stance;
-          fx = groundX + (rideX - groundX) * this.flying;
-          fy = side * RIG.feetW * (1 - 0.5 * this.flying);
-        }
+      for (const [fx, fy] of this.feet()) {
         g.ellipse(fx, fy, 0.09, 0.045)
           .fill({ color: SHOE })
           .stroke({ color: INK, width: INK_W * 0.6 });
@@ -949,15 +1519,9 @@ export class Rig {
     if (o.ribbons)
       for (let r = 0; r < 2; r++) {
         const nodes = this.ribbons[r]!;
-        const side = r === 0 ? 1 : -1;
-        const j = this.joints[r]!;
-        const from: [number, number] =
-          o.ribbons.from === 'head'
-            ? [tX + RIG.headX - 0.08, tY + side * 0.05]
-            : [j.sx - 0.02, j.sy + side * 0.04];
         strip(
           g,
-          from,
+          this.ribbonRoot(r),
           nodes.map((n) => toLocal(n.x, n.y)),
           0.055,
           0.035,
@@ -1001,7 +1565,7 @@ export class Rig {
         [-0.02, 0],
       ] as const)
         g.circle(hx0 + dx, tY + dy, 0.009).fill({ color: 0x8a5a3a });
-    if (o.hair === 'topknot' || o.hair === 'ponytail')
+    if (o.hair !== 'bald' && HAIR_SHAPES[o.hair].buns === 1)
       g.circle(hx0 - 0.01, tY, RIG.bunR)
         .fill({ color: HAIR_LIT })
         .stroke({ color: INK, width: INK_W * 0.6 });

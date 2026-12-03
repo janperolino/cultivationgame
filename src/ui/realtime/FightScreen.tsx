@@ -56,6 +56,7 @@ import { RtScene } from './scene.ts';
 import { VIEW } from './view.ts';
 import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
+import { RigGallery } from './RigGallery.tsx';
 import { useRtOpen } from './open.ts';
 import './realtime.css';
 
@@ -148,9 +149,13 @@ export function FightScreen() {
   const [run, setRun] = useState(0);
   // ?rt&look=ice-shard opens the look viewer straight away (with &at=seconds, paused there; &dist=metres)
   const [viewer, setViewer] = useState(() => new URLSearchParams(location.search).has('look'));
+  // ?rt&rigs opens R4.2's rig gallery (the outfits in the reference sheet's poses)
+  const [gallery, setGallery] = useState(() => new URLSearchParams(location.search).has('rigs'));
   return (
     <div className="rt-overlay">
-      {viewer ? (
+      {gallery ? (
+        <RigGallery onBack={() => setGallery(false)} />
+      ) : viewer ? (
         <LookViewer map={setup.map} onBack={() => setViewer(false)} />
       ) : mode ? (
         <FightCanvas
@@ -187,6 +192,7 @@ export function FightScreen() {
           }}
           onClose={() => setOpen(false)}
           onViewer={() => setViewer(true)}
+          onGallery={() => setGallery(true)}
         />
       )}
     </div>
@@ -256,6 +262,7 @@ function Launcher(props: {
   onReplay(record: RtRecord): void;
   onClose(): void;
   onViewer(): void;
+  onGallery(): void;
 }) {
   const s = props.setup;
   const set = (patch: Partial<Setup>) => props.onChange({ ...s, ...patch });
@@ -294,8 +301,8 @@ function Launcher(props: {
               technique you last pressed, and its key right as the string ends links a finisher ·
               Space: the picked movement art, the way you&apos;re moving (wheel or Q/E pick) · F:
               gather your Shield (rooted, a hit breaks it) · Alt: slow-down · Ctrl+wheel zooms · Esc
-              leaves. A heavy hit breaks a windup and staggers; a windup&apos;s aim locks 60% in (the
-              red line); past halfway a dodge waits for it; a dodge is untouchable only in its
+              leaves. A heavy hit breaks a windup and staggers; a windup&apos;s aim locks 60% in
+              (the red line); past halfway a dodge waits for it; a dodge is untouchable only in its
               middle. Every duel is recorded: the end screen copies a summary and saves the record.
             </p>
             <RealmPick
@@ -381,8 +388,9 @@ function Launcher(props: {
           <>
             <h3>Duel records</h3>
             <p className="muted">
-              Load a record saved from a duel&apos;s end screen to watch it replayed. Records dropped
-              in docs/playtests/realtime are replayed by <code>npm run sim -- realtime</code>.
+              Load a record saved from a duel&apos;s end screen to watch it replayed. Records
+              dropped in docs/playtests/realtime are replayed by{' '}
+              <code>npm run sim -- realtime</code>.
             </p>
             <div className="rt-actions">
               <label className="button rt-load">
@@ -426,13 +434,17 @@ function Launcher(props: {
                 onChange={(e) => set({ tilt: Number(e.target.value) })}
               />
               <span className="rt-num">
-                {s.tilt === 0 ? 'top-down' : `tilted ${s.tilt}° (3/4 at ${VIEW.preset}°)`} · R3&apos;s
-                test: in a fight V flips top-down and the tilt, [ and ] tilt, T topples the stone
+                {s.tilt === 0 ? 'top-down' : `tilted ${s.tilt}° (3/4 at ${VIEW.preset}°)`} ·
+                R3&apos;s test: in a fight V flips top-down and the tilt, [ and ] tilt, T topples
+                the stone
               </span>
             </label>
             <div className="rt-actions">
               <button type="button" className="button" onClick={props.onViewer}>
                 Look viewer
+              </button>
+              <button type="button" className="button" onClick={props.onGallery}>
+                Rig gallery
               </button>
             </div>
             <h3>Stress test</h3>
@@ -602,7 +614,8 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
             >
               <b>{a.name}</b>
               <span className="rt-lo-kind">
-                {CLASS_NAMES[a.class]} · {a.element} · {form.parts.map((p) => p.delivery).join(' → ')}
+                {CLASS_NAMES[a.class]} · {a.element} ·{' '}
+                {form.parts.map((p) => p.delivery).join(' → ')}
                 {where && ` · on ${where}`}
               </span>
               <span className="rt-lo-stats">
@@ -613,7 +626,9 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
                 {a.basic && <i>basic string + finisher</i>}
                 {form.onTheMove && <i>casts on the move</i>}
                 {form.parts[1]?.delivery === 'blast' && <i>lands a blow</i>}
-                {form.parts[0]?.delivery === 'dash' && form.parts[0].charge && <i>hits on the way</i>}
+                {form.parts[0]?.delivery === 'dash' && form.parts[0].charge && (
+                  <i>hits on the way</i>
+                )}
                 {form.parts[1]?.delivery === 'wave' && <i>throws a wave</i>}
               </span>
             </button>
@@ -682,8 +697,8 @@ function FeelSwitches(props: { setup: Setup; onChange(s: Setup): void }) {
           onChange={(e) => feel({ walkReach: Number(e.target.value) })}
         />
         <span className="rt-num">
-          reach ^ {s.feel.walkReach.toFixed(2)}: ×{(2 ** s.feel.walkReach).toFixed(1)} at Foundation, ×
-          {(5 ** s.feel.walkReach).toFixed(1)} at Core (R2: ^0.50), on top of the clock
+          reach ^ {s.feel.walkReach.toFixed(2)}: ×{(2 ** s.feel.walkReach).toFixed(1)} at
+          Foundation, ×{(5 ** s.feel.walkReach).toFixed(1)} at Core (R2: ^0.50), on top of the clock
         </span>
       </label>
       {box(
@@ -699,14 +714,18 @@ function FeelSwitches(props: { setup: Setup; onChange(s: Setup): void }) {
         <button
           type="button"
           className="button rt-small"
-          onClick={() => props.onChange({ ...s, feel: { ...RT_FEEL_R2C, walkReach: s.feel.walkReach } })}
+          onClick={() =>
+            props.onChange({ ...s, feel: { ...RT_FEEL_R2C, walkReach: s.feel.walkReach } })
+          }
         >
           all on
         </button>{' '}
         <button
           type="button"
           className="button rt-small"
-          onClick={() => props.onChange({ ...s, feel: { ...RT_FEEL_R2B, walkReach: s.feel.walkReach } })}
+          onClick={() =>
+            props.onChange({ ...s, feel: { ...RT_FEEL_R2B, walkReach: s.feel.walkReach } })
+          }
         >
           R2b as it was
         </button>
@@ -870,7 +889,6 @@ function download(name: string, text: string) {
  */
 const IMPACT = { light: 3, heavyFrames: 8, heavy: 0.08 };
 
-
 function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(): void }) {
   const host = useRef<HTMLDivElement>(null);
   const hud = useRef<HTMLDivElement>(null);
@@ -969,7 +987,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         if (!keys.has(k) && (k === 'v' || k === '[' || k === ']')) {
           const v = tilt.current;
           if (k === 'v') v.now = v.now > 0 ? 0 : v.last;
-          else v.now = Math.min(VIEW.max, Math.max(0, v.now + (k === ']' ? VIEW.step : -VIEW.step)));
+          else
+            v.now = Math.min(VIEW.max, Math.max(0, v.now + (k === ']' ? VIEW.step : -VIEW.step)));
           if (v.now > 0) v.last = v.now;
           if (scene) scene.tiltDeg = v.now;
         }
@@ -1281,7 +1300,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
                   onClick={() => {
                     navigator.clipboard.writeText(formatSummary(record)).then(
                       () => setCopied('Copied: paste it in Discord with the saved file.'),
-                      () => setCopied('The clipboard said no: select the summary above and copy it.'),
+                      () =>
+                        setCopied('The clipboard said no: select the summary above and copy it.'),
                     );
                   }}
                 >

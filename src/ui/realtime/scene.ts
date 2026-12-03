@@ -629,14 +629,14 @@ export class RtScene implements LookWorld {
         const hr = (RT_BODY.radius + 0.12) * U * k;
         if (this.tier === 'symbol')
           M.blob(
-          f.x * U + Math.cos((sweep * Math.PI) / 180) * hr,
-          f.y * U + Math.sin((sweep * Math.PI) / 180) * hr,
-          9 * k,
-          5 * k,
-          sweep + 90,
-          col,
-          0.75,
-        );
+            f.x * U + Math.cos((sweep * Math.PI) / 180) * hr,
+            f.y * U + Math.sin((sweep * Math.PI) / 180) * hr,
+            9 * k,
+            5 * k,
+            sweep + 90,
+            col,
+            0.75,
+          );
         // the circle where it will leave, popping up
         const d = (RT_BODY.radius + 0.6) * U * Math.sqrt(f.reach);
         const x = f.x * U + Math.cos(f.facing) * d;
@@ -704,7 +704,10 @@ export class RtScene implements LookWorld {
       const realm = realmIndex(f.realm);
       if (realm >= realmIndex(RIG.avatarFrom)) {
         // the avatar's outline: a tall robe and a head, behind the disc, along the facing
-        const L = Math.max(RIG.length * (RIG.avatarSize + RIG.avatarGrow * (realm - realmIndex(RIG.avatarFrom))) * U, 34 * px);
+        const L = Math.max(
+          RIG.length * (RIG.avatarSize + RIG.avatarGrow * (realm - realmIndex(RIG.avatarFrom))) * U,
+          34 * px,
+        );
         const fx = Math.cos(f.facing);
         const fy = Math.sin(f.facing);
         M.blob(x - fx * L * 0.1, y - fy * L * 0.1, L * 0.55, L * 0.22, deg, col, 0.18 * a);
@@ -712,7 +715,15 @@ export class RtScene implements LookWorld {
       }
       M.blob(x, y, 5 * px, 5 * px, 0, col, 0.95 * a);
       M.blob(x, y, 2.2 * px, 2.2 * px, 0, Color.WHITE, 0.8 * a);
-      M.seg(x, y, x + Math.cos(f.facing) * 10 * px, y + Math.sin(f.facing) * 10 * px, 1.6 * px, col, 0.9 * a);
+      M.seg(
+        x,
+        y,
+        x + Math.cos(f.facing) * 10 * px,
+        y + Math.sin(f.facing) * 10 * px,
+        1.6 * px,
+        col,
+        0.9 * a,
+      );
       for (let i = 0; i <= realm; i++) M.ring(x, y, 0, (8 + 3 * i) * px, 1, 1 * px, col, 0.55 * a);
     }
   }
@@ -930,7 +941,10 @@ export class RtScene implements LookWorld {
       // Bars over the head (kept unsquashed by the tilt).
       const w = 1.4 * least;
       fig.bars.visible = f.alive && !f.fled;
-      fig.bars.position.set(f.x - w / 2, f.y - z * k - (this.tier === 'symbol' ? 1.1 * least : 1.3));
+      fig.bars.position.set(
+        f.x - w / 2,
+        f.y - z * k - (this.tier === 'symbol' ? 1.1 * least : 1.3),
+      );
       fig.bars.scale.set(1, 1 / Math.cos(Math.atan(k)));
       fig.barBack.width = w;
       fig.barBack.height = 0.22 * least;
