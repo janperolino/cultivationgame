@@ -60,6 +60,23 @@ const Q3 = new URLSearchParams(location.search);
 const GRAIN = DRAWN ? Math.max(1, Number(Q3.get('grain')) || 2.5) : 1;
 const POSES = DRAWN ? Math.max(1, Number(Q3.get('poses')) || 12) : 240;
 
+/**
+ * The figure's resolution, locked (Jan: "the 3d rig looks really good at lower res", "try locking the resolution of
+ * the 3d figure? maybe add a slider"): a standing figure is drawn `px` texels tall whatever the zoom or the window,
+ * as a sprite has one size, and scaled to the screen unsmoothed. The slider in the fight's corner sets it (&figpx=
+ * where it starts; 0 leaves it to GRAIN, one texel to that many CSS px). `tall` is the metres that counts as a
+ * figure's height.
+ */
+export const FIG_RES = {
+  px: Q3.has('figpx') ? Number(Q3.get('figpx')) : 56,
+  tall: 1.8,
+  min: 16,
+  max: 240,
+};
+
+/** How fast a figure comes round to its facing (a second). */
+const TURN = 45;
+
 const CEL = {
   toony: 0.92,
   shift: -0.2,
@@ -106,6 +123,9 @@ export class Fig3dLayer {
   lean = Number(new URLSearchParams(location.search).get('lean')) || 0;
 
   private light: ReturnType<typeof sunlight>;
+  private control: HTMLElement | null = null;
+  /** The pixel ratio the picture is drawn at now (FIG_RES). */
+  private ratio = 1 / GRAIN;
 
   /** `tone` is the ground's colour (the light that bounces up off it). */
   constructor(host: HTMLElement, tone?: number) {
@@ -126,6 +146,57 @@ export class Fig3dLayer {
       imageRendering: GRAIN > 1 ? 'pixelated' : 'auto',
     });
     host.appendChild(this.canvas);
+    if (DRAWN) {
+      // the figure's sliders, in the fight's corner: its resolution, and how far it leans back from the eye
+      const box = document.createElement('div');
+      Object.assign(box.style, {
+        position: 'absolute',
+        right: '12px',
+        top: '70px',
+        font: '11px ui-monospace, monospace',
+        color: '#e8dcc0',
+        textShadow: '0 1px 2px #000',
+        display: 'grid',
+        gap: '2px',
+        justifyItems: 'end',
+        pointerEvents: 'auto',
+        zIndex: '5',
+      });
+      // (a drag on a slider is not a strike, and its arrow keys are not the fight's)
+      for (const ev of ['mousedown', 'keydown', 'wheel'] as const)
+        box.addEventListener(ev, (e) => e.stopPropagation());
+      const row = (
+        min: number,
+        max: number,
+        step: number,
+        value: number,
+        say: (v: number) => string,
+        set: (v: number) => void,
+      ) => {
+        const label = document.createElement('label');
+        Object.assign(label.style, { display: 'flex', gap: '6px', alignItems: 'center' });
+        const text = document.createElement('span');
+        const range = document.createElement('input');
+        range.type = 'range';
+        range.min = String(min);
+        range.max = String(max);
+        range.step = String(step);
+        range.value = String(value);
+        range.style.width = '120px';
+        text.textContent = say(value);
+        range.oninput = () => {
+          set(Number(range.value));
+          text.textContent = say(Number(range.value));
+        };
+        range.onchange = () => range.blur();
+        label.append(text, range);
+        box.appendChild(label);
+      };
+      row(FIG_RES.min, FIG_RES.max, 4, FIG_RES.px || FIG_RES.max, (v) => `3D figure ${v} px tall`, (v) => (FIG_RES.px = v));
+      row(0, 45, 1, this.lean, (v) => `leans back ${v}°`, (v) => (this.lean = v));
+      host.appendChild(box);
+      this.control = box;
+    }
     // the light, matched to the fight's own picture (FIGHT_LIGHT): its sun, a flatter fall of light, the ground's
     // colour in the bounce; the shadow is fitted round the figures each frame (the scene's units are CSS px)
     this.light = sunlight(this.renderer, this.scene, {
@@ -213,6 +284,7 @@ export class Fig3dLayer {
     let z0 = Infinity;
     let z1 = -Infinity;
     let tall = 0;
+    let ppm = 0;
     for (const f of fight.fighters) {
       const fig = this.figs[f.index];
       if (!fig) continue;
@@ -227,6 +299,7 @@ export class Fig3dLayer {
         z0 = Math.min(z0, fig.spot.position.z);
         z1 = Math.max(z1, fig.spot.position.z);
         tall = Math.max(tall, at.ppm * 2.4);
+        ppm = Math.max(ppm, at.ppm);
       }
       // the facing: the fight's angle runs from east toward south; the model faces south at rest
       const want = Math.PI / 2 - (view.figureFacing(f.index) ?? f.facing);
@@ -234,10 +307,12 @@ export class Fig3dLayer {
       let d = (want - fig.turn) % (Math.PI * 2);
       if (d > Math.PI) d -= Math.PI * 2;
       if (d < -Math.PI) d += Math.PI * 2;
-      fig.turn += d * (1 - Math.exp(-18 * dt));
+      // (Jan: "make the direction changing when moving of the 3d rig snappier": it comes round in about a twentieth
+      // of a second, every frame, where the pose itself is held)
+      fig.turn += d * (1 - Math.exp(-TURN * dt));
       fig.held += dt;
       const pose = fig.held >= 1 / POSES;
-      if (pose) fig.inner.rotation.y = fig.turn;
+      fig.inner.rotation.y = fig.turn;
       fig.spot.rotation.x = (-this.lean * Math.PI) / 180;
       const speed = Math.hypot(f.vx, f.vy);
       let gait: (typeof GAITS)[number] = GAITS[0];
@@ -268,6 +343,17 @@ export class Fig3dLayer {
       return;
     }
     // the shadow covers the figures and a figure's height round them (far apart, it is coarser)
+    // FIG_RES: the picture's texels to a CSS px, so the biggest figure on screen is `px` texels tall; changed only
+    // by a step, since each change makes the picture's buffer again
+    if (DRAWN && ppm > 0) {
+      const most = Math.min(2, window.devicePixelRatio || 1);
+      const want = FIG_RES.px > 0 ? Math.min(most, Math.max(0.04, FIG_RES.px / (ppm * FIG_RES.tall))) : 1 / GRAIN;
+      if (Math.abs(want - this.ratio) > this.ratio * 0.04) {
+        this.ratio = want;
+        this.renderer.setPixelRatio(want);
+        this.canvas.style.imageRendering = want < 0.99 ? 'pixelated' : 'auto';
+      }
+    }
     this.light.aim((x0 + x1) / 2, 0, (z0 + z1) / 2, Math.max(x1 - x0, z1 - z0) / 2 + tall);
     this.renderer.render(this.scene, cam);
     this.drawn = true;
@@ -275,6 +361,7 @@ export class Fig3dLayer {
 
   destroy() {
     this.dead = true;
+    this.control?.remove();
     this.renderer.dispose();
     this.canvas.remove();
   }

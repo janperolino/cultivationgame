@@ -253,7 +253,32 @@ const anchors = { n: 0, a: new Float32Array(6 * 64) };
  * middle; a long sprite keeps its length along the ground and gets its whole width back; and what a look draws by
  * hand round a shot marked as standing (DEPTH.add) is stood up about the shot's middle. Off: everything flat.
  */
-export const STAND = { on: true, k: 1 };
+export const STAND = {
+  on: true,
+  k: 1,
+  /** tan(tilt): how far up the layer's y a metre of height is drawn; and the figures' scale on screen. */
+  lean: 0,
+  fig: 1,
+};
+/** What stacked() adds to every vertex's y while it draws a layer (u). */
+let offY = 0;
+/**
+ * Draws `fn` as `n` layers from the ground up to `metres` high (the old trick of stacked slices): what a look draws
+ * flat on the ground, such as a body of running water, stands as a wall of it under a tilted view. `fn` is handed the
+ * share of its alpha a layer takes. From straight above, or with STAND off, it is drawn once, flat.
+ */
+export function stacked(metres: number, n: number, fn: (share: number) => void) {
+  const up = STAND.on ? metres * STAND.fig * STAND.lean * U : 0;
+  if (up < 1 || n < 2) {
+    fn(1);
+    return;
+  }
+  for (let i = 0; i < n; i++) {
+    offY = -(i / (n - 1)) * up;
+    fn(Math.min(1, 2.4 / n));
+  }
+  offY = 0;
+}
 /** The sprites that lie on the ground whatever the view (a rune circle), so never stood up. */
 const FLAT = new Set<Region>(['white', 'rune_ring']);
 export const DEPTH = {
@@ -394,7 +419,7 @@ export class Batch {
     const d = this.data;
     let o = this.n * FLOATS;
     d[o++] = x;
-    d[o++] = y;
+    d[o++] = y + offY;
     d[o++] = u;
     d[o++] = v;
     d[o++] = r;

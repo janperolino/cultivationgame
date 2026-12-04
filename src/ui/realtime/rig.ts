@@ -60,7 +60,7 @@ export const HEADING = {
   on: !new URLSearchParams(globalThis.location?.search ?? '').has('aimface'),
   least: 0.6,
   hold: 0.45,
-  rate: 14,
+  rate: 26,
 };
 
 /** The rig's knobs. Lengths in metres, local x forward and y to the right. */

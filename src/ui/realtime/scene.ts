@@ -74,8 +74,25 @@ const drawnHeight = (b: RtBody) => b.z - RT_GROUND.chest + shotRise(b);
  * so it leaves the look that formed it without a jump. A cut, a thrust or a wave stays with the hand or the ground.
  */
 const RISE = 0.12;
-const flying = (b: RtBody) => STAND.on && b.parts[b.part]?.delivery === 'bolt';
-const shotRise = (b: RtBody) => (flying(b) ? RT_GROUND.chest * Math.min(1, b.t / RISE) : 0);
+/** What the rise goes by: the figures' scale on screen, and whether they stand (3D), set by the scene each frame.
+ *  A standing figure's hands are at its chest from the first, so its bolt is too (Jan: "bolts still come out from
+ *  the feet"); the drawn rig lies in the ground's plane, so its bolt rises out of it. */
+const FIGS = { scale: 1, stand: false };
+/** Metres over the chest a rune rests on its ring (Jan: Kindling Ring's "should shoot up diagonally instead of just
+ *  side ways"): flung, it climbs there as it goes out, and loosed at a foe it dives from there. */
+const ORBIT_UP = 1.7;
+const flying = (b: RtBody) => {
+  const d = b.parts[b.part]?.delivery;
+  return STAND.on && (d === 'bolt' || d === 'orbit');
+};
+const shotRise = (b: RtBody) => {
+  if (!flying(b)) return 0;
+  const chest = RT_GROUND.chest * FIGS.scale;
+  if (b.parts[b.part]!.delivery === 'orbit') return chest + ORBIT_UP * FIGS.scale * (1 - Math.exp(-b.t * 4.5));
+  const dive = b.part > 0 && b.parts[b.part - 1]!.delivery === 'orbit';
+  if (dive) return chest + ORBIT_UP * FIGS.scale * Math.exp(-b.t * 3.5);
+  return chest * (FIGS.stand ? 1 : Math.min(1, b.t / RISE));
+};
 /** The arts with looks of their own (ss/); any other is drawn plain, by its element (plainLook). */
 const LOOKED = new Set<string>([
   'crescent',
@@ -181,6 +198,14 @@ export class RtScene implements LookWorld {
   private readonly warn = new Graphics();
   private readonly shadowLayer = new Container();
   private readonly thingShadows = new Graphics();
+  /**
+   * Where the cursor points (Jan: "our cursor could use a light or a pip/indicator to show which surface its pointing
+   * at"): the canvas point the screen hands over each frame (null off the canvas), and its mark on the ground it
+   * meets: a pool of light and a ring lying on that surface, with a tick up or down when it is higher or lower
+   * than where you stand.
+   */
+  pointer: { x: number; y: number } | null = null;
+  private readonly pointerMark = new Graphics();
   /** The shadows under the bolts in flight (markDepths), drawn again each frame. */
   private readonly shotShadows = new Graphics();
   private readonly things = new Graphics();
@@ -272,6 +297,7 @@ export class RtScene implements LookWorld {
       this.fireLayer,
       this.decals,
       this.warn,
+      this.pointerMark,
       this.shadowLayer,
       this.things,
       this.chunkLayer,
@@ -657,6 +683,7 @@ export class RtScene implements LookWorld {
     } finally {
       this.unlift();
     }
+    this.drawPointer(fight);
   }
 
   private frameLifted(fight: RtFight, dt: number, realDt: number) {
@@ -670,6 +697,8 @@ export class RtScene implements LookWorld {
     this.camera(fight, realDt);
     const ground = this.withTerrain ? this.groundView : null;
     syncRock(ground?.sprite ?? null, fight.ground?.half ?? 1, this.lean);
+    FIGS.scale = this.figureScale();
+    FIGS.stand = this.figures3d;
     this.markDepths(fight);
     if (!this.over.ready) return;
     // the looks, under the figures and over them
@@ -681,6 +710,7 @@ export class RtScene implements LookWorld {
     this.under.end();
     drawInto(this.over);
     this.over.begin();
+    this.liftToChest(fight);
     for (const k of this.kits) for (const l of k.all) l.draw(1, false);
     this.drawPlain(fight);
     this.drawCharges(fight);
@@ -940,6 +970,16 @@ export class RtScene implements LookWorld {
       this.trueBodyVy[i] = b.vy;
       if (b.slope !== 0 && !b.hunts) b.vy -= b.slope * Math.hypot(b.vx, b.vy) * k;
     }
+  }
+  /**
+   * While the figures stand (3D), what the looks draw over a fighter (the charge forming, the muzzle's burst, a held
+   * blade) is at its chest and hands, not on the ground at its feet: the fighters go up by a chest's height for the
+   * looks' upper layer, after the lower one (rings and circles on the ground) is drawn. unlift puts them back.
+   */
+  private liftToChest(fight: RtFight) {
+    if (!this.lifted || !FIGS.stand || !STAND.on) return;
+    const up = RT_GROUND.chest * FIGS.scale * this.lean;
+    for (const f of fight.fighters) f.y -= up;
   }
   private unlift() {
     const fight = this.fight;
@@ -1276,12 +1316,15 @@ export class RtScene implements LookWorld {
       // the blade, the avatar) but isn't shown
       rig.root.renderable = !this.figures3d;
       rig.setDepth(view ? fy + margin : 1e7, z + 0.3, f.index === this.focus ? SIDE_COLOURS[f.side % 2]!.glow : null);
-      const shadowOn = !!fight.ground && this.withTerrain && this.tier !== 'symbol';
-      fig.shadow.visible = shadowOn && alpha > 0.05 && !this.figures3d;
+      // (Jan: "add a shadow to the 3d rig no matter what": a figure in 3D keeps this one too, under its feet, whatever
+      // its own cast shadow does)
+      const shadowOn = this.figures3d || (!!fight.ground && this.withTerrain && this.tier !== 'symbol');
+      fig.shadow.visible = shadowOn && alpha > 0.05;
       if (shadowOn) {
-        fig.shadow.position.set(f.x + off.x, fy - ground * k + off.y);
-        fig.shadow.scale.set(1 / (1 + 0.08 * air));
-        fig.shadow.alpha = alpha * (1 - cv);
+        if (this.figures3d) fig.shadow.position.set(f.x, fy - ground * k);
+        else fig.shadow.position.set(f.x + off.x, fy - ground * k + off.y);
+        fig.shadow.scale.set((this.figures3d ? 0.85 : 1) / (1 + 0.08 * air));
+        fig.shadow.alpha = alpha * (1 - cv) * (this.figures3d ? 0.8 : 1);
       }
       fig.flash = Math.max(0, fig.flash - dt * 6);
       // (R2c: a staggered fighter reels, drawn a dim gold; one gathering its Shield glows pale blue)
@@ -1362,6 +1405,8 @@ export class RtScene implements LookWorld {
     // R3: the tilt squashes the ground on y; heights are drawn up it (view.ts)
     const squash = Math.cos(Math.atan(this.lean));
     STAND.k = 1 / squash;
+    STAND.lean = this.lean;
+    STAND.fig = this.figureScale();
     this.world.scale.set(scale, scale * squash);
     this.world.position.set(
       W / 2 - (this.camX + this.kick.x / U) * scale,
@@ -1416,6 +1461,34 @@ export class RtScene implements LookWorld {
         .fill({ color: col, alpha: 0.9 })
         .stroke({ color: 0x0c0a08, width: 1.5, alpha: 0.8 });
       if (foe) g.circle(ex - c * r * 1.3, ey - n * r * 1.3, r * 0.32).fill({ color: col, alpha: 0.9 });
+    }
+  }
+
+  /** Draws the cursor's mark on the surface it points at (pointer). Called with nothing lifted. */
+  private drawPointer(fight: RtFight) {
+    const g = this.pointerMark;
+    g.clear();
+    const p = this.pointer;
+    if (!p || this.focus < 0) return;
+    const at = this.toWorld(p.x, p.y);
+    const gr = fight.ground;
+    const h = gr ? groundAt(gr, at.x, at.y) : 0;
+    const y = at.y - h * this.lean;
+    const r = 0.5 * this.figureScale();
+    g.circle(at.x, y, r * 2.6).fill({ color: 0xfff1c8, alpha: 0.07 });
+    g.circle(at.x, y, r * 1.5).fill({ color: 0xfff1c8, alpha: 0.09 });
+    g.circle(at.x, y, r).stroke({ color: 0xfff1c8, width: r * 0.14, alpha: 0.85 });
+    g.circle(at.x, y, r * 0.14).fill({ color: 0xfff1c8, alpha: 0.9 });
+    // higher or lower than your own footing: a tick over or under the ring
+    const me = fight.fighters[this.focus];
+    const dz = me ? h - me.z : 0;
+    if (Math.abs(dz) > RT_GROUND.step) {
+      const s = dz > 0 ? -1 : 1;
+      const col = dz > 0 ? 0x9fe0ff : 0xffc27a;
+      g.moveTo(at.x - r * 0.5, y + s * r * 1.35)
+        .lineTo(at.x, y + s * r * 1.9)
+        .lineTo(at.x + r * 0.5, y + s * r * 1.35)
+        .stroke({ color: col, width: r * 0.16, alpha: 0.9 });
     }
   }
 

@@ -1106,6 +1106,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       const rect = app.canvas.getBoundingClientRect();
       mouseX = ((e.clientX - rect.left) * app.screen.width) / rect.width;
       mouseY = ((e.clientY - rect.top) * app.screen.height) / rect.height;
+      if (scene) scene.pointer = { x: mouseX, y: mouseY };
     };
     const onMove = (e: MouseEvent) => toCanvas(e);
     // The left button plays the basic of the technique you hold (R2b).
