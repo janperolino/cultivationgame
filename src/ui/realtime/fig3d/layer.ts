@@ -11,6 +11,7 @@ import {
   Group,
   LoopOnce,
   Mesh,
+  NoToneMapping,
   OrthographicCamera,
   PlaneGeometry,
   Scene,
@@ -22,6 +23,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { RtFight } from '../../../core/realtime/fight.ts';
 import { loadClips, retarget } from './clips.ts';
 import { relight, sunlight } from './lit.ts';
+import { wash } from './wash.ts';
 
 /** The gaits: the clip, the least speed it plays from (m/s), and the speed it was made at. */
 const GAITS = [
@@ -38,6 +40,24 @@ const GAITS = [
  * side in texels, fitted round the figures.
  */
 const FIGHT_LIGHT = { sun: 1.7, sky: 1.7, shadow: 0.32, soft: 1.5, res: 1024 };
+
+/**
+ * The figure's look in a fight. Jan, on the lit take over the canyon: "its still too 3d and the mismatch is jarring
+ * ... I think the shaders made it worse". So the fight's own look is drawn, not lit: MToon in two flat tones with a
+ * clean edge between them (a cel, as a painted figure is shaded), a cool shade not far from the light, an ink line,
+ * no gloss, no rim, no shadow falling across the figure itself; only its shadow on the ground is real. &fig=lit
+ * brings the lit take back.
+ */
+const DRAWN = new URLSearchParams(location.search).get('fig') !== 'lit';
+const CEL = {
+  toony: 0.92,
+  shift: -0.2,
+  shade: [0.7, 0.74, 0.8] as const,
+  line: 0.5,
+  lineMin: 0.0008,
+  sun: 2.2,
+  sky: 1.1,
+};
 
 interface Fig {
   /** Where it stands (and how far it leans back from the eye), and inside that its turn to its facing. */
@@ -89,11 +109,12 @@ export class Fig3dLayer {
       reach: 400,
       res: FIGHT_LIGHT.res,
       normalBias: 1,
-      sunPower: FIGHT_LIGHT.sun,
-      skyPower: FIGHT_LIGHT.sky,
+      sunPower: DRAWN ? CEL.sun : FIGHT_LIGHT.sun,
+      skyPower: DRAWN ? CEL.sky : FIGHT_LIGHT.sky,
       soft: FIGHT_LIGHT.soft,
       bounce: tone,
     });
+    if (DRAWN) this.renderer.toneMapping = NoToneMapping;
     // the ground here is the fight's own picture under this canvas: a see-through floor that shows only the shadows
     const floor = new Mesh(
       new PlaneGeometry(8000, 8000),
@@ -116,8 +137,15 @@ export class Fig3dLayer {
       VRMUtils.removeUnnecessaryVertices(gltf.scene);
       VRMUtils.combineSkeletons(gltf.scene);
       VRMUtils.rotateVRM0(vrm);
-      relight(vrm);
-      vrm.scene.traverse((o) => (o.frustumCulled = false));
+      if (DRAWN) wash(vrm, CEL);
+      else relight(vrm);
+      vrm.scene.traverse((o) => {
+        o.frustumCulled = false;
+        if (DRAWN && (o as Mesh).isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = false;
+        }
+      });
       const spot = new Group();
       const inner = new Group();
       inner.add(vrm.scene);

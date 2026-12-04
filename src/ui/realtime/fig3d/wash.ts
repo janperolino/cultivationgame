@@ -12,7 +12,7 @@ export const WASH3D = {
   /** Where the shade starts (−1 to 1; lower leaves more of the figure in the light). */
   shift: -0.15,
   /** The shade: the cloth's colour times this (the drawn rig's cool shade). */
-  shade: [0.56, 0.62, 0.7] as const,
+  shade: [0.56, 0.62, 0.7] as readonly [number, number, number],
   ink: 0x2a221c,
   /** The line's width, as a share of what the model came with, and its least (m). */
   line: 1.6,
@@ -34,8 +34,12 @@ interface MToonLike extends Material {
   matcapFactor: Color;
 }
 
-/** Turns a VRM's materials toward the wash (once, when it loads). */
-export function wash(vrm: VRM) {
+/** Turns a VRM's materials toward the wash (once, when it loads). `o` overrides WASH3D's numbers (a fight's flat cel). */
+export function wash(
+  vrm: VRM,
+  o: Partial<Pick<typeof WASH3D, 'toony' | 'shift' | 'shade' | 'line' | 'lineMin'>> = {},
+) {
+  const w = { ...WASH3D, ...o };
   const seen = new Set<Material>();
   vrm.scene.traverse((o) => {
     const mats = (o as Mesh).material;
@@ -43,17 +47,17 @@ export function wash(vrm: VRM) {
     for (const m of (Array.isArray(mats) ? mats : [mats]) as MToonLike[]) {
       if (!m.isMToonMaterial || seen.has(m)) continue;
       seen.add(m);
-      m.shadingToonyFactor = WASH3D.toony;
-      m.shadingShiftFactor = WASH3D.shift;
+      m.shadingToonyFactor = w.toony;
+      m.shadingShiftFactor = w.shift;
       m.shadeColorFactor = new Color(
-        m.color.r * WASH3D.shade[0],
-        m.color.g * WASH3D.shade[1],
-        m.color.b * WASH3D.shade[2],
+        m.color.r * w.shade[0],
+        m.color.g * w.shade[1],
+        m.color.b * w.shade[2],
       );
       m.outlineColorFactor = new Color(WASH3D.ink);
       m.outlineLightingMixFactor = 0;
       if (m.outlineWidthFactor > 0)
-        m.outlineWidthFactor = Math.max(WASH3D.lineMin, m.outlineWidthFactor * WASH3D.line);
+        m.outlineWidthFactor = Math.max(w.lineMin, m.outlineWidthFactor * w.line);
       m.parametricRimColorFactor = new Color(0x000000);
       m.rimLightingMixFactor = 0;
       m.matcapFactor = new Color(0x000000);
