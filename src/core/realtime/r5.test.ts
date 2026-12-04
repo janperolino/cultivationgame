@@ -93,6 +93,48 @@ function firstChunkNorth(g: RtGround, x = 0): RtChunk {
 }
 
 describe('grounds', () => {
+  it('varies the cliff surfaces themselves while retaining steep edges', () => {
+    const g = makeGround('canyon', 42, 45, 0, () => 10)!;
+    let unevenLayers = 0;
+    for (let l = 0; l < g.layers.length; l++) {
+      if (g.layers[l]!.solid) continue;
+      const cells = g.chunks.filter(c => c.layer === l).flatMap(c => c.cells);
+      const exposed = cells.filter(q => g.top[q]! >= 0 && g.chunks[g.top[q]!]!.layer === l);
+      if (exposed.length < 2) continue;
+      const heights = exposed.map(q => g.heights[q]!);
+      if (Math.max(...heights) - Math.min(...heights) < 0.5) continue;
+      unevenLayers++;
+      expect(exposed.some(q => [q - 1, q + 1, q - g.n, q + g.n].some(n =>
+        n >= 0 && n < g.heights.length && g.heights[q]! - g.heights[n]! > RT_GROUND.step,
+      ))).toBe(true);
+    }
+    expect(unevenLayers).toBeGreaterThanOrEqual(3);
+  });
+  it('leaves a walkable canyon route between the starts across varied layouts', () => {
+    for (const radius of [23, 45, 90]) for (const seed of [1, 7, 42]) {
+      const g = makeGround('canyon', seed, radius, 0, () => 10)!;
+      const cell = (x: number, y: number) => Math.floor((y + g.half) / g.cell) * g.n + Math.floor((x + g.half) / g.cell);
+      const start = cell(-radius * 0.35, 0);
+      const end = cell(radius * 0.35, 0);
+      const seen = new Uint8Array(g.n * g.n);
+      const queue = [start];
+      seen[start] = 1;
+      for (let head = 0; head < queue.length && !seen[end]; head++) {
+        const q = queue[head]!;
+        const x = q % g.n;
+        const y = Math.floor(q / g.n);
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const nx = x + dx!, ny = y + dy!;
+          if (nx < 0 || ny < 0 || nx >= g.n || ny >= g.n) continue;
+          const next = ny * g.n + nx;
+          if (seen[next] || Math.abs(g.heights[next]! - g.heights[q]!) > RT_GROUND.step) continue;
+          seen[next] = 1;
+          queue.push(next);
+        }
+      }
+      expect(seen[end], `radius ${radius}, seed ${seed}`).toBe(1);
+    }
+  });
   it('lays out every ground the same from the same seed, and differently from another', () => {
     for (const { id } of RT_GROUNDS) {
       const a = makeGround(id, 7, 23, 0, () => 10);
@@ -248,7 +290,12 @@ describe('rock in chunks', () => {
     const g = duel('canyon').ground!;
     const c = firstChunkNorth(g);
     expect(c.hpMax).toBeCloseTo(g.rock * c.volume);
-    const before = tierAt(g, c.x, c.y);
+    // A jagged chunk's centroid can fall outside its exposed footprint.
+    // Check destruction at a cell belonging to the rock actually struck.
+    const q = c.cells.find(q => g.top[q] === c.id)!;
+    const x = -g.half + (q % g.n + 0.5) * g.cell;
+    const y = -g.half + (Math.floor(q / g.n) + 0.5) * g.cell;
+    const before = tierAt(g, x, y);
     // a blow short of it: it holds, worn by that much
     expect(hitChunk(g, c, c.hpMax * 0.4, c.x, c.y, 0)).toBe(-1);
     expect(c.hp).toBeCloseTo(c.hpMax * 0.6);
@@ -256,18 +303,23 @@ describe('rock in chunks', () => {
     // a blow past it: it breaks, and what is left of the blow comes back to fly on
     expect(hitChunk(g, c, c.hpMax, c.x, c.y, 0)).toBeCloseTo(c.hpMax * 0.4);
     expect(c.broken).toBe(true);
-    expect(tierAt(g, c.x, c.y)).toBeLessThan(before);
-    expect(rubbleAt(g, c.x, c.y)).toBe(true);
+    expect(tierAt(g, x, y)).toBeLessThan(before);
+    expect(rubbleAt(g, x, y)).toBe(true);
     expect(g.events.some((e) => e.kind === 'rockfall')).toBe(true);
   });
 
   it('bares the rock behind a broken chunk and brings a higher one down onto the rock under it', () => {
     const g = duel('canyon', 'foundation-establishment').ground!;
-    // a chunk of the 12 m terrace over the 4 m ledge: broken, the ledge's own rock shows there
-    const high = g.chunks.find((c) => !c.solid && Math.round(c.top) === 12 && g.top[c.cells[0]!] === c.id)!;
+    // A higher terrace breaks down to the actual uneven ledge beneath it.
+    const high = g.chunks.find((c) => !c.solid && c.top > 8 && c.top < 16 && g.top[c.cells[0]!] === c.id)!;
     const k = high.cells.find((q) => g.top[q] === high.id)!;
+    const x = -g.half + (k % g.n + 0.5) * g.cell;
+    const y = -g.half + (Math.floor(k / g.n) + 0.5) * g.cell;
+    const under = Math.max(0, ...g.layers.filter((_, l) => l !== high.layer)
+      .map(l => l.at(x, y)).filter(h => Number.isFinite(h) && h < g.heights[k]!));
+    expect(under).toBeGreaterThan(0);
     breakChunk(g, high, 0);
-    expect(g.heights[k]!).toBeCloseTo(4);
+    expect(g.heights[k]!).toBeCloseTo(under);
     expect(g.top[k]!).toBeGreaterThanOrEqual(0);
     expect(g.chunks[g.top[k]!]!.broken).toBe(false);
   });
@@ -302,6 +354,9 @@ describe('rock in chunks', () => {
     const g = fight.ground!;
     const me = fight.fighters[0]!;
     const c = firstChunkNorth(g, me.x);
+    // The impact test needs rock that holds the first shot. Natural relief can
+    // make the first exposed chunk a small chip, whose volume is tested separately.
+    c.hp = c.hpMax = 1e6;
     put(fight, 1, fight.fighters[1]!.x, 6);
     // a peer's shard: the chunk holds, chipped
     let ev = run(fight, 90, (i) => [{ aimX: me.x, aimY: me.y - 0.5, press: i === 0 ? [1] : [] }, {}]);
@@ -597,3 +652,4 @@ describe('dressing and scars', () => {
     expect(scars.map(scarText).join('; ')).toMatch(/great boulder shattered.*rock brought down.*ground burned/);
   });
 });
+
