@@ -4,7 +4,7 @@
 // like the rest of the dev screen's.
 
 /** The grounds the dev screen's launcher offers. `none` is the flat round arena of R0 to R4 (and every record). */
-export type RtGroundKind = 'none' | 'field' | 'pass' | 'canyon' | 'forest' | 'village';
+export type RtGroundKind = 'none' | 'field' | 'pass' | 'canyon' | 'forest' | 'village' | 'highlands';
 
 export const RT_GROUNDS: readonly { id: RtGroundKind; name: string; blurb: string }[] = [
   { id: 'none', name: 'Bare arena', blurb: 'flat, nothing on it (R0 to R4)' },
@@ -13,6 +13,7 @@ export const RT_GROUNDS: readonly { id: RtGroundKind; name: string; blurb: strin
   { id: 'canyon', name: 'Canyon', blurb: 'terraces up to 40 m rims, ramps, mesas' },
   { id: 'forest', name: 'Forest', blurb: 'trees as cover that break and fall' },
   { id: 'village', name: 'Village street', blurb: 'houses, walls, a well and carts' },
+  { id: 'highlands', name: 'Broken highlands', blurb: 'stepped hills, sheer mesas, spires, a gorge; tall and uneven' },
 ];
 
 /** What happens to a thing once broken. */
@@ -46,23 +47,25 @@ export interface RtThingDef {
   stand: boolean;
   /** A tree's crown: drawn over everything, metres across (R5b fades it over you). */
   crown?: number;
+  /** Wood and thatch: seconds it burns once alight before it comes down (R5; stone never burns). */
+  burns?: number;
 }
 
 /** Everything that can stand on a fight map, in true metres (core/realtime/ground.ts places them). */
 export const RT_THINGS = {
-  tree: { name: 'Pine', shape: 'round', w: 0.9, d: 0.9, h: 11, cls: -1, mass: 1.5, falls: 'topple', stand: false, crown: 4.5 },
+  tree: { name: 'Pine', shape: 'round', w: 0.9, d: 0.9, h: 11, cls: -1, mass: 1.5, falls: 'topple', stand: false, crown: 4.5, burns: 5 },
   boulder: { name: 'Boulder', shape: 'round', w: 2.4, d: 2.4, h: 1.8, cls: 0, mass: 1, falls: 'shatter', stand: true },
   stone: { name: 'Standing stone', shape: 'round', w: 1.4, d: 1.4, h: 7, cls: 0, mass: 1.2, falls: 'topple', stand: true },
-  house: { name: 'House', shape: 'box', w: 7, d: 5.5, h: 5, cls: 0, mass: 2, falls: 'collapse', stand: true },
+  house: { name: 'House', shape: 'box', w: 7, d: 5.5, h: 5, cls: 0, mass: 2, falls: 'collapse', stand: true, burns: 8 },
   wall: { name: 'Wall', shape: 'box', w: 9, d: 0.7, h: 2.4, cls: 0, mass: 0.8, falls: 'shatter', stand: true },
   well: { name: 'Well', shape: 'round', w: 2, d: 2, h: 1, cls: -1, mass: 1, falls: 'shatter', stand: true },
-  cart: { name: 'Cart', shape: 'box', w: 3, d: 1.8, h: 1.5, cls: -1, mass: 0.6, falls: 'shatter', stand: true },
-  tower: { name: 'Watchtower', shape: 'box', w: 4, d: 4, h: 16, cls: 0, mass: 2.5, falls: 'topple', stand: true },
+  cart: { name: 'Cart', shape: 'box', w: 3, d: 1.8, h: 1.5, cls: -1, mass: 0.6, falls: 'shatter', stand: true, burns: 4 },
+  tower: { name: 'Watchtower', shape: 'box', w: 4, d: 4, h: 16, cls: 0, mass: 2.5, falls: 'topple', stand: true, burns: 9 },
   rock: { name: 'Great boulder', shape: 'round', w: 5, d: 5, h: 3.6, cls: 1, mass: 1, falls: 'shatter', stand: true },
   crag: { name: 'Crag', shape: 'round', w: 12, d: 12, h: 14, cls: 1, mass: 2, falls: 'shatter', stand: true },
-  pagoda: { name: 'Pagoda', shape: 'box', w: 7, d: 7, h: 26, cls: 1, mass: 2, falls: 'topple', stand: true },
-  hall: { name: 'Hall', shape: 'box', w: 26, d: 18, h: 14, cls: 1, mass: 3, falls: 'collapse', stand: true },
-  ancient: { name: 'Ancient tree', shape: 'round', w: 4, d: 4, h: 45, cls: 1, mass: 2, falls: 'topple', stand: false, crown: 26 },
+  pagoda: { name: 'Pagoda', shape: 'box', w: 7, d: 7, h: 26, cls: 1, mass: 2, falls: 'topple', stand: true, burns: 12 },
+  hall: { name: 'Hall', shape: 'box', w: 26, d: 18, h: 14, cls: 1, mass: 3, falls: 'collapse', stand: true, burns: 14 },
+  ancient: { name: 'Ancient tree', shape: 'round', w: 4, d: 4, h: 45, cls: 1, mass: 2, falls: 'topple', stand: false, crown: 26, burns: 12 },
   outcrop: { name: 'Outcrop', shape: 'round', w: 22, d: 22, h: 24, cls: 2, mass: 1.5, falls: 'shatter', stand: true },
   spire: { name: 'Stone spire', shape: 'round', w: 9, d: 9, h: 70, cls: 2, mass: 2.5, falls: 'topple', stand: true },
   peak: { name: 'Peak', shape: 'round', w: 70, d: 70, h: 320, cls: 3, mass: 3, falls: 'topple', stand: true },
@@ -122,8 +125,55 @@ export const RT_GROUND = {
    * metres across. No more than `things` things stand on a map.
    */
   rock: 0.75,
+  /**
+   * What a blow is worth in rock, by the hitter's realm (design § Scale of destruction; Jan, at Nascent Soul: "why
+   * is an ice shard struggling to destroy some chunks"): the cubic metres a blow of power 1 breaks at the realm's
+   * fifth stage. Qi Condensation shatters a boulder, Foundation a crag's block, Core Formation splits a hill over a
+   * few blows, a Nascent Soul's fells a peak. The dev screen's sizes climb far slower than this, so rock doesn't
+   * read them; within a realm a blow's worth follows the fighter's size.
+   */
+  blow: [6, 250, 12000, 600000],
   chunk: 3.2,
   things: 170,
   /** A fighter knocked into a thing hits it with this × its knock speed (m/s ÷ reach) × the knocker's size. */
   impact: 0.15,
+  /**
+   * R5, thrown into terrain (Jan: it hurts "by what held"): the one thrown takes this × the share of the blow the
+   * terrain soaked up, dealt as by whoever threw them. A wall that holds soaks all of it; one you break through
+   * only what it took to break.
+   */
+  impactHurt: 2.2,
+  /**
+   * R5, fire on the ground (Jan: it burns everyone, the caster too). A fire art that lands lights what burns under
+   * it; fire creeps through grass and litter at `fireSpread` metres a second, a patch burns `fireBurn` seconds and
+   * is ash after. Standing in it hurts `fireHurt` × the size of whoever lit it each second (through Attack against
+   * Defense and protective qi, so a junior's grass fire is nothing to a senior). It won't climb a rise of more than
+   * `fireClimb` metres. Water arts put it out and leave the ground wet (it won't light) for `wet` seconds; a stream
+   * or a pond never burns and puts out a burning fighter.
+   */
+  fireSpread: 1.5,
+  fireBurn: 3.2,
+  fireHurt: 0.3,
+  fireClimb: 2.5,
+  wet: 12,
+  /**
+   * R5, dressing (Jan: "keep small things as dressing"): what is too small for the arena's realm to count as an
+   * object still stands, up to this many, blocks nothing, and is flattened by any blow, blast or body hurled
+   * through it.
+   */
+  dressing: 260,
+  /** R5, scars (design § Scale of destruction, Scars stay): the least a fight must break or burn to leave one. */
+  scarRock: 400,
+  scarBurn: 1500,
+};
+
+/** How much of a ground's floor burns: grass and litter's share of it (0 none, 1 all), in seeded patches. */
+export const RT_FUEL: Record<RtGroundKind, number> = {
+  none: 0,
+  field: 0.7,
+  forest: 0.85,
+  pass: 0.12,
+  canyon: 0.22,
+  village: 0.4,
+  highlands: 0.3,
 };

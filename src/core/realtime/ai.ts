@@ -22,7 +22,7 @@ import {
 } from './fight.ts';
 import { rtFormRange, rtFormSpeed, rtHunts, rtInHand } from './parts.ts';
 import { RT_GROUND } from '../../content/realtimeGround.ts';
-import { underFall } from './ground.ts';
+import { fireAt, underFall } from './ground.ts';
 
 const THINK = 0.2;
 const ESCAPE_RANGE = rtFormRange(RT_ARTS['water-escape'].forms[0]!);
@@ -339,6 +339,28 @@ function onGround(fight: RtFight, f: RtFighter, c: RtControls) {
     c.moveX = nx * side;
     c.moveY = ny * side;
     return;
+  }
+  // R5: out of a fire it stands in (the way with no fire two strides on, nearest the way it was going), and not
+  // into one it stands outside of
+  const g = fight.ground!;
+  if (g.burning.length && !f.air) {
+    const look = 2 * Math.sqrt(f.reach);
+    const inFire = fireAt(g, f.x, f.y) !== -1;
+    const going = Math.hypot(c.moveX, c.moveY) > 0.1;
+    if (inFire || (going && fireAt(g, f.x + c.moveX * look, f.y + c.moveY * look) !== -1)) {
+      const base = going ? Math.atan2(c.moveY, c.moveX) : f.facing + Math.PI;
+      let found = false;
+      for (const turn of [0.8, -0.8, 1.6, -1.6, 2.4, -2.4, Math.PI]) {
+        const a = base + turn;
+        if (fireAt(g, f.x + Math.cos(a) * look, f.y + Math.sin(a) * look) !== -1) continue;
+        c.moveX = Math.cos(a);
+        c.moveY = Math.sin(a);
+        found = true;
+        break;
+      }
+      // (ringed by fire: stand rather than walk deeper, unless already burning, where any way out is best)
+      if (!found && !inFire) c.moveX = c.moveY = 0;
+    }
   }
   if (!f.air && f.rise > 0 && f.rise <= RT_GROUND.leap * RT_GROUND.leapRise * f.reach * 0.95) c.leap = true;
 }

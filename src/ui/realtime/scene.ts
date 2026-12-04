@@ -29,14 +29,16 @@ import { IronFistLook } from './ss/ironFist.ts';
 import { WaxingMoonLook } from './ss/waxingMoon.ts';
 import { MountainRamLook } from './ss/mountainRam.ts';
 import { VIEW, sunOffset } from './view.ts';
-import { groundAt, type RtGroundEvent } from '../../core/realtime/ground.ts';
+import { groundAt, thingTop, type RtGround, type RtGroundEvent } from '../../core/realtime/ground.ts';
 import { RT_GROUND } from '../../content/realtimeGround.ts';
 import {
   Debris,
+  FireView,
   GroundView,
   STONE,
   STONE_DARK,
   STONE_LIT,
+  CHAR,
   chunkColours,
   drawThings,
   scarMark,
@@ -131,6 +133,11 @@ export class RtScene implements LookWorld {
   private readonly chunkLayer = new Graphics();
   private readonly chunkShadows = new Graphics();
   private debris: Debris | null = null;
+  /** R5: fire, ash and water over the ground; how hidden each figure is behind higher ground (0 to 1). */
+  private fireView: FireView | null = null;
+  private readonly fireLayer = new Container();
+  private readonly flameLayer = new Container();
+  private readonly cover: number[] = [];
   private decalLean = -1;
   private scars = 0;
   /**
@@ -139,6 +146,7 @@ export class RtScene implements LookWorld {
    */
   private readonly trueY: number[] = [];
   private readonly trueBodyY: number[] = [];
+  private readonly trueBodyVy: number[] = [];
   private lifted = false;
   private readonly warn = new Graphics();
   private readonly shadowLayer = new Container();
@@ -150,6 +158,8 @@ export class RtScene implements LookWorld {
   withTerrain = false;
   /** Degrees the camera tilts back from straight down (R3): 0 top-down, VIEW.preset the 3/4 view. */
   tiltDeg = 0;
+  /** How much of the view's tilt the figures lean with it (0 drawn from straight above, 1 as the ground leans). */
+  figureLean = 1;
   /** The looks' layers, in the mod's units: under the figures, and over them. */
   private readonly under = new Batch();
   private readonly over = new Batch();
@@ -209,11 +219,13 @@ export class RtScene implements LookWorld {
     this.world.addChild(
       this.floor,
       this.groundLayer,
+      this.fireLayer,
       this.decals,
       this.warn,
       this.shadowLayer,
       this.things,
       this.chunkLayer,
+      this.flameLayer,
       this.avatarLayer,
       this.fxLayerUnder,
       this.figureLayer,
@@ -270,6 +282,10 @@ export class RtScene implements LookWorld {
     this.figures.length = 0;
     this.drawFloor(fight);
     this.groundLayer.removeChildren();
+    this.fireLayer.removeChildren();
+    this.flameLayer.removeChildren();
+    this.fireView = null;
+    this.cover.length = 0;
     this.groundView?.destroy();
     this.groundView = null;
     this.debris = null;
@@ -288,7 +304,11 @@ export class RtScene implements LookWorld {
     if (this.withTerrain && fight.ground) {
       this.groundView = new GroundView(fight.ground);
       this.groundLayer.addChild(this.groundView.sprite);
+      this.fireView = new FireView(fight.ground);
+      this.fireLayer.addChild(this.fireView.stain);
+      this.flameLayer.addChild(this.fireView.flames);
       this.debris = new Debris(fight.seed);
+      this.fireLayer.addChild(this.debris.resting);
     }
     this.targets = fight.fighters.map((f) => new FighterTarget(f));
     this.kits = fight.fighters.map((f) => {
@@ -838,8 +858,13 @@ export class RtScene implements LookWorld {
     }
     const bs = fight.bodies;
     for (let i = 0; i < bs.length; i++) {
-      this.trueBodyY[i] = bs[i]!.y;
-      bs[i]!.y -= (bs[i]!.z - RT_GROUND.chest) * k;
+      const b = bs[i]!;
+      this.trueBodyY[i] = b.y;
+      b.y -= (b.z - RT_GROUND.chest) * k;
+      // (Jan: a shot fired down off a ledge "doesn't tilt towards the enemy": a bolt climbing or diving moves up or
+      // down the screen as it flies, so the looks, which point a shot along its velocity, are handed that too)
+      this.trueBodyVy[i] = b.vy;
+      if (b.slope !== 0 && !b.hunts) b.vy -= b.slope * Math.hypot(b.vx, b.vy) * k;
     }
   }
   private unlift() {
@@ -849,7 +874,10 @@ export class RtScene implements LookWorld {
     const fs = fight.fighters;
     for (let i = 0; i < fs.length; i++) fs[i]!.y = this.trueY[i]!;
     const bs = fight.bodies;
-    for (let i = 0; i < bs.length && i < this.trueBodyY.length; i++) bs[i]!.y = this.trueBodyY[i]!;
+    for (let i = 0; i < bs.length && i < this.trueBodyY.length; i++) {
+      bs[i]!.y = this.trueBodyY[i]!;
+      bs[i]!.vy = this.trueBodyVy[i]!;
+    }
   }
   /** A ground point's y on the screen's plane: up by the ground's height there. */
   private gy(x: number, y: number) {
@@ -891,7 +919,11 @@ export class RtScene implements LookWorld {
       this.scars = 0;
     }
     view.sync(k);
-    for (const e of this.groundEvents) this.onGroundEvent(fight, e);
+    // (a high realm's blow brings a hundred chunks down in a step: the rock redraws for all of them, but only the
+    // first dozen throw debris and dust that frame)
+    let falls = 0;
+    for (const e of this.groundEvents)
+      if (e.kind !== 'rockfall' || falls++ < 12) this.onGroundEvent(fight, e);
     this.groundEvents.length = 0;
     this.debris.step(dt, (x, y) => groundAt(g, x, y), 1);
     this.debris.draw(this.chunkLayer, this.chunkShadows, k, (x, y) => groundAt(g, x, y));
@@ -899,6 +931,44 @@ export class RtScene implements LookWorld {
     const near = (x: number, y: number, r: number) =>
       fight.fighters.some((f) => f.alive && !f.fled && Math.hypot(f.x - x, (ty[f.index] ?? f.y) - y) < r);
     drawThings(g, this.thingShadows, this.things, this.crowns, this.warn, near, this.now, k);
+    const fire = this.fireView;
+    if (fire) {
+      fire.sync(dt, this.now, k, (x, y) => y - view.height(x, y) * k);
+      // smoke off the fire, a wisp or two a frame
+      for (let i = 0; i < 2; i++) {
+        const at = this.rand() < 0.5 ? fire.smokeAt(this.rand()) : null;
+        if (!at) continue;
+        this.particles.addSmokeParticle(
+          { x: at.x * U, y: this.gy(at.x, at.y) * U },
+          { x: 14 + this.rand() * 10, y: -30 - this.rand() * 30 },
+          14 + this.rand() * 16,
+          0.3,
+          1.2 + this.rand() * 0.8,
+          SMOKE,
+          this.rand,
+        );
+      }
+    }
+  }
+
+  /**
+   * R5 (Jan: "I'm behind that thing"): how much of a figure standing at (x, y), feet at height z, is hidden by higher
+   * ground nearer the eye. The view leans, so a mesa south of you is drawn over where you stand: true when rock or
+   * a roof between you and the near edge shows at your chest's place on the screen.
+   */
+  private behind(g: RtGround, x: number, y: number, z: number, k: number): boolean {
+    if (k <= 0.01) return false;
+    let top = g.peak;
+    for (const t of g.things) if (t.stand && t.state !== 'falling') top = Math.max(top, thingTop(t));
+    if (top <= z + RT_GROUND.tall) return false;
+    const chest = y - (z + RT_GROUND.chest) * k;
+    const step = Math.max(0.3, g.cell);
+    const far = Math.min((top - z) * k + step, step * 160);
+    for (let wy = y + step; wy <= y + far; wy += step) {
+      const h = groundAt(g, x, wy);
+      if (h > z + RT_GROUND.tall * 0.6 && wy - h * k < chest) return true;
+    }
+    return false;
   }
 
   /** The ground's events since the last frame, gathered after each step (onEvents). */
@@ -1005,6 +1075,28 @@ export class RtScene implements LookWorld {
         this.dust(f.x, f.y, 4, 8);
         break;
       }
+      case 'flat': {
+        // a piece of dressing flattened: splinters and a puff, no shake
+        const t = g.dress[e.dress]!;
+        const cols = t.charred ? CHAR : chunkColours(t.was);
+        debris.burst(e.x, e.y, t.base + 1, 6, 0.12, 4, cols);
+        if (!t.charred && (t.was === 'tree' || t.was === 'ancient'))
+          debris.burst(e.x, e.y, t.base + 2, 8, 0.12, 3, chunkColours('tree').slice(2), null, true);
+        break;
+      }
+      case 'douse':
+        // steam where water met fire
+        this.dust(e.x, this.gy(e.x, e.y), Math.min(16, 5 + Math.round(e.r * 2)), 12 + e.r * 3);
+        break;
+      case 'slam': {
+        const f = fight.fighters[e.fighter]!;
+        this.dust(e.x, this.gy(e.x, e.y), 8, 14);
+        if (e.damage > 0) {
+          this.shakes.shake(this.now, Math.min(24, 6 + (e.damage / f.hpMax) * 60), 0.2);
+          if (e.fighter === this.focus) this.impact(Math.min(1, e.damage / f.hpMax / 0.3));
+        }
+        break;
+      }
       default:
         break;
     }
@@ -1057,7 +1149,14 @@ export class RtScene implements LookWorld {
       const fy = this.lifted ? (this.trueY[f.index] ?? f.y) : f.y;
       const ground = fight.ground ? groundAt(fight.ground, f.x, fy) : 0;
       const air = Math.max(0, z - ground);
-      const alpha = fig.fade * this.kits[f.index]!.water.bodyAlpha();
+      // R5: a figure behind higher ground is drawn as a faint mark, so the rock reads as in front of it
+      const hid =
+        fight.ground && this.withTerrain && fight.fighters.length <= 12 && this.behind(fight.ground, f.x, fy, z, k);
+      const cv = (this.cover[f.index] = Math.max(
+        0,
+        Math.min(1, (this.cover[f.index] ?? 0) + (hid ? dt : -dt) * 8),
+      ));
+      const alpha = fig.fade * this.kits[f.index]!.water.bodyAlpha() * (1 - 0.78 * cv);
       const rc = rig.recoil;
       const x = f.x + rc.x;
       const y = fy - z * k + rc.y;
@@ -1068,6 +1167,7 @@ export class RtScene implements LookWorld {
       rig.root.alpha = alpha;
       rig.root.zIndex = fy + (z > 0.4 ? 10000 : 0);
       rig.blade = this.kits[f.index]!.iron.bladeAngle;
+      rig.lean = k * this.figureLean;
       // (the rig is told where the figure stands on the ground, not how high it is drawn: a leap's rise up the
       // screen is not the figure flying north, and its cloth must not whip as if it were)
       rig.step(f, dt, dt * f.tempo, x, fy + rc.y, air);
@@ -1080,7 +1180,7 @@ export class RtScene implements LookWorld {
         const off = sunOffset(air, topDown);
         fig.shadow.position.set(f.x + off.x, fy - ground * k + off.y);
         fig.shadow.scale.set(1 / (1 + 0.08 * air));
-        fig.shadow.alpha = alpha;
+        fig.shadow.alpha = alpha * (1 - cv);
       }
       fig.flash = Math.max(0, fig.flash - dt * 6);
       // (R2c: a staggered fighter reels, drawn a dim gold; one gathering its Shield glows pale blue)
