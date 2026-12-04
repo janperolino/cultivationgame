@@ -28,11 +28,34 @@ const closeRows = Math.max(1, Number(new URLSearchParams(location.search).get('r
 /** The first row shown (?from=8 starts at the ninth outfit), so a long list can be looked at in parts. */
 const fromRow = Math.max(0, Number(new URLSearchParams(location.search).get('from')) || 0);
 const DT = 1 / 60;
+/** A column: an action, and how far round from the gallery's facing its figures stand (degrees). */
+interface Column {
+  action: Action;
+  turn: number;
+  label: string;
+}
+/** R5.3: ?faces lays the columns out as eight facings of one action (?acts=Run for another than Rest), to judge
+ *  the figure's depth at the lean from all round; ?faces=0,90,180 as those, each bigger. */
+const COLUMNS: readonly Column[] = new URLSearchParams(location.search).has('faces')
+  ? (new URLSearchParams(location.search).get('faces') || '0,45,90,135,180,225,270,315')
+      .split(',')
+      .map(Number)
+      .map((turn) => ({
+      action: ACTIONS[0]!,
+      turn,
+      label: turn === 0 ? 'Away' : turn === 180 ? 'Toward the eye' : `${turn}°`,
+    }))
+  : ACTIONS.map((action) => ({ action, turn: 0, label: action }));
+/** R5.3: the view's tilt the figures lean with, in degrees (?lean=0 for straight above), and which way they face
+ *  (?face=180 toward the eye; 0 is away, up the screen). */
+const startLean = Number(new URLSearchParams(location.search).get('lean') ?? 20) || 0;
+const startFace = Number(new URLSearchParams(location.search).get('face')) || 0;
 
 interface Cell {
   rig: Rig;
   f: RtFighter;
   action: Action;
+  col: number;
   holder: Container;
   /** Where the stand-in is in its own world (it runs off up the screen; the holder follows it). */
   x: number;
@@ -60,10 +83,16 @@ export function RigGallery(props: { onBack(): void }) {
   const [finish, setFinish] = useState(FINISH.on);
   const [close, setClose] = useState(() => new URLSearchParams(location.search).has('close'));
   const [ground, setGround] = useState(false);
-  const live = useRef({ close, ground });
+  const [lean, setLean] = useState(startLean);
+  const [face, setFace] = useState(startFace);
+  const [spin, setSpin] = useState(false);
+  const live = useRef({ close, ground, lean, face, spin });
   useEffect(() => {
     live.current.close = close;
     live.current.ground = ground;
+    live.current.lean = lean;
+    live.current.face = face;
+    live.current.spin = spin;
   });
 
   useEffect(() => {
@@ -75,6 +104,9 @@ export function RigGallery(props: { onBack(): void }) {
       if (e.code === 'KeyP') PAINTED.on = !PAINTED.on;
       if (e.code === 'KeyO') FOLDS.on = !FOLDS.on;
       if (e.code === 'KeyJ') CLOTH.on = !CLOTH.on;
+      if (e.code === 'Comma') setFace((v) => (v + 315) % 360);
+      if (e.code === 'Period') setFace((v) => (v + 45) % 360);
+      if (e.code === 'KeyL') setLean((v) => (v > 0 ? 0 : 20));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -104,7 +136,7 @@ export function RigGallery(props: { onBack(): void }) {
       const rows = L.close ? closeRows : OUTFITS.length - fromRow;
       const left = 120;
       const top = 40;
-      const cw = (W - left - 20) / ACTIONS.length;
+      const cw = (W - left - 20) / COLUMNS.length;
       const ch = (H - top - 10) / rows;
       const ppm = Math.min(cw / 1.6, ch / 1.45);
       bg.clear()
@@ -112,9 +144,9 @@ export function RigGallery(props: { onBack(): void }) {
         .fill({ color: L.ground ? 0x3a3a2e : 0x1d1d21 });
       for (const t of labels) t.destroy();
       labels.length = 0;
-      ACTIONS.forEach((a, i) => {
+      COLUMNS.forEach((a, i) => {
         const t = new Text({
-          text: a,
+          text: a.label,
           style: { fill: 0xcfc6b0, fontFamily: 'Georgia, serif', fontSize: 16 },
         });
         t.anchor.set(0.5, 0);
@@ -124,7 +156,7 @@ export function RigGallery(props: { onBack(): void }) {
       });
       for (const c of cells) {
         const row = OUTFITS.findIndex((o) => o.id === c.rig.outfit.id) - fromRow;
-        const col = ACTIONS.indexOf(c.action);
+        const col = c.col;
         c.holder.visible = row >= 0 && row < rows;
         c.holder.scale.set(ppm);
         (c.holder as Container & { cx?: number; cy?: number }).cx = left + cw * (col + 0.5);
@@ -142,9 +174,17 @@ export function RigGallery(props: { onBack(): void }) {
       });
     };
 
+    let spun = 0;
     const step = (dt: number) => {
+      const L = live.current;
+      if (L.spin) spun += dt * 0.7;
+      const base0 = UP + (L.face / 180) * Math.PI + spun;
+      const leanK = Math.tan((L.lean / 180) * Math.PI);
       for (const c of cells) {
+        // (a row out of sight stands still: the gallery steps by hand when its pane is hidden)
+        if (!c.holder.visible) continue;
         const f = c.f;
+        const base = base0 + (COLUMNS[c.col]!.turn / 180) * Math.PI;
         c.t += dt;
         let speed = 0;
         f.cast = null;
@@ -178,10 +218,20 @@ export function RigGallery(props: { onBack(): void }) {
         }
         if (c.action === 'Spell')
           f.cast = { art: 'ice-shard', form: 0, t: c.t % 2, windup: 2, aimX: 0, aimY: -1 };
-        f.facing = UP;
-        if (c.action === 'Turn') f.facing = UP + (Math.floor(c.t / 0.9) % 2 === 1 ? 2.6 : 0);
-        if (c.action === 'Dart') c.x += (Math.floor(c.t / 0.5) % 2 === 1 ? -9 : 9) * dt;
-        c.y -= speed * dt;
+        f.facing = base;
+        if (c.action === 'Turn') f.facing = base + (Math.floor(c.t / 0.9) % 2 === 1 ? 2.6 : 0);
+        if (c.action === 'Dart') {
+          const d = (Math.floor(c.t / 0.5) % 2 === 1 ? -9 : 9) * dt;
+          c.x += -Math.sin(base) * d;
+          c.y += Math.cos(base) * d;
+        }
+        if (f.cast) {
+          f.cast.aimX = Math.cos(base);
+          f.cast.aimY = Math.sin(base);
+        }
+        c.x += Math.cos(base) * speed * dt;
+        c.y += Math.sin(base) * speed * dt;
+        c.rig.lean = leanK;
         c.rig.root.position.set(c.x, c.y);
         c.rig.root.rotation = f.facing;
         c.rig.step(f, dt, dt, c.x, c.y, 0);
@@ -213,7 +263,7 @@ export function RigGallery(props: { onBack(): void }) {
       app.stage.addChild(bg, world);
       let i = 0;
       for (const o of OUTFITS)
-        for (const action of ACTIONS) {
+        for (const [col, { action }] of COLUMNS.entries()) {
           const f = standIn(i++);
           const rig = new Rig(f, COLOURS, o);
           const holder = new Container();
@@ -223,6 +273,7 @@ export function RigGallery(props: { onBack(): void }) {
             rig,
             f,
             action,
+            col,
             holder,
             x: 0,
             y: 0,
@@ -230,6 +281,7 @@ export function RigGallery(props: { onBack(): void }) {
           });
         }
       // settle the cloth before the first look
+      layout();
       for (let k = 0; k < 90; k++) step(DT);
       let last = performance.now();
       let acc = 0;
@@ -247,7 +299,13 @@ export function RigGallery(props: { onBack(): void }) {
       };
       raf = requestAnimationFrame(tick);
       // a hidden pane holds animation frames back: this steps the gallery by hand
-      (window as unknown as { __rigGallery?: unknown }).__rigGallery = (n: number) => {
+      (window as unknown as { __rigGallery?: unknown }).__rigGallery = (
+        n: number,
+        set?: { lean?: number; face?: number },
+      ) => {
+        if (set?.lean !== undefined) setLean(set.lean);
+        if (set?.face !== undefined) setFace(set.face);
+        Object.assign(live.current, set);
         layout();
         for (let k = 0; k < n; k++) step(DT);
         app.renderer.render(app.stage);
@@ -292,6 +350,37 @@ export function RigGallery(props: { onBack(): void }) {
             onClick={() => setGround((v) => !v)}
           >
             {ground ? 'On the ground' : 'Dark'}
+          </button>
+        </div>
+        <label className="rt-viewer-note">
+          Lean {lean}° (L flips it with straight above)
+          <input
+            type="range"
+            min={0}
+            max={40}
+            step={1}
+            value={lean}
+            onChange={(e) => setLean(Number(e.target.value))}
+          />
+        </label>
+        <label className="rt-viewer-note">
+          Facing {face}° (0 away from the eye, 180 toward it; , and . turn)
+          <input
+            type="range"
+            min={0}
+            max={315}
+            step={45}
+            value={face}
+            onChange={(e) => setFace(Number(e.target.value))}
+          />
+        </label>
+        <div className="rt-viewer-row">
+          <button
+            type="button"
+            className={spin ? 'button is-on' : 'button'}
+            onClick={() => setSpin((v) => !v)}
+          >
+            {spin ? 'Turning' : 'Turn slowly'}
           </button>
         </div>
         <div className="rt-viewer-row">

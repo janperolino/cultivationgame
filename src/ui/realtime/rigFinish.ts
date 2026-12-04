@@ -54,8 +54,49 @@ const hairOf = (c: number) => {
 /** The painted hair's own dark brown, for the head under its crown's wisps. */
 const PAINTED_HAIR = 0x2a211d;
 
+/** R5.3: metres up the body each part sits, for the figure's lean with the view (rig.ts, Rig.lean). */
+export const HEIGHTS = { hip: 0.9, waist: 0.95, chest: 1.36, shoulder: 1.4, head: 1.62 };
+/** R5.3: how high what's carried sits, hilt then tip (a sword slung down the back, one hung at the hip). */
+export const GEAR_H = {
+  sword: [1.5, 0.85],
+  swordbox: [1.5, 0.9],
+  waistSword: [1.02, 0.72],
+} as const;
+/** R5.3, the layers a leaned figure's parts lie in (finish.ts, LitBatch.layer), lowest first: what's on the ground
+ *  and the inner robe; the skirt's panels, tier by tier and the far side before the near; the hem and what hangs at
+ *  the hips; the far sleeve; what hangs behind the body from the eye; the trunk; the near sleeve; a drape on the
+ *  near side; the chest and what's on it; ribbons; hair down a back turned to the eye; the head. */
+const LAYER = {
+  ground: 0,
+  panels: 10,
+  hem: 20,
+  farArm: 30,
+  behind: 31,
+  trunk: 32,
+  arm: 34,
+  drape: 36,
+  chest: 40,
+  ribbons: 50,
+  hair: 60,
+  head: 70,
+};
+/** R5.3: the flat rig flares the robe past its real cut and lays a carried sword out along the ground, to show from
+ *  straight above; leaned, the lean shows the depth, so at 20° and past it the bell keeps this share of its reach, a
+ *  train this share of its length, and a slung sword this share of its run along the ground (the rest is its drop). */
+const LEAN_BELL = 0.74;
+const LEAN_TRAIN = 0.4;
+const LEAN_GEAR = 0.5;
+/** How far off side-on a part is before it counts as on the far side from the eye. */
+const FAR = -0.3;
+
 /** What the rig hands the painter each frame, all in local metres. */
 export interface FinishPose {
+  /** R5.3: the share of its reach along the ground what hangs keeps at this moment (1 from straight above). */
+  keep?: number;
+  /** R5.3: the lean, as how far a point a metre up is drawn from where it stands (local metres; none from straight
+   *  above). The rig has already lifted the chest, the arms and what hangs; the finish lifts the skirt, the legs and
+   *  what it places itself. */
+  up?: [number, number];
   outfit: Outfit;
   /** The side's colour, shown on the hems. */
   trim: number;
@@ -234,6 +275,25 @@ export const DECOR = { on: false };
 export function paintFinish(b: LitBatch, p: FinishPose) {
   const o = p.outfit;
   const emb = DECOR.on ? o.embroidery : undefined;
+  // R5.3, the lean: how far a metre of height draws up the screen, and the way to the eye along the ground
+  const UX = p.up?.[0] ?? 0;
+  const UY = p.up?.[1] ?? 0;
+  const leanK = Math.hypot(UX, UY);
+  const leaned = leanK > 0.02;
+  const EX = leaned ? -UX / leanK : 0;
+  const EY = leaned ? -UY / leanK : 0;
+  /** How much a direction on the ground points at the eye (1 toward it, −1 away; 0 from straight above). */
+  const near = (dx: number, dy: number) => (dx * EX + dy * EY) / (Math.hypot(dx, dy) || 1);
+  /** Whether what hangs down the back is behind the body from the eye. */
+  const backFar = near(-1, 0) < FAR;
+  // where the chest stands on the ground (the rig lifted it)
+  /** How far the lean has come in (0 from straight above, 1 at 20° and past it). */
+  const leanIn = Math.min(1, leanK / 0.36);
+  const BK = 1 - (1 - LEAN_BELL) * leanIn;
+  const TK = 1 - (1 - LEAN_TRAIN) * leanIn;
+  const GK = 1 - (1 - LEAN_GEAR) * leanIn;
+  const gX = p.tX - UX * HEIGHTS.chest;
+  const gY = p.tY - UY * HEIGHTS.chest;
   /** R4.2: what the outfit wears from the painted garment sheets, piece by piece (outfits.ts, `wear`); a piece it
    *  doesn't wear stays the code-made cloth. The batch composes them, dyed, into this figure's own sheet. */
   const wearing = PAINTED.on ? wearOf(o) : {};
@@ -446,10 +506,11 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   };
 
   // ── R4.2: what it carries, and what trails off it ──
-  const onBody = (dx: number, dy: number): [number, number] => {
+  const onBody = (dx: number, dy: number, h = HEIGHTS.chest): [number, number] => {
     const c = Math.cos(p.tw);
     const sn = Math.sin(p.tw);
-    return [p.tX + dx * c - dy * sn, p.tY + dx * sn + dy * c];
+    const lift = h - HEIGHTS.chest;
+    return [p.tX + dx * c - dy * sn + UX * lift, p.tY + dx * sn + dy * c + UY * lift];
   };
   /** A sheathed sword from its hilt h to its tip t (in the body's frame): the grip and pommel beyond the hilt, the
    *  guard across, the scabbard with its fittings. */
@@ -459,14 +520,16 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     col: number,
     fit: number,
     w: number,
+    hs: readonly [number, number],
   ) => {
-    const dx = t[0] - h[0];
-    const dy = t[1] - h[1];
+    const dx = (t[0] - h[0]) * GK;
+    const dy = (t[1] - h[1]) * GK;
     const d = Math.hypot(dx, dy) || 1;
     const ux = dx / d;
     const uy = dy / d;
-    const P = (f: number, s2 = 0) => onBody(h[0] + ux * f - uy * s2, h[1] + uy * f + ux * s2);
-    const mid = onBody(h[0] + dx / 2, h[1] + dy / 2);
+    const P = (f: number, s2 = 0) =>
+      onBody(h[0] + ux * f - uy * s2, h[1] + uy * f + ux * s2, hs[0] + ((hs[1] - hs[0]) * f) / d);
+    const mid = onBody(h[0] + dx / 2, h[1] + dy / 2, (hs[0] + hs[1]) / 2);
     b.blob(
       mid[0] - p.lx * 0.04,
       mid[1] - p.ly * 0.04,
@@ -493,13 +556,18 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   const gear = (where: 'back' | 'hips') => {
     for (const g of o.gear ?? []) {
       const fit = g.col2 ?? 0xd4ae5a;
-      if (where === 'back' && g.kind === 'sword') sword(HILT.sword, [-0.5, -0.2], g.col, fit, 0.03);
+      if (where === 'back' && g.kind === 'sword') sword(HILT.sword, [-0.5, -0.2], g.col, fit, 0.03, GEAR_H.sword);
       else if (where === 'back' && g.kind === 'swordbox') {
         // a long box across the back, the hilt standing out of its top end
         const h = HILT.swordbox;
-        const a = onBody(h[0] - 0.04, h[1] - 0.015);
-        const z = onBody(-0.5, -0.16);
-        const sh = onBody((h[0] - 0.5) / 2 - p.lx * 0.05, (h[1] - 0.16) / 2 - p.ly * 0.05);
+        const [ha, hz] = GEAR_H.swordbox;
+        const a = onBody(h[0] - 0.04, h[1] - 0.015, ha);
+        const z = onBody(h[0] + (-0.5 - h[0]) * GK, h[1] + (-0.16 - h[1]) * GK, hz);
+        const sh = onBody(
+          (h[0] - 0.5) / 2 - p.lx * 0.05,
+          (h[1] - 0.16) / 2 - p.ly * 0.05,
+          (ha + hz) / 2,
+        );
         b.blob(
           sh[0],
           sh[1],
@@ -523,17 +591,17 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         band([...onBody(0.06, 0.2), ...onBody(-0.06, 0.02)], 0.022, 0.022, 0x2a2018, REGION.hemp, {
           shine: 0.1,
         });
-        const hd = onBody(h[0], h[1]);
+        const hd = onBody(h[0], h[1], ha);
         dome(hd[0], hd[1], 0.02, 0.02, 0, fit, REGION.flat, { shine: 0.9, tight: 26 });
       } else if (where === 'back' && g.kind === 'mirror') {
         const [mx, my] = onBody(p.torsoD * 0.55, 0);
         dome(mx, my, 0.075, 0.085, p.tw, fit, REGION.flat, { shine: 0.9, tight: 24, flat: 0.5 });
         dome(mx, my, 0.06, 0.07, p.tw, g.col, REGION.flat, { shine: 1, tight: 40, flat: 0.6 });
       } else if (where === 'hips' && g.kind === 'waistSword')
-        sword(HILT.waistSword, [-0.5, -0.32], g.col, fit, 0.028);
+        sword(HILT.waistSword, [-0.5, -0.32], g.col, fit, 0.028, GEAR_H.waistSword);
       else if (where === 'hips' && g.kind === 'gourd') {
-        const [ax, ay] = onBody(-0.13, 0.24);
-        const [bx, by] = onBody(-0.06, 0.22);
+        const [ax, ay] = onBody(-0.13, 0.24, HEIGHTS.hip - 0.08);
+        const [bx, by] = onBody(-0.06, 0.22, HEIGHTS.hip);
         b.blob(ax - p.lx * 0.04, ay - p.ly * 0.04, 0.07, 0.065, 0, 0x000000, 0.4);
         dome(ax, ay, 0.06, 0.058, 0, g.col, REGION.flat, { shine: 0.5, tight: 14 });
         dome(bx, by, 0.04, 0.038, 0, g.col, REGION.flat, { shine: 0.5, tight: 14 });
@@ -609,8 +677,8 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   const M = 72;
   const P = closedCurve(p.rim, M);
   const nRim = p.rim.length / 2;
-  const cx = p.tX * 0.5 - 0.04;
-  const cy = p.tY * 0.5;
+  const cx = gX * 0.5 - 0.04;
+  const cy = gY * 0.5;
   const crowd: number[] = [];
   for (let i = 0; i < nRim; i++) {
     const live = Math.hypot(p.rim[i * 2]! - cx, p.rim[i * 2 + 1]! - cy);
@@ -666,14 +734,25 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   const V0 = p.clothV;
   /** A point of the bell at ring v (0 the waist, 1 the hem) and column j: down the cloth's column when it runs as
    *  cloth (so the cloth bends and lags along its length), else straight in from the rim. */
-  const bellAt = (j: number, v: number, scale = 1): [number, number] => {
+  /** R5.3: how high the skirt's cloth is at `ve` of the way out from the body to a full hem on the ground: tucked up
+   *  under the chest inside the waist ring, then falling as a bell, steep off the waist and flaring to the hem. A
+   *  shorter piece ends short of 1, so its hem hangs above the ground. */
+  const skirtH = (ve: number) => {
+    if (!leaned) return 0;
+    if (ve <= V0) return HEIGHTS.waist + 0.1 * (1 - ve / V0);
+    return HEIGHTS.waist * Math.pow(1 - Math.min(1, (ve - V0) / (1 - V0)), 1.3);
+  };
+  const bellAt = (j: number, v: number, scale = 1, ve = v * scale): [number, number] => {
     const bl = smooth(0.15, 1, v);
     const ox = (Q[j * 2]! - P[j * 2]!) * bl;
     const oy = (Q[j * 2 + 1]! - P[j * 2 + 1]!) * bl;
+    const h = skirtH(ve);
+    const lx = UX * h;
+    const ly = UY * h;
     if (!rowsC) {
       const qx = P[j * 2]! + ox;
       const qy = P[j * 2 + 1]! + oy;
-      return [cx + (qx - cx) * v * scale, cy + (qy - cy) * v * scale];
+      return [cx + (qx - cx) * v * scale * BK + lx, cy + (qy - cy) * v * scale * BK + ly];
     }
     let px: number;
     let py: number;
@@ -697,7 +776,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     }
     px += ox;
     py += oy;
-    return [cx + (px - cx) * scale, cy + (py - cy) * scale];
+    return [cx + (px - cx) * scale * BK + lx, cy + (py - cy) * scale * BK + ly];
   };
   /** The bell's surface normal there: out and down near the waist, flaring up toward the hem; the folds' sides. */
   const bellNormal = (j: number, v: number): [number, number, number] => {
@@ -712,14 +791,22 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     const black = [0, 0, 0];
     const sx = p.shadow.x;
     const sy = p.shadow.y;
+    // (R5.3: leaned, a figure with no robe to the ground stands on its own feet's shadow, not its hem's: drawn in
+    // under the feet)
+    const bare = o.innerRobe === false ? leanIn : 0;
+    const fx = (p.feet[0]![0] + p.feet[1]![0]) / 2 * 0.7;
+    const fy = (p.feet[0]![1] + p.feet[1]![1]) / 2;
+    const ox = cx + (fx - cx) * bare;
+    const oy = cy + (fy - cy) * bare;
+    const sk = 0.95 * BK * (1 - 0.4 * bare);
     b.grid(M + 1, 3, REGION.flat, (i, j, out, k) => {
       const jj = i % M;
       const r = [0, 0.9, 1.12][j]!;
       put(
         out,
         k,
-        cx + sx + (P[jj * 2]! - cx) * r * 0.95,
-        cy + sy + (P[jj * 2 + 1]! - cy) * r * 0.95,
+        ox + sx + (P[jj * 2]! - cx) * r * sk,
+        oy + sy + (P[jj * 2 + 1]! - cy) * r * sk,
         0,
         0,
         black,
@@ -731,13 +818,16 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   // from here on every part gets its ink line
   inkOn = true;
 
+  // (R5.3: the flat rig steps a foot far out so it shows past the hem; leaned, the leg shows, so the step is its real
+  // length)
+  const feet = p.feet.map(([x, y]): [number, number] => [0.04 + (x - 0.04) * (1 - 0.3 * leanIn), y]);
   // ── the legs: drawn first, so a long robe covers them and a short one, a slit or a split shows them. Each leg
   // its own (trousers, shorts, a bare leg; a boot up from the foot), so the two can differ ──
   if (o.legs)
     for (let s = 0; s < 2; s++) {
       const wear = o.legs[s]!;
       const side = s === 0 ? 1 : -1;
-      const [fx, fy] = p.feet[s]!;
+      const [fx, fy] = feet[s]!;
       const hx = cx + 0.03;
       const hy = side * 0.085;
       const wide = wear.wide ?? 1;
@@ -753,7 +843,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         const pts: number[] = [];
         for (let i = 0; i <= 4; i++) {
           const t = t0 + ((t1 - t0) * i) / 4;
-          pts.push(hx + (fx - hx) * t, hy + (fy - hy) * t);
+          // (the hip a leg's length up, the foot on the ground)
+          const lift = HEIGHTS.hip * Math.max(0, 1 - t);
+          pts.push(hx + (fx - hx) * t + UX * lift, hy + (fy - hy) * t + UY * lift);
         }
         if (piece !== undefined && wears(piece))
           band(pts, w0, w1, col, SHEET[piece], { round: 1, shine: 0.05, tight: 10, sheet: 'v' });
@@ -773,7 +865,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   // ── the feet ──
   // a foot stepping out ahead is hidden under the robe's front (the sheet's view is from behind the shoulders)
   const hemFront = 0.3 * o.front * 0.8;
-  for (const [fx0, fy0] of p.feet) {
+  for (const [fx0, fy0] of feet) {
     // (a fighter in trousers shows its feet: no robe to hide them)
     const hidden = o.innerRobe !== false;
     let fx = hidden ? Math.min(fx0, hemFront) : fx0;
@@ -793,7 +885,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
           best = j;
         }
       }
-      const r = Math.hypot(P[best * 2]! - cx, P[best * 2 + 1]! - cy) * 0.82 - 0.09;
+      const r = Math.hypot(P[best * 2]! - cx, P[best * 2 + 1]! - cy) * 0.82 * BK - 0.09;
       if (d > r) {
         const s = Math.max(0, r) / d;
         fx = cx + dx * s;
@@ -828,9 +920,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     const dy = D[a * 2 + 1]! * (1 - f) + D[c * 2 + 1]! * f;
     const k =
       scale *
-      (1 + train * Math.pow(Math.max(0, -dx), 1.5) + SPREAD * Math.abs(dy) * smooth(0.3, 1, v));
-    const [x0, y0] = bellAt(a, v, k);
-    const [x1, y1] = bellAt(c, v, k);
+      (1 + train * TK * Math.pow(Math.max(0, -dx), 1.5) + SPREAD * Math.abs(dy) * smooth(0.3, 1, v));
+    const [x0, y0] = bellAt(a, v, k, v * scale);
+    const [x1, y1] = bellAt(c, v, k, v * scale);
     return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f];
   };
   /** The column facing a direction (0 ahead, π behind, positive toward +y). */
@@ -1096,6 +1188,11 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         // a panel in fewer tiers joins the last rounds, so its top lies with the others' tops
         const tier = n - 1 - back;
         if (tier < 0) return;
+        // R5.3: within a tier, the far side from the eye first, so the near side's panels lie over it
+        const ang = (s.at / 180) * Math.PI;
+        b.layer(
+          LAYER.panels + (most - 1 - back) + (leaned ? 0.45 * (near(Math.cos(ang), Math.sin(ang)) + 1) : 0),
+        );
         panel(
           s,
           s.col !== undefined ? rgb(s.col) : s.inner ? inner : mix(robe, under, s.tone ?? 0),
@@ -1106,6 +1203,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         );
       });
   }
+  b.layer(LAYER.hem);
   // the embroidery over the lower robe and its hem band, then the side's edge
   const hemBand = (
     scale: number,
@@ -1174,7 +1272,10 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   const hands: [number, number, number, number][] = [];
   const pSleeve = wears('sleeve');
   const sleeveRip = o.ripple ?? RIPPLE[o.cloth];
+  /** R5.3: whether the arm on side s is on the far side of the body from the eye (it lies under the trunk). */
+  const armFar = (s: number) => leaned && near(0, s === 0 ? 1 : -1) < FAR;
   for (let s = 0; s < 2; s++) {
+    b.layer(armFar(s) ? LAYER.farArm : LAYER.arm);
     const j = p.joints[s]!;
     const fa = Math.atan2(j.hy - j.ey, j.hx - j.ex);
     // the hand comes out of the cuff a little past the wrist
@@ -1191,16 +1292,20 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       sleeved ? 0.17 * Math.min(1.3, sleeveSize(s)) : p.armW * 1.4,
       Math.atan2(sy2! - sy0!, sx2! - sx0!),
       0x000000,
-      0.3,
+      0.3 * (1 - 0.65 * leanIn),
     );
     if (!sleeved) continue;
     const side = s === 0 ? 1 : -1;
     const O = p.sleeves[s]!;
     // the inner edge runs along the arm; the outer from just off the shoulder through the springs to the cuff
     const inner = along(openCurve(p.sleeveLines[s]!, 4));
-    const shoulderOut = [j.sx - 0.01, j.sy + side * 0.15 * Math.min(1.3, sleeveSize(s))];
+    // (R5.3: leaned, the cloth off the shoulder falls from it, as the rest of the hanging edge does)
+    const off = 0.15 * Math.min(1.3, sleeveSize(s));
+    const kp = p.keep ?? 1;
+    const fall = leaned ? off * Math.sqrt(Math.max(0, 1.35 * 1.35 - kp * kp)) : 0;
+    const shoulderOut = [j.sx - 0.01 - UX * fall, j.sy + side * off * kp - UY * fall];
     // a bell sleeve: the outer edge runs on past the last spring, so the cuff is a broad mouth, not a point
-    const end = [(O[4]! + line[4]!) / 2 - 0.09, (O[5]! + line[5]!) / 2];
+    const end = [(O[4]! + line[4]!) / 2 - 0.09 * (p.keep ?? 1), (O[5]! + line[5]!) / 2];
     const outer = along(openCurve([...shoulderOut, ...O, ...end], 4));
     /** The most a wing's fan adds past the springs' edge: by the sleeve's size, not by how far a sudden move has
      *  thrown the edge (stretching that with the fan drew the cloth folded back on itself). */
@@ -1214,6 +1319,8 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       return [ix + (ox - ix) * k, iy + (oy - iy) * k];
     };
     // the sleeve's own shadow on the robe, thrown away from the light, so white over white still reads as two pieces
+    // (R5.3: leaned, a hanging sleeve stands off the skirt with air under it, so its shadow there is faint)
+    const airy = 1 - 0.65 * leanIn;
     {
       const black = [0, 0, 0];
       const TT = [0, 0.2, 0.4, 0.6, 0.8, 1, 1.04];
@@ -1223,7 +1330,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       b.grid(WW.length, TT.length, REGION.flat, (wi, ti, out, k) => {
         const [x, y] = at(Math.min(1, TT[ti]!), WW[wi]!);
         const edge = wi === 0 || wi === WW.length - 1 || ti === 0 || ti === TT.length - 1;
-        put(out, k, x + ox, y + oy, 0, 0, black, edge ? 0 : 0.5);
+        put(out, k, x + ox, y + oy, 0, 0, black, edge ? 0 : 0.5 * airy);
       });
     }
     // the recess under the arm: a narrow dark gap where the sleeve's inner edge meets the body and robe
@@ -1234,7 +1341,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       b.grid(across.length, TT.length, REGION.flat, (ai, ti, out, k) => {
         const t = TT[ti]!;
         const [x, y] = at(t, -0.06 + across[ai]! * 0.12);
-        const a = Math.abs(across[ai]!) === 1 || ti === 0 ? 0 : 0.55 * (1 - 0.4 * t);
+        const a = Math.abs(across[ai]!) === 1 || ti === 0 ? 0 : 0.55 * (1 - 0.4 * t) * (1 - leanIn);
         put(out, k, x, y, 0, 0, black, a);
       });
     }
@@ -1377,6 +1484,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   // top along the shoulders (to the nape when it's over one), its hem out on the robe's rim across the span it
   // covers, so it trails as the robe does ──
   for (const dr of o.drapes ?? []) {
+    // (a cloak down a back turned from the eye hangs behind the body)
+    const mid = ((dr.span[0] + dr.span[1]) / 360) * Math.PI;
+    b.layer(leaned && near(Math.cos(mid), Math.sin(mid)) < FAR ? LAYER.behind : LAYER.drape);
     const pDrape = wears('drape');
     const nape: [number, number] = [p.tX - 0.07, p.tY];
     const sh = (s: number): [number, number] => [p.joints[s]!.sx - 0.02, p.joints[s]!.sy];
@@ -1476,6 +1586,45 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     });
   }
 
+  // ── R5.3, the trunk: leaned, the body shows between the waist and the shoulders, a short column in the robe's
+  // cloth with the sash round its foot; from straight above the chest covers it ──
+  if (leaned) {
+    b.layer(LAYER.trunk);
+    const wx = (cx + gX) / 2 + UX * HEIGHTS.waist;
+    const wy = (cy + gY) / 2 + UY * HEIGHTS.waist;
+    // how wide the body is across the line of sight: the chest's ellipse and the waist's, turned with the torso
+    const nf = -EY * Math.cos(p.tw) + EX * Math.sin(p.tw);
+    const ns = EY * Math.sin(p.tw) + EX * Math.cos(p.tw);
+    const wTop = 2 * Math.hypot(p.torsoD * 1.1 * nf, p.torsoW * 1.04 * ns);
+    const wFoot = 2 * Math.hypot(0.1 * nf, 0.15 * ns);
+    const pts: number[] = [];
+    for (let i = 0; i <= 4; i++)
+      pts.push(wx + ((p.tX - wx) * i) / 4, wy + ((p.tY - wy) * i) / 4);
+    b.blob(wx, wy, wFoot * 0.6, wFoot * 0.6, 0, 0x000000, 0.35);
+    const trunkCol = o.coat ?? o.robe;
+    band(pts, wFoot, wTop, trunkCol, o.coat !== undefined ? CLOTH.brocade : cloth, {
+      round: 1,
+      shine: 0.05,
+      tight: 8,
+      uRep: 2,
+      vRep: 4,
+    });
+    if (o.sash !== undefined) {
+      const sx = wx + (p.tX - wx) * 0.12;
+      const sy = wy + (p.tY - wy) * 0.12;
+      const hw = wFoot * 0.52;
+      band(
+        [sx + EY * hw, sy - EX * hw, sx, sy + 0, sx - EY * hw, sy + EX * hw],
+        0.07,
+        0.07,
+        o.sash,
+        sheetOr('belt', REGION.kasaya),
+        { round: 0.5, shine: 0.05, vRep: 3, uRep: 0.3, sheet: wears('belt') ? 'u' : undefined },
+      );
+    }
+  }
+  b.layer(LAYER.chest);
+
   // the upper body's shadow on the robe and sleeves, away from the light
   b.blob(
     p.tX - p.lx * 0.07,
@@ -1489,7 +1638,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
 
   // ── the torso: a dome across the shoulders, the collar crossing at the front; a narrow dark gap round it parts it
   // from the sleeves ──
-  b.blob(p.tX, p.tY, p.torsoD * 1.3, p.torsoW * 1.3, p.tw, 0x000000, 0.9);
+  // (R5.3: leaned, the gap would hang in the air past the shoulders: it keeps under the chest)
+  const gap = 1.3 - 0.24 * leanIn;
+  b.blob(p.tX, p.tY, p.torsoD * gap, p.torsoW * gap, p.tw, 0x000000, 0.9);
   const torsoCol = o.coat ?? o.robe;
   dome(
     p.tX,
@@ -1608,9 +1759,17 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     }
 
   // what it carries on its back and chest, then what trails off it (the crown's after the head)
+  // (R5.3: what's slung down the back, and a tassel at a far hip, hang behind the body from the eye)
+  b.layer(backFar ? LAYER.behind : LAYER.chest);
   gear('back');
-  for (let i = 0; i < p.trails.length; i++)
-    if (o.trails![i]!.at !== 'crown') trail(o.trails![i]!, p.trails[i]!, i);
+  for (let i = 0; i < p.trails.length; i++) {
+    const at = o.trails![i]!.at;
+    if (at === 'crown') continue;
+    const far = at === 'waistR' ? armFar(0) : at === 'waistL' ? armFar(1) : backFar;
+    b.layer(far ? LAYER.behind : LAYER.chest);
+    trail(o.trails![i]!, p.trails[i]!, i);
+  }
+  b.layer(LAYER.chest);
 
   // puffed shoulders: the sleeve's cloth gathered at each shoulder, its band in the trim and a knot of gold
   if (DECOR.on && !o.pauldrons)
@@ -1702,6 +1861,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   if (o.ribbons) {
     const rb = o.ribbons;
     const scarf = !!rb.garment;
+    b.layer(backFar && !scarf ? LAYER.behind : LAYER.ribbons);
     const painted = scarf && wears('scarf');
     const region = painted ? SHEET.scarf : scarf ? cloth : REGION.silk;
     for (let r = 0; r < 2; r++) {
@@ -1795,6 +1955,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   // ── the hair down the back, the head's shadow, the head and what sits on it ──
   const hx0 = p.tX + p.headX + (p.headOff?.[0] ?? 0);
   const hy0 = p.tY + (p.headOff?.[1] ?? 0);
+  b.layer(backFar ? LAYER.behind : LAYER.hair);
   if (o.hair !== 'bald' && o.hairLen > 0 && p.strands) {
     // R4.2, the hair as 2D rigs build it (Live2D's back piece painted whole, on a Spine-like bone chain): one piece
     // down the back, rooted inside the skull so the crown covers its root, no wider there than the head, widest
@@ -1869,6 +2030,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     }
   }
   const headR = o.hat === 'hood' ? p.headR * 1.35 : p.headR;
+  b.layer(LAYER.head);
   // the head's shadow on the back (none over painted hair: it would ring the crown where the hair runs on)
   if (!hairPainted)
     b.blob(hx0 - p.lx * 0.05, hy0 - p.ly * 0.05, headR * 1.9, headR * 1.8, 0, 0x000000, 0.32);
@@ -2020,8 +2182,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         const v = VV[j]!;
         const r = R * (0.96 + 0.22 * v);
         const sway = 0.012 * Math.sin(a * 5 + p.clock * 2.2) * v;
-        const x = hx0 + Math.cos(a) * (r + sway) + p.drift[0] * 1.6 * v;
-        const y = hy0 + Math.sin(a) * (r + sway) + p.drift[1] * 1.6 * v;
+        // (R5.3: leaned, the veil hangs from the brim: its lower edge half a metre down)
+        const x = hx0 + Math.cos(a) * (r + sway) + p.drift[0] * 1.6 * v - UX * 0.5 * v;
+        const y = hy0 + Math.sin(a) * (r + sway) + p.drift[1] * 1.6 * v - UY * 0.5 * v;
         const c = lit(veil, Math.cos(a), Math.sin(a), 0.5 - 0.2 * v, 0.3, 10);
         put(out, k, x, y, (i / 32) * 6, v, c, j === VV.length - 1 ? 0 : 0.5);
       });

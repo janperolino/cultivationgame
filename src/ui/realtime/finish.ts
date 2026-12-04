@@ -494,11 +494,54 @@ export class LitBatch {
     this.uniforms.update();
   }
 
+  /** R5.3: the layers this frame's vertices came in (each from `at` on, lying at `key`), and a scratch to sort in. */
+  private layers: { key: number; at: number }[] = [];
+  private sorted = new Float32Array(0);
+
   begin() {
     this.n = 0;
+    this.layers.length = 0;
+    this.layers.push({ key: 0, at: 0 });
+  }
+
+  /**
+   * R5.3: what is painted from here on lies at `key`: `end` draws the layers lowest first, and the ones at one key
+   * in the order they were painted. So a part can be painted where its code stands and still lie under or over
+   * another by which side of the figure the eye is on, inside the one mesh.
+   */
+  layer(key: number) {
+    const last = this.layers[this.layers.length - 1];
+    if (last && last.at === this.n) last.key = key;
+    else if (!last || last.key !== key) this.layers.push({ key, at: this.n });
+  }
+
+  private order() {
+    const L = this.layers;
+    let inOrder = true;
+    for (let i = 1; i < L.length; i++) if (L[i]!.key < L[i - 1]!.key) inOrder = false;
+    if (inOrder) return;
+    const spans = L.map((l, i) => ({
+      key: l.key,
+      at: l.at,
+      to: i + 1 < L.length ? L[i + 1]!.at : this.n,
+      i,
+    }));
+    spans.sort((a, b) => a.key - b.key || a.i - b.i);
+    // (sorted into a second array of the same size, which then becomes the mesh's: one copy, not two)
+    if (this.sorted.length !== this.data.length) this.sorted = new Float32Array(this.data.length);
+    let k = 0;
+    for (const sp of spans) {
+      this.sorted.set(this.data.subarray(sp.at * FLOATS, sp.to * FLOATS), k);
+      k += (sp.to - sp.at) * FLOATS;
+    }
+    const was = this.data;
+    this.data = this.sorted;
+    this.sorted = was;
+    this.vbuf.data = this.data;
   }
 
   end() {
+    this.order();
     this.mesh.visible = this.n > 0;
     this.geometry.indexCount = this.n;
     if (this.n > 0) this.vbuf.update(this.n * FLOATS * 4);
