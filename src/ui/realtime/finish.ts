@@ -286,6 +286,12 @@ void main() {
   float paper = texture(uTexture, uPaper.xy + fract(vPos * 1.3) * uPaper.zw).r;
   float grain = texture(uTexture, uPaper.xy + fract(vPos * 7.0 + 0.37) * uPaper.zw).r;
   vec3 tex = t.a > 0.001 ? t.rgb / t.a : vec3(1.0);
+  // Painted cloth should read as broad matte folds at combat scale. Compress
+  // the sheet's baked highlights gently; leave hair, skin and spell marks alone.
+  if (vRect.z < 0.0 && vRect.x < 5.0) {
+    float luminance = dot(tex, vec3(0.299, 0.587, 0.114));
+    tex = mix(tex, vec3(luminance), 0.08) * 0.86 + vec3(0.045);
+  }
   vec3 base = vColor.rgb * tex;
   vec3 col = base;
   // R4.2, the cloth's own folds (Jan, on Sol's scholar: "look at those folds"): many soft ridges down the cloth, fixed

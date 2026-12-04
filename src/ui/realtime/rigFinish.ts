@@ -83,7 +83,7 @@ const LAYER = {
 /** R5.3: the flat rig flares the robe past its real cut and lays a carried sword out along the ground, to show from
  *  straight above; leaned, the lean shows the depth, so at 20° and past it the bell keeps this share of its reach, a
  *  train this share of its length, and a slung sword this share of its run along the ground (the rest is its drop). */
-const LEAN_BELL = 0.74;
+const LEAN_BELL = 0.64;
 const LEAN_TRAIN = 0.4;
 const LEAN_GEAR = 0.5;
 /** How far off side-on a part is before it counts as on the far side from the eye. */
@@ -556,7 +556,8 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   const gear = (where: 'back' | 'hips') => {
     for (const g of o.gear ?? []) {
       const fit = g.col2 ?? 0xd4ae5a;
-      if (where === 'back' && g.kind === 'sword') sword(HILT.sword, [-0.5, -0.2], g.col, fit, 0.03, GEAR_H.sword);
+      if (where === 'back' && g.kind === 'sword')
+        sword(HILT.sword, [-0.5, -0.2], g.col, fit, 0.03, GEAR_H.sword);
       else if (where === 'back' && g.kind === 'swordbox') {
         // a long box across the back, the hilt standing out of its top end
         const h = HILT.swordbox;
@@ -794,7 +795,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     // (R5.3: leaned, a figure with no robe to the ground stands on its own feet's shadow, not its hem's: drawn in
     // under the feet)
     const bare = o.innerRobe === false ? leanIn : 0;
-    const fx = (p.feet[0]![0] + p.feet[1]![0]) / 2 * 0.7;
+    const fx = ((p.feet[0]![0] + p.feet[1]![0]) / 2) * 0.7;
     const fy = (p.feet[0]![1] + p.feet[1]![1]) / 2;
     const ox = cx + (fx - cx) * bare;
     const oy = cy + (fy - cy) * bare;
@@ -820,7 +821,10 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
 
   // (R5.3: the flat rig steps a foot far out so it shows past the hem; leaned, the leg shows, so the step is its real
   // length)
-  const feet = p.feet.map(([x, y]): [number, number] => [0.04 + (x - 0.04) * (1 - 0.3 * leanIn), y]);
+  const feet = p.feet.map(([x, y]): [number, number] => [
+    0.04 + (x - 0.04) * (1 - 0.3 * leanIn),
+    y,
+  ]);
   // ── the legs: drawn first, so a long robe covers them and a short one, a slit or a split shows them. Each leg
   // its own (trousers, shorts, a bare leg; a boot up from the foot), so the two can differ ──
   const paintLegs = () => {
@@ -845,7 +849,10 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         const f = up ? t / 0.5 : (t - 0.5) / 0.5;
         const x = up ? hx + (kx - hx) * f : kx + (ax - kx) * f;
         const y = up ? hy + (ky - hy) * f : ky + (fy - ky) * f;
-        const h = Math.max(0, up ? HEIGHTS.hip + (KNEE - HEIGHTS.hip) * f : KNEE + (ANKLE - KNEE) * f);
+        const h = Math.max(
+          0,
+          up ? HEIGHTS.hip + (KNEE - HEIGHTS.hip) * f : KNEE + (ANKLE - KNEE) * f,
+        );
         return [x + UX * h, y + UY * h];
       };
       mids.push(...at(0.3));
@@ -875,7 +882,15 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         leg(0, 0.45, wear.col, cloth2, th, th * 0.9, 'trousers');
       } else leg(0, 1, wear.col, cloth2, th, sh, 'trousers');
       if (wear.boot !== undefined)
-        leg(1 - (wear.bootTo ?? 0.45), 1.02, wear.boot, REGION.flat, 0.12, 0.11 - 0.01 * leanIn, 'boot');
+        leg(
+          1 - (wear.bootTo ?? 0.45),
+          1.02,
+          wear.boot,
+          REGION.flat,
+          0.12,
+          0.11 - 0.01 * leanIn,
+          'boot',
+        );
     }
     if (leaned) {
       // the dark between the thighs, so two legs read as two; then the hips they hang from
@@ -898,35 +913,35 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   // a foot stepping out ahead is hidden under the robe's front (the sheet's view is from behind the shoulders)
   const hemFront = 0.3 * o.front * 0.8;
   const paintFeet = () => {
-  for (const [fx0, fy0] of feet) {
-    // (a fighter in trousers shows its feet: no robe to hide them)
-    const hidden = o.innerRobe !== false;
-    let fx = hidden ? Math.min(fx0, hemFront) : fx0;
-    let fy = fy0;
-    // and any foot stays under the robe whichever way it steps: walking backward the hem streams ahead and its back
-    // pulls in, so a foot stepping back would show bare (Jan: "the legs suddenly start showing")
-    const dx = fx - cx;
-    const dy = fy - cy;
-    const d = Math.hypot(dx, dy);
-    if (hidden && d > 1e-6) {
-      let best = 0;
-      let bd = -2;
-      for (let j = 0; j < M; j++) {
-        const k = (D[j * 2]! * dx + D[j * 2 + 1]! * dy) / d;
-        if (k > bd) {
-          bd = k;
-          best = j;
+    for (const [fx0, fy0] of feet) {
+      // (a fighter in trousers shows its feet: no robe to hide them)
+      const hidden = o.innerRobe !== false;
+      let fx = hidden ? Math.min(fx0, hemFront) : fx0;
+      let fy = fy0;
+      // and any foot stays under the robe whichever way it steps: walking backward the hem streams ahead and its back
+      // pulls in, so a foot stepping back would show bare (Jan: "the legs suddenly start showing")
+      const dx = fx - cx;
+      const dy = fy - cy;
+      const d = Math.hypot(dx, dy);
+      if (hidden && d > 1e-6) {
+        let best = 0;
+        let bd = -2;
+        for (let j = 0; j < M; j++) {
+          const k = (D[j * 2]! * dx + D[j * 2 + 1]! * dy) / d;
+          if (k > bd) {
+            bd = k;
+            best = j;
+          }
+        }
+        const r = Math.hypot(P[best * 2]! - cx, P[best * 2 + 1]! - cy) * 0.82 * BK - 0.09;
+        if (d > r) {
+          const s = Math.max(0, r) / d;
+          fx = cx + dx * s;
+          fy = cy + dy * s;
         }
       }
-      const r = Math.hypot(P[best * 2]! - cx, P[best * 2 + 1]! - cy) * 0.82 * BK - 0.09;
-      if (d > r) {
-        const s = Math.max(0, r) / d;
-        fx = cx + dx * s;
-        fy = cy + dy * s;
-      }
+      dome(fx, fy, 0.09, 0.048, 0, SHOE, REGION.flat, { shine: 0.25, tight: 12, flat: 0.3 });
     }
-    dome(fx, fy, 0.09, 0.048, 0, SHOE, REGION.flat, { shine: 0.25, tight: 12, flat: 0.3 });
-  }
   };
   // (R5.3: from above a foot lies over its leg's end; leaned, the shin comes down onto the foot)
   if (leaned) {
@@ -962,7 +977,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     const dy = D[a * 2 + 1]! * (1 - f) + D[c * 2 + 1]! * f;
     const k =
       scale *
-      (1 + train * TK * Math.pow(Math.max(0, -dx), 1.5) + SPREAD * Math.abs(dy) * smooth(0.3, 1, v));
+      (1 +
+        train * TK * Math.pow(Math.max(0, -dx), 1.5) +
+        SPREAD * Math.abs(dy) * smooth(0.3, 1, v));
     const [x0, y0] = bellAt(a, v, k, v * scale);
     const [x1, y1] = bellAt(c, v, k, v * scale);
     return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f];
@@ -1233,7 +1250,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         // R5.3: within a tier, the far side from the eye first, so the near side's panels lie over it
         const ang = (s.at / 180) * Math.PI;
         b.layer(
-          LAYER.panels + (most - 1 - back) + (leaned ? 0.45 * (near(Math.cos(ang), Math.sin(ang)) + 1) : 0),
+          LAYER.panels +
+            (most - 1 - back) +
+            (leaned ? 0.45 * (near(Math.cos(ang), Math.sin(ang)) + 1) : 0),
         );
         panel(
           s,
@@ -1500,15 +1519,22 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     // which the fall hangs from (from above the fall alone was the sleeve)
     if (leaned) {
       const sz = Math.min(1.4, sleeveSize(s));
-      band(openCurve(p.sleeveLines[s]!, 4), 0.118 + 0.015 * sz, 0.1 + 0.04 * sz, o.sleeve, pSleeve ? SHEET.sleeve : cloth, {
-        round: 1,
-        shine: o.cloth === 'silk' ? 0.14 : 0.04,
-        tight: 9,
-        sheet: pSleeve ? 'v' : undefined,
-        slice: [0.02, 0.32],
-        vRep: 2,
-        alpha: leanIn,
-      });
+      band(
+        openCurve(p.sleeveLines[s]!, 4),
+        0.118 + 0.015 * sz,
+        0.1 + 0.04 * sz,
+        o.sleeve,
+        pSleeve ? SHEET.sleeve : cloth,
+        {
+          round: 1,
+          shine: o.cloth === 'silk' ? 0.14 : 0.04,
+          tight: 9,
+          sheet: pSleeve ? 'v' : undefined,
+          slice: [0.02, 0.32],
+          vRep: 2,
+          alpha: leanIn,
+        },
+      );
     }
     // the cuff: embroidery, then the side's edge
     const [cx0, cy0] = inner(0.9);
@@ -1655,16 +1681,26 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     const wFoot = 2 * Math.hypot(0.1 * nf, 0.15 * ns);
     const pts: number[] = [];
     for (let i = 0; i <= 4; i++)
-      pts.push(wx + ((p.tX - wx) * i) / 4, wy + ((p.tY - wy) * i) / 4);
+      pts.push(p.tX + ((wx - p.tX) * i) / 4, p.tY + ((wy - p.tY) * i) / 4);
     b.blob(wx, wy, wFoot * 0.6, wFoot * 0.6, 0, 0x000000, 0.35);
     const trunkCol = o.coat ?? o.robe;
-    band(pts, wFoot, wTop, trunkCol, o.coat !== undefined ? CLOTH.brocade : cloth, {
-      round: 1,
-      shine: 0.05,
-      tight: 8,
-      uRep: 2,
-      vRep: 4,
-    });
+    // Carry the painted cloth down to the waist, instead of an untextured cylinder
+    // between the shoulder cap and skirt. The waist narrows under the wrapped sash.
+    band(
+      pts,
+      wTop,
+      wFoot,
+      trunkCol,
+      sheetOr('torso', o.coat !== undefined ? CLOTH.brocade : cloth),
+      {
+        sheet: wears('torso') ? 'v' : undefined,
+        round: 0.65,
+        shine: 0.05,
+        tight: 8,
+        uRep: 2,
+        vRep: 4,
+      },
+    );
     if (o.sash !== undefined) {
       const sx = wx + (p.tX - wx) * 0.12;
       const sy = wy + (p.tY - wy) * 0.12;
@@ -1696,7 +1732,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   // from the sleeves ──
   // (R5.3: leaned, the gap would hang in the air past the shoulders: it keeps under the chest)
   const gap = 1.3 - 0.24 * leanIn;
-  b.blob(p.tX, p.tY, p.torsoD * gap, p.torsoW * gap, p.tw, 0x000000, 0.9);
+  b.blob(p.tX, p.tY, p.torsoD * gap, p.torsoW * gap, p.tw, 0x000000, 0.48);
   const torsoCol = o.coat ?? o.robe;
   dome(
     p.tX,
@@ -2177,6 +2213,48 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
           vRep: 0.6,
         },
       );
+  }
+  // A tilted camera sees the face below the crown. Previously every facing showed
+  // only the top-of-head disc, making the standing figure read as a faceless pawn.
+  // Fade the face out toward the back; keep the true overhead rendering intact.
+  const faceVisible = leanIn * smooth(-0.25, 0.5, near(1, 0));
+  if (faceVisible > 0.01 && o.hat !== 'hood' && o.hat !== 'helm') {
+    const fx = hx0 + headR * 0.48;
+    const fy = hy0;
+    const chinX = fx - UX * 0.2;
+    const chinY = fy - UY * 0.2;
+    band(
+      [chinX - UX * 0.055, chinY - UY * 0.055, chinX, chinY],
+      headR * 0.65,
+      headR * 0.8,
+      SKIN,
+      REGION.flat,
+      { alpha: faceVisible, round: 0.55 },
+    );
+    band(
+      [fx - UX * 0.035, fy - UY * 0.035, fx - UX * 0.11, fy - UY * 0.11, chinX, chinY],
+      headR * 1.4,
+      headR * 0.75,
+      SKIN,
+      REGION.flat,
+      {
+        alpha: faceVisible,
+        round: 0.65,
+        shine: 0.02,
+        profile: (v) => 1 + 0.12 * Math.sin(v * Math.PI),
+      },
+    );
+    // A small warm plane suggests the nose without high-contrast cartoon eyes.
+    dome(
+      fx + headR * 0.22 - UX * 0.12,
+      fy - UY * 0.12,
+      headR * 0.19,
+      headR * 0.22,
+      0,
+      0xe9c8a6,
+      REGION.flat,
+      { alpha: faceVisible * 0.7, shine: 0 },
+    );
   }
   const gold = o.hatCol ?? p.trim;
   switch (o.hat) {
