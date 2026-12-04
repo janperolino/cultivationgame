@@ -246,6 +246,29 @@ describe('height', () => {
     expect(high.fighters[0]!.x).toBeLessThan(0);
   });
 
+  it('flies: one press takes off over a cliff it could not climb, glides on when the feet stop, and lands unhurt', () => {
+    const fight = duel('field');
+    cliff(fight.ground!, 0, 12);
+    put(fight, 0, -6, 0);
+    put(fight, 1, -8, 8);
+    const f = fight.fighters[0]!;
+    const before = f.shield + f.hp;
+    run(fight, 150, (i) => [{ moveX: 1, fly: i === 0 }, {}]);
+    expect(f.flying).toBe(true);
+    expect(f.x).toBeGreaterThan(2);
+    expect(f.z).toBeGreaterThan(12);
+    // the feet let go: it carries on a way before it stops
+    const x = f.x;
+    run(fight, 6, () => [{}, {}]);
+    expect(f.x).toBeGreaterThan(x + 0.2);
+    // the press again brings it down onto the top, and no fall hurts
+    run(fight, 120, (i) => [{ fly: i === 0 }, {}]);
+    expect(f.flying).toBe(false);
+    expect(f.air).toBe(false);
+    expect(f.z).toBeCloseTo(12);
+    expect(f.shield + f.hp).toBeCloseTo(before);
+  });
+
   it('walks off a ledge into a fall, and a fall hurts by its drop against the body', () => {
     const fight = duel('field');
     cliff(fight.ground!, 0, 12);

@@ -97,6 +97,8 @@ interface Fig {
   now: string;
   /** The facing drawn, eased toward the fighter's. */
   turn: number | null;
+  /** How far it pitches forward in flight (radians), eased. */
+  pitch: number;
   /** Seconds since its pose last changed (the pose is held between). */
   held: number;
 }
@@ -257,7 +259,7 @@ export class Fig3dLayer {
         death.clampWhenFinished = true;
       }
       acts.get('Idle_Loop')?.play();
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1 };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1, pitch: 0 };
     }
   }
 
@@ -316,7 +318,12 @@ export class Fig3dLayer {
       fig.spot.rotation.x = (-this.lean * Math.PI) / 180;
       const speed = Math.hypot(f.vx, f.vy);
       let gait: (typeof GAITS)[number] = GAITS[0];
-      for (const g of GAITS) if (speed >= g.from) gait = g;
+      // (in flight the legs are still: it hangs in the air, pitched the way it goes)
+      if (!f.flying && !f.landing) for (const g of GAITS) if (speed >= g.from) gait = g;
+      const pitch = f.flying || f.landing ? Math.min(0.55, speed * 0.06) : 0;
+      fig.pitch += (pitch - fig.pitch) * (1 - Math.exp(-8 * dt));
+      fig.inner.rotation.x = fig.pitch;
+      fig.inner.rotation.order = 'YXZ';
       const name = f.alive ? gait.clip : 'Death01';
       if (name !== fig.now) {
         const next = fig.acts.get(name);

@@ -93,7 +93,7 @@ export function rtSettleHands(c: RtControls) {
   c.aimY = Math.round(c.aimY * 100) / 100;
 }
 
-const PRESSES = ['dash', 'basic', 'slow', 'gather', 'leap'] as const;
+const PRESSES = ['dash', 'basic', 'slow', 'gather', 'leap', 'fly'] as const;
 type Press = (typeof PRESSES)[number];
 /**
  * A version 1 record's art keys (R2c, before the bar), as the arts they cast, in the order R2c's rules took them in a

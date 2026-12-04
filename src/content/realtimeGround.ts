@@ -97,6 +97,18 @@ export const RT_GROUND = {
   leapClimb: 0.06,
   /** Metres a second squared a fighter falls at (× reach), on its own clock. */
   gravity: 34,
+  /**
+   * Flight (placeholders for Jan's hands): metres it hovers over the ground (× reach); its speed as a share of the
+   * feet's; seconds it takes to come up to speed or shed it (the glide: feet take RT_BODY.accel, a tenth of this);
+   * metres a second it climbs or sinks at most (× reach), how hard it pulls to its height (a second), and seconds
+   * of its course it looks ahead for higher ground.
+   */
+  flyHover: 2.2,
+  flySpeed: 1.3,
+  flyGlide: 0.4,
+  flyClimb: 14,
+  flyEase: 5,
+  flyLook: 0.45,
   /** Steering in the air: a share of the feet's top speed you can add to a fall's drift (a leap flies as sent). */
   airSteer: 0.25,
   /** A drop of more than this many leaps' height hurts; each leap's height past it costs this share of Vitality. */

@@ -390,6 +390,15 @@ export class Rig {
   private frame = 0;
   /** The gait's phase (radians, a step each pi), how much it shows (0 standing to 1 striding), and flying (0 to 1). */
   private phase = 0;
+  /** Steps taken on foot so far (the scene marks each: a ring of dust, a streak), odd ones the left foot's. */
+  footfalls = 0;
+  /**
+   * The stride's push (Jan: "make each step matter instead of making it feel like an escalator"): −1 to 1 over a
+   * step, forward as the foot drives off and back as the next one lands, by how much it is striding.
+   */
+  get surge(): number {
+    return Math.cos(this.phase * 2) * this.stepping;
+  }
   private stepping = 0;
   private flying = 0;
   private gaitSpeed = 0;
@@ -636,7 +645,11 @@ export class Rig {
     // the gait: a step each pi of phase, longer steps the faster it goes
     const onFoot = f.alive && !flyingNow && speed > 0.4;
     this.gaitSpeed = Math.min(speed, 9);
-    if (onFoot) this.phase += (speed / (RIG.stride + RIG.strideK * speed)) * Math.PI * dt;
+    if (onFoot) {
+      const was = Math.floor(this.phase / Math.PI);
+      this.phase += (speed / (RIG.stride + RIG.strideK * speed)) * Math.PI * dt;
+      if (Math.floor(this.phase / Math.PI) !== was) this.footfalls++;
+    }
     this.stepping += ((onFoot ? Math.min(1, speed / 2) : 0) - this.stepping) * ease;
 
     // the robe's rim: springs in the world toward the bell, blown back by the wind of moving, flared by a spin

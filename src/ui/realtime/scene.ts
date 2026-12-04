@@ -74,6 +74,11 @@ const drawnHeight = (b: RtBody) => b.z - RT_GROUND.chest + shotRise(b);
  * so it leaves the look that formed it without a jump. A cut, a thrust or a wave stays with the hand or the ground.
  */
 const RISE = 0.12;
+/**
+ * A step that lands: the speed (m/s) a step marks the ground from and the speed streaks fly from, seconds a ring and
+ * a streak last, metres the stride pushes the figure forward and back, and the camera's touch (u) at a run.
+ */
+export const STEPS = { from: 1.5, streakFrom: 4.5, ring: 0.3, streak: 0.2, surge: 0.07, kick: 1.2 };
 /** What the rise goes by: the figures' scale on screen, and whether they stand (3D), set by the scene each frame.
  *  A standing figure's hands are at its chest from the first, so its bolt is too (Jan: "bolts still come out from
  *  the feet"); the drawn rig lies in the ground's plane, so its bolt rises out of it. */
@@ -205,6 +210,11 @@ export class RtScene implements LookWorld {
    * than where you stand.
    */
   pointer: { x: number; y: number } | null = null;
+  /** The footsteps' marks (footfall): rings spreading on the ground and streaks behind a runner. */
+  private readonly stepMarks = new Graphics();
+  private stepRings: { x: number; y: number; t: number; r: number }[] = [];
+  private streaks: { x: number; y: number; dx: number; dy: number; len: number; t: number }[] = [];
+  private stepsSeen: number[] = [];
   private readonly pointerMark = new Graphics();
   /** The shadows under the bolts in flight (markDepths), drawn again each frame. */
   private readonly shotShadows = new Graphics();
@@ -298,6 +308,7 @@ export class RtScene implements LookWorld {
       this.decals,
       this.warn,
       this.pointerMark,
+      this.stepMarks,
       this.shadowLayer,
       this.things,
       this.chunkLayer,
@@ -348,6 +359,9 @@ export class RtScene implements LookWorld {
     this.particles.clear();
     this.shakes.clear();
     this.impactShakes.clear();
+    this.stepRings = [];
+    this.streaks = [];
+    this.stepsSeen = [];
     this.tells = [];
     this.locks = [];
     for (const f of this.figures) {
@@ -694,6 +708,7 @@ export class RtScene implements LookWorld {
     });
     this.stepView(fight, dt);
     this.drawFigures(fight, dt);
+    this.drawSteps(dt);
     this.camera(fight, realDt);
     const ground = this.withTerrain ? this.groundView : null;
     syncRock(ground?.sprite ?? null, fight.ground?.half ?? 1, this.lean);
@@ -999,6 +1014,67 @@ export class RtScene implements LookWorld {
     return g ? y - groundAt(g, x, y) * this.lean : y;
   }
 
+  /**
+   * A step lands (Jan: "add speed streaks and step shockwaves in each step. Make the movement feel snappier and
+   * weightier"): a ring of dust spreading from the foot, a puff, a streak or two of speed behind the body, and at a
+   * run a touch of the camera for your own. `y` is the ground's place on the screen's plane.
+   */
+  private footfall(f: RtFighter, y: number, speed: number, left: boolean) {
+    const s = this.figureScale();
+    const ux = f.vx / speed;
+    const uy = f.vy / speed;
+    const side = (left ? -1 : 1) * 0.16 * s;
+    const fx = f.x - uy * side;
+    const fy = y + ux * side;
+    const hard = Math.min(1, speed / 7);
+    this.stepRings.push({ x: fx, y: fy, t: 0, r: (0.3 + 0.45 * hard) * s });
+    this.dust(fx, fy, hard > 0.6 ? 2 : 1, 5 + 5 * hard);
+    if (speed > STEPS.streakFrom)
+      for (let i = 0; i < 2; i++) {
+        const off = (this.rand() - 0.5) * 0.8 * s;
+        const up = (0.5 + this.rand() * 1.1) * s * this.lean;
+        this.streaks.push({
+          x: f.x - uy * off - ux * 0.3 * s,
+          y: y + ux * off - uy * 0.3 * s - up,
+          dx: -ux,
+          dy: -uy,
+          len: speed * (0.07 + this.rand() * 0.05),
+          t: 0,
+        });
+      }
+    if (f.index === this.focus && hard > 0.7) this.impactShakes.shake(this.realNow, STEPS.kick, 0.07);
+  }
+
+  /** The steps' rings and streaks, a frame older; drawn under the figures. */
+  private drawSteps(dt: number) {
+    const g = this.stepMarks;
+    g.clear();
+    // (a stalled page can hand over a step of no time, or less)
+    dt = Math.max(0, dt);
+    for (const r of this.stepRings) {
+      r.t += dt;
+      const u = r.t / STEPS.ring;
+      if (u >= 1) continue;
+      const e = 1 - (1 - u) * (1 - u);
+      g.circle(r.x, r.y, r.r * (0.35 + 0.9 * e)).stroke({
+        color: 0xf3e6c8,
+        width: r.r * 0.16 * (1 - u),
+        alpha: 0.55 * (1 - u),
+      });
+    }
+    for (const q of this.streaks) {
+      q.t += dt;
+      const u = q.t / STEPS.streak;
+      if (u >= 1) continue;
+      const a = q.len * u * 0.5;
+      g.moveTo(q.x + q.dx * a, q.y + q.dy * a)
+        .lineTo(q.x + q.dx * (a + q.len * (1 - u * 0.5)), q.y + q.dy * (a + q.len * (1 - u * 0.5)))
+        .stroke({ color: 0xffffff, width: 0.035 * this.figureScale(), alpha: 0.5 * (1 - u) });
+    }
+    if (this.stepRings.length) this.stepRings = this.stepRings.filter((r) => r.t < STEPS.ring);
+    if (this.streaks.length) this.streaks = this.streaks.filter((q) => q.t < STEPS.streak);
+  }
+
   /** Dust thrown up where something lands: a fighter's fall, a leap's end, the stone. */
   private dust(x: number, y: number, count: number, size: number) {
     const at = { x: x * U, y: y * U };
@@ -1298,7 +1374,10 @@ export class RtScene implements LookWorld {
       const x = f.x + rc.x;
       const y = fy - z * k + rc.y;
       // (the figures' layer undoes the lean's squash, so a cultivator is drawn as from straight above)
-      rig.root.position.set(x, y * squash);
+      // the stride's push: the figure drives forward off each step and settles as the next lands (STEPS.surge)
+      const sp = Math.hypot(f.vx, f.vy);
+      const push = sp > 0.5 && air < 0.05 ? (rig.surge * STEPS.surge * Math.min(1, sp / 5) * this.figureScale()) / sp : 0;
+      rig.root.position.set(x + f.vx * push, (y + f.vy * push) * squash);
       const faced = rig.face(f, dt);
       rig.root.rotation = faced + sway;
       rig.root.scale.set(1 + Math.min(0.28, 0.045 * air));
@@ -1310,6 +1389,11 @@ export class RtScene implements LookWorld {
       // screen is not the figure flying north, and its cloth must not whip as if it were)
       rig.step(f, dt, dt * f.tempo, x, fy + rc.y, air);
       rig.stepAvatar(dt, x, y, faced);
+      if (rig.footfalls !== (this.stepsSeen[f.index] ?? 0)) {
+        this.stepsSeen[f.index] = rig.footfalls;
+        if (sp > STEPS.from && this.tier !== 'symbol' && fig.fade > 0.5)
+          this.footfall(f, fy - ground * k, sp, rig.footfalls % 2 === 1);
+      }
       if (rig.avatar) rig.avatar.alpha = RIG.avatarAlpha * alpha;
       rig.draw(this.tier, f.index);
       // R5.6: while the figures are drawn in 3D (fig3d/layer.ts) the drawn rig still steps (the hand that places

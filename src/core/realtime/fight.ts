@@ -129,6 +129,8 @@ export interface RtControls {
   gather: boolean;
   /** Pressed this step: leap (R5a), up onto a ledge within reach or over what is in the way. */
   leap: boolean;
+  /** Pressed this step: take off, or come down (flight; one button that rises or lands by where you are). */
+  fly: boolean;
   /**
    * The leap goes the way the feet go, a leap's length (the AI's hop up a rise); off, it lands on the aim, as far and
    * as high as a leap reaches (the player's: C leaps to the cursor).
@@ -156,6 +158,7 @@ export const noControls = (): RtControls => ({
   gather: false,
   leap: false,
   leapAlong: true,
+  fly: false,
   move: RT_MOVES[0]!,
   dashAlong: false,
 });
@@ -316,6 +319,14 @@ export interface RtFighter {
   rise: number;
   /** In a leap's arc (not a fall): the feet don't steer it, so it lands where it was sent. */
   leaping: boolean;
+  /**
+   * Flight (Jan: "just try implementing flight now. Make it smooth have momentum, even a little slide-y", "an
+   * ascend/descend button, depending on the heights"): flying, it rides RT_GROUND.flyHover over the ground under and
+   * just ahead of it, so it climbs a cliff as it comes to it and sinks past a rim; landing, it is coming down to the
+   * ground under it. Either way it is in the air (`air`), and no fall hurts it.
+   */
+  flying: boolean;
+  landing: boolean;
   /** Who last knocked it, for what it breaks when hurled into a thing (−1 none). */
   kBy: number;
   /** Leaps and falls that hurt, for the sims. */
@@ -644,6 +655,8 @@ export function createFight(
       fallFrom: 0,
       rise: 0,
       leaping: false,
+      flying: false,
+      landing: false,
       kBy: -1,
       leaps: 0,
       falls: 0,
@@ -1473,6 +1486,7 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
 
   const g = fight.ground;
   if (g && c.leap) startLeap(fight, g, f, c);
+  if (g && c.fly) toggleFlight(g, f);
 
   // Facing follows the aim, unless a windup's aim has locked (R2c).
   if (f.cast?.locked) f.facing = Math.atan2(f.cast.aimY - f.y, f.cast.aimX - f.x);
@@ -1504,7 +1518,12 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     (g && f.air ? RT_GROUND.airSteer : 1);
   const ox = f.x;
   const oy = f.y;
-  if (g && f.air && f.leaping) {
+  if (g && f.flying) {
+    // flight glides: it comes up to speed and bleeds it off slowly, so a turn carries wide
+    const glide = 1 - Math.exp(-dt / RT_GROUND.flyGlide);
+    f.vx += (mx * top * RT_GROUND.flySpeed - f.vx) * glide;
+    f.vy += (my * top * RT_GROUND.flySpeed - f.vy) * glide;
+  } else if (g && f.air && f.leaping) {
     // a leap flies as it was sent
   } else if (g && f.air) {
     // the drift keeps, and the feet add to it up to their share
@@ -2464,6 +2483,8 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
     f.y = t.y + (dy / d) * r;
   }
   if (f.air) {
+    // (a flyer that meets a face remembers how high it stands over it, and rises up it: flightStep)
+    f.rise = f.flying ? Math.max(0, groundAt(g, f.x, f.y) - f.z) : 0;
     if (groundAt(g, f.x, f.y) > f.z + 0.05) {
       // it struck a face in the air: hurled into it, the rock takes the blow; then it slides down along it
       const sp = Math.hypot(f.kx, f.ky);
@@ -2562,8 +2583,66 @@ function startLeap(fight: RtFight, g: RtGround, f: RtFighter, c: RtControls) {
   g.events.push({ kind: 'jump', fighter: f.index });
 }
 
+/**
+ * Flight's one button: on the ground, or falling, it takes off; flying, it starts down. Not mid-dash, staggered or
+ * gathering. Free for now (a placeholder for Jan's hands: its realm and its cost are the design's to set).
+ */
+function toggleFlight(g: RtGround, f: RtFighter) {
+  if (f.flying) {
+    f.flying = false;
+    f.landing = true;
+    return;
+  }
+  if (f.dash || f.stagger > 0 || f.gathering > 0) return;
+  f.flying = true;
+  f.landing = false;
+  f.leaping = false;
+  if (!f.air) g.events.push({ kind: 'jump', fighter: f.index });
+  f.air = true;
+  f.fallFrom = f.z;
+  f.lunge = null;
+}
+
+/**
+ * A flying fighter's height, one step: it eases toward its hover over the highest ground under it and a little way
+ * along its course (so a wall ahead lifts it before it meets it), no faster than flyClimb; landing, toward the
+ * ground under it, where it touches down unhurt.
+ */
+function flightStep(g: RtGround, f: RtFighter, dt: number) {
+  const h = groundAt(g, f.x, f.y);
+  let want = h;
+  if (f.flying) {
+    const look = RT_GROUND.flyLook;
+    want =
+      Math.max(
+        h,
+        groundAt(g, f.x + f.vx * look * 0.5, f.y + f.vy * look * 0.5),
+        groundAt(g, f.x + f.vx * look, f.y + f.vy * look),
+      ) +
+      RT_GROUND.flyHover * f.reach;
+    // against a face it couldn't see coming (it had stopped): up it
+    if (f.rise > 0) want = Math.max(want, f.z + f.rise + RT_GROUND.flyHover * f.reach);
+  }
+  const most = RT_GROUND.flyClimb * f.reach;
+  const vz = Math.max(-most, Math.min(most, (want - f.z) * RT_GROUND.flyEase));
+  f.vz += (vz - f.vz) * (1 - Math.exp(-dt * 10));
+  f.z = Math.max(h, f.z + f.vz * dt);
+  f.fallFrom = f.z;
+  if (f.landing && f.z <= h + 0.03) {
+    f.z = h;
+    f.vz = 0;
+    f.air = false;
+    f.landing = false;
+    g.events.push({ kind: 'landed', fighter: f.index, drop: 0, damage: 0 });
+  }
+}
+
 /** In the air, one step of the fighter's own: gravity, and the landing, which hurts by the drop (RT_GROUND.fall). */
 function airStep(fight: RtFight, g: RtGround, f: RtFighter, dt: number) {
+  if (f.flying || f.landing) {
+    flightStep(g, f, dt);
+    return;
+  }
   f.vz -= RT_GROUND.gravity * f.reach * dt;
   f.z += f.vz * dt;
   f.fallFrom = Math.max(f.fallFrom, f.z);

@@ -1021,6 +1021,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       slow: false,
       gather: false,
       leap: false,
+      fly: false,
     };
     // The movement art Space uses: Q and E or the wheel cycle them; the player orders them, no chaining.
     let move = 0;
@@ -1068,6 +1069,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (scene) scene.tiltDeg = v.now;
         }
         if (k === 'c' && !keys.has(k)) pressed.leap = true;
+        // X takes off, and X again comes down (flight)
+        if (k === 'x' && !keys.has(k)) pressed.fly = true;
         // R5.6: G draws the fighters as figures in 3D, over the canvas (the spike; G again for the drawn rig)
         if (k === 'g' && !keys.has(k)) flip3d();
         // B saves the ground's blockout (its shape in plain greys at the painted tilt), for a painter to paint over
@@ -1219,9 +1222,10 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             c.basic = pressed.basic;
             c.gather = pressed.gather;
             c.leap = pressed.leap;
+            c.fly = pressed.fly;
             c.leapAlong = false;
             pressed.dash = pressed.slow = false;
-            pressed.gather = pressed.leap = false;
+            pressed.gather = pressed.leap = pressed.fly = false;
             pressed.basic = false;
             rtSettleHands(c);
             recorder?.note(fight.steps, c);
@@ -1260,7 +1264,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${scene.figures3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · C leap · G 3D figures · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · C leap · X fly · G 3D figures · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {
