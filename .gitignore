@@ -26,3 +26,6 @@ docs/mockups/map-takes/*.log
 # A5.3: the unpainted tiles and painting tools/map-place.ts lays places into, kept per machine
 art/map/*/places/unpainted/
 art/map/*/places/takes/
+
+# Codex worktrees
+.worktrees/
