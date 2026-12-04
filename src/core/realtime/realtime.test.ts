@@ -77,6 +77,7 @@ describe('the real-time fight', () => {
     const qc = rtArenaRadius([rtSize('qi-condensation', 1)]);
     const core = rtArenaRadius([rtSize('core-formation', 1)]);
     expect(qc).toBeCloseTo(20);
+    expect(rtArenaRadius([rtSize('qi-condensation', 1)], 2)).toBeCloseTo(40);
     expect(core).toBeGreaterThan(qc * 4);
   });
 

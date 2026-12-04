@@ -20,6 +20,7 @@ import {
 } from '../../core/realtime/ground.ts';
 import { hashSeed, mulberry32 } from '../../core/rng.ts';
 import { SUN } from './view.ts';
+import { ROCK_PX, rockDepth } from './depth.ts';
 
 /** A ground's colours: the floor and the heights (low to high), a cliff's face, rock freshly bared, grain. */
 interface Palette {
@@ -40,7 +41,7 @@ const PALETTES: Record<Exclude<RtGroundKind, 'none'>, Palette> = {
   village: { low: [74, 64, 48], high: [136, 120, 92], face: [86, 74, 58], fresh: [168, 148, 116], grain: 9, strata: 0.06 },
 };
 
-const PX = 720;
+const PX = ROCK_PX;
 const FN = 512;
 /** Milliseconds a frame the rock's texture may spend catching up with broken chunks. */
 const SYNC_MS = 3;
@@ -74,9 +75,18 @@ export class GroundView {
   /** Columns of the texture waiting to be redrawn (1), and how many. */
   private readonly dirty = new Uint8Array(PX);
   private waiting = 0;
+  /**
+   * R5.2: the y of the ground drawn at each pixel of the picture (depth.ts): how near the eye it is. The shaders read
+   * the same in rockDepth(); `hides` reads this. Below it, how many times the picture has changed.
+   */
+  private readonly depth = new Float32Array(PX * PX);
+  version = 0;
+  /** R5.2: metres a stratum of a cliff's face is, by the map's size (2 m on Qi Condensation's). */
+  private readonly stratum: number;
 
   constructor(private readonly g: RtGround) {
     this.pal = PALETTES[g.kind as Exclude<RtGroundKind, 'none'>] ?? PALETTES.field;
+    this.stratum = 2 * Math.max(1, g.half / 45) ** 0.6;
     this.canvas.width = this.canvas.height = PX;
     this.ctx = this.canvas.getContext('2d')!;
     this.img = this.ctx.createImageData(PX, PX);
@@ -222,7 +232,7 @@ export class GroundView {
       this.waiting = 0;
       this.render(0, PX - 1);
       this.ctx.putImageData(this.img, 0, 0);
-      this.sprite.texture.source.update();
+      this.uploaded();
       return;
     }
     for (let c = Math.max(0, lo); c <= Math.min(PX - 1, hi); c++)
@@ -249,7 +259,26 @@ export class GroundView {
       c = e + 1;
       if (performance.now() > until) break;
     }
+    this.uploaded();
+  }
+
+  private uploaded() {
     this.sprite.texture.source.update();
+    rockDepth().source.update();
+    this.version++;
+  }
+
+  /**
+   * R5.2: whether rock nearer the eye hides the point (x, y) drawn `z` metres up (its height as the view draws it):
+   * the ground drawn on its pixel lies more than `margin` metres south of it. Off the picture nothing is hidden.
+   */
+  hides(x: number, y: number, z: number, margin: number): boolean {
+    if (this.k <= 0.01) return false;
+    const m = (this.g.half * 2) / PX;
+    const px = Math.floor((x + this.g.half) / m);
+    const row = Math.floor((y - z * this.k + this.g.half) / m);
+    if (px < 0 || row < 0 || px >= PX || row >= PX) return false;
+    return this.depth[row * PX + px]! > y + margin;
   }
 
   /** A painted material's colour at tile coordinates (metres), into `out`; false when it isn't painted. */
@@ -282,6 +311,14 @@ export class GroundView {
     const peak = Math.max(g.peak, 1);
     const rgb = [0, 0, 0];
     const tex = [0, 0, 0];
+    const depth = this.depth;
+    const bytes = rockDepth().data;
+    const half = g.half;
+    // R5.2 (the R5 talk's call, so a mesa reads as stacked and not as one flat tone): a face in strata bands from each
+    // ledge's lip down, each 8% darker than the one over it, a dark lip under the rim; and each ledge down (about a
+    // hill's step) a shade darker, ×0.9, at most three.
+    const B = this.stratum;
+    const ledge = B * 2;
     for (let px = lo; px <= hi; px++) {
       const x = -g.half + (px + 0.5) * m;
       let horizon = PX;
@@ -318,7 +355,11 @@ export class GroundView {
           const worn = c.solid ? 0 : Math.ceil((1 - c.hp / c.hpMax) * 3 - 1e-6);
           if (worn > 0 && Math.abs(this.grain(x * 1.1 + id * 7.13, y * 1.1 + id * 3.7)) < 0.022 * worn) mark = 0.45;
         }
-        const light = (0.42 + 0.8 * lit) * shade * mark;
+        const low = 0.9 ** Math.min(3, Math.max(0, (peak - h) / ledge));
+        const light = (0.42 + 0.8 * lit) * shade * mark * low;
+        const enc = Math.round(Math.min(1, Math.max(0, (y + half) / (2 * half))) * 65535);
+        const eh = enc >> 8;
+        const el = enc & 255;
         const n = this.grain(x * 3, y * 3) * pal.grain + this.grain(x + 7, y) * pal.grain;
         const mat: Material = rubble ? 'rubble' : id >= 0 ? 'top' : 'floor';
         if (this.texel(mat, x, y, tex)) {
@@ -346,18 +387,28 @@ export class GroundView {
             data[o + 1] = clamp(rgb[1]! * rim);
             data[o + 2] = clamp(rgb[2]! * rim);
           } else {
-            // the face under it: strata by the height each row stands for, darker toward its foot
+            // the face under it: a painted face darker toward its foot, else strata bands (R5.2)
             const zf = h - (below * m) / k;
             const foot = 0.62 + 0.3 * (1 - below / span);
             if (this.texel('face', x, -zf, tex)) {
               for (let c = 0; c < 3; c++) data[o + c] = clamp(tex[c]! * foot * mark);
             } else {
-              const band = 1 + pal.strata * Math.sin(zf * 2.4 + this.grain(x * 0.12, 3) * 5);
+              // (bands counted from this ledge's lip, their edges wandering a little along the face)
+              const down = h - zf;
+              const lip = down < B * 0.22;
+              const n = Math.floor((down + this.grain(x * 0.15, h * 0.2) * B * 0.5) / B);
+              const tone = lip
+                ? 0.42
+                : Math.max(0.5, 1.12 - 0.08 * n) * (1 + pal.strata * 0.5 * this.grain(n * 3.7, x * 0.04));
               const fn = this.grain(x * 2.5, zf * 6) * pal.grain;
-              for (let c = 0; c < 3; c++) data[o + c] = clamp(pal.face[c]! * band * foot * mark + fn);
+              for (let c = 0; c < 3; c++) data[o + c] = clamp(pal.face[c]! * tone * low * mark + fn);
             }
           }
           data[o + 3] = 255;
+          const q = r * PX + px;
+          depth[q] = y;
+          bytes[q * 4] = eh;
+          bytes[q * 4 + 1] = el;
         }
         horizon = row;
       }
@@ -366,6 +417,8 @@ export class GroundView {
         const o = (r * PX + px) * 4;
         data[o] = data[o + 1] = data[o + 2] = 0;
         data[o + 3] = 0;
+        depth[r * PX + px] = -half;
+        bytes[(r * PX + px) * 4] = bytes[(r * PX + px) * 4 + 1] = 0;
       }
     }
   }
@@ -377,6 +430,13 @@ export class GroundView {
 }
 
 const clamp = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
+
+/**
+ * R5.2: whether rock nearer the eye hides the point (x, y) drawn z metres up, give or take `margin` metres
+ * (GroundView.hides); the things, debris and fire drawn as Graphics skip what it hides, piece by piece.
+ */
+export type Hidden = (x: number, y: number, z: number, margin: number) => boolean;
+const NONE: Hidden = () => false;
 
 // ── Debris ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -480,7 +540,7 @@ export class Debris {
    * Draws the chunks at their height (k up the screen a metre), each with its shadow on the ground under it. Only
    * what flies is redrawn each frame: a chunk that comes to rest is added once to `resting`, which is kept.
    */
-  draw(gr: Graphics, shadow: Graphics, k: number, ground: (x: number, y: number) => number) {
+  draw(gr: Graphics, shadow: Graphics, k: number, ground: (x: number, y: number) => number, hidden: Hidden = NONE) {
     gr.clear();
     shadow.clear();
     if (k !== this.restK || this.rested > 1600) {
@@ -491,7 +551,10 @@ export class Debris {
     let flying = 0;
     for (const c of this.chunks) {
       const sy = c.y - c.z * k;
+      // (R5.2: one behind rock nearer the eye isn't drawn; a pebble that comes to rest there never is)
+      const behind = hidden(c.x, c.y, c.z, c.r + 0.1);
       if (c.rest) {
+        if (behind) continue;
         const rc = Math.cos(c.rot) * c.r;
         const rs = Math.sin(c.rot) * c.r;
         this.resting
@@ -501,6 +564,7 @@ export class Debris {
         continue;
       }
       this.chunks[flying++] = c;
+      if (behind) continue;
       {
         const h = ground(c.x, c.y);
         const up = c.z - h;
@@ -618,7 +682,9 @@ function tip(t: RtThing): number {
 /**
  * Draws every thing, far ones first: shadows into `shadow`, bodies into `body`, tree crowns into `crowns` (over the
  * figures, faded where a fighter stands under one), and the landing strip of anything about to fall into `warn`. A
- * thing's foot sits base × k up the screen and its top its height more, so a house shows its near walls.
+ * thing's foot sits base × k up the screen and its top its height more, so a house shows its near walls. R5.2: one
+ * wholly behind rock nearer the eye is skipped, and a crown behind it too (`hidden`, which changes when the rock
+ * does: `rockRev`).
  */
 export function drawThings(
   g: RtGround,
@@ -629,6 +695,8 @@ export function drawThings(
   near: (x: number, y: number, r: number) => boolean,
   now: number,
   k: number,
+  hidden: Hidden = NONE,
+  rockRev = 0,
 ) {
   // Nothing is redrawn while nothing changed (Jan: "it also lags massively"): the things only move while one leans
   // or falls, and a crown only fades as a fighter walks under or out from under it.
@@ -640,7 +708,7 @@ export function drawThings(
   }
   for (const t of g.dress)
     if (t.crown > 0 && t.state === 'whole' && (near(t.x, t.y - (t.base + t.h) * k, t.crown / 2) || near(t.x, t.y, t.crown / 2))) under += `${t.id},`;
-  const key = `${g.thingRev}|${k}|${under}`;
+  const key = `${g.thingRev}|${k}|${rockRev}|${under}`;
   const cache = body as Graphics & { thingsKey?: string; thingsOf?: RtGround };
   if (!moving && cache.thingsKey === key && cache.thingsOf === g) return;
   cache.thingsKey = moving ? '' : key;
@@ -655,6 +723,16 @@ export function drawThings(
     const lean = tip(t);
     const oyB = -t.base * k;
     const gy = t.y + oyB;
+    {
+      // (its foot's near edge, its middle and its top all behind rock: not drawn)
+      const r = Math.max(t.w, t.d) / 2;
+      const up = t.kind === 'rubble' || t.kind === 'fallen' ? t.d : Math.cos(lean) * t.h;
+      const out = Math.sin(lean) * t.h;
+      const tx = t.x + Math.cos(t.dir) * out;
+      const ty = t.y + Math.sin(t.dir) * out;
+      if (hidden(t.x, t.y + r, t.base, r * 0.3) && hidden(t.x, t.y, t.base + up * 0.5, r) && hidden(tx, ty, t.base + up, r))
+        continue;
+    }
     if (t.state === 'lean' || t.state === 'falling') {
       // where it will land: a strip from its foot, its height long, pulsing as it comes down
       const ux = Math.cos(t.dir);
@@ -736,6 +814,7 @@ export function drawThings(
         const r = t.crown / 2;
         const under = near(tx, ty, r) || near(t.x, t.y, r);
         const a = under ? 0.3 : 0.95;
+        if (hidden(tx, tgy, t.base + tz, r)) break;
         roughCircle(crowns, tx, ty, r, ks);
         crowns.fill({ color: LEAF, alpha: a });
         roughCircle(crowns, tx - r * 0.18, ty - r * 0.22, r * 0.62, ks);
@@ -908,8 +987,11 @@ export class FireView {
   readonly flames = new Graphics();
   private rev = -1;
   private k = -1;
+  private rock = -1;
   private wait = 0;
   private lit = false;
+  /** R5.2: whether rock nearer the eye hides a fire cell (its middle, on the ground). */
+  private hid: (cell: number) => boolean = () => false;
 
   constructor(private readonly g: RtGround) {}
 
@@ -920,7 +1002,7 @@ export class FireView {
     for (let j = 0; j < n; j++) {
       let from = -1;
       for (let i = 0; i <= n; i++) {
-        const hit = i < n && on(j * n + i);
+        const hit = i < n && on(j * n + i) && !this.hid(j * n + i);
         if (hit && from < 0) from = i;
         else if (!hit && from >= 0) {
           const x0 = -g.half + from * g.fcell - grow;
@@ -936,13 +1018,31 @@ export class FireView {
     fill();
   }
 
-  /** `lift` gives a ground point's y on the screen; `k` the view's lean; `now` seconds, for the flicker. */
-  sync(dt: number, now: number, k: number, lift: (x: number, y: number) => number) {
+  /**
+   * `lift` gives a ground point's y on the screen; `k` the view's lean; `now` seconds, for the flicker. R5.2: `hidden`
+   * says what rock nearer the eye hides, and changes when the rock does (`rockRev`).
+   */
+  sync(
+    dt: number,
+    now: number,
+    k: number,
+    lift: (x: number, y: number) => number,
+    hidden: Hidden = NONE,
+    ground: (x: number, y: number) => number = () => 0,
+    rockRev = 0,
+  ) {
     const g = this.g;
+    const m = g.fcell * 0.75;
+    this.hid = (cell) => {
+      const x = fireX(g, cell);
+      const y = fireY(g, cell);
+      return hidden(x, y, ground(x, y), m);
+    };
     this.wait -= dt;
-    if ((g.fireRev !== this.rev && this.wait <= 0) || k !== this.k) {
+    if ((g.fireRev !== this.rev && this.wait <= 0) || k !== this.k || rockRev !== this.rock) {
       this.rev = g.fireRev;
       this.k = k;
+      this.rock = rockRev;
       this.wait = 0.2;
       const st = this.stain;
       st.clear();
@@ -965,8 +1065,9 @@ export class FireView {
     fl.clear();
     const stride = Math.max(1, Math.ceil(burning / 150));
     const r = g.fcell * 0.75 * Math.sqrt(stride);
-    for (let q = 0; q < burning; q += stride) {
-      const cell = g.burning[q]!;
+    const shown: number[] = [];
+    for (let q = 0; q < burning; q += stride) if (!this.hid(g.burning[q]!)) shown.push(g.burning[q]!);
+    for (const cell of shown) {
       const x = fireX(g, cell);
       const y = fireY(g, cell);
       const f = Math.sin(now * 9 + cell * 1.7);
@@ -974,8 +1075,7 @@ export class FireView {
       fl.circle(x + f * r * 0.15, sy, r * (0.9 + 0.15 * f));
     }
     fl.fill({ color: FLAME, alpha: 0.5 });
-    for (let q = 0; q < burning; q += stride) {
-      const cell = g.burning[q]!;
+    for (const cell of shown) {
       const x = fireX(g, cell);
       const y = fireY(g, cell);
       const f = Math.sin(now * 13 + cell * 2.3);
@@ -992,6 +1092,7 @@ export class FireView {
         for (let i = 0; i <= n; i++) {
           const u = i / n;
           const f = Math.sin(now * 10 + t.id * 3.1 + i * 1.9);
+          if (hidden(t.x, t.y, t.base + t.h * u, wide)) continue;
           const y = t.y - (t.base + t.h * u) * k;
           fl.circle(t.x + f * wide * 0.2, y, wide * (0.75 + 0.25 * u + 0.1 * f)).fill({ color: FLAME, alpha: 0.42 });
           fl.circle(t.x - f * wide * 0.15, y - wide * 0.3, wide * 0.4).fill({ color: FLAME_HOT, alpha: 0.6 });

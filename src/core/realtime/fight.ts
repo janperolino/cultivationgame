@@ -521,10 +521,10 @@ export function rtTempo(id: RealmId, stage: number, feel: RtFeel = RT_FEEL_R2): 
   return per ** realmIndex(id) * (1 + RT_CLOCK.stages * climb);
 }
 
-/** The arena's radius in metres, set by the strongest fighter. */
-export function rtArenaRadius(sizes: readonly number[]): number {
+/** The arena's radius in metres, set by the strongest fighter, `maps` times R2's (RtFeel.maps). */
+export function rtArenaRadius(sizes: readonly number[], maps = 1): number {
   const top = Math.max(10, ...sizes);
-  return RT_SCALE.arenaBase * (top / 10) ** RT_SCALE.arena;
+  return RT_SCALE.arenaBase * (top / 10) ** RT_SCALE.arena * maps;
 }
 
 /** Can the fighter pay this form now (qi, and focus with `extra` on top)? */
@@ -654,9 +654,21 @@ export function createFight(
     const foe = nearestFoe(fighters, f);
     if (foe) f.facing = Math.atan2(foe.y - f.y, foe.x - f.x);
   }
-  const radius = rtArenaRadius(fighters.map((f) => f.size));
+  const radius = rtArenaRadius(
+    fighters.map((f) => f.size),
+    feel.maps ?? 1,
+  );
   const top = fighters.reduce((a, f) => (f.size > a.size ? f : a), fighters[0]!);
-  const ground = top ? makeGround(groundKind, seed, radius, realmIndex(top.realm), classSize) : null;
+  const ground = top
+    ? makeGround(
+        groundKind,
+        seed,
+        radius,
+        realmIndex(top.realm),
+        classSize,
+        fighters.map((f) => [f.x, f.y] as const),
+      )
+    : null;
   if (ground) for (const f of fighters) f.z = groundAt(ground, f.x, f.y);
   return {
     seed,

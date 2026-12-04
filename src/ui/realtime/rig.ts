@@ -1242,6 +1242,15 @@ export class Rig {
     }
   }
 
+  /**
+   * R5.2: where rock hides the figure (depth.ts): its y and the ground under it, each with its margin, and the faint
+   * silhouette's colour (your own figure) or null (hidden whole). Only the finished figure reads it; the plain
+   * Graphics one fades as R5's did (the scene's).
+   */
+  setDepth(y: number, floor: number, ghost: number | null) {
+    this.lit?.setDepth(y, floor, ghost);
+  }
+
   /** Which tier draws, and whether this frame redraws (the frozen tier every third frame, staggered). */
   draw(tier: RigTier, index: number) {
     this.frame++;

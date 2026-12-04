@@ -929,7 +929,7 @@ export const RT_BODY = {
 export const RT_SCALE = {
   /** Reach scale = (size ÷ 10) ^ reach. 1 at Qi Condensation, ×2 at Foundation, ×5 at Core. */
   reach: 0.6,
-  /** Arena radius = base × (size ÷ 10) ^ arena, read from the stronger fighter. */
+  /** Arena radius = base × (size ÷ 10) ^ arena × the feel's `maps`, read from the stronger fighter. */
   arenaBase: 20,
   arena: 0.6,
 };
@@ -1086,6 +1086,9 @@ export interface RtFeel {
   aimSnap: boolean;
   /** A bolt bends very slightly in flight toward a foe just ahead of it (Halo's and Destiny's bullet magnetism). */
   aimBend: boolean;
+  /** How many times R2's maps are across at every realm (after R5.2, Jan: "double the size of the maps at each
+   *  realm"): 2 in the dev screen; unset, 1, in a record made before. */
+  maps?: number;
 }
 
 export const RT_FEEL_R2: RtFeel = {
@@ -1127,6 +1130,7 @@ export const RT_FEEL_R2C: RtFeel = {
   lighterGap: true,
   aimSnap: true,
   aimBend: true,
+  maps: 2,
 };
 
 /**
