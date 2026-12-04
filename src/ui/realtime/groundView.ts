@@ -12,6 +12,8 @@ import { Graphics, Sprite, Texture } from 'pixi.js';
 import type { RtGroundKind } from '../../content/realtimeGround.ts';
 import {
   fallSeconds,
+  fireX,
+  fireY,
   leanSeconds,
   type RtGround,
   type RtThing,
@@ -577,7 +579,7 @@ export function drawThings(
   crowns.clear();
   warn.clear();
   const sk = SUN.k;
-  const order = g.things.slice().sort((a, b) => a.y - b.y);
+  const order = (g.dress.length ? g.things.concat(g.dress) : g.things.slice()).sort((a, b) => a.y - b.y);
   for (const t of order) {
     const lean = tip(t);
     const oyB = -t.base * k;
@@ -598,7 +600,7 @@ export function drawThings(
       const r = mulberry32(hashSeed(`rubble/${t.id}`));
       const big = Math.max(t.w, t.d) / 2;
       const count = Math.min(46, 10 + Math.round(big * 4));
-      const cols = chunkColours(t.was);
+      const cols = t.charred ? CHAR : chunkColours(t.was);
       for (let i = 0; i < count; i++) {
         const a = r() * Math.PI * 2;
         const d = Math.sqrt(r()) * big;
@@ -616,7 +618,7 @@ export function drawThings(
       continue;
     }
     if (t.kind === 'fallen') {
-      const tree = t.was === 'tree' || t.was === 'ancient';
+      const tree = (t.was === 'tree' || t.was === 'ancient') && !t.charred;
       const oyT = -(t.base + t.h) * k;
       shadow.poly(boxPts(t, 0, SUN.x * t.h * sk, oyB + SUN.y * t.h * sk)).fill({ color: 0x000000, alpha: 0.3 });
       walls(body, t, oyB, oyT, tree ? 0x4a3420 : STONE_DARK, tree ? 0x3a2818 : 0x2e2a24);
@@ -813,4 +815,124 @@ export function scarMark(
     }
   }
   gr.stroke({ color: 0x120e0a, width: Math.max(0.04, r * 0.035), alpha: 0.55 });
+}
+
+// ── R5: fire, ash and water ──────────────────────────────────────────────────────────────────────────────────────
+
+const ASH = 0x16120e;
+const WATER = 0x2c5a78;
+const WATER_LIT = 0x6aa6c4;
+const FLAME = 0xff7a1c;
+const FLAME_HOT = 0xffd76a;
+/** What fire leaves of wood. */
+export const CHAR = [0x1c1814, 0x2a231c, 0x120f0c];
+
+/**
+ * R5: what the fire grid shows. `stain` holds what stays (water, ash, wet ground), redrawn a few times a second while
+ * it changes; `flames` is redrawn every frame while anything burns, a couple of soft marks a burning cell, thinned
+ * when a whole field is alight. Nothing here blurs or loops when nothing burns (Jan: paint cost).
+ */
+export class FireView {
+  readonly stain = new Graphics();
+  readonly flames = new Graphics();
+  private rev = -1;
+  private k = -1;
+  private wait = 0;
+  private lit = false;
+
+  constructor(private readonly g: RtGround) {}
+
+  /** Runs of cells along each row that pass `on`, as rectangles lifted by the ground's height. */
+  private rows(on: (k: number) => boolean, lift: (x: number, y: number) => number, grow: number, fill: () => void) {
+    const g = this.g;
+    const n = g.fn;
+    for (let j = 0; j < n; j++) {
+      let from = -1;
+      for (let i = 0; i <= n; i++) {
+        const hit = i < n && on(j * n + i);
+        if (hit && from < 0) from = i;
+        else if (!hit && from >= 0) {
+          const x0 = -g.half + from * g.fcell - grow;
+          const x1 = -g.half + i * g.fcell + grow;
+          const y = -g.half + j * g.fcell;
+          // (rows never overlap, or their alphas would stripe)
+          const top = lift((x0 + x1) / 2, y + g.fcell / 2) - g.fcell / 2;
+          if (x1 > x0) this.stain.rect(x0, top, x1 - x0, g.fcell);
+          from = -1;
+        }
+      }
+    }
+    fill();
+  }
+
+  /** `lift` gives a ground point's y on the screen; `k` the view's lean; `now` seconds, for the flicker. */
+  sync(dt: number, now: number, k: number, lift: (x: number, y: number) => number) {
+    const g = this.g;
+    this.wait -= dt;
+    if ((g.fireRev !== this.rev && this.wait <= 0) || k !== this.k) {
+      this.rev = g.fireRev;
+      this.k = k;
+      this.wait = 0.2;
+      const st = this.stain;
+      st.clear();
+      const c = g.fcell;
+      this.rows((q) => g.water[q] === 1, lift, c * 0.35, () => st.fill({ color: WATER, alpha: 0.85 }));
+      this.rows((q) => g.water[q] === 1, lift, -c * 0.3, () => st.fill({ color: WATER_LIT, alpha: 0.22 }));
+      this.rows((q) => g.ash[q] === 1, lift, c * 0.3, () => st.fill({ color: ASH, alpha: 0.3 }));
+      this.rows((q) => g.ash[q] === 1, lift, -c * 0.1, () => st.fill({ color: ASH, alpha: 0.25 }));
+      this.rows((q) => g.wetUntil[q]! > g.clock && g.water[q] === 0, lift, 0, () => st.fill({ color: 0x0c1a26, alpha: 0.22 }));
+    }
+    const fl = this.flames;
+    const burning = g.burning.length;
+    const things = burning || this.lit ? g.things.some((t) => t.fire > 0) || g.dress.some((t) => t.fire > 0) : false;
+    if (!burning && !things) {
+      if (this.lit) fl.clear();
+      this.lit = false;
+      return;
+    }
+    this.lit = true;
+    fl.clear();
+    const stride = Math.max(1, Math.ceil(burning / 420));
+    const r = g.fcell * 0.75 * Math.sqrt(stride);
+    for (let q = 0; q < burning; q += stride) {
+      const cell = g.burning[q]!;
+      const x = fireX(g, cell);
+      const y = fireY(g, cell);
+      const f = Math.sin(now * 9 + cell * 1.7);
+      const sy = lift(x, y);
+      fl.circle(x + f * r * 0.15, sy, r * (0.9 + 0.15 * f));
+    }
+    fl.fill({ color: FLAME, alpha: 0.5 });
+    for (let q = 0; q < burning; q += stride) {
+      const cell = g.burning[q]!;
+      const x = fireX(g, cell);
+      const y = fireY(g, cell);
+      const f = Math.sin(now * 13 + cell * 2.3);
+      fl.circle(x - f * r * 0.2, lift(x, y) - r * (0.35 + 0.2 * f), r * 0.45);
+    }
+    fl.fill({ color: FLAME_HOT, alpha: 0.7 });
+    if (!things) return;
+    // what stands and burns: fire up its height
+    for (const list of [g.things, g.dress])
+      for (const t of list) {
+        if (t.fire <= 0) continue;
+        const wide = Math.max(Math.min(t.w, t.d) * 0.6, t.crown * 0.4, 0.6);
+        const n = Math.max(2, Math.min(7, Math.round(t.h / 2.5)));
+        for (let i = 0; i <= n; i++) {
+          const u = i / n;
+          const f = Math.sin(now * 10 + t.id * 3.1 + i * 1.9);
+          const y = t.y - (t.base + t.h * u) * k;
+          fl.circle(t.x + f * wide * 0.2, y, wide * (0.75 + 0.25 * u + 0.1 * f)).fill({ color: FLAME, alpha: 0.42 });
+          fl.circle(t.x - f * wide * 0.15, y - wide * 0.3, wide * 0.4).fill({ color: FLAME_HOT, alpha: 0.6 });
+        }
+      }
+  }
+
+  /** A burning cell picked by `u` (0 to 1) for a wisp of smoke, or null when nothing burns. */
+  smokeAt(u: number): { x: number; y: number } | null {
+    const g = this.g;
+    if (!g.burning.length) return null;
+    const cell = g.burning[Math.min(g.burning.length - 1, Math.floor(u * g.burning.length))]!;
+    return { x: fireX(g, cell), y: fireY(g, cell) };
+  }
 }

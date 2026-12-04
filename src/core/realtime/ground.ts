@@ -14,8 +14,10 @@
 // Laid out by a seed keyed by the ground and the fight, so the fighters' own streams never shift.
 import { Rng, hashSeed } from '../rng.ts';
 import {
+  RT_FUEL,
   RT_GROUND,
   RT_THINGS,
+  type RtThingDef,
   type RtGroundKind,
   type RtThingFall,
   type RtThingKind,
@@ -85,6 +87,12 @@ export interface RtThing {
   by: number;
   /** What it was, for the view, once it lies as rubble or a fallen trunk. */
   was: RtThingKind;
+  /** R5: seconds it still burns before it comes down (0: not alight), who lit it, and whether fire took it. */
+  fire: number;
+  fireBy: number;
+  charred: boolean;
+  /** R5: dressing, too small for the arena's realm to count: it blocks nothing and anything flattens it. */
+  dress: boolean;
 }
 
 /** What happened to the ground this step, for the screen (cleared each step). */
@@ -99,6 +107,12 @@ export type RtGroundEvent =
   | { kind: 'rockfall'; chunk: number; dir: number; drop: number }
   /** A mark left on the ground with nothing broken: a blast's scorch, a hard landing's dent. */
   | { kind: 'scar'; x: number; y: number; r: number }
+  /** R5: a piece of dressing flattened (its index in `dress`), a thing catching fire, water thrown on a fire. */
+  | { kind: 'flat'; dress: number; x: number; y: number }
+  | { kind: 'alight'; x: number; y: number }
+  | { kind: 'douse'; x: number; y: number; r: number }
+  /** R5: a fighter hurled into terrain, and what the impact dealt them. */
+  | { kind: 'slam'; fighter: number; x: number; y: number; damage: number }
   | { kind: 'jump'; fighter: number }
   | { kind: 'landed'; fighter: number; drop: number; damage: number };
 
@@ -126,6 +140,30 @@ export interface RtGround {
   changed: number[];
   things: RtThing[];
   events: RtGroundEvent[];
+  /** R5: the dressing (things too small for the arena's realm): drawn, burned, flattened, never in the way. */
+  dress: RtThing[];
+  /**
+   * R5, fire and water, on a coarser grid of fn × fn cells `fcell` metres across over the same square: what burns
+   * (grass, litter), standing water, seconds each cell still burns, how near catching each is (0 to 1; −1 marks one
+   * put out), the clock time each stays wet until, what is ash, and who lit each. `burning` lists the cells alight;
+   * `fireRev` counts every change to ash or water thrown, for the view.
+   */
+  fn: number;
+  fcell: number;
+  fuel: Uint8Array;
+  water: Uint8Array;
+  fire: Float32Array;
+  heat: Float32Array;
+  wetUntil: Float32Array;
+  ash: Uint8Array;
+  litBy: Int16Array;
+  burning: number[];
+  fireRev: number;
+  clock: number;
+  /** R5, what the fight has done to the place so far (rtScars): things broken by kind, rock down, ground burned. */
+  broken: Partial<Record<RtThingKind, number>>;
+  rockDown: number;
+  burnt: number;
 }
 
 // ── Queries ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -273,6 +311,8 @@ export function breakChunk(g: RtGround, c: RtChunk, dir: number) {
     if (b.broken || b.solid) continue;
     b.broken = true;
     b.hp = 0;
+    g.rockDown += b.volume;
+    flattenDress(g, b.x, b.y, b.r * 1.3, b.top, dir);
     let drop = 0;
     const near = new Set<number>();
     for (const k of b.cells) {
@@ -384,6 +424,10 @@ export function hitThing(
 export function breakThing(g: RtGround, t: RtThing, dir: number, by: number) {
   t.hp = 0;
   t.by = by;
+  t.fire = 0;
+  if (t.kind !== 'fallen' && t.kind !== 'rubble') g.broken[t.kind] = (g.broken[t.kind] ?? 0) + 1;
+  // (a well broken open spills: the ground round it is wet)
+  if (t.kind === 'well') douseAt(g, t.x, t.y, 6);
   g.events.push({ kind: 'break', thing: t.id, x: t.x, y: t.y });
   if (t.falls === 'topple' && t.state === 'whole') {
     t.state = 'lean';
@@ -461,6 +505,8 @@ export function layDown(g: RtGround, t: RtThing, size: RtClassSize) {
 
 /** The grid's cells across. */
 const GRID = 256;
+/** The fire grid's cells across. */
+const FIRE = 128;
 
 /** Two seeded numbers in 0 to 1 for a lattice point (an integer hash: no strings in the grid's loops). */
 function jitter(ix: number, iy: number, salt: number): [number, number] {
@@ -556,6 +602,22 @@ export function makeGround(
     changed: [],
     things: [],
     events: [],
+    dress: [],
+    fn: FIRE,
+    fcell: (half * 2) / FIRE,
+    fuel: new Uint8Array(FIRE * FIRE),
+    water: new Uint8Array(FIRE * FIRE),
+    fire: new Float32Array(FIRE * FIRE),
+    heat: new Float32Array(FIRE * FIRE),
+    wetUntil: new Float32Array(FIRE * FIRE),
+    ash: new Uint8Array(FIRE * FIRE),
+    litBy: new Int16Array(FIRE * FIRE).fill(-1),
+    burning: [],
+    fireRev: 0,
+    clock: 0,
+    broken: {},
+    rockDown: 0,
+    burnt: 0,
   };
   const E = half;
   const starts = [
@@ -736,6 +798,7 @@ export function makeGround(
     g.peak = Math.max(g.peak, c.top);
   }
 
+  layWaterAndFuel(g, seed);
   placeThings(g, rng, size, starts);
   return g;
 }
@@ -769,9 +832,12 @@ function placeThings(
   const lowest = g.realm - 2;
   /** Places a thing if it fits: inside the arena, off the starts, on level ground, clear of the others. */
   const place = (k: RtThingKind, x: number, y: number, ang = rng.next() * Math.PI): boolean => {
-    const def = RT_THINGS[k];
-    if (def.cls < lowest || g.things.length >= RT_GROUND.things) return false;
+    const def: RtThingDef = RT_THINGS[k];
+    // (what the arena's realm no longer counts as an object stays as dressing: design § The fight map at scale)
+    const dress = def.cls < lowest;
+    if (dress ? g.dress.length >= RT_GROUND.dressing : g.things.length >= RT_GROUND.things) return false;
     const r = Math.max(def.w, def.d) / 2;
+    if (waterAt(g, x, y)) return false;
     if (Math.hypot(x, y) + r > R * 0.95) return false;
     for (const [sx, sy] of starts) if (Math.hypot(x - sx, y - sy) < r + 3.5) return false;
     const h = tierAt(g, x, y);
@@ -782,8 +848,8 @@ function placeThings(
       if (Math.hypot(x - o.x, y - o.y) < r + ro + 0.5) return false;
     }
     const hpMax = RT_GROUND.integrity * size(def.cls) * def.mass;
-    g.things.push({
-      id: g.things.length,
+    (dress ? g.dress : g.things).push({
+      id: dress ? DRESS_ID + g.dress.length : g.things.length,
       kind: k,
       x,
       y,
@@ -798,12 +864,16 @@ function placeThings(
       hpMax,
       falls: def.falls,
       stand: def.stand,
-      crown: 'crown' in def ? def.crown : 0,
+      crown: def.crown ?? 0,
       state: 'whole',
       t: 0,
       dir: 0,
       by: -1,
       was: k,
+      fire: 0,
+      fireBy: -1,
+      charred: false,
+      dress,
     });
     return true;
   };
@@ -832,4 +902,337 @@ function placeThings(
         if (place(k, Math.cos(a) * d, Math.sin(a) * d)) break;
       }
   }
+}
+
+// ── R5: dressing, fire and water, scars ──────────────────────────────────────────────────────────────────────────
+
+/** A piece of dressing's id is its index past this (the view seeds its rubble by id). */
+export const DRESS_ID = 100000;
+
+/**
+ * Flattens the dressing within `r` of (x, y) that reaches height z: it lies as splinters where it stood. Returns how
+ * many went down.
+ */
+export function flattenDress(
+  g: RtGround,
+  x: number,
+  y: number,
+  r: number,
+  z: number,
+  dir: number,
+  charred = false,
+): number {
+  let n = 0;
+  for (let i = 0; i < g.dress.length; i++) {
+    const t = g.dress[i]!;
+    if (t.state !== 'whole') continue;
+    const rr = r + Math.max(t.w, t.d) / 2;
+    const dx = t.x - x;
+    const dy = t.y - y;
+    if (dx * dx + dy * dy > rr * rr || z > thingTop(t) + r || z < t.base - r) continue;
+    flatten(g, t, i, dir, charred);
+    n++;
+  }
+  return n;
+}
+
+function flatten(g: RtGround, t: RtThing, i: number, dir: number, charred: boolean) {
+  g.broken[t.kind] = (g.broken[t.kind] ?? 0) + 1;
+  t.was = t.kind;
+  t.kind = 'rubble';
+  t.state = 'down';
+  t.dir = dir;
+  t.fire = 0;
+  t.charred = charred;
+  t.h = 0.3;
+  t.crown = 0;
+  g.events.push({ kind: 'flat', dress: i, x: t.x, y: t.y });
+}
+
+const fcellOf = (g: RtGround, x: number, y: number): number => {
+  const i = Math.floor((x + g.half) / g.fcell);
+  const j = Math.floor((y + g.half) / g.fcell);
+  return i < 0 || j < 0 || i >= g.fn || j >= g.fn ? -1 : j * g.fn + i;
+};
+/** A fire cell's middle. */
+export const fireX = (g: RtGround, k: number) => -g.half + ((k % g.fn) + 0.5) * g.fcell;
+export const fireY = (g: RtGround, k: number) => -g.half + (Math.floor(k / g.fn) + 0.5) * g.fcell;
+
+/** Standing water under a point (a stream, a pond): it never burns, and puts a burning fighter out. */
+export function waterAt(g: RtGround, x: number, y: number): boolean {
+  const k = fcellOf(g, x, y);
+  return k >= 0 && g.water[k] === 1;
+}
+
+/** Who lit the fire burning under a point (−1: no fire there). */
+export function fireAt(g: RtGround, x: number, y: number): number {
+  const k = fcellOf(g, x, y);
+  return k >= 0 && g.fire[k]! > 0 ? g.litBy[k]! : -1;
+}
+
+/** Smooth seeded noise, 0 to 1, over a lattice `gap` metres apart. */
+function patch(x: number, y: number, gap: number, salt: number): number {
+  const u = x / gap;
+  const v = y / gap;
+  const i = Math.floor(u);
+  const j = Math.floor(v);
+  const a = u - i;
+  const b = v - j;
+  const sa = a * a * (3 - 2 * a);
+  const sb = b * b * (3 - 2 * b);
+  const n = (ii: number, jj: number) => jitter(ii, jj, salt)[0];
+  const top = n(i, j) + (n(i + 1, j) - n(i, j)) * sa;
+  const bot = n(i, j + 1) + (n(i + 1, j + 1) - n(i, j + 1)) * sa;
+  return top + (bot - top) * sb;
+}
+
+/**
+ * R5: where water stands and what burns, from seeds of their own (so the rock's rolls never shift). A field has a
+ * stream across it, a forest a pond; grass and litter cover a ground's floor and its low rises by RT_FUEL, in
+ * patches. Bare rock (anything over a low rise) never burns.
+ */
+function layWaterAndFuel(g: RtGround, seed: number) {
+  const rng = new Rng(hashSeed(`realtime/water/${g.kind}/${seed >>> 0}`));
+  const salt = hashSeed(`realtime/fuel/${g.kind}/${seed >>> 0}`) | 0;
+  const R = g.radius;
+  let wet: (x: number, y: number) => boolean = () => false;
+  if (g.kind === 'field') {
+    // a stream from edge to edge, off the fighters' line
+    const w = waver(rng, 4, 43, 2, 17);
+    const y0 = (rng.next() < 0.5 ? -1 : 1) * R * (0.3 + rng.next() * 0.25);
+    const half = 1.4 + rng.next() * 0.8;
+    wet = (x, y) => Math.abs(y - y0 - w(x)) < half;
+  } else if (g.kind === 'forest') {
+    const cx = (rng.next() - 0.5) * R * 0.8;
+    const cy = (rng.next() < 0.5 ? -1 : 1) * R * (0.4 + rng.next() * 0.2);
+    const r = Math.min(R * 0.3, 5 + rng.next() * 4);
+    const p1 = rng.next() * 6;
+    const p2 = rng.next() * 6;
+    wet = (x, y) => {
+      const a = Math.atan2(y - cy, x - cx);
+      return Math.hypot(x - cx, y - cy) < r * (1 + 0.18 * Math.sin(a * 3 + p1) + 0.1 * Math.sin(a * 5 + p2));
+    };
+  }
+  const share = RT_FUEL[g.kind];
+  for (let k = 0; k < g.fn * g.fn; k++) {
+    const x = fireX(g, k);
+    const y = fireY(g, k);
+    const h = tierAt(g, x, y);
+    if (h < 0.05 && wet(x, y)) {
+      g.water[k] = 1;
+      continue;
+    }
+    // (nothing burns past the arena's edge: a fire stops where the fight's window does)
+    if (h > 1.2 || share <= 0 || Math.hypot(x, y) > R) continue;
+    if (share >= 1 || patch(x, y, 7, salt) * 0.8 + patch(x, y, 2.3, salt + 17) * 0.2 < 0.25 + share * 0.5)
+      g.fuel[k] = 1;
+  }
+}
+
+/** A cell that would catch: it has something to burn, and isn't burning, ash, water or wet. */
+const catches = (g: RtGround, k: number) =>
+  g.fuel[k] === 1 && g.fire[k]! <= 0 && g.ash[k] === 0 && g.water[k] === 0 && g.wetUntil[k]! <= g.clock;
+
+function light(g: RtGround, k: number, by: number, seconds = 0) {
+  const least = (1.6 * g.fcell) / RT_GROUND.fireSpread;
+  const own = RT_GROUND.fireBurn * (0.7 + 0.6 * jitter(k % g.fn, Math.floor(k / g.fn), 911)[1]);
+  if (g.fire[k]! <= 0) g.burning.push(k);
+  g.fire[k] = Math.max(g.fire[k]!, seconds, own, least);
+  g.heat[k] = 0;
+  g.litBy[k] = by;
+}
+
+/** What a thing is made of burns (wood, thatch): its kind's, or what it was before it fell. */
+const burnsFor = (t: RtThing): number =>
+  t.kind === 'rubble' ? 0 : ((RT_THINGS[t.kind === 'fallen' ? t.was : t.kind] as RtThingDef).burns ?? 0);
+
+/** Sets a thing alight (if it burns): the ground under it burns as long as it does. */
+function lightThing(g: RtGround, t: RtThing, by: number) {
+  const burns = burnsFor(t);
+  if (!burns || t.fire > 0 || (t.state !== 'whole' && t.state !== 'down')) return;
+  if (waterAt(g, t.x, t.y)) return;
+  t.fire = burns;
+  t.fireBy = by;
+  g.events.push({ kind: 'alight', x: t.x, y: t.y });
+  const pad = t.crown / 5 + g.fcell * 0.5;
+  const n = Math.ceil((Math.max(t.w, t.d) / 2 + pad) / g.fcell);
+  const c = fcellOf(g, t.x, t.y);
+  if (c < 0) return;
+  const ci = c % g.fn;
+  const cj = Math.floor(c / g.fn);
+  for (let j = Math.max(0, cj - n); j <= Math.min(g.fn - 1, cj + n); j++)
+    for (let i = Math.max(0, ci - n); i <= Math.min(g.fn - 1, ci + n); i++) {
+      const k = j * g.fn + i;
+      if (g.water[k] || !inThing(t, fireX(g, k), fireY(g, k), pad)) continue;
+      light(g, k, by, burns);
+    }
+}
+
+/** The fire cells a circle covers: i0, i1, j0, j1. */
+function span(g: RtGround, x: number, y: number, r: number): [number, number, number, number] {
+  return [
+    Math.max(0, Math.floor((x - r + g.half) / g.fcell)),
+    Math.min(g.fn - 1, Math.floor((x + r + g.half) / g.fcell)),
+    Math.max(0, Math.floor((y - r + g.half) / g.fcell)),
+    Math.min(g.fn - 1, Math.floor((y + r + g.half) / g.fcell)),
+  ];
+}
+
+/**
+ * Fire lands at (x, y), `radius` wide, from fighter `by`: grass and litter there catch, and whatever of wood stands
+ * in it. Returns how many cells caught.
+ */
+export function igniteAt(g: RtGround, x: number, y: number, radius: number, by: number): number {
+  const r = Math.max(radius, g.fcell * 0.75);
+  const [i0, i1, j0, j1] = span(g, x, y, r);
+  let n = 0;
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      const k = j * g.fn + i;
+      if (!catches(g, k) || Math.hypot(fireX(g, k) - x, fireY(g, k) - y) > r) continue;
+      light(g, k, by);
+      n++;
+    }
+  for (const list of [g.things, g.dress])
+    for (const t of list)
+      if (Math.hypot(t.x - x, t.y - y) < r + Math.max(t.w, t.d) / 2 + t.crown / 5) lightThing(g, t, by);
+  return n;
+}
+
+/**
+ * Water lands at (x, y), `radius` wide: fire there goes out, burning things too, and the ground stays wet a while
+ * (RT_GROUND.wet). Returns how many cells it put out.
+ */
+export function douseAt(g: RtGround, x: number, y: number, radius: number): number {
+  const r = Math.max(radius, g.fcell * 0.75);
+  const [i0, i1, j0, j1] = span(g, x, y, r);
+  let n = 0;
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      const k = j * g.fn + i;
+      if (Math.hypot(fireX(g, k) - x, fireY(g, k) - y) > r) continue;
+      if (g.fire[k]! > 0) {
+        // (put out, not burned out: stepFire drops it from the list with no ash)
+        g.fire[k] = 0;
+        g.heat[k] = -1;
+        n++;
+      } else if (g.heat[k]! > 0) g.heat[k] = 0;
+      g.wetUntil[k] = g.clock + RT_GROUND.wet;
+    }
+  let things = 0;
+  for (const list of [g.things, g.dress])
+    for (const t of list)
+      if (t.fire > 0 && Math.hypot(t.x - x, t.y - y) < r + Math.max(t.w, t.d) / 2) {
+        t.fire = 0;
+        things++;
+      }
+  g.fireRev++;
+  if (n || things) g.events.push({ kind: 'douse', x, y, r });
+  return n;
+}
+
+/**
+ * Steps the fire, on the world's clock: each burning cell warms its four neighbours (those with something to burn,
+ * not wet, not over a rise) until they catch, then burns out to ash; a burning thing comes down when its time is up,
+ * as broken by whoever lit it, and wood standing in fire catches.
+ */
+export function stepFire(g: RtGround, dt: number) {
+  g.clock += dt;
+  const n = g.fn;
+  const warm = (dt * RT_GROUND.fireSpread) / g.fcell;
+  const b = g.burning;
+  for (let q = b.length - 1; q >= 0; q--) {
+    const k = b[q]!;
+    if (g.fire[k]! > 0) {
+      g.fire[k] = g.fire[k]! - dt;
+      const i = k % n;
+      const h = tierAt(g, fireX(g, k), fireY(g, k));
+      for (const o of [i > 0 ? k - 1 : -1, i < n - 1 ? k + 1 : -1, k - n, k + n]) {
+        if (o < 0 || o >= n * n || !catches(g, o)) continue;
+        if (Math.abs(tierAt(g, fireX(g, o), fireY(g, o)) - h) > RT_GROUND.fireClimb) continue;
+        g.heat[o] = g.heat[o]! + warm * (0.7 + 0.6 * jitter(o % n, Math.floor(o / n), 313)[0]);
+        if (g.heat[o]! >= 1) light(g, o, g.litBy[k]!);
+      }
+      if (g.fire[k]! > 0) continue;
+    }
+    // out: burned to ash, or put out by water
+    if (g.heat[k] === -1) g.heat[k] = 0;
+    else {
+      if (!g.ash[k]) g.burnt += g.fcell * g.fcell;
+      g.ash[k] = 1;
+      g.fuel[k] = 0;
+    }
+    g.fire[k] = 0;
+    g.fireRev++;
+    // (a cell lit this step sits at the list's end: the swap may step it once early, no more)
+    b[q] = b[b.length - 1]!;
+    b.pop();
+  }
+  for (const t of g.things) {
+    if (t.fire > 0) {
+      t.fire -= dt;
+      if (t.fire <= 0) {
+        t.charred = true;
+        breakThing(g, t, jitter(t.id, 7, 5)[0] * Math.PI * 2, t.fireBy);
+      }
+    } else if (b.length && burnsFor(t)) {
+      const by = fireBeside(g, t);
+      if (by !== -1) lightThing(g, t, by);
+    }
+  }
+  for (let i = 0; i < g.dress.length; i++) {
+    const t = g.dress[i]!;
+    if (t.state !== 'whole') continue;
+    if (t.fire > 0) {
+      t.fire -= dt;
+      if (t.fire <= 0) flatten(g, t, i, jitter(i, 3, 5)[0] * Math.PI * 2, true);
+    } else if (b.length && burnsFor(t)) {
+      const by = fireAt(g, t.x, t.y);
+      if (by !== -1) lightThing(g, t, by);
+    }
+  }
+}
+
+/** Who lit the fire a thing stands in or beside (a house catches from any of its sides), or −1. */
+function fireBeside(g: RtGround, t: RtThing): number {
+  const at = fireAt(g, t.x, t.y);
+  const r = Math.max(t.w, t.d) / 2;
+  if (at !== -1 || r < g.fcell) return at;
+  for (let a = 0; a < 8; a++) {
+    const x = t.x + Math.cos((a * Math.PI) / 4) * (r + g.fcell * 0.5);
+    const y = t.y + Math.sin((a * Math.PI) / 4) * (r + g.fcell * 0.5);
+    if (!inThing(t, x, y, g.fcell)) continue;
+    const by = fireAt(g, x, y);
+    if (by !== -1) return by;
+  }
+  return -1;
+}
+
+/**
+ * What a fight leaves on a place (design § Scale of destruction, Scars stay): from Core Formation up, the things of
+ * note it broke, the rock it brought down and the ground it burned. R6 writes these onto the place; below Core
+ * Formation a fight leaves none.
+ */
+export type RtScar =
+  | { kind: 'thing'; thing: RtThingKind; count: number }
+  | { kind: 'rock'; volume: number }
+  | { kind: 'burn'; area: number };
+
+export function rtScars(g: RtGround | null): RtScar[] {
+  if (!g || g.realm < 2) return [];
+  const out: RtScar[] = [];
+  for (const [k, count] of Object.entries(g.broken) as [RtThingKind, number][])
+    if (RT_THINGS[k].cls >= g.realm - 1) out.push({ kind: 'thing', thing: k, count });
+  if (g.rockDown >= RT_GROUND.scarRock) out.push({ kind: 'rock', volume: Math.round(g.rockDown) });
+  if (g.burnt >= RT_GROUND.scarBurn) out.push({ kind: 'burn', area: Math.round(g.burnt) });
+  return out;
+}
+
+/** A scar in words, for the end summary. */
+export function scarText(s: RtScar): string {
+  if (s.kind === 'rock') return `${s.volume.toLocaleString('en-US')} m³ of rock brought down`;
+  if (s.kind === 'burn') return `${s.area.toLocaleString('en-US')} m² of ground burned`;
+  const def = RT_THINGS[s.thing];
+  const how = def.falls === 'topple' ? 'toppled' : def.falls === 'collapse' ? 'brought down' : 'shattered';
+  return `${s.count} × ${def.name.toLowerCase()} ${how}`;
 }

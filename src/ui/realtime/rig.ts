@@ -1327,8 +1327,8 @@ export class Rig {
     const fs = Math.sin(r.rotation);
     const k = r.scale.x || 1;
     const toLocal = (wx: number, wy: number): [number, number] => {
-      const dx = (wx - r.position.x) / k;
-      const dy = (wy - r.position.y) / k;
+      const dx = (wx - this.lx) / k;
+      const dy = (wy - this.ly) / k;
       return [dx * fc + dy * fs, -dx * fs + dy * fc];
     };
     const flat = (nodes: Node[], root?: [number, number]) => {
@@ -1413,8 +1413,8 @@ export class Rig {
     const k = r.scale.x || 1;
     // a world point back into local metres (the cloth and hair live in the world)
     const toLocal = (wx: number, wy: number): [number, number] => {
-      const dx = (wx - r.position.x) / k;
-      const dy = (wy - r.position.y) / k;
+      const dx = (wx - this.lx) / k;
+      const dy = (wy - this.ly) / k;
       return [dx * fc + dy * fs, -dx * fs + dy * fc];
     };
     const trim = mono ?? this.col.trim;

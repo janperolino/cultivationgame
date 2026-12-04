@@ -390,6 +390,8 @@ for (const realm of ['qi-condensation', 'foundation-establishment', 'core-format
     let falls = 0;
     let things = 0;
     let broke = 0;
+    let burnt = 0;
+    let dress = 0;
     let ms = 0;
     for (let seed = 1; seed <= n; seed++) {
       const fight = createFight(
@@ -414,10 +416,12 @@ for (const realm of ['qi-condensation', 'foundation-establishment', 'core-format
       }
       things += fight.ground?.things.length ?? 0;
       broke += fight.ground?.things.filter((t) => t.state !== 'whole').length ?? 0;
+      burnt += fight.ground?.burnt ?? 0;
+      dress += fight.ground?.dress.length ?? 0;
     }
     console.log(
       `  ${realm.padEnd(25)} ${id.padEnd(8)} ${(time / n).toFixed(1).padStart(6)} s` +
-        `${open ? ` (${open} open at 300 s)` : ''} · things ${(things / n).toFixed(0)}, ${(broke / n).toFixed(1)} broken` +
+        `${open ? ` (${open} open at 300 s)` : ''} · things ${(things / n).toFixed(0)}, ${(broke / n).toFixed(1)} broken, dressing ${(dress / n).toFixed(0)}, ${(burnt / n).toFixed(0)} m² burned` +
         ` · a fight: ${(leaps / n).toFixed(0)} leaps, ${(falls / n).toFixed(1)} falls that hurt` +
         ` · ${(ms / n).toFixed(3)} ms a step`,
     );

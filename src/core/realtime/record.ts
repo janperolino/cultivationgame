@@ -3,6 +3,7 @@
 // are seeded, and the rules step at a fixed rate. The end screen copies a short summary for Discord and saves the
 // whole record as a file; the launcher loads one to replay, and `npm run sim -- realtime` replays the records kept
 // in docs/playtests/realtime. No backend: nothing is sent anywhere by itself.
+import { rtScars, scarText, type RtScar } from './ground.ts';
 import {
   RT_ARTS,
   RT_BAR,
@@ -149,6 +150,11 @@ export interface RtSummary {
   end: 'won' | 'fell' | 'fled' | 'open';
   you: RtSideSummary;
   foe: RtSideSummary;
+  /**
+   * R5: what the fight left on the place (design § Scale of destruction, Scars stay), from Core Formation up; R6
+   * writes these onto the place. Unset in a record made before it.
+   */
+  scars?: RtScar[];
 }
 
 export interface RtRecord {
@@ -183,12 +189,14 @@ const side = (f: RtFighter): RtSideSummary => ({
 
 export function rtSummary(fight: RtFight): RtSummary {
   const [you, foe] = fight.fighters as [RtFighter, RtFighter];
+  const scars = rtScars(fight.ground);
   return {
     time: Math.round(fight.time * 1000) / 1000,
     end:
       fight.winner === -1 ? 'open' : you.fled ? 'fled' : fight.winner === you.side ? 'won' : 'fell',
     you: side(you),
     foe: side(foe),
+    ...(scars.length ? { scars } : {}),
   };
 }
 
@@ -347,6 +355,7 @@ export function formatSummary(record: RtRecord): string {
       ` (foe skill ${Math.round(s.skill * 100)}%${s.foeFights ? '' : ', standing still'}): ${ends[m.end]}`,
     line('You', m.you),
     line('Foe', m.foe),
+    ...(m.scars?.length ? [`Scars left on the place: ${m.scars.map(scarText).join('; ')}`] : []),
   ].join('\n');
 }
 
