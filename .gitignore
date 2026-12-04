@@ -26,3 +26,6 @@ docs/mockups/map-takes/*.log
 # A5.3: the unpainted tiles and painting tools/map-place.ts lays places into, kept per machine
 art/map/*/places/unpainted/
 art/map/*/places/takes/
+
+# R5.6: a figure's model while the spike runs (Jan's VRoid cultivator, 16 MB as exported; slimmed before any ships)
+public/fig3d/*.vrm

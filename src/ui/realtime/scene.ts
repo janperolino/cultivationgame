@@ -177,6 +177,18 @@ export class RtScene implements LookWorld {
   withTerrain = false;
   /** Degrees the camera tilts back from straight down (R3): 0 top-down, VIEW.preset the 3/4 view. */
   tiltDeg = 0;
+  /** R5.6: the figures are drawn in 3D over the canvas (fig3d/layer.ts), so the drawn rigs are hidden. */
+  figures3d = false;
+
+  /** R5.6: where fighter i's feet are drawn on the canvas (CSS px), how many px a metre of it is, and how it shows. */
+  figureSpot(i: number): { x: number; y: number; ppm: number; alpha: number } | null {
+    const fig = this.figures[i];
+    if (!fig) return null;
+    const root = fig.rig.root;
+    const p = root.getGlobalPosition();
+    const wt = root.worldTransform;
+    return { x: p.x, y: p.y, ppm: Math.hypot(wt.a, wt.b), alpha: root.alpha };
+  }
   /** How much of the view's tilt the figures lean with it (0 drawn from straight above, 1 as the ground leans). */
   figureLean = 1;
   /** The looks' layers, in the mod's units: under the figures, and over them. */
@@ -1208,6 +1220,9 @@ export class RtScene implements LookWorld {
       rig.stepAvatar(dt, x, y, f.facing);
       if (rig.avatar) rig.avatar.alpha = RIG.avatarAlpha * alpha;
       rig.draw(this.tier, f.index);
+      // R5.6: while the figures are drawn in 3D (fig3d/layer.ts) the drawn rig still steps (the hand that places
+      // the blade, the avatar) but isn't shown
+      rig.root.renderable = !this.figures3d;
       rig.setDepth(view ? fy + margin : 1e7, z + 0.3, f.index === this.focus ? SIDE_COLOURS[f.side % 2]!.glow : null);
       const shadowOn = !!fight.ground && this.withTerrain && this.tier !== 'symbol';
       fig.shadow.visible = shadowOn && alpha > 0.05;

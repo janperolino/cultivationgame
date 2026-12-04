@@ -9,7 +9,7 @@
 //
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Application } from 'pixi.js';
 import { REALMS, type RealmId } from '../../content/realms.ts';
 import { RT_GROUNDS, type RtGroundKind } from '../../content/realtimeGround.ts';
@@ -57,7 +57,11 @@ import { RtScene } from './scene.ts';
 import { VIEW } from './view.ts';
 import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
+import type { Fig3dLayer } from './fig3d/layer.ts';
 import { RigGallery } from './RigGallery.tsx';
+const Fig3dGallery = lazy(() =>
+  import('./fig3d/Fig3dGallery.tsx').then((m) => ({ default: m.Fig3dGallery })),
+);
 import { useRtOpen } from './open.ts';
 import './realtime.css';
 
@@ -152,16 +156,33 @@ class Samples {
 
 export function FightScreen() {
   const setOpen = useRtOpen((s) => s.setOpen);
-  const [setup, setSetup] = useState<Setup>(START);
-  const [mode, setMode] = useState<Mode | null>(null);
+  // (?rt&f3d opens a duel straight away with its fighters in 3D, R5.6's spike; &tilt=40 sets the view's tilt,
+  // &ground=village the ground)
+  const [setup, setSetup] = useState<Setup>(() => {
+    const q = new URLSearchParams(location.search);
+    return {
+      ...START,
+      tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,
+      ground: (q.get('ground') as Setup['ground'] | null) ?? START.ground,
+    };
+  });
+  const [mode, setMode] = useState<Mode | null>(() =>
+    new URLSearchParams(location.search).has('f3d') ? { kind: 'duel' } : null,
+  );
   const [run, setRun] = useState(0);
   // ?rt&look=ice-shard opens the look viewer straight away (with &at=seconds, paused there; &dist=metres)
   const [viewer, setViewer] = useState(() => new URLSearchParams(location.search).has('look'));
   // ?rt&rigs opens R4.2's rig gallery (the outfits in the reference sheet's poses)
   const [gallery, setGallery] = useState(() => new URLSearchParams(location.search).has('rigs'));
+  // ?rt&fig3d opens R5.6's stage (one figure in 3D, live, under the tilted camera); three.js loads only then
+  const [fig3d, setFig3d] = useState(() => new URLSearchParams(location.search).has('fig3d'));
   return (
     <div className="rt-overlay">
-      {gallery ? (
+      {fig3d ? (
+        <Suspense fallback={null}>
+          <Fig3dGallery onBack={() => setFig3d(false)} />
+        </Suspense>
+      ) : gallery ? (
         <RigGallery onBack={() => setGallery(false)} />
       ) : viewer ? (
         <LookViewer map={setup.map} onBack={() => setViewer(false)} />
@@ -961,6 +982,19 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     let disposed = false;
     let raf = 0;
     const app = new Application();
+    // R5.6: the figures in 3D (fig3d/layer.ts), made the first time G asks for them (or ?rt&f3d); three.js loads then
+    let fig3d: Fig3dLayer | null = null;
+    let want3d = new URLSearchParams(location.search).has('f3d');
+    const flip3d = (on = !want3d) => {
+      want3d = on;
+      if (on && !fig3d)
+        void import('./fig3d/layer.ts').then((m) => {
+          if (disposed || fig3d) return;
+          fig3d = new m.Fig3dLayer(el);
+          void fig3d.load(fight.fighters.length);
+        });
+      if (fig3d) fig3d.canvas.style.display = on ? '' : 'none';
+    };
     const controls = controlsFor(fight);
     const me = mode.kind === 'stress' ? -1 : 0;
     // R2: on your clock the world advances 1 ÷ your tempo of a second for each of yours, so you move as
@@ -1032,6 +1066,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (scene) scene.tiltDeg = v.now;
         }
         if (k === 'c' && !keys.has(k)) pressed.leap = true;
+        // R5.6: G draws the fighters as figures in 3D, over the canvas (the spike; G again for the drawn rig)
+        if (k === 'g' && !keys.has(k)) flip3d();
         // R4: O puts everyone in the next outfit (outfits.ts)
         if (k === 'o' && !keys.has(k)) scene?.cycleOutfits();
         keys.add(k);
@@ -1105,9 +1141,12 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       scene.withTerrain = mode.kind !== 'stress';
       scene.tiltDeg = tilt.current.now;
       scene.figureLean = setup.figLean ?? 1;
+      // (&zoom=3 opens closer in, for a still)
+      scene.zoom = Number(new URLSearchParams(location.search).get('zoom')) || scene.zoom;
       scene.load(fight, me);
       // A first camera pass, so the first mouse position maps to the arena.
       scene.frame(0);
+      if (want3d) flip3d(true);
 
       let acc = 0;
       let last = performance.now();
@@ -1181,6 +1220,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         scene.mark = me >= 0 ? controls[me]! : null;
         scene.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), frameDt);
         app.renderer.render(app.stage);
+        scene.figures3d = want3d && !!fig3d;
+        if (scene.figures3d) fig3d!.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), fight, scene);
         const t2 = performance.now();
         stepT.push(t1 - t0);
         drawT.push(t2 - t1);
@@ -1197,7 +1238,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · C leap · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · C leap · G 3D figures · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {
@@ -1263,6 +1304,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', letGo);
       document.removeEventListener('visibilitychange', letGo);
+      fig3d?.destroy();
       scene?.destroy();
       if (app.renderer) app.destroy(true, { children: true });
     };
