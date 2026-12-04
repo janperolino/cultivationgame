@@ -1225,7 +1225,7 @@ export class RtScene implements LookWorld {
       rig.root.renderable = !this.figures3d;
       rig.setDepth(view ? fy + margin : 1e7, z + 0.3, f.index === this.focus ? SIDE_COLOURS[f.side % 2]!.glow : null);
       const shadowOn = !!fight.ground && this.withTerrain && this.tier !== 'symbol';
-      fig.shadow.visible = shadowOn && alpha > 0.05;
+      fig.shadow.visible = shadowOn && alpha > 0.05 && !this.figures3d;
       if (shadowOn) {
         fig.shadow.position.set(f.x + off.x, fy - ground * k + off.y);
         fig.shadow.scale.set(1 / (1 + 0.08 * air));

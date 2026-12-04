@@ -6,21 +6,22 @@
 // and hits have no motion of their own yet.
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import {
-  AmbientLight,
   type AnimationAction,
   AnimationMixer,
-  DirectionalLight,
   Group,
   LoopOnce,
+  Mesh,
   OrthographicCamera,
+  PlaneGeometry,
   Scene,
+  ShadowMaterial,
   SRGBColorSpace,
   WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { RtFight } from '../../../core/realtime/fight.ts';
 import { loadClips, retarget } from './clips.ts';
-import { wash } from './wash.ts';
+import { relight, sunlight } from './lit.ts';
 
 /** The gaits: the clip, the least speed it plays from (m/s), and the speed it was made at. */
 const GAITS = [
@@ -31,7 +32,9 @@ const GAITS = [
 ] as const;
 
 interface Fig {
+  /** Where it stands (and how far it leans back from the eye), and inside that its turn to its facing. */
   spot: Group;
+  inner: Group;
   vrm: VRM;
   mixer: AnimationMixer;
   acts: Map<string, AnimationAction>;
@@ -52,6 +55,12 @@ export class Fig3dLayer {
   private cam = new OrthographicCamera(-1, 1, 1, -1, 1, 20000);
   private figs: (Fig | null)[] = [];
   private dead = false;
+  /**
+   * The cheat (Jan: "can we cheat by having the tilt of the character different from the world?"; A Link Between
+   * Worlds leans every upright thing back from its top-down camera): degrees a figure leans back from the eye, so
+   * it is seen more from the side than the ground is. &lean=20 sets it.
+   */
+  lean = Number(new URLSearchParams(location.search).get('lean')) || 0;
 
   constructor(host: HTMLElement) {
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true });
@@ -61,9 +70,13 @@ export class Fig3dLayer {
     this.canvas = this.renderer.domElement;
     Object.assign(this.canvas.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
     host.appendChild(this.canvas);
-    const sun = new DirectionalLight(0xfff1dc, 2.2);
-    sun.position.set(-3, 6, 2.5);
-    this.scene.add(sun, new AmbientLight(0xbfc8dc, 1.1));
+    // (the scene's units are CSS px: the shadow covers the screen and a little past it)
+    sunlight(this.renderer, this.scene, 1400, 4096, 1);
+    // the ground here is the fight's own picture under this canvas: a see-through floor that shows only the shadows
+    const floor = new Mesh(new PlaneGeometry(8000, 8000), new ShadowMaterial({ opacity: 0.42 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    this.scene.add(floor);
   }
 
   /** A figure for each fighter (loaded one after another; a fighter shows once its own is in). */
@@ -78,10 +91,12 @@ export class Fig3dLayer {
       VRMUtils.removeUnnecessaryVertices(gltf.scene);
       VRMUtils.combineSkeletons(gltf.scene);
       VRMUtils.rotateVRM0(vrm);
-      wash(vrm);
+      relight(vrm);
       vrm.scene.traverse((o) => (o.frustumCulled = false));
       const spot = new Group();
-      spot.add(vrm.scene);
+      const inner = new Group();
+      inner.add(vrm.scene);
+      spot.add(inner);
       this.scene.add(spot);
       const mixer = new AnimationMixer(vrm.scene);
       const acts = new Map<string, AnimationAction>();
@@ -95,7 +110,7 @@ export class Fig3dLayer {
         death.clampWhenFinished = true;
       }
       acts.get('Idle_Loop')?.play();
-      this.figs[i] = { spot, vrm, mixer, acts, now: 'Idle_Loop', turn: null };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null };
     }
   }
 
@@ -132,7 +147,8 @@ export class Fig3dLayer {
       if (d > Math.PI) d -= Math.PI * 2;
       if (d < -Math.PI) d += Math.PI * 2;
       fig.turn += d * (1 - Math.exp(-18 * dt));
-      fig.spot.rotation.y = fig.turn;
+      fig.inner.rotation.y = fig.turn;
+      fig.spot.rotation.x = (-this.lean * Math.PI) / 180;
       const speed = Math.hypot(f.vx, f.vy);
       let gait: (typeof GAITS)[number] = GAITS[0];
       for (const g of GAITS) if (speed >= g.from) gait = g;

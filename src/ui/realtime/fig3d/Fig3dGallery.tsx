@@ -16,16 +16,18 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
-  MeshLambertMaterial,
+  MeshStandardMaterial,
   OrthographicCamera,
   PlaneGeometry,
   RepeatWrapping,
   Scene,
   SRGBColorSpace,
+  TextureLoader,
   WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { loadClips, retarget } from './clips.ts';
+import { relight, sunlight } from './lit.ts';
 import { wash } from './wash.ts';
 
 const Q = new URLSearchParams(location.search);
@@ -45,6 +47,8 @@ const CLIPS = [
   'Hit_Chest',
   'Death01',
 ];
+/** &look=: lit (real light and shadow, the default), wash (the first take), mtoon (as VRoid exports it). */
+const LOOK = Q.get('look') ?? 'lit';
 const AT = Q.has('at') ? Number(Q.get('at')) : null;
 const TILTS = (Q.get('tilts') ?? '30,40,50').split(',').map(Number);
 const FACES: [string, number][] = [
@@ -89,10 +93,11 @@ export function Fig3dGallery(props: { onBack(): void }) {
   const [face, setFace] = useState(Number(Q.get('face') ?? 180));
   const [clip, setClip] = useState(Q.get('clip') ?? 'Idle_Loop');
   const [note, setNote] = useState('loading the figure…');
-  const live = useRef({ sheet, tilt, face, clip });
+  const [lean, setLean] = useState(Number(Q.get('lean')) || 0);
+  const live = useRef({ sheet, tilt, face, clip, lean });
   useEffect(() => {
-    live.current = { sheet, tilt, face, clip };
-  }, [sheet, tilt, face, clip]);
+    live.current = { sheet, tilt, face, clip, lean };
+  }, [sheet, tilt, face, clip, lean]);
 
   useEffect(() => {
     const el = host.current!;
@@ -102,23 +107,47 @@ export function Fig3dGallery(props: { onBack(): void }) {
     el.appendChild(renderer.domElement);
     const scene = new Scene();
     scene.background = new Color(0x1b1a1d);
-    const ground = new Mesh(new PlaneGeometry(40, 40), new MeshLambertMaterial({ map: paving() }));
+    const groundMat = new MeshStandardMaterial({ map: paving(), roughness: 0.95 });
+    const ground = new Mesh(new PlaneGeometry(40, 40), groundMat);
     ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
     scene.add(ground);
-    // the light: from up and to the left of the screen, as the drawn rig's wash is lit
-    const sun = new DirectionalLight(0xfff1dc, 2.2);
-    sun.position.set(-3, 6, 2.5);
-    scene.add(sun, new AmbientLight(0xbfc8dc, 1.1));
-    const spot = new Group();
-    scene.add(spot);
-    const shadow = new Mesh(
-      new CircleGeometry(0.42, 32),
-      new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 }),
+    // a painted ground, if one has been dropped in (public/fig3d/ground.webp: square, from straight above, tiling;
+    // &tile=4 for how many metres one copy covers)
+    new TextureLoader().load(
+      `${import.meta.env.BASE_URL}fig3d/ground.webp`,
+      (t) => {
+        const m = Number(Q.get('tile')) || 6;
+        t.wrapS = t.wrapT = RepeatWrapping;
+        t.repeat.set(40 / m, 40 / m);
+        t.colorSpace = SRGBColorSpace;
+        t.anisotropy = 8;
+        groundMat.map = t;
+        groundMat.needsUpdate = true;
+      },
+      undefined,
+      () => {},
     );
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.set(0.1, 0.004, 0.06);
-    shadow.scale.set(1.25, 0.8, 1);
-    scene.add(shadow);
+    // (the figure may lean back from the eye, past the ground's own tilt: the Lean slider, &lean=)
+    const leaner = new Group();
+    const spot = new Group();
+    leaner.add(spot);
+    scene.add(leaner);
+    if (LOOK === 'lit') sunlight(renderer, scene, 4);
+    else {
+      // (the first take's light and blob of a shadow, for &look=wash and &look=mtoon)
+      const sun = new DirectionalLight(0xfff1dc, 2.2);
+      sun.position.set(-3, 6, 2.5);
+      scene.add(sun, new AmbientLight(0xbfc8dc, 1.1));
+      const shadow = new Mesh(
+        new CircleGeometry(0.42, 32),
+        new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 }),
+      );
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.set(0.1, 0.004, 0.06);
+      shadow.scale.set(1.25, 0.8, 1);
+      scene.add(shadow);
+    }
     const cam = new OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
 
     let vrm: VRM | null = null;
@@ -137,7 +166,8 @@ export function Fig3dGallery(props: { onBack(): void }) {
         VRMUtils.removeUnnecessaryVertices(gltf.scene);
         VRMUtils.combineSkeletons(gltf.scene);
         VRMUtils.rotateVRM0(vrm);
-        if (!Q.has('mtoon')) wash(vrm);
+        if (LOOK === 'lit') relight(vrm);
+        else if (LOOK === 'wash') wash(vrm);
         vrm.scene.traverse((o) => (o.frustumCulled = false));
         spot.add(vrm.scene);
         mixer = new AnimationMixer(vrm.scene);
@@ -183,6 +213,7 @@ export function Fig3dGallery(props: { onBack(): void }) {
       cam.updateProjectionMatrix();
       // (0 faces away, up the screen: the model faces +z, toward the eye, at rest)
       spot.rotation.y = Math.PI + (faceDeg * Math.PI) / 180;
+      leaner.rotation.x = (-live.current.lean * Math.PI) / 180;
       renderer.render(scene, cam);
     };
     let raf = 0;
@@ -264,6 +295,16 @@ export function Fig3dGallery(props: { onBack(): void }) {
               <option key={c}>{c}</option>
             ))}
           </select>
+        </label>
+        <label className="rt-viewer-note">
+          Lean {lean}° (the figure leaned back from the eye, past the ground&rsquo;s tilt)
+          <input
+            type="range"
+            min={0}
+            max={45}
+            value={lean}
+            onChange={(e) => setLean(Number(e.target.value))}
+          />
         </label>
         {!sheet && (
           <>
