@@ -866,6 +866,11 @@ export class RtScene implements LookWorld {
 
   // ── R3, the view test ──
 
+  /** The fight's ground as a grey blockout at `deg` of tilt (GroundView.blockout), or null with no ground. */
+  blockout(deg: number) {
+    return this.groundView?.blockout(deg) ?? null;
+  }
+
   /** tan(tilt): how far up the world container's y a metre of height sits. */
   private get lean() {
     return Math.tan((Math.min(VIEW.max, Math.max(0, this.tiltDeg)) * Math.PI) / 180);

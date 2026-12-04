@@ -54,7 +54,7 @@ import {
 } from '../../core/realtime/record.ts';
 import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
 import { RtScene } from './scene.ts';
-import { VIEW } from './view.ts';
+import { PAINT_TILT, VIEW } from './view.ts';
 import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
@@ -1069,6 +1069,18 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         if (k === 'c' && !keys.has(k)) pressed.leap = true;
         // R5.6: G draws the fighters as figures in 3D, over the canvas (the spike; G again for the drawn rig)
         if (k === 'g' && !keys.has(k)) flip3d();
+        // B saves the ground's blockout (its shape in plain greys at the painted tilt), for a painter to paint over
+        if (k === 'b' && !keys.has(k)) {
+          const b = scene?.blockout(PAINT_TILT);
+          b?.canvas.toBlob((blob) => {
+            if (!blob) return;
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `blockout-${b.kind}-${PAINT_TILT}deg-${b.rect.x}-${b.rect.y}-${b.rect.w}x${b.rect.h}.png`;
+            a.click();
+            URL.revokeObjectURL(a.href);
+          });
+        }
         // R4: O puts everyone in the next outfit (outfits.ts)
         if (k === 'o' && !keys.has(k)) scene?.cycleOutfits();
         keys.add(k);

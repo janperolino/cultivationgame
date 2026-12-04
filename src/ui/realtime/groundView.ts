@@ -129,6 +129,8 @@ export class GroundView {
   private damage: Float32Array = new Float32Array(0);
   private damageRevision = -1;
   private dead = false;
+  /** While a blockout is drawn (blockout()): plain greys in place of the ground's materials. */
+  private plain = false;
   /** Columns of the texture waiting to be redrawn (1), and how many. */
   private readonly dirty = new Uint8Array(PX);
   private waiting = 0;
@@ -390,6 +392,39 @@ export class GroundView {
     return this.depth[row * PX + px]! > y + margin;
   }
 
+  /**
+   * The arena's shape as a plain grey picture, for a painter to paint over (Jan: a painted ground that keeps its
+   * elevations): the ground at `deg` of tilt as the screen shows it, squashed by the tilt's cosine, fitted and centred
+   * on a sheet `w` × `h` (an image model's 3:2). Tops are lighter the higher they stand, faces darker, the sun's
+   * shadows cast. `rect` is where the arena lies on the sheet, so the painting can be cut back out.
+   */
+  blockout(deg: number, w = 1536, h = 1024) {
+    const rad = (deg * Math.PI) / 180;
+    this.plain = true;
+    this.k = Math.tan(rad);
+    this.render(0, PX - 1);
+    this.ctx.putImageData(this.img, 0, 0);
+    this.plain = false;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const c = canvas.getContext('2d')!;
+    c.fillStyle = '#2c2c2c';
+    c.fillRect(0, 0, w, h);
+    const s = Math.min(w / PX, h / (PX * Math.cos(rad)));
+    const rect = {
+      x: Math.round((w - PX * s) / 2),
+      y: Math.round((h - PX * Math.cos(rad) * s) / 2),
+      w: Math.round(PX * s),
+      h: Math.round(PX * Math.cos(rad) * s),
+    };
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(this.canvas, rect.x, rect.y, rect.w, rect.h);
+    // (the next sync() draws the ground again, at the view's own tilt)
+    this.k = -1;
+    return { canvas, rect, kind: this.g.kind };
+  }
+
   /** A painted material's colour at tile coordinates (metres), into `out`; false when it isn't painted. */
   private texel(m: Material, u: number, v: number, out: number[]): boolean {
     const d = this.painted[m];
@@ -429,6 +464,7 @@ export class GroundView {
     const B = this.stratum;
     const ledge = B * 2;
     const canyon = g.kind === 'canyon' && !this.original;
+    const plain = this.plain;
     for (let px = lo; px <= hi; px++) {
       const x = -g.half + (px + 0.5) * m;
       let horizon = PX;
@@ -488,7 +524,9 @@ export class GroundView {
         const el = enc & 255;
         const n = this.grain(x * 3, y * 3) * pal.grain + this.grain(x + 7, y) * pal.grain;
         const mat: Material = rubble ? 'rubble' : id >= 0 ? 'top' : 'floor';
-        if (canyon) {
+        if (plain) {
+          rgb[0] = rgb[1] = rgb[2] = (112 + 88 * (h / peak)) * (0.78 + 0.3 * lit) * shade;
+        } else if (canyon) {
           const wash = this.grain(x * 0.18, y * 0.18) * 19 + this.grain(x * 1.4, y * 1.4) * 5;
           const stone = id >= 0 || rubble ? this.stone(x / 11, y / 11) : null;
           const exposed = stress > 0.08 || this.grain(x * 0.17 + 4, y * 0.17) > 0.2;
@@ -573,7 +611,10 @@ export class GroundView {
             // the face under it: a painted face darker toward its foot, else strata bands (R5.2)
             const zf = h - (below * m) / k;
             const foot = 0.62 + 0.3 * (1 - below / span);
-            if (canyon) {
+            if (plain) {
+              const toSun = Math.max(0, (-faceGx * sx - faceGy * sy) / Math.max(1, Math.hypot(faceGx, faceGy)));
+              data[o] = data[o + 1] = data[o + 2] = clamp(78 * (0.72 + toSun * 0.5) * (0.8 + foot * 0.3));
+            } else if (canyon) {
               const strata = zf / 6 + this.grain(x * 0.12, zf * 0.1) * 0.45;
               const stone = this.stone(x / 9, strata);
               const exposed = stress > 0.08 || this.grain(x * 0.13, zf * 0.15 + 8) > 0.2;
