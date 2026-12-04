@@ -11,13 +11,14 @@ import { RT_ARTS, RT_BODY, type RtArtId, type RtElement } from '../../content/re
 import {
   rtArenaRadius,
   rtSoftTarget,
+  type RtBody,
   type RtControls,
   type RtEvent,
   type RtFight,
   type RtFighter,
 } from '../../core/realtime/fight.ts';
 import { hashSeed, mulberry32 } from '../../core/rng.ts';
-import { Batch, Color, DEPTH, DETAIL, Particles, Shakes, U, drawInto, type Vec } from './ss/engine.ts';
+import { Batch, Color, DEPTH, DETAIL, Particles, STAND, Shakes, U, drawInto, type Vec } from './ss/engine.ts';
 import { M } from './ss/motion.ts';
 import { FighterTarget, type Look, type LookWorld, type Target } from './ss/look.ts';
 import { IceShardLook } from './ss/iceShard.ts';
@@ -29,6 +30,7 @@ import { WaterEscapeLook } from './ss/water.ts';
 import { IronFistLook } from './ss/ironFist.ts';
 import { WaxingMoonLook } from './ss/waxingMoon.ts';
 import { MountainRamLook } from './ss/mountainRam.ts';
+import { buildEdgeFog } from './edgeFog.ts';
 import { VIEW, sunOffset } from './view.ts';
 import { groundAt, type RtGroundEvent } from '../../core/realtime/ground.ts';
 import { RT_GROUND } from '../../content/realtimeGround.ts';
@@ -65,7 +67,15 @@ const BASIC_FADE = 0.18;
 const BREAK = new Color(255, 250, 235);
 /** R5.2: how high a shot is drawn over the ground plane (lift), which its depth reads too: R5.4's seam, where shots get
  *  a height of their own and are drawn at it. */
-const drawnHeight = (b: { z: number }) => b.z - RT_GROUND.chest;
+const drawnHeight = (b: RtBody) => b.z - RT_GROUND.chest + shotRise(b);
+/**
+ * A bolt flies at the height of the chest it left, not along the ground at its caster's feet (Jan: "make projectiles
+ * look 3d and have depth"): metres it is drawn over the ground plane for that, risen to over its first RISE seconds
+ * so it leaves the look that formed it without a jump. A cut, a thrust or a wave stays with the hand or the ground.
+ */
+const RISE = 0.12;
+const flying = (b: RtBody) => STAND.on && b.parts[b.part]?.delivery === 'bolt';
+const shotRise = (b: RtBody) => (flying(b) ? RT_GROUND.chest * Math.min(1, b.t / RISE) : 0);
 /** The arts with looks of their own (ss/); any other is drawn plain, by its element (plainLook). */
 const LOOKED = new Set<string>([
   'crescent',
@@ -116,9 +126,6 @@ interface Kit {
 
 const tau = Math.PI * 2;
 
-/** The fog at the arena's edge: where it starts and where it is whole (shares of the arena's radius; the ground's map
- *  ends at 1.15), how many rings it thickens over, and its colour (a pale dust haze). */
-export const FOG = { from: 0.9, full: 1.13, rings: 28, colour: 0xc9bca6 };
 /**
  * The camera on the fighter you follow: metres from you to the view's nearer edge, the closest the wheel zooms in,
  * and how far out it may go as a share of your own realm's arena radius (Qi Condensation 16 m, Foundation about
@@ -131,8 +138,9 @@ const EDGE = { inset: 44, size: 20, bottom: 120 };
 export class RtScene implements LookWorld {
   readonly world = new Container();
   private readonly floor = new Graphics();
-  /** Fog over the arena's edge and all past it (Jan: "use fog to signify the borders"): drawn once a fight, still. */
-  private readonly fog = new Graphics();
+  /** Fog over the arena's edge and all past it (Jan: "use fog to signify the borders"): built once a fight, still. */
+  private readonly fog = new Container();
+  private fogToken = 0;
   private readonly figures: Figure[] = [];
   private readonly figureLayer = new Container();
   /** R4: the Dharma Avatars, faint and large, under the figures. */
@@ -173,6 +181,8 @@ export class RtScene implements LookWorld {
   private readonly warn = new Graphics();
   private readonly shadowLayer = new Container();
   private readonly thingShadows = new Graphics();
+  /** The shadows under the bolts in flight (markDepths), drawn again each frame. */
+  private readonly shotShadows = new Graphics();
   private readonly things = new Graphics();
   private readonly crowns = new Graphics();
   private readonly barLayer = new Container();
@@ -255,7 +265,7 @@ export class RtScene implements LookWorld {
       layer.addChild(batch.container);
     }
     this.figureLayer.sortableChildren = true;
-    this.shadowLayer.addChild(this.thingShadows, this.chunkShadows);
+    this.shadowLayer.addChild(this.thingShadows, this.chunkShadows, this.shotShadows);
     this.world.addChild(
       this.floor,
       this.groundLayer,
@@ -380,26 +390,17 @@ export class RtScene implements LookWorld {
   }
 
   /**
-   * The fog: the ground's map is a square a little wider than the arena, and past it there is nothing, so the view
-   * cut off at a straight edge. A haze thickens from FOG.from of the arena's radius to FOG.full, and covers all
-   * beyond, over the ground and whoever stands out there; the retreat edge's dashes show through its thin start.
+   * The fog (edgeFog.ts): the ground's map is a square a little wider than the arena, and past it there is nothing,
+   * so the view cut off at a straight edge. A mist and the travel map's painted cloud banks stand along the arena's
+   * edge and cover all beyond, over the ground and whoever stands out there.
    */
   private drawFog(fight: RtFight) {
-    const g = this.fog;
-    g.clear();
-    if (!this.withTerrain || !fight.ground) return;
-    const R = fight.radius;
-    const r0 = R * FOG.from;
-    const r1 = R * FOG.full;
-    const w = (r1 - r0) / FOG.rings;
-    for (let i = 0; i < FOG.rings; i++)
-      g.circle(0, 0, r0 + (i + 0.5) * w).stroke({
-        color: FOG.colour,
-        width: w * 1.25,
-        alpha: ((i + 1) / FOG.rings) ** 1.6,
-      });
-    const far = R * 8;
-    g.circle(0, 0, (r1 + far) / 2).stroke({ color: FOG.colour, width: far - r1 + w });
+    const token = ++this.fogToken;
+    if (!this.withTerrain || !fight.ground) {
+      for (const c of this.fog.removeChildren()) c.destroy();
+      return;
+    }
+    buildEdgeFog(this.fog, fight.radius, `${fight.seed}`, () => token === this.fogToken);
   }
 
   private drawFloor(fight: RtFight) {
@@ -1031,6 +1032,8 @@ export class RtScene implements LookWorld {
    */
   private markDepths(fight: RtFight) {
     DEPTH.clear();
+    const shadows = this.shotShadows;
+    shadows.clear();
     if (!this.withTerrain || !fight.ground || this.lean <= 0.01) return;
     const least = this.figureScale();
     for (const f of fight.fighters) {
@@ -1044,7 +1047,16 @@ export class RtScene implements LookWorld {
       const b = bs[i]!;
       if (!b.active) continue;
       const r = Math.max(0.15, b.radius);
-      DEPTH.add(b.x * U, b.y * U, Math.max(1.5, r * 6) * U, (this.trueBodyY[i] ?? b.y) + r + 0.3, drawnHeight(b) - r);
+      const ty = this.trueBodyY[i] ?? b.y;
+      DEPTH.add(b.x * U, b.y * U, Math.max(1.5, r * 6) * U, ty + r + 0.3, drawnHeight(b) - r, flying(b));
+      // its shadow on the ground under it, toward the sun's far side: what says it is in the air
+      const up = shotRise(b);
+      if (up > 0.05) {
+        const s = sunOffset(up, this.topDown);
+        shadows
+          .ellipse(b.x + s.x, this.gy(b.x, ty) + s.y, r * 1.15, r * 0.8)
+          .fill({ color: 0x000000, alpha: 0.26 * Math.min(1, b.t / RISE) });
+      }
     }
   }
 
@@ -1349,6 +1361,7 @@ export class RtScene implements LookWorld {
     this.kick.y += this.impactKick.y;
     // R3: the tilt squashes the ground on y; heights are drawn up it (view.ts)
     const squash = Math.cos(Math.atan(this.lean));
+    STAND.k = 1 / squash;
     this.world.scale.set(scale, scale * squash);
     this.world.position.set(
       W / 2 - (this.camX + this.kick.x / U) * scale,
@@ -1425,6 +1438,7 @@ export class RtScene implements LookWorld {
   }
 
   destroy() {
+    this.fogToken++;
     this.edges.destroy();
     this.world.destroy({ children: true });
   }
