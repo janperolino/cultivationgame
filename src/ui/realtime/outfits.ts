@@ -392,10 +392,29 @@ export const OUTFITS: Outfit[] = [
     hairCol: 0x17120f,
     cloth: 'silk',
     embroidery: 0xd4ae5a,
-    under: 0x9aa7bb,
+    under: 0x738e91,
+    // Courtyard reference: long overlapping hanfu panels, quiet hems and a
+    // restrained train, rather than the default many-tiered ceremonial skirt.
+    panels: [
+      { at: 0, width: 110, length: 0.99, hem: 'round', depth: 0.025, piece: 'front', tiers: 1 },
+      { at: 90, width: 100, length: 1.02, hem: 'slant', depth: 0.04, piece: 'panelR', tiers: 1 },
+      { at: -90, width: 100, length: 1.02, hem: 'slant', depth: 0.04, piece: 'panelL', tiers: 1 },
+      {
+        at: 180,
+        width: 110,
+        length: 1.06,
+        train: 0.12,
+        hem: 'round',
+        depth: 0.035,
+        piece: 'back',
+        tiers: 1,
+      },
+    ],
+    ripple: { amp: 0.025, count: 1.8, roll: 0.025, always: 0.25, round: 7, lobe: 0.035 },
     ribbons: { from: 'shoulders', len: 0.75, col: 0x8fd0c2 },
-    hat: 'guan',
+    hat: 'none',
     hatCol: 0xc9a24a,
+    gear: [{ kind: 'waistSword', col: 0x354b4d, col2: 0xb7a279 }],
   },
   {
     id: 'swordsman',
