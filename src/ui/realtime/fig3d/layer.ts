@@ -87,6 +87,7 @@ interface Fig {
 export interface SpotSource {
   tiltDeg: number;
   figureSpot(i: number): { x: number; y: number; ppm: number; alpha: number } | null;
+  figureFacing(i: number): number | null;
 }
 
 export class Fig3dLayer {
@@ -228,7 +229,7 @@ export class Fig3dLayer {
         tall = Math.max(tall, at.ppm * 2.4);
       }
       // the facing: the fight's angle runs from east toward south; the model faces south at rest
-      const want = Math.PI / 2 - f.facing;
+      const want = Math.PI / 2 - (view.figureFacing(f.index) ?? f.facing);
       if (fig.turn === null) fig.turn = want;
       let d = (want - fig.turn) % (Math.PI * 2);
       if (d > Math.PI) d -= Math.PI * 2;

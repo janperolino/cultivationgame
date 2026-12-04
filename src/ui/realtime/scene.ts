@@ -116,6 +116,9 @@ interface Kit {
 
 const tau = Math.PI * 2;
 
+/** The fog at the arena's edge: where it starts and where it is whole (shares of the arena's radius; the ground's map
+ *  ends at 1.15), how many rings it thickens over, and its colour (a pale dust haze). */
+export const FOG = { from: 0.9, full: 1.13, rings: 28, colour: 0xc9bca6 };
 /**
  * The camera on the fighter you follow: metres from you to the view's nearer edge, the closest the wheel zooms in,
  * and how far out it may go as a share of your own realm's arena radius (Qi Condensation 16 m, Foundation about
@@ -128,6 +131,8 @@ const EDGE = { inset: 44, size: 20, bottom: 120 };
 export class RtScene implements LookWorld {
   readonly world = new Container();
   private readonly floor = new Graphics();
+  /** Fog over the arena's edge and all past it (Jan: "use fog to signify the borders"): drawn once a fight, still. */
+  private readonly fog = new Graphics();
   private readonly figures: Figure[] = [];
   private readonly figureLayer = new Container();
   /** R4: the Dharma Avatars, faint and large, under the figures. */
@@ -180,6 +185,10 @@ export class RtScene implements LookWorld {
   /** R5.6: the figures are drawn in 3D over the canvas (fig3d/layer.ts), so the drawn rigs are hidden. */
   figures3d = false;
 
+  /** The facing figure i is drawn at (the rig's: the way it moves, or its aim as it strikes), or null. */
+  figureFacing(i: number): number | null {
+    return this.figures[i]?.rig.facing ?? null;
+  }
   /** R5.6: where fighter i's feet are drawn on the canvas (CSS px), how many px a metre of it is, and how it shows. */
   figureSpot(i: number): { x: number; y: number; ppm: number; alpha: number } | null {
     const fig = this.figures[i];
@@ -261,6 +270,7 @@ export class RtScene implements LookWorld {
       this.fxLayerUnder,
       this.figureLayer,
       this.crowns,
+      this.fog,
       this.fxLayerOver,
       this.barLayer,
     );
@@ -312,6 +322,7 @@ export class RtScene implements LookWorld {
     }
     this.figures.length = 0;
     this.drawFloor(fight);
+    this.drawFog(fight);
     this.groundLayer.removeChildren();
     this.fireLayer.removeChildren();
     this.flameLayer.removeChildren();
@@ -366,6 +377,29 @@ export class RtScene implements LookWorld {
       };
     });
     for (const f of fight.fighters) this.figures.push(this.makeFigure(f));
+  }
+
+  /**
+   * The fog: the ground's map is a square a little wider than the arena, and past it there is nothing, so the view
+   * cut off at a straight edge. A haze thickens from FOG.from of the arena's radius to FOG.full, and covers all
+   * beyond, over the ground and whoever stands out there; the retreat edge's dashes show through its thin start.
+   */
+  private drawFog(fight: RtFight) {
+    const g = this.fog;
+    g.clear();
+    if (!this.withTerrain || !fight.ground) return;
+    const R = fight.radius;
+    const r0 = R * FOG.from;
+    const r1 = R * FOG.full;
+    const w = (r1 - r0) / FOG.rings;
+    for (let i = 0; i < FOG.rings; i++)
+      g.circle(0, 0, r0 + (i + 0.5) * w).stroke({
+        color: FOG.colour,
+        width: w * 1.25,
+        alpha: ((i + 1) / FOG.rings) ** 1.6,
+      });
+    const far = R * 8;
+    g.circle(0, 0, (r1 + far) / 2).stroke({ color: FOG.colour, width: far - r1 + w });
   }
 
   private drawFloor(fight: RtFight) {
@@ -1213,7 +1247,7 @@ export class RtScene implements LookWorld {
       const y = fy - z * k + rc.y;
       // (the figures' layer undoes the lean's squash, so a cultivator is drawn as from straight above)
       rig.root.position.set(x, y * squash);
-      const faced = rig.face(f.facing, dt);
+      const faced = rig.face(f, dt);
       rig.root.rotation = faced + sway;
       rig.root.scale.set(1 + Math.min(0.28, 0.045 * air));
       rig.root.alpha = alpha;

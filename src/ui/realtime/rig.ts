@@ -49,6 +49,20 @@ export const DIRS = {
   rate: 22,
 };
 
+/**
+ * Where the body looks (Jan: "Make aiming/following the cursor separate from movement"): a figure faces the way it
+ * moves, and turns to its aim only to strike (a windup, the strike, and `hold` seconds after), as the action RPGs
+ * with a free cursor do when they have no strafing or backpedal to play. Standing, it stays as it was. The view
+ * only: the fight's facing is still the aim. `least` is the speed (m/s) it counts as moving from, `rate` how fast it
+ * comes round (a second). M in a fight puts it back to always facing the aim (?aimface the same).
+ */
+export const HEADING = {
+  on: !new URLSearchParams(globalThis.location?.search ?? '').has('aimface'),
+  least: 0.6,
+  hold: 0.45,
+  rate: 14,
+};
+
 /** The rig's knobs. Lengths in metres, local x forward and y to the right. */
 export const RIG = {
   /** The figure's size across, for the tiers (scene.ts). */
@@ -501,7 +515,10 @@ export class Rig {
 
   /** A windup let go: a fist punches, a spell's palm pushes (a sword's arm follows its blade). */
   released(art: string) {
-    if (!tagged(art, 'movement')) this.lungeT = RIG.lunge;
+    if (!tagged(art, 'movement')) {
+      this.lungeT = RIG.lunge;
+      this.aimHold = HEADING.hold;
+    }
     if (tagged(art, 'fist')) {
       this.hold = { pose: this.punchLeft ? POSES.punchL : POSES.punchR, t: 0.14 };
       this.punchLeft = !this.punchLeft;
@@ -530,28 +547,46 @@ export class Rig {
   /** R5.3: how much of the figure stands (1 alive, easing to 0 as it falls), which the lean goes by. */
   private upright = 1;
 
-  /** DIRS: the quarter the figure faces (0 east, 1 south, 2 west, 3 north; −1 before its first step), and the
+  /** DIRS: the quarter the figure faces (0 east, 1 south, 2 west, 3 north; −1 with DIRS off, −2 before its first frame), and the
    *  facing it is drawn at, coming round to that quarter. */
-  private quarter = -1;
+  private quarter = -2;
   private shown = 0;
 
-  /** The facing the figure is drawn at for a fighter's facing `a`: `a` itself, or under DIRS its nearest quarter. */
-  face(a: number, dt: number): number {
-    if (!DIRS.four) {
-      this.quarter = -1;
-      return (this.shown = a);
-    }
+  /** HEADING: seconds left looking along the aim after a strike, and the heading held (null before the first). */
+  private aimHold = 0;
+  private heading: number | null = null;
+
+  /**
+   * The facing the figure is drawn at this frame: its fighter's aim while it strikes, else the way it moves (HEADING),
+   * and under DIRS the nearest quarter to that.
+   */
+  face(f: RtFighter, dt: number, free = HEADING.on): number {
+    let a = f.facing;
+    if (free) {
+      if (f.cast || f.recover > 0) this.aimHold = HEADING.hold;
+      else this.aimHold = Math.max(0, this.aimHold - dt);
+      const speed = Math.hypot(f.vx, f.vy);
+      if (this.heading === null || this.aimHold > 0 || !f.alive) a = f.alive ? f.facing : (this.heading ?? f.facing);
+      else if (speed > HEADING.least && f.stagger <= 0) a = Math.atan2(f.vy, f.vx);
+      else a = this.heading;
+      this.heading = a;
+    } else this.heading = null;
     const H = Math.PI / 2;
-    const off = (b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
-    if (this.quarter < 0) {
-      this.quarter = ((Math.round(a / H) % 4) + 4) % 4;
-      return (this.shown = this.quarter * H);
-    }
-    if (Math.abs(off(this.quarter * H)) > H / 2 + DIRS.past)
-      this.quarter = ((Math.round(a / H) % 4) + 4) % 4;
-    const to = this.quarter * H;
-    const d = Math.atan2(Math.sin(to - this.shown), Math.cos(to - this.shown));
-    return (this.shown += d * (1 - Math.exp(-DIRS.rate * dt)));
+    const first = this.quarter === -2;
+    if (DIRS.four) {
+      const off = Math.atan2(Math.sin(a - this.quarter * H), Math.cos(a - this.quarter * H));
+      if (this.quarter < 0 || Math.abs(off) > H / 2 + DIRS.past)
+        this.quarter = ((Math.round(a / H) % 4) + 4) % 4;
+      a = this.quarter * H;
+    } else this.quarter = -1;
+    if (first || (!DIRS.four && !free)) return (this.shown = a);
+    const d = Math.atan2(Math.sin(a - this.shown), Math.cos(a - this.shown));
+    return (this.shown += d * (1 - Math.exp(-(DIRS.four ? DIRS.rate : HEADING.rate) * dt)));
+  }
+
+  /** The facing last drawn (face()). */
+  get facing(): number {
+    return this.shown;
   }
 
   /** Steps the figure; face() comes first each frame (its facing is the one drawn). */
