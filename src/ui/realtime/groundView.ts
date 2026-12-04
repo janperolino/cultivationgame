@@ -93,7 +93,7 @@ export function groundTone(kind: RtGroundKind): number {
 }
 
 const PX = ROCK_PX;
-const FN = 512;
+const FN = 1024;
 /** Milliseconds a frame the rock's texture may spend catching up with broken chunks. */
 const SYNC_MS = 3;
 
@@ -228,16 +228,27 @@ export class GroundView {
     const fc = (g.half * 2) / FN;
     // Preserve chipped canyon lips instead of rounding them into smooth ribbons.
     const d = g.cell * (g.kind === 'canyon' && !this.original ? 0.18 : 0.6);
+    // The rules' grid steps in squares 0.37 m across. Where the view reads it is pushed about by a little noise
+    // fixed to the world, so a canyon lip's staircase comes out as a ragged rock edge finer than the grid.
+    const ragged = g.kind === 'canyon' && !this.original;
+    const amp = g.cell * 0.55;
+    const w1 = g.cell * 2.6;
+    const w2 = g.cell * 0.9;
     for (let j = j0; j <= j1; j++) {
       const y = -g.half + (j + 0.5) * fc;
       for (let i = i0; i <= i1; i++) {
-        const x = -g.half + (i + 0.5) * fc;
+        let x = -g.half + (i + 0.5) * fc;
+        let yy = y;
+        if (ragged) {
+          x += (wobble(x / w1, y / w1, 11) * 0.7 + wobble(x / w2, y / w2, 29) * 0.3) * amp;
+          yy += (wobble(x / w1, y / w1, 53) * 0.7 + wobble(x / w2, y / w2, 71) * 0.3) * amp;
+        }
         this.field[j * FN + i] =
-          (this.rules(x, y) * 2 +
-            this.rules(x + d, y) +
-            this.rules(x - d, y) +
-            this.rules(x, y + d) +
-            this.rules(x, y - d)) /
+          (this.rules(x, yy) * 2 +
+            this.rules(x + d, yy) +
+            this.rules(x - d, yy) +
+            this.rules(x, yy + d) +
+            this.rules(x, yy - d)) /
           6;
       }
     }
@@ -625,6 +636,24 @@ export class GroundView {
     this.dead = true;
     this.sprite.destroy({ texture: true, textureSource: true });
   }
+}
+
+/** Smooth noise fixed to the world, −1 to 1 (a hash on a unit grid, eased between its corners). */
+function wobble(x: number, y: number, seed: number): number {
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  const u = x - i;
+  const v = y - j;
+  const h = (a: number, b: number) => {
+    let n = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(seed, 2147483647);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 2147483648 - 1;
+  };
+  const su = u * u * (3 - 2 * u);
+  const sv = v * v * (3 - 2 * v);
+  const top = h(i, j) * (1 - su) + h(i + 1, j) * su;
+  const low = h(i, j + 1) * (1 - su) + h(i + 1, j + 1) * su;
+  return top * (1 - sv) + low * sv;
 }
 
 const clamp = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
