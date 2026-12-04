@@ -146,6 +146,7 @@ export class RtScene implements LookWorld {
    */
   private readonly trueY: number[] = [];
   private readonly trueBodyY: number[] = [];
+  private readonly trueBodyVy: number[] = [];
   private lifted = false;
   private readonly warn = new Graphics();
   private readonly shadowLayer = new Container();
@@ -854,8 +855,13 @@ export class RtScene implements LookWorld {
     }
     const bs = fight.bodies;
     for (let i = 0; i < bs.length; i++) {
-      this.trueBodyY[i] = bs[i]!.y;
-      bs[i]!.y -= (bs[i]!.z - RT_GROUND.chest) * k;
+      const b = bs[i]!;
+      this.trueBodyY[i] = b.y;
+      b.y -= (b.z - RT_GROUND.chest) * k;
+      // (Jan: a shot fired down off a ledge "doesn't tilt towards the enemy": a bolt climbing or diving moves up or
+      // down the screen as it flies, so the looks, which point a shot along its velocity, are handed that too)
+      this.trueBodyVy[i] = b.vy;
+      if (b.slope !== 0 && !b.hunts) b.vy -= b.slope * Math.hypot(b.vx, b.vy) * k;
     }
   }
   private unlift() {
@@ -865,7 +871,10 @@ export class RtScene implements LookWorld {
     const fs = fight.fighters;
     for (let i = 0; i < fs.length; i++) fs[i]!.y = this.trueY[i]!;
     const bs = fight.bodies;
-    for (let i = 0; i < bs.length && i < this.trueBodyY.length; i++) bs[i]!.y = this.trueBodyY[i]!;
+    for (let i = 0; i < bs.length && i < this.trueBodyY.length; i++) {
+      bs[i]!.y = this.trueBodyY[i]!;
+      bs[i]!.vy = this.trueBodyVy[i]!;
+    }
   }
   /** A ground point's y on the screen's plane: up by the ground's height there. */
   private gy(x: number, y: number) {
