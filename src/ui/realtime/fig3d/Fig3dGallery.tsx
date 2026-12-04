@@ -27,7 +27,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { loadClips, retarget } from './clips.ts';
-import { relight, sunlight } from './lit.ts';
+import { relight, sunlight, type FigureFinish } from './lit.ts';
 import { wash } from './wash.ts';
 
 const Q = new URLSearchParams(location.search);
@@ -94,6 +94,15 @@ export function Fig3dGallery(props: { onBack(): void }) {
   const [clip, setClip] = useState(Q.get('clip') ?? 'Idle_Loop');
   const [note, setNote] = useState('loading the figure…');
   const [lean, setLean] = useState(Number(Q.get('lean')) || 0);
+  const [finish, setFinish] = useState<FigureFinish>(
+    Q.get('finish') === 'original' ? 'original' : Q.get('finish') === 'ivory' ? 'ivory' : 'painted',
+  );
+  const materialLook = useRef<ReturnType<typeof relight> | null>(null);
+  const finishChoice = useRef(finish);
+  useEffect(() => {
+    finishChoice.current = finish;
+    materialLook.current?.setFinish(finish);
+  }, [finish]);
   const live = useRef({ sheet, tilt, face, clip, lean });
   useEffect(() => {
     live.current = { sheet, tilt, face, clip, lean };
@@ -166,8 +175,9 @@ export function Fig3dGallery(props: { onBack(): void }) {
         VRMUtils.removeUnnecessaryVertices(gltf.scene);
         VRMUtils.combineSkeletons(gltf.scene);
         VRMUtils.rotateVRM0(vrm);
-        if (LOOK === 'lit') relight(vrm);
-        else if (LOOK === 'wash') wash(vrm);
+        if (LOOK === 'lit') {
+          materialLook.current = relight(vrm, finishChoice.current);
+        } else if (LOOK === 'wash') wash(vrm);
         vrm.scene.traverse((o) => (o.frustumCulled = false));
         spot.add(vrm.scene);
         mixer = new AnimationMixer(vrm.scene);
@@ -244,6 +254,7 @@ export function Fig3dGallery(props: { onBack(): void }) {
       dead = true;
       cancelAnimationFrame(raf);
       renderer.dispose();
+      materialLook.current = null;
       el.removeChild(renderer.domElement);
     };
   }, []);
@@ -283,6 +294,25 @@ export function Fig3dGallery(props: { onBack(): void }) {
           One VRM figure, live, under the fight&rsquo;s tilted camera. The flags are 1 m. {note}
         </p>
         <div className="rt-viewer-row">
+          {LOOK === 'lit' && (
+            <>
+              <button
+                className={finish === 'original' ? 'on' : ''}
+                onClick={() => setFinish('original')}
+              >
+                Original
+              </button>
+              <button
+                className={finish === 'painted' ? 'on' : ''}
+                onClick={() => setFinish('painted')}
+              >
+                Soft materials
+              </button>
+              <button className={finish === 'ivory' ? 'on' : ''} onClick={() => setFinish('ivory')}>
+                Ivory study
+              </button>
+            </>
+          )}
           <button className={sheet ? 'on' : ''} onClick={() => setSheet(!sheet)}>
             Tilt sheet
           </button>

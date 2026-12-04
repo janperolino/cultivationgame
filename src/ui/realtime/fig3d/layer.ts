@@ -116,7 +116,8 @@ export class Fig3dLayer {
       VRMUtils.removeUnnecessaryVertices(gltf.scene);
       VRMUtils.combineSkeletons(gltf.scene);
       VRMUtils.rotateVRM0(vrm);
-      relight(vrm);
+      const finish = new URLSearchParams(location.search).get('finish');
+      relight(vrm, finish === 'original' ? 'original' : finish === 'ivory' ? 'ivory' : 'painted');
       vrm.scene.traverse((o) => (o.frustumCulled = false));
       const spot = new Group();
       const inner = new Group();

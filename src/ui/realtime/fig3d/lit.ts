@@ -4,7 +4,8 @@
 // hair glossier, each catching a warm rim where it turns from the eye. The scene gets a low warm sun from up and
 // to the left behind the figure (the painting's light, and the side the fight's own shadows fall from), the sky's
 // cool light from above with the ground's warm bounce from below, and a real shadow: cast by the figure onto the
-// ground and onto itself. MToon's ink line is kept as it came, turned ink brown.
+// ground and onto itself. The material study can soften this finish or preview an ivory/teal palette;
+// its Original switch restores the prior finish, including the warm brown outline.
 import type { VRM } from '@pixiv/three-vrm';
 import {
   ACESFilmicToneMapping,
@@ -59,9 +60,14 @@ function surface(name: string) {
   return { roughness: 0.6, sheen: 0, rim: 0 };
 }
 
+export type FigureFinish = 'original' | 'painted' | 'ivory';
+
 /** Swaps a VRM's MToon materials for lit ones, and has it cast and take shadows. */
-export function relight(vrm: VRM) {
+export function relight(vrm: VRM, finish: FigureFinish = 'painted') {
   const made = new Map<Material, Material>();
+  const painted = { value: finish !== 'original' ? 1 : 0 };
+  const ivory = { value: finish === 'ivory' ? 1 : 0 };
+  const updates: ((soft: boolean) => void)[] = [];
   vrm.scene.traverse((o: Object3D) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
@@ -73,11 +79,21 @@ export function relight(vrm: VRM) {
       if (m.isOutline) {
         m.outlineColorFactor = new Color(LIT.ink);
         m.outlineLightingMixFactor = 0;
+        const visible = m.visible;
+        updates.push((soft) => (m.visible = visible && !soft));
         return m;
       }
       let lit = made.get(m);
       if (!lit) {
         const s = surface(m.name);
+        const cloth = /CLOTH/i.test(m.name);
+        const hair = /HAIR/i.test(m.name);
+        const skin = /SKIN/i.test(m.name);
+        // This model's coat, inner tunic and trousers have separate authored
+        // materials. Keep boots, skin, hair and all texture alpha out of the dye.
+        const outer = /Tops_01_CLOTH/i.test(m.name);
+        const inner =
+          /Tops_01_CLOTH/i.test(m.name) === false && /Tops.*CLOTH|Bottoms.*CLOTH/i.test(m.name);
         const p = new MeshPhysicalMaterial({
           name: m.name,
           map: m.map,
@@ -89,23 +105,77 @@ export function relight(vrm: VRM) {
           sheenRoughness: 0.55,
           sheenColor: new Color(0xffffff),
           transparent: m.transparent,
+          opacity: m.opacity,
           alphaTest: m.alphaTest,
           depthWrite: m.depthWrite,
           side: m.side === DoubleSide ? DoubleSide : m.side,
         });
-        if (s.rim > 0) {
+        updates.push((soft) => {
+          p.roughness = soft
+            ? cloth
+              ? 0.94
+              : hair
+                ? 0.76
+                : skin
+                  ? 0.72
+                  : s.roughness
+            : s.roughness;
+          p.sheen = soft ? (cloth ? 0.12 : hair ? 0.08 : 0) : s.sheen;
+          p.specularIntensity = soft ? (cloth ? 0.18 : hair ? 0.3 : 0.45) : 1;
+          p.sheenRoughness = soft ? 0.9 : 0.55;
+        });
+        {
           const rim = new Color(LIT.rim).multiplyScalar(LIT.rimPower * s.rim);
           p.onBeforeCompile = (shader) => {
             shader.uniforms.uRim = { value: rim };
+            shader.uniforms.uPainted = painted;
+            shader.uniforms.uIvory = ivory;
             shader.fragmentShader = shader.fragmentShader
-              .replace('void main() {', 'uniform vec3 uRim;\nvoid main() {')
+              .replace(
+                'void main() {',
+                'uniform vec3 uRim;\nuniform float uPainted;\nuniform float uIvory;\nvoid main() {',
+              )
+              .replace(
+                '#include <color_fragment>',
+                `#include <color_fragment>
+                ${
+                  cloth || hair
+                    ? `
+                // Work on the sampled albedo in linear space, preserving the authored
+                // texture and alpha. Open the dark folds without bleaching gold trim.
+                vec3 openTone = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(${cloth ? '0.72' : '0.88'}));
+                diffuseColor.rgb = mix(diffuseColor.rgb, openTone, uPainted * 0.8);
+                ${
+                  outer || inner
+                    ? `
+                // Palette study, not a replacement texture: preserve folds and
+                // warm embroidery while remapping the dark ground cloth.
+                float luma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+                float warmThread = smoothstep(0.015, 0.09, diffuseColor.r - diffuseColor.b)
+                  * smoothstep(1.15, 1.65, diffuseColor.r / max(diffuseColor.g, 0.001));
+                vec3 dye = ${outer ? 'mix(vec3(0.40, 0.43, 0.39), vec3(0.84, 0.79, 0.67), clamp(0.4 + luma * 3.0, 0.0, 1.0))' : 'mix(vec3(0.035, 0.085, 0.083), vec3(0.20, 0.32, 0.29), clamp(0.25 + luma * 3.0, 0.0, 1.0))'};
+                vec3 thread = mix(diffuseColor.rgb, vec3(luma) * vec3(1.10, 0.96, 0.72), 0.45);
+                diffuseColor.rgb = mix(diffuseColor.rgb, mix(dye, thread, warmThread), uIvory);
+                `
+                    : ''
+                }
+                `
+                    : ''
+                }`,
+              )
               .replace(
                 '#include <opaque_fragment>',
                 `float rimF = pow(1.0 - saturate(dot(geometryViewDir, normal)), 3.0);
-                outgoingLight += uRim * rimF * (0.35 + 0.65 * saturate(normal.y)) * diffuseColor.rgb * 3.0;
+                outgoingLight += uRim * rimF * (0.35 + 0.65 * saturate(normal.y)) * diffuseColor.rgb * 3.0 * mix(1.0, 0.15, uPainted);
+                // A small diffuse bounce keeps shadowed forms legible. It follows
+                // the surface colour rather than adding a bright outline.
+                outgoingLight += diffuseColor.rgb * uPainted * ${skin ? '0.16' : hair ? '0.06' : cloth ? '0.10' : '0.0'};
                 #include <opaque_fragment>`,
               );
           };
+          // The albedo treatment differs between cloth, hair and other surfaces.
+          p.customProgramCacheKey = () =>
+            `figure-painted-v2-${outer ? 'outer' : inner ? 'inner' : cloth ? 'cloth' : hair ? 'hair' : skin ? 'skin' : 'other'}`;
         }
         made.set(m, p);
         lit = p;
@@ -114,6 +184,13 @@ export function relight(vrm: VRM) {
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
   });
+  const setFinish = (next: FigureFinish) => {
+    painted.value = next !== 'original' ? 1 : 0;
+    ivory.value = next === 'ivory' ? 1 : 0;
+    for (const update of updates) update(next !== 'original');
+  };
+  setFinish(finish);
+  return { setFinish };
 }
 
 /** What a scene's light is made with. */
