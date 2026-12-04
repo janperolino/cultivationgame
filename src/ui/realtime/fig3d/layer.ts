@@ -49,6 +49,17 @@ const FIGHT_LIGHT = { sun: 1.7, sky: 1.7, shadow: 0.32, soft: 1.5, res: 1024 };
  * brings the lit take back.
  */
 const DRAWN = new URLSearchParams(location.search).get('fig') !== 'lit';
+/**
+ * The last try before the figure in 3D is dropped (Jan: "I think its the model. Its too 3d"), what the games that
+ * hide a 3D figure in a 2D picture do. Dead Cells renders its 3D characters small, with no anti-aliasing: here the
+ * drawn figure is one texel to GRAIN CSS px, hard-edged, scaled up unsmoothed, so its edge steps as the terrain's
+ * does (&grain=1 turns it off). Guilty Gear Xrd holds each pose with no in-betweens: here the pose and the turn
+ * change POSES times a second while the place stays smooth (&poses=60 for every frame).
+ */
+const Q3 = new URLSearchParams(location.search);
+const GRAIN = DRAWN ? Math.max(1, Number(Q3.get('grain')) || 2.5) : 1;
+const POSES = DRAWN ? Math.max(1, Number(Q3.get('poses')) || 12) : 240;
+
 const CEL = {
   toony: 0.92,
   shift: -0.2,
@@ -69,6 +80,8 @@ interface Fig {
   now: string;
   /** The facing drawn, eased toward the fighter's. */
   turn: number | null;
+  /** Seconds since its pose last changed (the pose is held between). */
+  held: number;
 }
 
 export interface SpotSource {
@@ -95,13 +108,22 @@ export class Fig3dLayer {
 
   /** `tone` is the ground's colour (the light that bounces up off it). */
   constructor(host: HTMLElement, tone?: number) {
-    this.renderer = new WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true });
+    this.renderer = new WebGLRenderer({
+      antialias: GRAIN === 1,
+      alpha: true,
+      premultipliedAlpha: true,
+    });
     // (one texel a CSS px: the fight's ground is soft, and a figure drawn finer than it stands out from it)
-    this.renderer.setPixelRatio(1);
+    this.renderer.setPixelRatio(1 / GRAIN);
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.setClearColor(0x000000, 0);
     this.canvas = this.renderer.domElement;
-    Object.assign(this.canvas.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
+    Object.assign(this.canvas.style, {
+      position: 'absolute',
+      inset: '0',
+      pointerEvents: 'none',
+      imageRendering: GRAIN > 1 ? 'pixelated' : 'auto',
+    });
     host.appendChild(this.canvas);
     // the light, matched to the fight's own picture (FIGHT_LIGHT): its sun, a flatter fall of light, the ground's
     // colour in the bounce; the shadow is fitted round the figures each frame (the scene's units are CSS px)
@@ -163,7 +185,7 @@ export class Fig3dLayer {
         death.clampWhenFinished = true;
       }
       acts.get('Idle_Loop')?.play();
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1 };
     }
   }
 
@@ -212,7 +234,9 @@ export class Fig3dLayer {
       if (d > Math.PI) d -= Math.PI * 2;
       if (d < -Math.PI) d += Math.PI * 2;
       fig.turn += d * (1 - Math.exp(-18 * dt));
-      fig.inner.rotation.y = fig.turn;
+      fig.held += dt;
+      const pose = fig.held >= 1 / POSES;
+      if (pose) fig.inner.rotation.y = fig.turn;
       fig.spot.rotation.x = (-this.lean * Math.PI) / 180;
       const speed = Math.hypot(f.vx, f.vy);
       let gait: (typeof GAITS)[number] = GAITS[0];
@@ -230,8 +254,11 @@ export class Fig3dLayer {
       const act = fig.acts.get(fig.now);
       if (act && gait.pace > 0 && f.alive)
         act.timeScale = Math.min(1.6, Math.max(0.6, speed / gait.pace));
-      fig.mixer.update(dt);
-      fig.vrm.update(dt);
+      if (pose) {
+        fig.mixer.update(fig.held);
+        fig.vrm.update(fig.held);
+        fig.held = 0;
+      }
     }
     if (tall === 0) {
       // (nothing loaded or showing yet: nothing to draw)
