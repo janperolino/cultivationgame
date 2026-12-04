@@ -275,7 +275,7 @@ const CLOTH_ROWS = 4;
 /** R5.3, what hangs at the lean (leanPose): the share of its reach along the ground a hanging chain keeps when the
  *  figure stands (it keeps all of it streaming along), how much longer hair, ribbons and tassels are than the flat
  *  rig lays them out, and a sleeve's fall against how far its edge lies off the arm. */
-const LEAN = { keep: 0.4, armKeep: 0.4, hairSlack: 1.15, sleeveSlack: 1.35 };
+const LEAN = { keep: 0.4, armOut: 0.5, armLong: 1.3, hairSlack: 1.15, sleeveSlack: 1.35 };
 
 const turnTo = (from: number, to: number) => {
   let d = (to - from) % 360;
@@ -1341,7 +1341,9 @@ export class Rig {
   /** How high each arm's elbow and hand sit (metres), by how far it hangs (drop). */
   private armHeights(s: number): [number, number] {
     const d = this.drop[s]!;
-    return [HEIGHTS.shoulder - RIG.upper * d, HEIGHTS.shoulder - (RIG.upper + RIG.fore) * d];
+    // (the rig's arm is drawn short for the view from above: hanging, it is an arm's real length, the hand by the hip)
+    const k = d * LEAN.armLong;
+    return [HEIGHTS.shoulder - RIG.upper * k, HEIGHTS.shoulder - (RIG.upper + RIG.fore) * k];
   }
 
   /**
@@ -1383,7 +1385,20 @@ export class Rig {
     p.tX += ux * HEIGHTS.chest;
     p.tY += uy * HEIGHTS.chest;
     const before = p.joints;
-    p.joints = before.map((j, s) => {
+    // (the flat rig holds a hanging arm out from the shoulder so it shows from above: leaned, it hangs close by the
+    // body, the hand a little out from under the shoulder)
+    const flatArms = before.map((j, s) => {
+      const k = 1 - (1 - LEAN.armOut) * this.drop[s]!;
+      return {
+        sx: j.sx,
+        sy: j.sy,
+        ex: j.sx + (j.ex - j.sx) * k,
+        ey: j.sy + (j.ey - j.sy) * k,
+        hx: j.sx + (j.hx - j.sx) * k,
+        hy: j.sy + (j.hy - j.sy) * k,
+      };
+    });
+    p.joints = flatArms.map((j, s) => {
       const [eh, hh] = this.armHeights(s);
       return {
         sx: j.sx + ux * HEIGHTS.shoulder,
@@ -1399,14 +1414,12 @@ export class Rig {
     p.sleeveLines = p.sleeveLines.map((l, s) => {
       const d = this.drop[s]!;
       const [eh, hh] = this.armHeights(s);
-      // (a hanging arm's line runs back along the body only so it shows from above: leaned, nearly all of it drops)
-      const k = 1 - (1 - keep * LEAN.armKeep) * d;
-      const c = l.slice();
+      // (from above a hanging arm's sleeve hangs from a line run back along the body, so it shows: leaned, it hangs
+      // from the arm itself, shoulder to elbow to wrist)
+      const a = flatArms[s]!;
       const hs = [HEIGHTS.shoulder, eh, hh - 0.04 * d];
-      for (let i = 0; i < 3; i++) {
-        c[i * 2] = l[0]! + (l[i * 2]! - l[0]!) * k + ux * hs[i]!;
-        c[i * 2 + 1] = l[1]! + (l[i * 2 + 1]! - l[1]!) * k + uy * hs[i]!;
-      }
+      const flat = [a.sx, a.sy, a.ex, a.ey, a.hx, a.hy];
+      const c = flat.map((v, i) => v + (i % 2 === 0 ? ux : uy) * hs[i >> 1]!);
       // the loose edge's nodes, each against its place on the forearm's stretch of the line (rig.ts step)
       const edge = p.sleeves[s]!;
       const n = edge.length / 2;
@@ -1420,8 +1433,8 @@ export class Rig {
         const far = Math.hypot(ox, oy);
         const fall = Math.sqrt(Math.max(0, (far * LEAN.sleeveSlack) ** 2 - (far * keep) ** 2));
         const h = Math.max(0.1, ah - fall);
-        edge[i * 2] = l[0]! + (ax - l[0]!) * k + ox * keep + ux * h;
-        edge[i * 2 + 1] = l[1]! + (ay - l[1]!) * k + oy * keep + uy * h;
+        edge[i * 2] = a.ex + (a.hx - a.ex) * u + ox * keep + ux * h;
+        edge[i * 2 + 1] = a.ey + (a.hy - a.ey) * u + oy * keep + uy * h;
       }
       return c;
     });

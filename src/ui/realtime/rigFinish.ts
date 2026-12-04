@@ -823,14 +823,32 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   const feet = p.feet.map(([x, y]): [number, number] => [0.04 + (x - 0.04) * (1 - 0.3 * leanIn), y]);
   // ── the legs: drawn first, so a long robe covers them and a short one, a slit or a split shows them. Each leg
   // its own (trousers, shorts, a bare leg; a boot up from the foot), so the two can differ ──
-  if (o.legs)
+  const paintLegs = () => {
+    if (!o.legs) return;
+    /** R5.3: a leg is a thigh and a shin: the hip, the knee a little forward of the line between, the ankle behind
+     *  the foot's middle; leaned, each at its own height. */
+    const KNEE = 0.48;
+    const ANKLE = 0.07;
+    const hx = cx + 0.03;
+    const mids: number[] = [];
     for (let s = 0; s < 2; s++) {
       const wear = o.legs[s]!;
       const side = s === 0 ? 1 : -1;
       const [fx, fy] = feet[s]!;
-      const hx = cx + 0.03;
-      const hy = side * 0.085;
+      const hy = side * (0.085 + 0.012 * leanIn);
+      const ax = fx - 0.035 * leanIn;
+      const kx = (hx + ax) / 2 + 0.05 * leanIn;
+      const ky = (hy + fy) / 2;
       const wide = wear.wide ?? 1;
+      const at = (t: number): [number, number] => {
+        const up = t < 0.5;
+        const f = up ? t / 0.5 : (t - 0.5) / 0.5;
+        const x = up ? hx + (kx - hx) * f : kx + (ax - kx) * f;
+        const y = up ? hy + (ky - hy) * f : ky + (fy - ky) * f;
+        const h = Math.max(0, up ? HEIGHTS.hip + (KNEE - HEIGHTS.hip) * f : KNEE + (ANKLE - KNEE) * f);
+        return [x + UX * h, y + UY * h];
+      };
+      mids.push(...at(0.3));
       const leg = (
         t0: number,
         t1: number,
@@ -841,30 +859,45 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         piece?: SheetPiece,
       ) => {
         const pts: number[] = [];
-        for (let i = 0; i <= 4; i++) {
-          const t = t0 + ((t1 - t0) * i) / 4;
-          // (the hip a leg's length up, the foot on the ground)
-          const lift = HEIGHTS.hip * Math.max(0, 1 - t);
-          pts.push(hx + (fx - hx) * t + UX * lift, hy + (fy - hy) * t + UY * lift);
-        }
+        for (let i = 0; i <= 6; i++) pts.push(...at(t0 + ((t1 - t0) * i) / 6));
         if (piece !== undefined && wears(piece))
           band(pts, w0, w1, col, SHEET[piece], { round: 1, shine: 0.05, tight: 10, sheet: 'v' });
         else band(pts, w0, w1, col, region, { round: 1, shine: 0.05, tight: 10, vRep: 2 });
       };
       const cloth2 = CLOTH[o.cloth];
+      // (from above a trouser leg is drawn wide to show past the hem; leaned, it is a leg's width, tapering)
+      const th = (0.17 - 0.02 * leanIn) * wide;
+      const sh = (0.13 - 0.03 * leanIn) * wide;
       // the thigh, the shin, then the boot over the shin
       if (wear.kind === 'bare') leg(0, 1, SKIN, REGION.flat, 0.13, 0.09);
       else if (wear.kind === 'shorts') {
         leg(0.35, 1, SKIN, REGION.flat, 0.11, 0.09);
-        leg(0, 0.45, wear.col, cloth2, 0.17 * wide, 0.15 * wide, 'trousers');
-      } else leg(0, 1, wear.col, cloth2, 0.17 * wide, 0.13 * wide, 'trousers');
+        leg(0, 0.45, wear.col, cloth2, th, th * 0.9, 'trousers');
+      } else leg(0, 1, wear.col, cloth2, th, sh, 'trousers');
       if (wear.boot !== undefined)
-        leg(1 - (wear.bootTo ?? 0.45), 1.02, wear.boot, REGION.flat, 0.12, 0.11, 'boot');
+        leg(1 - (wear.bootTo ?? 0.45), 1.02, wear.boot, REGION.flat, 0.12, 0.11 - 0.01 * leanIn, 'boot');
     }
+    if (leaned) {
+      // the dark between the thighs, so two legs read as two; then the hips they hang from
+      const mx = (mids[0]! + mids[2]!) / 2;
+      const my = (mids[1]! + mids[3]!) / 2;
+      b.blob(mx, my, 0.14, 0.035, Math.atan2(-UY, -UX), 0x000000, 0.45 * leanIn);
+      const w0 = o.legs[0]!;
+      const hipCol = w0.kind === 'bare' ? o.robe : w0.col;
+      dome(hx + UX * HEIGHTS.hip, UY * HEIGHTS.hip, 0.1, 0.165, 0, hipCol, CLOTH[o.cloth], {
+        shine: 0.04,
+        tight: 8,
+        flat: 0.2,
+        uRep: 3,
+        vRep: 0.6,
+      });
+    }
+  };
 
   // ── the feet ──
   // a foot stepping out ahead is hidden under the robe's front (the sheet's view is from behind the shoulders)
   const hemFront = 0.3 * o.front * 0.8;
+  const paintFeet = () => {
   for (const [fx0, fy0] of feet) {
     // (a fighter in trousers shows its feet: no robe to hide them)
     const hidden = o.innerRobe !== false;
@@ -893,6 +926,15 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       }
     }
     dome(fx, fy, 0.09, 0.048, 0, SHOE, REGION.flat, { shine: 0.25, tight: 12, flat: 0.3 });
+  }
+  };
+  // (R5.3: from above a foot lies over its leg's end; leaned, the shin comes down onto the foot)
+  if (leaned) {
+    paintFeet();
+    paintLegs();
+  } else {
+    paintLegs();
+    paintFeet();
   }
 
   // ── the robe: a dark inner robe, then separate panels over it, each its own piece of cloth (a review of the last
@@ -1454,6 +1496,20 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         else put(out, k, x, y, (w + 0.3) * 1.2, t * 2.2, c, a);
       });
     }
+    // R5.3: leaned, the arm shows inside its sleeve: a round of cloth from the shoulder down the arm to the cuff,
+    // which the fall hangs from (from above the fall alone was the sleeve)
+    if (leaned) {
+      const sz = Math.min(1.4, sleeveSize(s));
+      band(openCurve(p.sleeveLines[s]!, 4), 0.118 + 0.015 * sz, 0.1 + 0.04 * sz, o.sleeve, pSleeve ? SHEET.sleeve : cloth, {
+        round: 1,
+        shine: o.cloth === 'silk' ? 0.14 : 0.04,
+        tight: 9,
+        sheet: pSleeve ? 'v' : undefined,
+        slice: [0.02, 0.32],
+        vRep: 2,
+        alpha: leanIn,
+      });
+    }
     // the cuff: embroidery, then the side's edge
     const [cx0, cy0] = inner(0.9);
     const [cx1, cy1] = inner(1);
@@ -1805,6 +1861,8 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   for (let s = 0; s < 2; s++) {
     if (sleevedAt(s)) continue;
     {
+      // (R5.3: leaned, an arm lies with its side of the body: the far one under the trunk)
+      if (leaned) b.layer(armFar(s) ? LAYER.farArm : LAYER.arm);
       const j = p.joints[s]!;
       const w = 0.85;
       band([j.sx, j.sy, j.ex, j.ey], p.armW * 1.45 * w, p.armW * 1.2 * w, SKIN, REGION.flat, {
@@ -1844,17 +1902,31 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   }
   // the hands: out of the cuffs; a sleeved arm hanging down hides its hand in the sleeve
   for (const [hx, hy, fa, s] of hands) {
-    const a = sleevedAt(s) ? 1 - smooth(0.4, 0.85, p.drop[s]!) : 1;
+    if (leaned) b.layer(armFar(s) ? LAYER.farArm : LAYER.arm);
+    // (R5.3: leaned, a hanging hand shows below the cuff of a sleeve that isn't wide enough to swallow it)
+    const peek = sleeveSize(s) < 1 ? leanIn : 0;
+    const a = sleevedAt(s) ? Math.max(peek, 1 - smooth(0.4, 0.85, p.drop[s]!)) : 1;
     // a hand half hidden in its sleeve carries no line
     inkOn = a > 0.98;
+    // (R5.3: leaned, a hanging hand is seen from its side: narrow, lying along the forearm, its heel in the cuff)
+    const hang = leaned ? leanIn * smooth(0.3, 0.8, p.drop[s]!) : 0;
+    const j = p.joints[s]!;
+    const along = Math.atan2(j.hy - j.ey, j.hx - j.ex);
+    const back = sleevedAt(s) ? 0.035 * hang : 0;
     if (a > 0.02)
-      dome(hx, hy, p.hand, p.hand * 0.92, fa, SKIN, REGION.flat, {
-        shine: 0.18,
-        tight: 10,
-        alpha: a,
-      });
+      dome(
+        hx - Math.cos(along) * back,
+        hy - Math.sin(along) * back,
+        p.hand * (1 - 0.1 * hang),
+        p.hand * (0.92 - 0.37 * hang),
+        hang > 0.5 ? along : fa,
+        SKIN,
+        REGION.flat,
+        { shine: 0.18, tight: 10, alpha: a },
+      );
     inkOn = true;
   }
+  b.layer(LAYER.chest);
 
   // ── the ribbons: silk, twisting as they trail (glints where they turn to the light) ──
   // (a scarf is cloth, not decoration: it shows with the decoration off)
