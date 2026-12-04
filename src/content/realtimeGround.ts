@@ -4,7 +4,7 @@
 // like the rest of the dev screen's.
 
 /** The grounds the dev screen's launcher offers. `none` is the flat round arena of R0 to R4 (and every record). */
-export type RtGroundKind = 'none' | 'field' | 'pass' | 'canyon' | 'forest' | 'village';
+export type RtGroundKind = 'none' | 'field' | 'pass' | 'canyon' | 'forest' | 'village' | 'highlands';
 
 export const RT_GROUNDS: readonly { id: RtGroundKind; name: string; blurb: string }[] = [
   { id: 'none', name: 'Bare arena', blurb: 'flat, nothing on it (R0 to R4)' },
@@ -13,6 +13,7 @@ export const RT_GROUNDS: readonly { id: RtGroundKind; name: string; blurb: strin
   { id: 'canyon', name: 'Canyon', blurb: 'terraces up to 40 m rims, ramps, mesas' },
   { id: 'forest', name: 'Forest', blurb: 'trees as cover that break and fall' },
   { id: 'village', name: 'Village street', blurb: 'houses, walls, a well and carts' },
+  { id: 'highlands', name: 'Broken highlands', blurb: 'stepped hills, sheer mesas, spires, a gorge; tall and uneven' },
 ];
 
 /** What happens to a thing once broken. */
@@ -124,6 +125,14 @@ export const RT_GROUND = {
    * metres across. No more than `things` things stand on a map.
    */
   rock: 0.75,
+  /**
+   * What a blow is worth in rock, by the hitter's realm (design § Scale of destruction; Jan, at Nascent Soul: "why
+   * is an ice shard struggling to destroy some chunks"): the cubic metres a blow of power 1 breaks at the realm's
+   * fifth stage. Qi Condensation shatters a boulder, Foundation a crag's block, Core Formation splits a hill over a
+   * few blows, a Nascent Soul's fells a peak. The dev screen's sizes climb far slower than this, so rock doesn't
+   * read them; within a realm a blow's worth follows the fighter's size.
+   */
+  blow: [6, 250, 12000, 600000],
   chunk: 3.2,
   things: 170,
   /** A fighter knocked into a thing hits it with this × its knock speed (m/s ÷ reach) × the knocker's size. */
@@ -166,4 +175,5 @@ export const RT_FUEL: Record<RtGroundKind, number> = {
   pass: 0.12,
   canyon: 0.22,
   village: 0.4,
+  highlands: 0.3,
 };

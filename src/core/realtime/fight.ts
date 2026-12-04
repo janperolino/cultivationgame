@@ -83,6 +83,7 @@ import {
   tierAt,
   trunkAt,
   underFall,
+  type RtChunk,
   type RtGround,
 } from './ground.ts';
 
@@ -1885,6 +1886,8 @@ function stepFlyer(fight: RtFight, s: RtBody, i: number, worldDt: number) {
   s.t += dt;
   const part = s.parts[s.part]!;
   const sweep = rtSweeps(part.delivery);
+  const x0 = s.x;
+  const y0 = s.y;
   if (sweep) {
     // A sweep flies out and slows as its cut finishes.
     const u = s.t / s.life;
@@ -1898,8 +1901,20 @@ function stepFlyer(fight: RtFight, s: RtBody, i: number, worldDt: number) {
   }
   const g = fight.ground;
   if (g) {
-    s.z += s.slope * Math.hypot(s.vx, s.vy) * dt;
-    if (!bodyOnGround(fight, g, s, i, owner, rtInHand(part.delivery))) return;
+    // The ground is met all along the step, not only where it ends: a high realm's shot flies a hundred metres a
+    // step, and would skip a cliff whole (Jan, at Nascent Soul: an ice shard "struggling to destroy some chunks").
+    const x1 = s.x;
+    const y1 = s.y;
+    const dz = s.slope * Math.hypot(s.vx, s.vy) * dt;
+    const z0 = s.z;
+    const n = Math.max(1, Math.min(48, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / Math.max(g.cell, 0.5))));
+    const inHand = rtInHand(part.delivery);
+    for (let q = 1; q <= n; q++) {
+      s.x = x0 + ((x1 - x0) * q) / n;
+      s.y = y0 + ((y1 - y0) * q) / n;
+      s.z = z0 + (dz * q) / n;
+      if (!bodyOnGround(fight, g, s, i, owner, inHand)) return;
+    }
   }
   const pay = s.parts[s.pay]! as RtPayload;
   const passes = rtPasses(part.delivery);
@@ -2271,7 +2286,7 @@ function bodyOnGround(
     // it struck the rock: the chunk there takes the blow, and what is left of a blow that broke it flies on into
     // the rock behind
     const c = chunkAt(g, s.x, s.y);
-    const raw = s.power * owner.size;
+    const raw = rockWorth(g, owner, s.power);
     const dir = s.hunts ? s.head : Math.atan2(s.vy, s.vx);
     const left = c ? hitChunk(g, c, raw, s.x, s.y, dir) : -1;
     elementOnGround(fight, g, s.art, owner, s.x, s.y, Math.max(s.cr, 0.5));
@@ -2279,7 +2294,7 @@ function bodyOnGround(
       endBody(fight, s, i);
       return false;
     }
-    s.power = left / owner.size;
+    s.power *= left / raw;
   }
   return true;
 }
@@ -2328,6 +2343,26 @@ function slam(fight: RtFight, f: RtFighter, raw: number, left: number) {
   fight.ground?.events.push({ kind: 'slam', fighter: f.index, x: f.x, y: f.y, damage: dealt });
 }
 
+/**
+ * What a blow of `power` from a fighter is worth against rock, in the rock's integrity: the cubic metres its realm
+ * breaks (RT_GROUND.blow, design § Scale of destruction), by its size within the realm.
+ */
+function rockWorth(g: RtGround, by: RtFighter, power: number): number {
+  const r = realmIndex(by.realm);
+  const table = RT_GROUND.blow;
+  const base = table[Math.min(r, table.length - 1)]! * 50 ** Math.max(0, r - table.length + 1);
+  return power * base * (by.size / classSize(r)) * g.rock;
+}
+
+/** Hurled into a face of rock at `sp` metres a second: the chunk takes the blow, and the one hurled its share. */
+function slamRock(fight: RtFight, g: RtGround, f: RtFighter, by: RtFighter, c: RtChunk, sp: number) {
+  const power = (RT_GROUND.impact * sp) / f.reach;
+  const worth = rockWorth(g, by, power);
+  const left = hitChunk(g, c, worth, f.x, f.y, Math.atan2(f.ky, f.kx));
+  const raw = power * by.size;
+  slam(fight, f, raw, left < 0 ? -1 : (raw * left) / worth);
+}
+
 /** An area goes off among the things: each it reaches takes the blow, pushed out from the middle. */
 function areaOnThings(
   g: RtGround,
@@ -2341,7 +2376,7 @@ function areaOnThings(
   const realm = realmIndex(owner.realm);
   // a blast near the ground scars it, and the rock it reaches takes the blow
   if (z - tierAt(g, x, y) < radius + RT_GROUND.tall) g.events.push({ kind: 'scar', x, y, r: radius * 0.6 });
-  blastChunks(g, x, y, z, radius, power * owner.size);
+  blastChunks(g, x, y, z, radius, rockWorth(g, owner, power));
   if (g.dress.length) flattenDress(g, x, y, radius, z, 0);
   for (const t of g.things) {
     if (t.state !== 'whole' || t.kind === 'rubble') continue;
@@ -2423,8 +2458,7 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
       const c = sp > 2 ? chunkAt(g, f.x, f.y) : null;
       if (c) {
         const by = fight.fighters[f.kBy] ?? f;
-        const raw = (RT_GROUND.impact * sp * by.size) / f.reach;
-        slam(fight, f, raw, hitChunk(g, c, raw, f.x, f.y, Math.atan2(f.ky, f.kx)));
+        slamRock(fight, g, f, by, c, sp);
       }
       if (groundAt(g, f.x, oy) <= f.z) {
         f.y = oy;
@@ -2449,9 +2483,7 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
     const sp = Math.hypot(f.kx, f.ky);
     const c = sp > 2 ? chunkAt(g, f.x, f.y) : null;
     if (c) {
-      const by = fight.fighters[f.kBy] ?? f;
-      const raw = (RT_GROUND.impact * sp * by.size) / f.reach;
-      slam(fight, f, raw, hitChunk(g, c, raw, f.x, f.y, Math.atan2(f.ky, f.kx)));
+      slamRock(fight, g, f, fight.fighters[f.kBy] ?? f, c, sp);
     }
     f.kx = f.ky = 0;
     if (groundAt(g, f.x, oy) <= f.z + step) {

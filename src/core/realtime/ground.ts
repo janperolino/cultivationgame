@@ -551,6 +551,11 @@ function blob(rng: Rng, cx: number, cy: number, rx: number, ry: number, h: numbe
   };
 }
 
+/** A plan that only asks its blob inside a square round it (a map of many hills lays out fast). */
+function boxed(p: Plan, cx: number, cy: number, r: number): Plan {
+  return { ...p, at: (x, y) => (Math.abs(x - cx) > r || Math.abs(y - cy) > r ? NaN : p.at(x, y)) };
+}
+
 /** A ramp `w` wide from (x0, y0) at h0 up to (x1, y1) at h1. */
 function ramp(x0: number, y0: number, x1: number, y1: number, w: number, h0: number, h1: number): Plan {
   const lx = x1 - x0;
@@ -665,6 +670,49 @@ export function makeGround(
     }
     case 'village':
       break;
+    case 'highlands': {
+      // Tall and uneven (Jan: "higher and wayyy more varied elevation"): hills that climb in steps, each step a
+      // leap or two, so their tops are reached; sheer mesas and spires that are not; a gorge cut across. A wider
+      // arena has the same number of bigger hills, so a high realm's map is mountains where a low one's is crags.
+      const s = Math.max(1, E / 45);
+      const wide = s ** 0.75;
+      const tall = s ** 0.6;
+      const near = (px: number, py: number, pad: number) => !clearOfStarts(px, py, pad);
+      const hills = Math.min(46, Math.round((E * E) / (700 * wide * wide)) + 8);
+      for (let i = 0; i < hills; i++) {
+        let x = (u() - 0.5) * 2 * E;
+        let y = (u() - 0.5) * 2 * E;
+        let r = (7 + u() * 13) * wide;
+        if (near(x, y, r)) continue;
+        const steps = 2 + Math.floor(u() * 6);
+        let h = 0;
+        for (let q = 0; q < steps && r > 1.6 * wide; q++) {
+          h += (1.6 + u() * 4.4) * tall;
+          plans.push(boxed(blob(rng, x, y, r, r * (0.65 + u() * 0.35), h, 0.2), x, y, r * 1.5));
+          // the next step stands on this one, off to a side
+          const a = u() * Math.PI * 2;
+          const shrink = 0.55 + u() * 0.25;
+          x += Math.cos(a) * r * (1 - shrink) * 0.8;
+          y += Math.sin(a) * r * (1 - shrink) * 0.8;
+          r *= shrink;
+        }
+      }
+      // sheer mesas, too high to leap from the floor
+      for (let i = 0; i < Math.min(14, Math.round(hills / 3)); i++) {
+        const x = (u() - 0.5) * 2 * E;
+        const y = (u() - 0.5) * 2 * E;
+        const r = (4 + u() * 7) * wide;
+        if (!near(x, y, r)) plans.push(boxed(blob(rng, x, y, r, r * 0.8, (14 + u() * 30) * tall, 0.18), x, y, r * 1.5));
+      }
+      // spires
+      for (let i = 0; i < Math.min(18, Math.round(hills / 2)); i++) {
+        const x = (u() - 0.5) * 2 * E;
+        const y = (u() - 0.5) * 2 * E;
+        const r = (1.6 + u() * 2.2) * wide;
+        if (!near(x, y, r)) plans.push(boxed(blob(rng, x, y, r, r * 0.85, (18 + u() * 50) * tall, 0.15), x, y, r * 1.5));
+      }
+      break;
+    }
     case 'pass': {
       // a pass between two walls, 30 m and 36 m, a ledge at the north wall's foot and ramps up to it
       const wn = waver(rng, 3, 31, 1.5, 11);
@@ -820,6 +868,7 @@ const STANDS: Record<Exclude<RtGroundKind, 'none'>, readonly [RtThingKind, numbe
   pass: [['boulder', 110], ['stone', 700], ['rock', 1500], ['spire', 30000]],
   canyon: [['boulder', 130], ['stone', 900], ['rock', 1700], ['tree', 1100], ['spire', 40000]],
   village: [['cart', 900], ['boulder', 1500], ['tree', 700], ['tower', 6000], ['pagoda', 14000], ['hall', 16000]],
+  highlands: [['boulder', 150], ['tree', 600], ['stone', 800], ['rock', 1800], ['ancient', 12000], ['spire', 36000]],
 };
 
 function placeThings(

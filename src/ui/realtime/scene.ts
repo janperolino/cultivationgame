@@ -916,7 +916,11 @@ export class RtScene implements LookWorld {
       this.scars = 0;
     }
     view.sync(k);
-    for (const e of this.groundEvents) this.onGroundEvent(fight, e);
+    // (a high realm's blow brings a hundred chunks down in a step: the rock redraws for all of them, but only the
+    // first dozen throw debris and dust that frame)
+    let falls = 0;
+    for (const e of this.groundEvents)
+      if (e.kind !== 'rockfall' || falls++ < 12) this.onGroundEvent(fight, e);
     this.groundEvents.length = 0;
     this.debris.step(dt, (x, y) => groundAt(g, x, y), 1);
     this.debris.draw(this.chunkLayer, this.chunkShadows, k, (x, y) => groundAt(g, x, y));

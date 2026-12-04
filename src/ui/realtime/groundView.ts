@@ -36,6 +36,7 @@ const PALETTES: Record<Exclude<RtGroundKind, 'none'>, Palette> = {
   forest: { low: [34, 46, 28], high: [84, 92, 54], face: [64, 58, 44], fresh: [128, 108, 78], grain: 12, strata: 0.06 },
   pass: { low: [62, 60, 54], high: [164, 158, 142], face: [84, 80, 74], fresh: [196, 190, 176], grain: 12, strata: 0.1 },
   canyon: { low: [92, 58, 38], high: [212, 152, 98], face: [128, 74, 46], fresh: [232, 178, 128], grain: 12, strata: 0.2 },
+  highlands: { low: [70, 74, 58], high: [176, 170, 150], face: [88, 82, 72], fresh: [200, 192, 174], grain: 12, strata: 0.12 },
   village: { low: [74, 64, 48], high: [136, 120, 92], face: [86, 74, 58], fresh: [168, 148, 116], grain: 9, strata: 0.06 },
 };
 
