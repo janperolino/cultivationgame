@@ -60,7 +60,10 @@ export function RigGallery(props: { onBack(): void }) {
   const [finish, setFinish] = useState(FINISH.on);
   const [close, setClose] = useState(() => new URLSearchParams(location.search).has('close'));
   const [ground, setGround] = useState(false);
-  const live = useRef({ close, ground });
+  const [tilt, setTilt] = useState(20);
+  const [height, setHeight] = useState(1);
+  const [facing, setFacing] = useState(-90);
+  const live = useRef({ close, ground, tilt, height, facing });
   useEffect(() => {
     live.current.close = close;
     live.current.ground = ground;
@@ -142,7 +145,7 @@ export function RigGallery(props: { onBack(): void }) {
       });
     };
 
-    const step = (dt: number) => {
+    const step = (dt: number, paint = true) => {
       for (const c of cells) {
         const f = c.f;
         c.t += dt;
@@ -178,14 +181,16 @@ export function RigGallery(props: { onBack(): void }) {
         }
         if (c.action === 'Spell')
           f.cast = { art: 'ice-shard', form: 0, t: c.t % 2, windup: 2, aimX: 0, aimY: -1 };
-        f.facing = UP;
+        f.facing = (live.current.facing * Math.PI) / 180;
         if (c.action === 'Turn') f.facing = UP + (Math.floor(c.t / 0.9) % 2 === 1 ? 2.6 : 0);
         if (c.action === 'Dart') c.x += (Math.floor(c.t / 0.5) % 2 === 1 ? -9 : 9) * dt;
         c.y -= speed * dt;
         c.rig.root.position.set(c.x, c.y);
         c.rig.root.rotation = f.facing;
         c.rig.step(f, dt, dt, c.x, c.y, 0);
-        c.rig.draw('full', f.index);
+        c.rig.tiltDeg = live.current.tilt;
+        c.rig.heightStrength = live.current.height;
+        if (paint && c.holder.visible) c.rig.draw('full', f.index);
         const h = c.holder as Container & { cx?: number; cy?: number };
         c.holder.position.set(
           (h.cx ?? 0) - c.x * c.holder.scale.x,
@@ -230,7 +235,9 @@ export function RigGallery(props: { onBack(): void }) {
           });
         }
       // settle the cloth before the first look
-      for (let k = 0; k < 90; k++) step(DT);
+      for (let k = 0; k < 90; k++) step(DT, false);
+      layout();
+      step(0);
       let last = performance.now();
       let acc = 0;
       const tick = (now: number) => {
@@ -265,6 +272,42 @@ export function RigGallery(props: { onBack(): void }) {
       <div className="rt-viewer-canvas" ref={host} />
       <aside className="rt-viewer-panel">
         <h2>Rig gallery</h2>
+        <label className="rt-field">
+          <span>Camera tilt · {tilt}°</span>
+          <input
+            aria-label="Camera tilt"
+            type="range"
+            min={0}
+            max={65}
+            step={5}
+            value={tilt}
+            onChange={(e) => setTilt(Number(e.target.value))}
+          />
+        </label>
+        <label className="rt-field">
+          <span>Body height · {height.toFixed(1)}×</span>
+          <input
+            aria-label="Body height"
+            type="range"
+            min={0}
+            max={1.5}
+            step={0.1}
+            value={height}
+            onChange={(e) => setHeight(Number(e.target.value))}
+          />
+        </label>
+        <label className="rt-field">
+          <span>Facing · {facing}°</span>
+          <input
+            aria-label="Character facing"
+            type="range"
+            min={-180}
+            max={180}
+            step={5}
+            value={facing}
+            onChange={(e) => setFacing(Number(e.target.value))}
+          />
+        </label>
         <p className="rt-viewer-note">
           The outfits in the sheet&apos;s poses (docs/mockups/r4-outfits-target.webp), to judge the
           finish side by side with it. F flips the finish, Z closes in on the scholar and the

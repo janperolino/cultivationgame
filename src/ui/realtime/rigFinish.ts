@@ -1,3 +1,4 @@
+import { chainHeight, handHeight, RIG_HEIGHT } from './rigHeight.ts';
 // R4.2, the rig's finish: paints the figure R4's rig poses (rig.ts) as lit, textured meshes (finish.ts), bottom to
 // top: the dash's smear, the shadow, the feet, the robe's bell with its folds, embroidery and hem, an open coat, the
 // sleeves, the torso, the arms and hands, the ribbons, the hair, the head and what sits on it. Everything is in the
@@ -230,6 +231,7 @@ const FOLDS_ROUND = 8;
 export const DECOR = { on: false };
 
 export function paintFinish(b: LitBatch, p: FinishPose) {
+  b.heightAt = () => 0;
   const o = p.outfit;
   const emb = DECOR.on ? o.embroidery : undefined;
   /** R4.2: what the outfit wears from the painted garment sheets, piece by piece (outfits.ts, `wear`); a piece it
@@ -738,6 +740,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       const [fx, fy] = p.feet[s]!;
       const hx = cx + 0.03;
       const hy = side * 0.085;
+      b.heightAt = (x, y) => chainHeight(x, y, [hx, hy, fx, fy], [RIG_HEIGHT.waist, 0]);
       const wide = wear.wide ?? 1;
       const leg = (
         t0: number,
@@ -768,6 +771,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         leg(1 - (wear.bootTo ?? 0.45), 1.02, wear.boot, REGION.flat, 0.12, 0.11, 'boot');
     }
 
+  b.heightAt = () => 0;
   // ── the feet ──
   // a foot stepping out ahead is hidden under the robe's front (the sheet's view is from behind the shoulders)
   const hemFront = 0.3 * o.front * 0.8;
@@ -801,6 +805,27 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     dome(fx, fy, 0.09, 0.048, 0, SHOE, REGION.flat, { shine: 0.25, tight: 12, flat: 0.3 });
   }
 
+  // Approximate hanging height for shared trims and shadows; follows the animated hem.
+  const robeHeight = (x: number, y: number) => {
+    const dx = x - p.tX,
+      dy = y - p.tY;
+    const r = Math.hypot(dx, dy);
+    let alignment = -Infinity,
+      reach = 0.45;
+    for (let i = 0; i < p.rim.length; i += 2) {
+      const rx = p.rim[i]! - p.tX,
+        ry = p.rim[i + 1]! - p.tY;
+      const len = Math.hypot(rx, ry) || 0.01;
+      const dot = (dx * rx + dy * ry) / len;
+      if (dot > alignment) {
+        alignment = dot;
+        reach = len;
+      }
+    }
+    const v = Math.max(0, Math.min(1, (r / reach - p.clothV) / (1 - p.clothV)));
+    return RIG_HEIGHT.waist + (RIG_HEIGHT.hem - RIG_HEIGHT.waist) * v;
+  };
+  b.heightAt = robeHeight;
   // ── the robe: a dark inner robe, then separate panels over it, each its own piece of cloth (a review of the last
   // pass: "the character still reads as one continuous curtain"). The panels differ in width, length and hem (pointed,
   // rounded, cut on a slant), fan out to the sides as well as back, and overlap; the inner robe shows dark in the
@@ -1163,6 +1188,18 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
 
   gear('hips');
 
+  const armHeight = (x: number, y: number) => {
+    const side = Math.abs(y - p.joints[0]!.sy) < Math.abs(y - p.joints[1]!.sy) ? 0 : 1;
+    const j = p.joints[side]!;
+    const h = handHeight(p.drop[side]!);
+    return chainHeight(
+      x,
+      y,
+      [j.sx, j.sy, j.ex, j.ey, j.hx, j.hy],
+      [RIG_HEIGHT.shoulder, (RIG_HEIGHT.shoulder + h) / 2, h],
+    );
+  };
+  b.heightAt = armHeight;
   // ── the arms and sleeves: a sleeved arm is a wide fall of cloth from the shoulder to the cuff, wrapped round the
   // arm and dropping to its outer edge (the springs'); a bare arm is a tube ──
   /** Whether the arm on side s wears a sleeve (an outfit may bare one arm and sleeve the other). */
@@ -1371,6 +1408,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     });
   }
 
+  b.heightAt = (x, y) => (robeHeight(x, y) * RIG_HEIGHT.shoulder) / RIG_HEIGHT.waist;
   // ── the drapes: cloth hung from the shoulders, not the waist (a cloak over both, a cape or a kasaya over one): its
   // top along the shoulders (to the nape when it's over one), its hem out on the robe's rim across the span it
   // covers, so it trails as the robe does ──
@@ -1485,6 +1523,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     0.34,
   );
 
+  b.heightAt = () => RIG_HEIGHT.shoulder;
   // ── the torso: a dome across the shoulders, the collar crossing at the front; a narrow dark gap round it parts it
   // from the sleeves ──
   b.blob(p.tX, p.tY, p.torsoD * 1.3, p.torsoW * 1.3, p.tw, 0x000000, 0.9);
@@ -1640,6 +1679,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         });
     }
 
+  b.heightAt = armHeight;
   // a bare arm: a tube with its wrist wrapped
   for (let s = 0; s < 2; s++) {
     if (sleevedAt(s)) continue;
@@ -1683,6 +1723,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   }
   // the hands: out of the cuffs; a sleeved arm hanging down hides its hand in the sleeve
   for (const [hx, hy, fa, s] of hands) {
+    b.heightAt = () => handHeight(p.drop[s]!);
     const a = sleevedAt(s) ? 1 - smooth(0.4, 0.85, p.drop[s]!) : 1;
     // a hand half hidden in its sleeve carries no line
     inkOn = a > 0.98;
@@ -1695,6 +1736,8 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     inkOn = true;
   }
 
+  b.heightAt = (x, y) =>
+    Math.max(RIG_HEIGHT.hem, RIG_HEIGHT.shoulder - Math.hypot(x - p.tX, y - p.tY));
   // ── the ribbons: silk, twisting as they trail (glints where they turn to the light) ──
   // (a scarf is cloth, not decoration: it shows with the decoration off)
   if (o.ribbons) {
@@ -1791,6 +1834,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   }
 
   // ── the hair down the back, the head's shadow, the head and what sits on it ──
+  b.heightAt = (x, y) => Math.max(RIG_HEIGHT.hem, RIG_HEIGHT.head - Math.hypot(x - p.tX, y - p.tY));
   const hx0 = p.tX + p.headX;
   if (o.hair !== 'bald' && o.hairLen > 0 && p.strands) {
     // R4.2, the hair as 2D rigs build it (Live2D's back piece painted whole, on a Spine-like bone chain): one piece
@@ -1865,6 +1909,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       });
     }
   }
+  b.heightAt = () => RIG_HEIGHT.head;
   const headR = o.hat === 'hood' ? p.headR * 1.35 : p.headR;
   // the head's shadow on the back (none over painted hair: it would ring the crown where the hair runs on)
   if (!hairPainted)

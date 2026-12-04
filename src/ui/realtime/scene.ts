@@ -1035,7 +1035,7 @@ export class RtScene implements LookWorld {
   /** Where a fighter's right hand is in u while its rig draws, for the blade it holds (LookWorld.handOf). */
   handOf(fighter: number): Vec | null {
     const h = this.figures[fighter]?.rig.handAt();
-    return h ? { x: h.x * U, y: h.y * U } : null;
+    return h ? { x: h.x * U, y: h.y * U / Math.cos(Math.atan(this.lean)) } : null;
   }
 
   private drawFigures(fight: RtFight, dt: number) {
@@ -1048,6 +1048,7 @@ export class RtScene implements LookWorld {
     for (const f of fight.fighters) {
       const fig = this.figures[f.index]!;
       const rig = fig.rig;
+      rig.tiltDeg = this.tiltDeg;
       if (!f.alive || f.fled) fig.fade = Math.max(0, fig.fade - dt * (f.fled ? 3 : 0.6));
       // (R2c: a staggered fighter reels)
       const sway = f.stagger > 0 && f.alive ? Math.sin(this.now * 9 + f.index) * 0.14 : 0;
@@ -1061,7 +1062,7 @@ export class RtScene implements LookWorld {
       const rc = rig.recoil;
       const x = f.x + rc.x;
       const y = fy - z * k + rc.y;
-      // (the figures' layer undoes the lean's squash, so a cultivator is drawn as from straight above)
+      // The layer cancels world squash; the painted mesh projects its ground footprint and body heights.
       rig.root.position.set(x, y * squash);
       rig.root.rotation = f.facing + sway;
       rig.root.scale.set(1 + Math.min(0.28, 0.045 * air));

@@ -398,6 +398,9 @@ export const rgb = (c: number): [number, number, number] => [
 
 /** One figure's mesh: parts are added bottom to top each frame, then uploaded as one draw. */
 export class LitBatch {
+  /** Each painter section selects its height; projection leaves simulation positions untouched. */
+  heightAt: (x: number, y: number) => number = () => 0;
+  project: ((x: number, y: number, z: number) => { x: number; y: number }) | null = null;
   readonly mesh: Mesh<Geometry, Shader>;
   private geometry: Geometry;
   private vbuf: Buffer;
@@ -526,8 +529,9 @@ export class LitBatch {
         : region >= SHEET_BASE
           ? sheetRects[region - SHEET_BASE]!
           : rects[region]!;
-    d[k++] = s[o]!;
-    d[k++] = s[o + 1]!;
+    const point = this.project?.(s[o]!, s[o + 1]!, this.heightAt(s[o]!, s[o + 1]!));
+    d[k++] = point?.x ?? s[o]!;
+    d[k++] = point?.y ?? s[o + 1]!;
     d[k++] = s[o + 2]!;
     d[k++] = s[o + 3]!;
     d[k++] = R[0];

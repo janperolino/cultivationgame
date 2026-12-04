@@ -1,3 +1,4 @@
+import { projectRigPoint, handHeight } from './rigHeight.ts';
 // R4, the rig: the cultivator's figure in the fight, drawn from straight above (plan.md R4). Read off the Starsector
 // mod's cloth rig and arm rig (jlaxionships `JlaxClothRig`, `JlaxArmRig`, `rig.json`) as ideas, not files, and off how
 // a robed figure looks from the top (a hanfu model turned to look down, Where Winds Meet's and Sword and Fairy 7's
@@ -298,6 +299,9 @@ const rimRest = (o: Outfit, i: number, n: number): [number, number] => {
 
 /** One fighter's figure: its springs, its arms and its Graphics. */
 export class Rig {
+  /** Camera used only by the painted mesh; standalone viewers default to overhead. */
+  tiltDeg = 0;
+  heightStrength = 1;
   /** In the world's metres, turned to the facing; the scene places it. */
   readonly root = new Container();
   private readonly g = new Graphics();
@@ -455,9 +459,16 @@ export class Rig {
     const s = Math.sin(r.rotation);
     const k = r.scale.x;
     const h = this.joints[0]!;
+    const point = projectRigPoint(
+      h.hx,
+      h.hy,
+      this.dead ? 0 : handHeight(this.drop[0]!) * this.heightStrength,
+      r.rotation,
+      FINISH.on ? this.tiltDeg : 0,
+    );
     return {
-      x: r.position.x + (h.hx * c - h.hy * s) * k,
-      y: r.position.y + (h.hx * s + h.hy * c) * k,
+      x: r.position.x + (point.x * c - point.y * s) * k,
+      y: r.position.y + (point.x * s + point.y * c) * k,
     };
   }
 
@@ -1397,6 +1408,8 @@ export class Rig {
       armW: RIG.armW,
       hand: RIG.hand,
     };
+    b.project = (x, y, z) =>
+      projectRigPoint(x, y, this.dead ? 0 : z * this.heightStrength, r.rotation, this.tiltDeg);
     b.begin();
     paintFinish(b, pose);
     b.end();
