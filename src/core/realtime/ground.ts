@@ -582,8 +582,8 @@ function ramp(x0: number, y0: number, x1: number, y1: number, w: number, h0: num
 
 /**
  * Lays out a ground for an arena of radius R whose strongest fighter is of realm index `realm`, from the fight's
- * seed, at the world's true size. `size` gives a thing class's realm size. The fighters start at (±0.35 R, 0)
- * (lineUp), so the ground keeps those spots clear.
+ * seed, at the world's true size. `size` gives a thing class's realm size. The ground keeps clear the spots the
+ * fighters start on, `starts` (by default (±0.35 R, 0), lineUp's duel on R2's maps).
  */
 export function makeGround(
   kind: RtGroundKind,
@@ -591,6 +591,10 @@ export function makeGround(
   R: number,
   realm: number,
   size: RtClassSize,
+  starts: readonly (readonly [number, number])[] = [
+    [-0.35 * R, 0],
+    [0.35 * R, 0],
+  ],
 ): RtGround | null {
   if (kind === 'none') return null;
   const rng = new Rng(hashSeed(`realtime/ground/${kind}/${seed >>> 0}`));
@@ -632,10 +636,6 @@ export function makeGround(
     burnt: 0,
   };
   const E = half;
-  const starts = [
-    [-0.35 * R, 0],
-    [0.35 * R, 0],
-  ] as const;
   const clearOfStarts = (x: number, y: number, r: number) =>
     starts.every(([sx, sy]) => Math.hypot(x - sx, y - sy) > r + 3);
   const plans: Plan[] = [];

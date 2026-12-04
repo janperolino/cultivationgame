@@ -9,6 +9,7 @@
 import { Container, Graphics, Sprite, Texture, type Application } from 'pixi.js';
 import { RT_ARTS, RT_BODY, type RtArtId, type RtElement } from '../../content/realtime.ts';
 import {
+  rtArenaRadius,
   rtSoftTarget,
   type RtControls,
   type RtEvent,
@@ -115,6 +116,15 @@ interface Kit {
 
 const tau = Math.PI * 2;
 
+/**
+ * The camera on the fighter you follow: metres from you to the view's nearer edge, the closest the wheel zooms in,
+ * and how far out it may go as a share of your own realm's arena radius (Qi Condensation 16 m, Foundation about
+ * 33, Core Formation about 81). Placeholders for Jan's hands.
+ */
+export const CAM = { half: 10, least: 4, reach: 0.4 };
+/** The marks at the screen's edge for the fighters off it: pixels in from the edge, and their size. */
+const EDGE = { inset: 44, size: 20, bottom: 120 };
+
 export class RtScene implements LookWorld {
   readonly world = new Container();
   private readonly floor = new Graphics();
@@ -161,6 +171,8 @@ export class RtScene implements LookWorld {
   private readonly things = new Graphics();
   private readonly crowns = new Graphics();
   private readonly barLayer = new Container();
+  /** Marks at the screen's edge pointing to the fighters off it (on the screen, over the world). */
+  private readonly edges = new Graphics();
   /** Whether the fight's ground is drawn (off for the stress test's whole-arena view). */
   withTerrain = false;
   /** Degrees the camera tilts back from straight down (R3): 0 top-down, VIEW.preset the 3/4 view. */
@@ -240,7 +252,7 @@ export class RtScene implements LookWorld {
       this.fxLayerOver,
       this.barLayer,
     );
-    app.stage.addChild(this.world);
+    app.stage.addChild(this.world, this.edges);
   }
 
   /** Draws the looks' texture atlas; call once before load(). */
@@ -1254,38 +1266,26 @@ export class RtScene implements LookWorld {
     }
     const fit = Math.min(W, H) / (2 * (fight.radius + 2));
     const me = fight.fighters[this.focus];
-    // A duel frames you and your foe with room round you, never wider than the whole arena; the
-    // wheel scales that framing (out to the arena, in close). The stress test fits the arena.
+    // Centred on you (Jan, after R5.2: "center the camera on the player, make their zoom limited by realm"): the
+    // view is CAM.half metres to its nearer edge, the wheel zooms in to CAM.least and out as far as your realm's
+    // sense reaches (CAM.reach of your own arena's radius), never past the whole arena. With no one to follow (the
+    // stress test) it fits the arena.
     let want = fit;
     let tx = 0;
     let ty = 0;
     if (me) {
-      let foe: RtFighter | null = null;
-      let bd = Infinity;
-      for (const o of fight.fighters) {
-        if (o.side === me.side || !o.alive || o.fled) continue;
-        const d = (o.x - me.x) ** 2 + (o.y - me.y) ** 2;
-        if (d < bd) {
-          bd = d;
-          foe = o;
-        }
-      }
-      // Human scale (R2): the room round you is the same at every realm, so a higher realm's arts
-      // reach off the screen rather than the view zooming out to make them look the same.
-      const room = 7;
-      const half = foe ? Math.max(room * 1.4, Math.sqrt(bd) / 2 + room) : room * 1.4;
-      tx = foe ? (me.x + foe.x) / 2 : me.x;
-      ty = foe ? (me.y + foe.y) / 2 : me.y;
-      want = Math.max(fit, Math.min(W, H) / (2 * half));
+      const most = Math.min(fight.radius + 2, Math.max(CAM.half, CAM.reach * rtArenaRadius([me.size], fight.feel.maps ?? 1)));
+      const half = Math.min(most, Math.max(CAM.least, CAM.half / this.zoom));
+      this.zoom = CAM.half / half;
+      want = Math.min(W, H) / (2 * half);
+      tx = me.x;
+      ty = me.y;
     }
-    want = Math.max(fit, want * this.zoom);
-    const ease = 1 - Math.exp(-dt * 3);
+    const ease = 1 - Math.exp(-dt * 6);
     this.camScale = this.camScale > 0 ? this.camScale + (want - this.camScale) * ease : want;
     const scale = this.camScale;
-    // As the view widens toward the whole arena, the centre slides to the arena's middle.
-    const wide = Math.min(1, Math.max(0, (scale - fit) / (fit * 0.5)));
-    this.camX += (tx * wide - this.camX) * (this.camScale === want ? 1 : ease * 2);
-    this.camY += (ty * wide - this.camY) * (this.camScale === want ? 1 : ease * 2);
+    this.camX = tx;
+    this.camY = ty;
     // The camera kick (Studio.shake): u in the world, a nudge of the view, never a freeze or a flash.
     this.shakes.offset(this.now, this.kick);
     // R2b's hit shake on top, on real time.
@@ -1299,6 +1299,56 @@ export class RtScene implements LookWorld {
       W / 2 - (this.camX + this.kick.x / U) * scale,
       H / 2 - (this.camY + this.kick.y / U) * scale * squash,
     );
+    this.drawEdges(fight, W, H);
+  }
+
+  /**
+   * A mark at the screen's edge for every fighter off it (Jan: "an indicator for enemies/allies that are outside
+   * the screen range"): an arrowhead on the line from the middle toward them, in their side's colour, a foe's with a dot behind,
+   * bigger the nearer they are. Called lifted, so it points where they are drawn.
+   */
+  private drawEdges(fight: RtFight, W: number, H: number) {
+    const g = this.edges;
+    g.clear();
+    const me = fight.fighters[this.focus];
+    if (!me || this.fixedView) return;
+    const wx = this.world.position.x;
+    const wy = this.world.position.y;
+    const sx = this.world.scale.x;
+    const sy = this.world.scale.y;
+    const x0 = EDGE.inset;
+    const y0 = EDGE.inset;
+    const x1 = W - EDGE.inset;
+    const y1 = H - EDGE.bottom;
+    const cx = W / 2;
+    const cy = H / 2;
+    for (const f of fight.fighters) {
+      if (f === me || !f.alive || f.fled) continue;
+      const px = wx + f.x * sx;
+      const py = wy + (f.y - this.zOf(f.index) * this.lean) * sy;
+      if (px >= x0 && px <= x1 && py >= y0 && py <= y1) continue;
+      // where the line from the middle to them leaves the inset box
+      const dx = px - cx;
+      const dy = py - cy;
+      const t = Math.min(
+        dx > 0 ? (x1 - cx) / dx : dx < 0 ? (x0 - cx) / dx : Infinity,
+        dy > 0 ? (y1 - cy) / dy : dy < 0 ? (y0 - cy) / dy : Infinity,
+      );
+      const ex = cx + dx * t;
+      const ey = cy + dy * t;
+      const a = Math.atan2(dy, dx);
+      const far = Math.hypot(f.x - me.x, (this.trueY[f.index] ?? f.y) - (this.trueY[me.index] ?? me.y));
+      const k = Math.max(0.6, Math.min(1.25, 1.4 - far / (CAM.half * 6)));
+      const r = EDGE.size * k;
+      const col = SIDE_COLOURS[f.side % 2]!.glow;
+      const foe = f.side !== me.side;
+      const c = Math.cos(a);
+      const n = Math.sin(a);
+      g.poly([ex + c * r, ey + n * r, ex - c * r * 0.6 - n * r * 0.75, ey - n * r * 0.6 + c * r * 0.75, ex - c * r * 0.25, ey - n * r * 0.25, ex - c * r * 0.6 + n * r * 0.75, ey - n * r * 0.6 - c * r * 0.75])
+        .fill({ color: col, alpha: 0.9 })
+        .stroke({ color: 0x0c0a08, width: 1.5, alpha: 0.8 });
+      if (foe) g.circle(ex - c * r * 1.3, ey - n * r * 1.3, r * 0.32).fill({ color: col, alpha: 0.9 });
+    }
   }
 
   /** A point on the canvas, in the arena's metres. */
@@ -1320,6 +1370,7 @@ export class RtScene implements LookWorld {
   }
 
   destroy() {
+    this.edges.destroy();
     this.world.destroy({ children: true });
   }
 }
