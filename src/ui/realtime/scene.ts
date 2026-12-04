@@ -1213,7 +1213,8 @@ export class RtScene implements LookWorld {
       const y = fy - z * k + rc.y;
       // (the figures' layer undoes the lean's squash, so a cultivator is drawn as from straight above)
       rig.root.position.set(x, y * squash);
-      rig.root.rotation = f.facing + sway;
+      const faced = rig.face(f.facing, dt);
+      rig.root.rotation = faced + sway;
       rig.root.scale.set(1 + Math.min(0.28, 0.045 * air));
       rig.root.alpha = alpha;
       rig.root.zIndex = fy + (z > 0.4 ? 10000 : 0);
@@ -1222,7 +1223,7 @@ export class RtScene implements LookWorld {
       // (the rig is told where the figure stands on the ground, not how high it is drawn: a leap's rise up the
       // screen is not the figure flying north, and its cloth must not whip as if it were)
       rig.step(f, dt, dt * f.tempo, x, fy + rc.y, air);
-      rig.stepAvatar(dt, x, y, f.facing);
+      rig.stepAvatar(dt, x, y, faced);
       if (rig.avatar) rig.avatar.alpha = RIG.avatarAlpha * alpha;
       rig.draw(this.tier, f.index);
       // R5.6: while the figures are drawn in 3D (fig3d/layer.ts) the drawn rig still steps (the hand that places

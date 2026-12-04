@@ -37,6 +37,18 @@ import { GEAR_H, HEIGHTS, paintFinish, type FinishPose } from './rigFinish.ts';
 /** R4.2: the painted finish (rigFinish.ts); off, the figure draws as R4 left it, flat and inked (the gallery's F). */
 export const FINISH = { on: true };
 
+/**
+ * An experiment (Jan: "Try just keeping it to four cardinal directions"): the figure drawn facing only east, south,
+ * west or north, whichever its fighter's facing is nearest, so a figure has four looks to draw and not every angle.
+ * The fight is untouched: a fighter still aims anywhere. `past` is how far past a diagonal (radians) the facing goes
+ * before the figure turns, so it doesn't flicker on one; `rate` how fast it comes round (a second). ?dirs=4, or N.
+ */
+export const DIRS = {
+  four: new URLSearchParams(globalThis.location?.search ?? '').get('dirs') === '4',
+  past: 0.14,
+  rate: 22,
+};
+
 /** The rig's knobs. Lengths in metres, local x forward and y to the right. */
 export const RIG = {
   /** The figure's size across, for the tiers (scene.ts). */
@@ -518,9 +530,34 @@ export class Rig {
   /** R5.3: how much of the figure stands (1 alive, easing to 0 as it falls), which the lean goes by. */
   private upright = 1;
 
+  /** DIRS: the quarter the figure faces (0 east, 1 south, 2 west, 3 north; −1 before its first step), and the
+   *  facing it is drawn at, coming round to that quarter. */
+  private quarter = -1;
+  private shown = 0;
+
+  /** The facing the figure is drawn at for a fighter's facing `a`: `a` itself, or under DIRS its nearest quarter. */
+  face(a: number, dt: number): number {
+    if (!DIRS.four) {
+      this.quarter = -1;
+      return (this.shown = a);
+    }
+    const H = Math.PI / 2;
+    const off = (b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+    if (this.quarter < 0) {
+      this.quarter = ((Math.round(a / H) % 4) + 4) % 4;
+      return (this.shown = this.quarter * H);
+    }
+    if (Math.abs(off(this.quarter * H)) > H / 2 + DIRS.past)
+      this.quarter = ((Math.round(a / H) % 4) + 4) % 4;
+    const to = this.quarter * H;
+    const d = Math.atan2(Math.sin(to - this.shown), Math.cos(to - this.shown));
+    return (this.shown += d * (1 - Math.exp(-DIRS.rate * dt)));
+  }
+
+  /** Steps the figure; face() comes first each frame (its facing is the one drawn). */
   step(f: RtFighter, dt: number, own: number, x: number, y: number, air: number) {
     this.clock += dt;
-    const facing = f.facing;
+    const facing = this.shown;
     const c = Math.cos(facing);
     const sn = Math.sin(facing);
     const vx = dt > 0 && this.ready ? (x - this.lx) / dt : 0;

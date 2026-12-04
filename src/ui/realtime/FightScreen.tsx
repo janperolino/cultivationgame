@@ -54,6 +54,7 @@ import {
 } from '../../core/realtime/record.ts';
 import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
 import { RtScene } from './scene.ts';
+import { DIRS } from './rig.ts';
 import { PAINT_TILT, VIEW } from './view.ts';
 import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
@@ -1081,6 +1082,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             URL.revokeObjectURL(a.href);
           });
         }
+        // N holds the figures to four facings, and lets them go again (rig.ts, DIRS)
+        if (k === 'n' && !keys.has(k)) DIRS.four = !DIRS.four;
         // R4: O puts everyone in the next outfit (outfits.ts)
         if (k === 'o' && !keys.has(k)) scene?.cycleOutfits();
         keys.add(k);

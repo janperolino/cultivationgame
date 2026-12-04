@@ -233,7 +233,7 @@ export function RigGallery(props: { onBack(): void }) {
         c.y += Math.sin(base) * speed * dt;
         c.rig.lean = leanK;
         c.rig.root.position.set(c.x, c.y);
-        c.rig.root.rotation = f.facing;
+        c.rig.root.rotation = c.rig.face(f.facing, dt);
         c.rig.step(f, dt, dt, c.x, c.y, 0);
         c.rig.draw('full', f.index);
         const h = c.holder as Container & { cx?: number; cy?: number };
