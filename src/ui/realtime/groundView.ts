@@ -21,6 +21,7 @@ import {
 import { hashSeed, mulberry32 } from '../../core/rng.ts';
 import { SUN } from './view.ts';
 import { ROCK_PX, rockDepth } from './depth.ts';
+import { groundDamage } from './groundDamage.ts';
 
 /** A ground's colours: the floor and the heights (low to high), a cliff's face, rock freshly bared, grain. */
 interface Palette {
@@ -33,16 +34,60 @@ interface Palette {
 }
 
 const PALETTES: Record<Exclude<RtGroundKind, 'none'>, Palette> = {
-  field: { low: [52, 62, 36], high: [112, 118, 74], face: [74, 66, 52], fresh: [150, 132, 100], grain: 10, strata: 0.06 },
-  forest: { low: [34, 46, 28], high: [84, 92, 54], face: [64, 58, 44], fresh: [128, 108, 78], grain: 12, strata: 0.06 },
-  pass: { low: [62, 60, 54], high: [164, 158, 142], face: [84, 80, 74], fresh: [196, 190, 176], grain: 12, strata: 0.1 },
-  canyon: { low: [92, 58, 38], high: [212, 152, 98], face: [128, 74, 46], fresh: [232, 178, 128], grain: 12, strata: 0.2 },
-  highlands: { low: [70, 74, 58], high: [176, 170, 150], face: [88, 82, 72], fresh: [200, 192, 174], grain: 12, strata: 0.12 },
-  village: { low: [74, 64, 48], high: [136, 120, 92], face: [86, 74, 58], fresh: [168, 148, 116], grain: 9, strata: 0.06 },
+  field: {
+    low: [52, 62, 36],
+    high: [112, 118, 74],
+    face: [74, 66, 52],
+    fresh: [150, 132, 100],
+    grain: 10,
+    strata: 0.06,
+  },
+  forest: {
+    low: [34, 46, 28],
+    high: [84, 92, 54],
+    face: [64, 58, 44],
+    fresh: [128, 108, 78],
+    grain: 12,
+    strata: 0.06,
+  },
+  pass: {
+    low: [62, 60, 54],
+    high: [164, 158, 142],
+    face: [84, 80, 74],
+    fresh: [196, 190, 176],
+    grain: 12,
+    strata: 0.1,
+  },
+  canyon: {
+    low: [92, 58, 38],
+    high: [212, 152, 98],
+    face: [128, 74, 46],
+    fresh: [232, 178, 128],
+    grain: 12,
+    strata: 0.2,
+  },
+  highlands: {
+    low: [70, 74, 58],
+    high: [176, 170, 150],
+    face: [88, 82, 72],
+    fresh: [200, 192, 174],
+    grain: 12,
+    strata: 0.12,
+  },
+  village: {
+    low: [74, 64, 48],
+    high: [136, 120, 92],
+    face: [86, 74, 58],
+    fresh: [168, 148, 116],
+    grain: 9,
+    strata: 0.06,
+  },
 };
 
 const PX = ROCK_PX;
-const FN = 512;
+const FN = 1024;
+/** Keep lighting and shadow distances in world space when visual sampling changes. */
+const LIGHT_GRID = 512;
 /** Milliseconds a frame the rock's texture may spend catching up with broken chunks. */
 const SYNC_MS = 3;
 
@@ -51,7 +96,11 @@ const SYNC_MS = 3;
  * a ground's floor, rock top, cliff face and rubble, dropped into `terrain/<ground>-<material>.png` and worn with no
  * code. Without one the palette's flat tones stand in.
  */
-const PAINTED = import.meta.glob<string>('./terrain/*.png', { eager: true, query: '?url', import: 'default' });
+const PAINTED = import.meta.glob<string>('./terrain/*.png', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
 const MATERIALS = ['floor', 'top', 'face', 'rubble'] as const;
 type Material = (typeof MATERIALS)[number];
 /** Metres one tile of a painted material covers. */
@@ -71,6 +120,19 @@ export class GroundView {
   private readonly painted: Partial<Record<Material, Uint8ClampedArray>> = {};
   private k = -1;
   private applied = 0;
+  private damage: Float32Array = new Float32Array(0);
+  private damageRevision = -1;
+  // Expensive terrain queries need not repeat for every high-resolution colour
+  // pixel. Only lighting/dressing use these caches; geometry and depth stay native.
+  private readonly shadowCache = new Float32Array(LIGHT_GRID * LIGHT_GRID).fill(-1);
+  private readonly shadowHeight = new Float32Array(LIGHT_GRID * LIGHT_GRID);
+  private readonly bankCache = new Uint8Array(LIGHT_GRID * LIGHT_GRID).fill(255);
+  private readonly colourId = new Int32Array(FN * FN).fill(-2);
+  private readonly colourHeight = new Float32Array(FN * FN);
+  private readonly colourCache = new Float32Array(FN * FN * 3);
+  private readonly faceValid = new Uint8Array(FN * FN);
+  private readonly faceStress = new Float32Array(FN * FN);
+  private readonly faceCache = new Float32Array(FN * FN * 3);
   private dead = false;
   /** Columns of the texture waiting to be redrawn (1), and how many. */
   private readonly dirty = new Uint8Array(PX);
@@ -84,7 +146,10 @@ export class GroundView {
   /** R5.2: metres a stratum of a cliff's face is, by the map's size (2 m on Qi Condensation's). */
   private readonly stratum: number;
 
-  constructor(private readonly g: RtGround) {
+  constructor(
+    private readonly g: RtGround,
+    private readonly original = false,
+  ) {
     this.pal = PALETTES[g.kind as Exclude<RtGroundKind, 'none'>] ?? PALETTES.field;
     this.stratum = 2 * Math.max(1, g.half / 45) ** 0.6;
     this.canvas.width = this.canvas.height = PX;
@@ -94,9 +159,14 @@ export class GroundView {
     const rnd = mulberry32(hashSeed(`ground-view/${g.kind}/${g.radius}`));
     this.noise = new Float32Array(64 * 64).map(() => rnd());
     this.sprite = new Sprite(Texture.from(this.canvas));
+    // Colour may interpolate when zoomed. Encoded depth remains nearest-sampled
+    // in depth.ts: interpolating its high/low bytes would corrupt occlusion.
+    this.sprite.texture.source.scaleMode = 'linear';
     this.sprite.position.set(-g.half, -g.half);
     this.sprite.width = this.sprite.height = g.half * 2;
     for (const m of MATERIALS) {
+      // The rejected canyon tiles are retained as studies, not used by the game.
+      if (g.kind === 'canyon') continue;
       const url = PAINTED[`./terrain/${g.kind}-${m}.png`];
       if (!url) continue;
       const image = new Image();
@@ -111,6 +181,36 @@ export class GroundView {
       };
       image.src = url;
     }
+  }
+
+  /** Broad fractured stone, with irregular joints rather than repeating image tiles. */
+  private stone(x: number, y: number): { tone: number; joint: number; distance: number; facet: number } {
+    x += this.grain(x * 1.7, y * 1.3) * 0.35;
+    y += this.grain(x * 1.1 + 9, y * 1.8) * 0.3;
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    let first = Infinity;
+    let second = Infinity;
+    let tone = 0;
+    let polygon = 0;
+    let facet = 1;
+    const at = (i: number, j: number) => this.noise[(j & 63) * 64 + (i & 63)]!;
+    for (let j = iy - 1; j <= iy + 1; j++)
+      for (let i = ix - 1; i <= ix + 1; i++) {
+        const a = at(i * 7 + j * 3, j * 11 - i);
+        const b = at(i * 13 - j, j * 5 + i * 3);
+        const dx = x - i - 0.15 - a * 0.7;
+        const dy = y - j - 0.15 - b * 0.7;
+        const d = dx * dx + dy * dy;
+        if (d < first) {
+          second = first;
+          first = d;
+          tone = a;
+          polygon = Math.max(Math.abs(dx), Math.abs(dy), (Math.abs(dx) + Math.abs(dy)) * 0.76) ** 2;
+          facet = dx + dy < -0.08 ? 1.12 : dx > 0.08 ? 0.82 : 0.99;
+        } else if (d < second) second = d;
+      }
+    return { tone: tone - 0.5, joint: second - first, distance: polygon, facet };
   }
 
   /** The rules' height at a point, between its cells' middles. */
@@ -134,7 +234,8 @@ export class GroundView {
   private fill(i0: number, i1: number, j0: number, j1: number) {
     const g = this.g;
     const fc = (g.half * 2) / FN;
-    const d = g.cell * 0.6;
+    // Preserve chipped canyon lips instead of rounding them into smooth ribbons.
+    const d = g.cell * (g.kind === 'canyon' && !this.original ? 0.18 : 0.6);
     for (let j = j0; j <= j1; j++) {
       const y = -g.half + (j + 0.5) * fc;
       for (let i = i0; i <= i1; i++) {
@@ -193,6 +294,16 @@ export class GroundView {
   /** Brings the texture up to the chunks cracked or broken since the last call, and to the view's lean (k). */
   sync(k: number) {
     const g = this.g;
+    if (this.applied < g.changed.length) {
+      this.shadowCache.fill(-1);
+      this.bankCache.fill(255);
+      this.colourId.fill(-2);
+      this.faceValid.fill(0);
+    }
+    if (g.kind === 'canyon' && !this.original && this.damageRevision !== g.changed.length) {
+      this.damage = groundDamage(g);
+      this.damageRevision = g.changed.length;
+    }
     let lo = PX;
     let hi = -1;
     const m = (g.half * 2) / PX;
@@ -222,10 +333,12 @@ export class GroundView {
         Math.min(FN - 1, Math.ceil((y1 + g.half) / fc)),
       );
       // (its columns, and those its shadow reached or reaches to the right)
-      lo = Math.min(lo, Math.floor((x0 + g.half) / m) - 1);
-      hi = Math.max(hi, Math.ceil((x1 + c.top * SUN.k + g.half) / m) + 1);
+      const stressRadius = g.kind === 'canyon' && !this.original ? c.r + Math.max(3, g.cell * 2) : 0;
+      lo = Math.min(lo, Math.floor((Math.min(x0, c.x - stressRadius) + g.half) / m) - 1);
+      hi = Math.max(hi, Math.ceil((Math.max(x1, c.x + stressRadius) + c.top * SUN.k + g.half) / m) + 1);
     }
     if (k !== this.k) {
+      this.colourId.fill(-2);
       // (the lean changed, or a painted material landed: the whole texture, at once)
       this.k = k;
       this.dirty.fill(0);
@@ -285,8 +398,8 @@ export class GroundView {
   private texel(m: Material, u: number, v: number, out: number[]): boolean {
     const d = this.painted[m];
     if (!d) return false;
-    const i = Math.floor((((u / TILE) % 1) + 1) % 1 * TEX);
-    const j = Math.floor((((v / TILE) % 1) + 1) % 1 * TEX);
+    const i = Math.floor(((((u / TILE) % 1) + 1) % 1) * TEX);
+    const j = Math.floor(((((v / TILE) % 1) + 1) % 1) * TEX);
     const o = (j * TEX + i) * 4;
     out[0] = d[o]!;
     out[1] = d[o + 1]!;
@@ -301,13 +414,13 @@ export class GroundView {
     const k = this.k;
     const data = this.img.data;
     const m = (g.half * 2) / PX;
-    const fc = (g.half * 2) / FN;
-    const e = fc * 1.5;
+    const lightingCell = (g.half * 2) / LIGHT_GRID;
+    const e = lightingCell * 1.5;
     const sl = Math.hypot(SUN.x, SUN.y);
     const sx = -SUN.x / sl;
     const sy = -SUN.y / sl;
     const rise = 1 / SUN.k;
-    const step = fc * 2;
+    const step = lightingCell * 2;
     const peak = Math.max(g.peak, 1);
     const rgb = [0, 0, 0];
     const tex = [0, 0, 0];
@@ -319,6 +432,7 @@ export class GroundView {
     // hill's step) a shade darker, ×0.9, at most three.
     const B = this.stratum;
     const ledge = B * 2;
+    const canyon = g.kind === 'canyon' && !this.original;
     for (let px = lo; px <= hi; px++) {
       const x = -g.half + (px + 0.5) * m;
       let horizon = PX;
@@ -330,30 +444,54 @@ export class GroundView {
         // the top's colour here: its height's tone, lit by its slope, shaded by what stands toward the sun
         const gx = (this.height(x + e, y) - this.height(x - e, y)) / (2 * e);
         const gy = (this.height(x, y + e) - this.height(x, y - e)) / (2 * e);
+        // Smooth the lighting normal independently: widening the geometry normal
+        // would paint a thick false cliff face over the flat lip itself.
+        const faceGx = canyon && Math.hypot(gx, gy) > 0.8
+          ? (this.height(x + e * 3, y) - this.height(x - e * 3, y)) / (6 * e) : gx;
+        const faceGy = canyon && Math.hypot(gx, gy) > 0.8
+          ? (this.height(x, y + e * 3) - this.height(x, y - e * 3)) / (6 * e) : gy;
         const nl = Math.hypot(gx, gy, 1);
         const lit = Math.max(0, (-gx * sx * 0.55 - gy * sy * 0.55 + 0.83) / nl);
-        let shade = 1;
-        const far = Math.min(40 * step, (peak - h) / rise + step);
-        for (let d = step; d < far; d += step)
-          if (this.height(x + sx * d, y + sy * d) > h + d * rise + 0.05) {
-            shade = 0.56;
-            break;
-          }
+        const cacheX = Math.min(LIGHT_GRID - 1, Math.max(0, Math.floor((x + half) / (2 * half) * LIGHT_GRID)));
+        const cacheY = Math.min(LIGHT_GRID - 1, Math.max(0, Math.floor((y + half) / (2 * half) * LIGHT_GRID)));
+        const cacheQ = cacheY * LIGHT_GRID + cacheX;
+        let shade = this.shadowCache[cacheQ]!;
+        if (shade < 0 || Math.abs(this.shadowHeight[cacheQ]! - h) > 0.2) {
+          shade = 1;
+          const far = Math.min(40 * step, (peak - h) / rise + step);
+          for (let d = step; d < far; d += step)
+            if (this.height(x + sx * d, y + sy * d) > h + d * rise + 0.05) {
+              shade = 0.56;
+              break;
+            }
+          this.shadowCache[cacheQ] = shade;
+          this.shadowHeight[cacheQ] = h;
+        }
         const steep = k > 0 ? 0 : Math.min(1, Math.max(0, (Math.hypot(gx, gy) - 0.9) / 2));
         const t = Math.min(1, Math.max(0, h / peak)) ** 0.6;
         // which chunk this is, how worn, and whether its neighbour here is another (a seam between blocks)
         const q = this.cellAt(x, y);
         const id = q < 0 ? -1 : g.top[q]!;
         const rubble = q >= 0 && g.rubble[q] === 1;
+        const stress = canyon && q >= 0 ? (this.damage[q] ?? 0) : 0;
         let mark = 1;
         if (id >= 0) {
           const c = g.chunks[id]!;
           const qx = this.cellAt(x + m * 1.3, y);
           const qy = this.cellAt(x, y + m * 1.3);
-          if ((qx >= 0 && g.top[qx] !== id && Math.abs(g.heights[qx]! - h) < 0.4) || (qy >= 0 && g.top[qy] !== id && Math.abs(g.heights[qy]! - h) < 0.4))
-            mark = 0.9;
+          if (
+            (qx >= 0 && g.top[qx] !== id && Math.abs(g.heights[qx]! - h) < 0.4) ||
+            (qy >= 0 && g.top[qy] !== id && Math.abs(g.heights[qy]! - h) < 0.4)
+          )
+            mark = canyon ? 1 - stress * 0.38 : 0.9;
           const worn = c.solid ? 0 : Math.ceil((1 - c.hp / c.hpMax) * 3 - 1e-6);
-          if (worn > 0 && Math.abs(this.grain(x * 1.1 + id * 7.13, y * 1.1 + id * 3.7)) < 0.022 * worn) mark = 0.45;
+          if (
+            !canyon && worn > 0 &&
+            Math.abs(this.grain(x * 1.1 + id * 7.13, y * 1.1 + id * 3.7)) < 0.022 * worn
+          )
+            mark = 0.45;
+          if (canyon && stress > 0.08 && Math.abs(this.grain(x * 0.45 + 13, y * 0.45 - 7)) < 0.025 * stress)
+            mark *= 0.55;
         }
         const low = 0.9 ** Math.min(3, Math.max(0, (peak - h) / ledge));
         const light = (0.42 + 0.8 * lit) * shade * mark * low;
@@ -362,12 +500,77 @@ export class GroundView {
         const el = enc & 255;
         const n = this.grain(x * 3, y * 3) * pal.grain + this.grain(x + 7, y) * pal.grain;
         const mat: Material = rubble ? 'rubble' : id >= 0 ? 'top' : 'floor';
-        if (this.texel(mat, x, y, tex)) {
+        const colourQ = Math.min(FN - 1, Math.max(0, Math.floor((y + half) / (2 * half) * FN))) * FN
+          + Math.min(FN - 1, Math.max(0, Math.floor((x + half) / (2 * half) * FN)));
+        if (canyon && this.colourId[colourQ] === id && Math.abs(this.colourHeight[colourQ]! - h) < 0.1) {
+          for (let c = 0; c < 3; c++) rgb[c] = this.colourCache[colourQ * 3 + c]!;
+        } else if (canyon) {
+          const wash = this.grain(x * 0.18, y * 0.18) * 19 + this.grain(x * 1.4, y * 1.4) * 5;
+          const stone = id >= 0 || rubble ? this.stone(x / 11, y / 11) : null;
+          const exposed = stress > 0.08 || this.grain(x * 0.17 + 4, y * 0.17) > 0.2;
+          const joint =
+            exposed && stone && stone.joint < 0.025 + stress * 0.025 ? 0.73 - stress * 0.18 : 1;
+          const variation = (stone?.tone ?? 0) * (16 + stress * 12);
+          const base = id >= 0 ? [211, 155, 101] : [179, 139, 99];
+          // Worn mineral washes and fine shallow erosion, not more fracture outlines.
+          const scuff = this.grain(x * 0.75 + y * 0.3, y * 2.4) * 8
+            + this.grain(x * 4, y * 4) * 3;
+          for (let c = 0; c < 3; c++)
+            rgb[c] = (base[c]! + wash + variation + scuff) * (0.82 + lit * 0.25) * shade * joint * mark;
+          if (id < 0) {
+            // Shallow dry runoff and exposed bedrock patches break up the lowest floor.
+            const flow = Math.sin(x * 0.07 + 1) * 5 + Math.sin(x * 0.19) * 1.6;
+            const width = 0.6 + (this.grain(x * 0.08, 7) + 0.5) * 3;
+            const split = 1 + Math.max(0, this.grain(x * 0.09, 21)) * 14;
+            const meander = this.grain(x * 0.17, y * 0.2) * 2;
+            const channel = Math.min(Math.abs(y - flow + meander), Math.abs(y - flow - split + meander)) / width;
+            const flowFade = Math.max(0, Math.min(1, (this.grain(x * 0.11, y * 0.07) + 0.1) * 3));
+            const bedrock = Math.max(0, this.grain(x * 0.13 + y * 0.04, y * 0.2) - 0.12) * 3;
+            for (let c = 0; c < 3; c++) {
+              rgb[c] = rgb[c]! + ([12, -2, -9][c]! * bedrock + Math.max(0, 1 - channel) * 7 * flowFade) * shade;
+            }
+            const gravel = this.grain(x * 3.5, y * 3.5);
+            if (channel > 0.7 && channel < 1.5 && gravel > 0.23 && flowFade > 0.45)
+              for (let c = 0; c < 3; c++) rgb[c] = ([179, 139, 96][c]! + gravel * 35) * shade;
+            // Fallen chips gather at the banks, leaving the middle quiet and readable.
+            let banks = this.bankCache[cacheQ]!;
+            if (banks === 255) {
+              const near = Math.max(this.height(x - 2, y), this.height(x + 2, y),
+                this.height(x, y - 2), this.height(x, y + 2)) > h + 1;
+              const wide = Math.max(this.height(x - 4, y), this.height(x + 4, y),
+                this.height(x, y - 4), this.height(x, y + 4)) > h + 2;
+              banks = (near ? 1 : 0) | (wide ? 2 : 0);
+              this.bankCache[cacheQ] = banks;
+            }
+            const nearBank = (banks & 1) !== 0;
+            const wideBank = (banks & 2) !== 0;
+            const pile = this.grain(x * 0.22 + 3, y * 0.19) > 0.04;
+            if (nearBank) for (let c = 0; c < 3; c++) rgb[c] = rgb[c]! * 0.85;
+            if ((wideBank && pile) || rubble) {
+              // A few larger angular fragments with smaller chips around them,
+              // clustered in pockets instead of a dotted border along every bank.
+              const block = this.stone(x / 1.5, y / 1.2);
+              const chip = this.stone(x * 2.4, y * 2.4);
+              const big = block.distance < 0.11 && block.tone > -0.05;
+              const small = chip.distance < 0.07 && chip.tone > 0.05;
+              if (big || small) {
+                const facet = big ? block.tone * 35 : chip.tone * 22;
+                for (let c = 0; c < 3; c++) rgb[c] = ([196, 150, 104][c]! + facet) * (big ? block.facet : chip.facet) * shade;
+              } else if (block.distance < 0.18 && block.tone > -0.05)
+                for (let c = 0; c < 3; c++) rgb[c] = rgb[c]! * 0.76;
+            }
+          }
+          this.colourId[colourQ] = id;
+          this.colourHeight[colourQ] = h;
+          for (let c = 0; c < 3; c++) this.colourCache[colourQ * 3 + c] = rgb[c]!;
+        } else if (this.texel(mat, x, y, tex)) {
           const tone = 0.8 + 0.45 * t;
           for (let c = 0; c < 3; c++) rgb[c] = tex[c]! * tone * light;
         } else {
           // rubble: broken stones, each its own tone
-          const stones = rubble ? 1 + this.grain(x * 5, y * 5) * 0.7 + this.grain(x * 11, y * 11) * 0.4 : 1;
+          const stones = rubble
+            ? 1 + this.grain(x * 5, y * 5) * 0.7 + this.grain(x * 11, y * 11) * 0.4
+            : 1;
           for (let c = 0; c < 3; c++) {
             let col = pal.low[c]! + (pal.high[c]! - pal.low[c]!) * t;
             col += (pal.face[c]! * 0.6 - col) * steep * 0.7;
@@ -380,9 +583,9 @@ export class GroundView {
         for (let r = from; r < horizon; r++) {
           const o = (r * PX + px) * 4;
           const below = r - row;
-          if (span <= 2 || below === 0) {
+          if ((span <= 2 || below === 0) && !(canyon && Math.hypot(gx, gy) > 0.8)) {
             // the top; a rim over a face catches the light
-            const rim = span > 2 ? 1.22 : 1;
+            const rim = span > 2 ? (canyon ? 1.2 : 1.22) : 1;
             data[o] = clamp(rgb[0]! * rim);
             data[o + 1] = clamp(rgb[1]! * rim);
             data[o + 2] = clamp(rgb[2]! * rim);
@@ -390,7 +593,39 @@ export class GroundView {
             // the face under it: a painted face darker toward its foot, else strata bands (R5.2)
             const zf = h - (below * m) / k;
             const foot = 0.62 + 0.3 * (1 - below / span);
-            if (this.texel('face', x, -zf, tex)) {
+            if (canyon) {
+              const faceQ = Math.min(FN - 1, Math.max(0, Math.floor(zf / peak * FN))) * FN
+                + Math.min(FN - 1, Math.max(0, Math.floor((x + half) / (2 * half) * FN)));
+              if (!this.faceValid[faceQ] || Math.abs(this.faceStress[faceQ]! - stress) > 0.02) {
+              const strata = zf / 6 + this.grain(x * 0.12, zf * 0.1) * 0.45;
+              const stone = this.stone(x / 9, strata);
+              const exposed = stress > 0.08 || this.grain(x * 0.13, zf * 0.15 + 8) > 0.2;
+              const joint = exposed && stone.joint < 0.025 + stress * 0.035 ? 0.73 - stress * 0.22 : 1;
+              const band = Math.floor(strata);
+              const mineral = this.grain(band * 3.7, x * 0.08) * 10;
+              // Uneven sediment beds and eroded vertical flutes catch the light independently.
+              // Bands wander and fade rather than drawing an uninterrupted stack of stripes.
+              const bed = zf / 1.8 + this.grain(x * 0.18, zf * 0.12) * 1.1
+                + this.grain(x * 0.7, zf * 0.2) * 0.3;
+              const seam = bed - Math.floor(bed);
+              const strataLight = this.grain(x * 0.3, zf * 0.2) > -0.12
+                ? seam < 0.08 ? 0.8 : seam < 0.18 ? 1.08 : 1 : 1;
+              const flutes = this.grain(x * 0.75, zf * 0.14) * 20
+                + this.grain(x * 2.3, zf * 1.8) * 5;
+              for (let c = 0; c < 3; c++)
+                this.faceCache[faceQ * 3 + c] = ([199, 118, 66][c]! + stone.tone * (20 + stress * 16) + mineral + flutes) * strataLight * joint;
+              this.faceValid[faceQ] = 1;
+              this.faceStress[faceQ] = stress;
+              }
+              const top = id >= 0 ? g.chunks[id]!.top : h;
+              const underLip = top - zf < 0.55 ? 0.78 : 1;
+              const orientation = Math.max(0, (-faceGx * sx - faceGy * sy) / Math.max(1, Math.hypot(faceGx, faceGy)));
+              const shadeFace = (0.64 + orientation * 0.18 + Math.min(1, Math.max(0, zf / peak)) * 0.13) * underLip;
+              for (let c = 0; c < 3; c++)
+                data[o + c] = clamp(
+                  this.faceCache[faceQ * 3 + c]! * shadeFace * mark,
+                );
+            } else if (this.texel('face', x, -zf, tex)) {
               for (let c = 0; c < 3; c++) data[o + c] = clamp(tex[c]! * foot * mark);
             } else {
               // (bands counted from this ledge's lip, their edges wandering a little along the face)
@@ -399,9 +634,11 @@ export class GroundView {
               const n = Math.floor((down + this.grain(x * 0.15, h * 0.2) * B * 0.5) / B);
               const tone = lip
                 ? 0.42
-                : Math.max(0.5, 1.12 - 0.08 * n) * (1 + pal.strata * 0.5 * this.grain(n * 3.7, x * 0.04));
+                : Math.max(0.5, 1.12 - 0.08 * n) *
+                  (1 + pal.strata * 0.5 * this.grain(n * 3.7, x * 0.04));
               const fn = this.grain(x * 2.5, zf * 6) * pal.grain;
-              for (let c = 0; c < 3; c++) data[o + c] = clamp(pal.face[c]! * tone * low * mark + fn);
+              for (let c = 0; c < 3; c++)
+                data[o + c] = clamp(pal.face[c]! * tone * low * mark + fn);
             }
           }
           data[o + 3] = 255;
@@ -540,7 +777,13 @@ export class Debris {
    * Draws the chunks at their height (k up the screen a metre), each with its shadow on the ground under it. Only
    * what flies is redrawn each frame: a chunk that comes to rest is added once to `resting`, which is kept.
    */
-  draw(gr: Graphics, shadow: Graphics, k: number, ground: (x: number, y: number) => number, hidden: Hidden = NONE) {
+  draw(
+    gr: Graphics,
+    shadow: Graphics,
+    k: number,
+    ground: (x: number, y: number) => number,
+    hidden: Hidden = NONE,
+  ) {
     gr.clear();
     shadow.clear();
     if (k !== this.restK || this.rested > 1600) {
@@ -558,7 +801,16 @@ export class Debris {
         const rc = Math.cos(c.rot) * c.r;
         const rs = Math.sin(c.rot) * c.r;
         this.resting
-          .poly([c.x + rc, sy + rs, c.x - rs * 0.7, sy + rc * 0.7, c.x - rc * 0.8, sy - rs * 0.8, c.x + rs * 0.55, sy - rc * 0.55])
+          .poly([
+            c.x + rc,
+            sy + rs,
+            c.x - rs * 0.7,
+            sy + rc * 0.7,
+            c.x - rc * 0.8,
+            sy - rs * 0.8,
+            c.x + rs * 0.55,
+            sy - rc * 0.55,
+          ])
           .fill({ color: c.colour });
         this.rested++;
         continue;
@@ -638,11 +890,23 @@ function walls(gr: Graphics, t: RtThing, oyB: number, oyT: number, colour: numbe
   if (Math.abs(oyB - oyT) < 0.01) return;
   const b = boxPts(t, 0, 0, oyB);
   const u = boxPts(t, 0, 0, oyT);
-  const sides = [0, 1, 2, 3].sort((p, q) => b[p * 2 + 1]! + b[((p + 1) % 4) * 2 + 1]! - (b[q * 2 + 1]! + b[((q + 1) % 4) * 2 + 1]!));
+  const sides = [0, 1, 2, 3].sort(
+    (p, q) =>
+      b[p * 2 + 1]! + b[((p + 1) % 4) * 2 + 1]! - (b[q * 2 + 1]! + b[((q + 1) % 4) * 2 + 1]!),
+  );
   for (const i of sides) {
     const j = (i + 1) % 4;
     const facesLeft = b[i * 2]! + b[j * 2]! < 2 * t.x;
-    gr.poly([b[i * 2]!, b[i * 2 + 1]!, b[j * 2]!, b[j * 2 + 1]!, u[j * 2]!, u[j * 2 + 1]!, u[i * 2]!, u[i * 2 + 1]!]).fill({
+    gr.poly([
+      b[i * 2]!,
+      b[i * 2 + 1]!,
+      b[j * 2]!,
+      b[j * 2 + 1]!,
+      u[j * 2]!,
+      u[j * 2 + 1]!,
+      u[i * 2]!,
+      u[i * 2 + 1]!,
+    ]).fill({
       color: facesLeft ? colour : dark,
     });
   }
@@ -704,10 +968,20 @@ export function drawThings(
   let under = '';
   for (const t of g.things) {
     if (t.state === 'lean' || t.state === 'falling') moving = true;
-    else if (t.crown > 0 && t.state === 'whole' && (near(t.x, t.y - (t.base + t.h) * k, t.crown / 2) || near(t.x, t.y, t.crown / 2))) under += `${t.id},`;
+    else if (
+      t.crown > 0 &&
+      t.state === 'whole' &&
+      (near(t.x, t.y - (t.base + t.h) * k, t.crown / 2) || near(t.x, t.y, t.crown / 2))
+    )
+      under += `${t.id},`;
   }
   for (const t of g.dress)
-    if (t.crown > 0 && t.state === 'whole' && (near(t.x, t.y - (t.base + t.h) * k, t.crown / 2) || near(t.x, t.y, t.crown / 2))) under += `${t.id},`;
+    if (
+      t.crown > 0 &&
+      t.state === 'whole' &&
+      (near(t.x, t.y - (t.base + t.h) * k, t.crown / 2) || near(t.x, t.y, t.crown / 2))
+    )
+      under += `${t.id},`;
   const key = `${g.thingRev}|${k}|${rockRev}|${under}`;
   const cache = body as Graphics & { thingsKey?: string; thingsOf?: RtGround };
   if (!moving && cache.thingsKey === key && cache.thingsOf === g) return;
@@ -718,7 +992,9 @@ export function drawThings(
   crowns.clear();
   warn.clear();
   const sk = SUN.k;
-  const order = (g.dress.length ? g.things.concat(g.dress) : g.things.slice()).sort((a, b) => a.y - b.y);
+  const order = (g.dress.length ? g.things.concat(g.dress) : g.things.slice()).sort(
+    (a, b) => a.y - b.y,
+  );
   for (const t of order) {
     const lean = tip(t);
     const oyB = -t.base * k;
@@ -730,7 +1006,11 @@ export function drawThings(
       const out = Math.sin(lean) * t.h;
       const tx = t.x + Math.cos(t.dir) * out;
       const ty = t.y + Math.sin(t.dir) * out;
-      if (hidden(t.x, t.y + r, t.base, r * 0.3) && hidden(t.x, t.y, t.base + up * 0.5, r) && hidden(tx, ty, t.base + up, r))
+      if (
+        hidden(t.x, t.y + r, t.base, r * 0.3) &&
+        hidden(t.x, t.y, t.base + up * 0.5, r) &&
+        hidden(tx, ty, t.base + up, r)
+      )
         continue;
     }
     if (t.state === 'lean' || t.state === 'falling') {
@@ -742,7 +1022,16 @@ export function drawThings(
       const L = t.h;
       const pulse = 0.18 + 0.12 * Math.sin(now * 14);
       warn
-        .poly([t.x + nx, gy + ny, t.x + ux * L + nx, gy + uy * L + ny, t.x + ux * L - nx, gy + uy * L - ny, t.x - nx, gy - ny])
+        .poly([
+          t.x + nx,
+          gy + ny,
+          t.x + ux * L + nx,
+          gy + uy * L + ny,
+          t.x + ux * L - nx,
+          gy + uy * L - ny,
+          t.x - nx,
+          gy - ny,
+        ])
         .fill({ color: 0x000000, alpha: 0.25 + pulse * (t.state === 'falling' ? 1.5 : 1) });
     }
     if (t.kind === 'rubble') {
@@ -761,7 +1050,16 @@ export function drawThings(
         const cs = Math.cos(rot) * s;
         const sn = Math.sin(rot) * s;
         body
-          .poly([x + cs, y + sn, x - sn * 0.7, y + cs * 0.7, x - cs * 0.8, y - sn * 0.8, x + sn * 0.6, y - cs * 0.6])
+          .poly([
+            x + cs,
+            y + sn,
+            x - sn * 0.7,
+            y + cs * 0.7,
+            x - cs * 0.8,
+            y - sn * 0.8,
+            x + sn * 0.6,
+            y - cs * 0.6,
+          ])
           .fill({ color: cols[Math.floor(r() * cols.length)]! });
       }
       continue;
@@ -769,17 +1067,23 @@ export function drawThings(
     if (t.kind === 'fallen') {
       const tree = (t.was === 'tree' || t.was === 'ancient') && !t.charred;
       const oyT = -(t.base + t.h) * k;
-      shadow.poly(boxPts(t, 0, SUN.x * t.h * sk, oyB + SUN.y * t.h * sk)).fill({ color: 0x000000, alpha: 0.3 });
+      shadow
+        .poly(boxPts(t, 0, SUN.x * t.h * sk, oyB + SUN.y * t.h * sk))
+        .fill({ color: 0x000000, alpha: 0.3 });
       walls(body, t, oyB, oyT, tree ? 0x4a3420 : STONE_DARK, tree ? 0x3a2818 : 0x2e2a24);
       body.poly(boxPts(t, 0, 0, oyT)).fill({ color: tree ? WOOD : STONE });
-      body.poly(boxPts(t, -t.d * 0.25, 0, oyT)).fill({ color: tree ? 0x6e5034 : STONE_LIT, alpha: 0.6 });
+      body
+        .poly(boxPts(t, -t.d * 0.25, 0, oyT))
+        .fill({ color: tree ? 0x6e5034 : STONE_LIT, alpha: 0.6 });
       if (tree) {
         // its crown, lying at the far end
         const far = t.w / 2;
         const cx = t.x + Math.cos(t.ang) * far;
         const cy = t.y + oyT + Math.sin(t.ang) * far;
         body.circle(cx, cy, Math.max(1.5, t.d * 3)).fill({ color: LEAF, alpha: 0.85 });
-        body.circle(cx - t.d, cy - t.d, Math.max(1, t.d * 1.8)).fill({ color: LEAF_LIT, alpha: 0.6 });
+        body
+          .circle(cx - t.d, cy - t.d, Math.max(1, t.d * 1.8))
+          .fill({ color: LEAF_LIT, alpha: 0.6 });
       } else {
         // broken where it struck: gaps across it
         const c = Math.cos(t.ang);
@@ -806,10 +1110,16 @@ export function drawThings(
     switch (t.kind) {
       case 'tree':
       case 'ancient': {
-        shadow.moveTo(t.x, gy).lineTo(tx + sx, tgy + sy).stroke({ color: 0x000000, width: t.w, alpha: 0.3, cap: 'round' });
+        shadow
+          .moveTo(t.x, gy)
+          .lineTo(tx + sx, tgy + sy)
+          .stroke({ color: 0x000000, width: t.w, alpha: 0.3, cap: 'round' });
         shadow.circle(tx + sx, tgy + sy, t.crown / 2).fill({ color: 0x000000, alpha: 0.28 });
         body.moveTo(t.x, gy).lineTo(tx, ty).stroke({ color: WOOD, width: t.w, cap: 'round' });
-        body.moveTo(t.x - t.w * 0.2, gy).lineTo(tx - t.w * 0.2, ty).stroke({ color: WOOD_LIT, width: t.w * 0.25, alpha: 0.6 });
+        body
+          .moveTo(t.x - t.w * 0.2, gy)
+          .lineTo(tx - t.w * 0.2, ty)
+          .stroke({ color: WOOD_LIT, width: t.w * 0.25, alpha: 0.6 });
         const ks = lobes(t, 14, 0.12);
         const r = t.crown / 2;
         const under = near(tx, ty, r) || near(t.x, t.y, r);
@@ -839,11 +1149,16 @@ export function drawThings(
         for (let i = 0; i < half.length; i += 2)
           pts.push(t.x + half[i]! * c - half[i + 1]! * s, cy + half[i]! * s + half[i + 1]! * c);
         body.poly(pts).fill({ color: ROOF_LIT });
-        body.moveTo(t.x - ridge * c, cy - ridge * s).lineTo(t.x + ridge * c, cy + ridge * s).stroke({ color: 0x8a7a5a, width: 0.25 });
+        body
+          .moveTo(t.x - ridge * c, cy - ridge * s)
+          .lineTo(t.x + ridge * c, cy + ridge * s)
+          .stroke({ color: 0x8a7a5a, width: 0.25 });
         // the tiles' rows
         for (let q = -hd + 0.6; q < hd; q += 0.6) {
           const w = hw - Math.abs(q) * 0.8;
-          body.moveTo(t.x - w * c - q * s, cy - w * s + q * c).lineTo(t.x + w * c - q * s, cy + w * s + q * c);
+          body
+            .moveTo(t.x - w * c - q * s, cy - w * s + q * c)
+            .lineTo(t.x + w * c - q * s, cy + w * s + q * c);
         }
         body.stroke({ color: 0x24222a, width: 0.06, alpha: 0.7 });
         cracks(body, t, t.x, cy);
@@ -851,14 +1166,20 @@ export function drawThings(
       }
       case 'tower':
       case 'pagoda': {
-        shadow.moveTo(t.x, gy).lineTo(tx + sx, tgy + sy).stroke({ color: 0x000000, width: t.w, alpha: 0.35, cap: 'butt' });
+        shadow
+          .moveTo(t.x, gy)
+          .lineTo(tx + sx, tgy + sy)
+          .stroke({ color: 0x000000, width: t.w, alpha: 0.35, cap: 'butt' });
         const tiers = t.kind === 'pagoda' ? 5 : 3;
         for (let i = 0; i <= tiers; i++) {
           const u = i / tiers;
           const x = t.x + (tx - t.x) * u;
           const y = gy + (ty - gy) * u;
           const w = (t.w / 2) * (1.3 - 0.55 * u);
-          body.rect(x - w, y - w, w * 2, w * 2).fill({ color: i % 2 ? ROOF_LIT : ROOF }).stroke({ color: 0x8a6a3a, width: 0.12 });
+          body
+            .rect(x - w, y - w, w * 2, w * 2)
+            .fill({ color: i % 2 ? ROOF_LIT : ROOF })
+            .stroke({ color: 0x8a6a3a, width: 0.12 });
         }
         body.circle(tx, ty, t.w * 0.12).fill({ color: 0xc8a050 });
         cracks(body, t, tx, ty);
@@ -871,7 +1192,9 @@ export function drawThings(
         shadow.poly(boxPts(t, 0, sx, oyB + sy)).fill({ color: 0x000000, alpha: 0.32 });
         walls(body, t, oyB, oyT, cart ? 0x4a3420 : STONE_DARK, cart ? 0x3a2818 : 0x2e2a24);
         body.poly(boxPts(t, 0, 0, oyT)).fill({ color: cart ? WOOD : STONE });
-        body.poly(boxPts(t, -0.15, 0, oyT)).stroke({ color: cart ? WOOD_LIT : STONE_LIT, width: 0.1 });
+        body
+          .poly(boxPts(t, -0.15, 0, oyT))
+          .stroke({ color: cart ? WOOD_LIT : STONE_LIT, width: 0.1 });
         cracks(body, t, t.x, t.y + oyT);
         break;
       }
@@ -887,7 +1210,11 @@ export function drawThings(
         const tall = t.h > t.w * 1.5;
         const ks = lobes(t, tall ? 9 : 13, tall ? 0.18 : 0.22);
         const r = t.w / 2;
-        if (tall) shadow.moveTo(t.x, gy).lineTo(tx + sx, tgy + sy).stroke({ color: 0x000000, width: t.w * 0.9, alpha: 0.35, cap: 'round' });
+        if (tall)
+          shadow
+            .moveTo(t.x, gy)
+            .lineTo(tx + sx, tgy + sy)
+            .stroke({ color: 0x000000, width: t.w * 0.9, alpha: 0.35, cap: 'round' });
         else {
           roughCircle(shadow, t.x + sx, gy + sy, r, ks);
           shadow.fill({ color: 0x000000, alpha: 0.35 });
@@ -901,7 +1228,9 @@ export function drawThings(
           const ny = (dx / len) * r * 0.92;
           roughCircle(body, t.x, gy, r, ks);
           body.fill({ color: 0x2e2a24 });
-          body.poly([t.x + nx, gy + ny, tx + nx, ty + ny, tx - nx, ty - ny, t.x - nx, gy - ny]).fill({ color: STONE_DARK });
+          body
+            .poly([t.x + nx, gy + ny, tx + nx, ty + ny, tx - nx, ty - ny, t.x - nx, gy - ny])
+            .fill({ color: STONE_DARK });
         }
         roughCircle(body, tx, ty, r, ks);
         body.fill({ color: STONE });
@@ -949,7 +1278,12 @@ export function scarMark(
 ) {
   const rnd = mulberry32(hashSeed(`scar/${seed}`));
   const cy = lift(x, y);
-  for (const [k, a] of [[1, 0.1], [0.7, 0.12], [0.4, 0.14]] as const) gr.circle(x, cy, r * k).fill({ color: 0x0c0906, alpha: a });
+  for (const [k, a] of [
+    [1, 0.1],
+    [0.7, 0.12],
+    [0.4, 0.14],
+  ] as const)
+    gr.circle(x, cy, r * k).fill({ color: 0x0c0906, alpha: a });
   for (let i = 0; i < 6; i++) {
     let a = (i / 6) * Math.PI * 2 + rnd() * 0.8;
     let px = x + Math.cos(a) * r * 0.5;
@@ -996,7 +1330,12 @@ export class FireView {
   constructor(private readonly g: RtGround) {}
 
   /** Runs of cells along each row that pass `on`, as rectangles lifted by the ground's height. */
-  private rows(on: (k: number) => boolean, lift: (x: number, y: number) => number, grow: number, fill: () => void) {
+  private rows(
+    on: (k: number) => boolean,
+    lift: (x: number, y: number) => number,
+    grow: number,
+    fill: () => void,
+  ) {
     const g = this.g;
     const n = g.fn;
     for (let j = 0; j < n; j++) {
@@ -1047,15 +1386,43 @@ export class FireView {
       const st = this.stain;
       st.clear();
       const c = g.fcell;
-      this.rows((q) => g.water[q] === 1, lift, c * 0.35, () => st.fill({ color: WATER, alpha: 0.85 }));
-      this.rows((q) => g.water[q] === 1, lift, -c * 0.3, () => st.fill({ color: WATER_LIT, alpha: 0.22 }));
-      this.rows((q) => g.ash[q] === 1, lift, c * 0.3, () => st.fill({ color: ASH, alpha: 0.3 }));
-      this.rows((q) => g.ash[q] === 1, lift, -c * 0.1, () => st.fill({ color: ASH, alpha: 0.25 }));
-      this.rows((q) => g.wetUntil[q]! > g.clock && g.water[q] === 0, lift, 0, () => st.fill({ color: 0x0c1a26, alpha: 0.22 }));
+      this.rows(
+        (q) => g.water[q] === 1,
+        lift,
+        c * 0.35,
+        () => st.fill({ color: WATER, alpha: 0.85 }),
+      );
+      this.rows(
+        (q) => g.water[q] === 1,
+        lift,
+        -c * 0.3,
+        () => st.fill({ color: WATER_LIT, alpha: 0.22 }),
+      );
+      this.rows(
+        (q) => g.ash[q] === 1,
+        lift,
+        c * 0.3,
+        () => st.fill({ color: ASH, alpha: 0.3 }),
+      );
+      this.rows(
+        (q) => g.ash[q] === 1,
+        lift,
+        -c * 0.1,
+        () => st.fill({ color: ASH, alpha: 0.25 }),
+      );
+      this.rows(
+        (q) => g.wetUntil[q]! > g.clock && g.water[q] === 0,
+        lift,
+        0,
+        () => st.fill({ color: 0x0c1a26, alpha: 0.22 }),
+      );
     }
     const fl = this.flames;
     const burning = g.burning.length;
-    const things = burning || this.lit ? g.things.some((t) => t.fire > 0) || g.dress.some((t) => t.fire > 0) : false;
+    const things =
+      burning || this.lit
+        ? g.things.some((t) => t.fire > 0) || g.dress.some((t) => t.fire > 0)
+        : false;
     if (!burning && !things) {
       if (this.lit) fl.clear();
       this.lit = false;
@@ -1066,7 +1433,8 @@ export class FireView {
     const stride = Math.max(1, Math.ceil(burning / 150));
     const r = g.fcell * 0.75 * Math.sqrt(stride);
     const shown: number[] = [];
-    for (let q = 0; q < burning; q += stride) if (!this.hid(g.burning[q]!)) shown.push(g.burning[q]!);
+    for (let q = 0; q < burning; q += stride)
+      if (!this.hid(g.burning[q]!)) shown.push(g.burning[q]!);
     for (const cell of shown) {
       const x = fireX(g, cell);
       const y = fireY(g, cell);
@@ -1094,8 +1462,14 @@ export class FireView {
           const f = Math.sin(now * 10 + t.id * 3.1 + i * 1.9);
           if (hidden(t.x, t.y, t.base + t.h * u, wide)) continue;
           const y = t.y - (t.base + t.h * u) * k;
-          fl.circle(t.x + f * wide * 0.2, y, wide * (0.75 + 0.25 * u + 0.1 * f)).fill({ color: FLAME, alpha: 0.42 });
-          fl.circle(t.x - f * wide * 0.15, y - wide * 0.3, wide * 0.4).fill({ color: FLAME_HOT, alpha: 0.6 });
+          fl.circle(t.x + f * wide * 0.2, y, wide * (0.75 + 0.25 * u + 0.1 * f)).fill({
+            color: FLAME,
+            alpha: 0.42,
+          });
+          fl.circle(t.x - f * wide * 0.15, y - wide * 0.3, wide * 0.4).fill({
+            color: FLAME_HOT,
+            alpha: 0.6,
+          });
         }
       }
   }

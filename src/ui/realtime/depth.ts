@@ -13,7 +13,7 @@
 import { BufferImageSource, Matrix, UniformGroup, type Container } from 'pixi.js';
 
 /** Pixels across the rock's picture, and so across its depth. */
-export const ROCK_PX = 720;
+export const ROCK_PX = 2048;
 
 let rock: {
   data: Uint8Array;

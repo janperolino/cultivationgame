@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Painted canyon materials</title>
+<style>
+body{margin:0;background:#202624;color:#eee6d7;font:16px system-ui}main{max-width:1500px;margin:auto;padding:28px}h1{font:32px Georgia;margin:0 0 10px}p{color:#c4c7b9}section{display:grid;grid-template-columns:1fr;gap:20px}canvas{width:100%;background:#333a34;border-radius:6px}h2{font:22px Georgia}aside{display:flex;gap:16px;margin-top:28px}figure{margin:0;flex:1}img{width:100%}figcaption{padding:8px 0;color:#c4c7b9}button{padding:9px 16px;background:#d7be8d;border:0;cursor:pointer}
+</style><main><h1>Canyon · fractured sandstone</h1>
+<p>Actual game height map and lighting, identical seed and camera. Ground materials only; props and fighters omitted.</p>
+<button id="seed">Another layout</button> <button id="damage">Damage rock</button> <button id="compare">Original shading</button><span id="status"> Rendering…</span>
+<section><div id="original-panel" hidden><h2>Original shading · same layout</h2><canvas id="before"></canvas></div><div id="new-panel"><h2>Fractured sandstone</h2><canvas id="after"></canvas></div></section>
+<aside id="tiles"></aside></main>
+<script type="module" src="./preview.ts"></script></html>
+
+
+
+
