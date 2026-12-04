@@ -9,6 +9,7 @@
 import { Container, Graphics, Sprite, Texture, type Application } from 'pixi.js';
 import { RT_ARTS, RT_BODY, type RtArtId, type RtElement } from '../../content/realtime.ts';
 import {
+  rtArenaRadius,
   rtSoftTarget,
   type RtControls,
   type RtEvent,
@@ -16,7 +17,7 @@ import {
   type RtFighter,
 } from '../../core/realtime/fight.ts';
 import { hashSeed, mulberry32 } from '../../core/rng.ts';
-import { Batch, Color, DETAIL, Particles, Shakes, U, drawInto, type Vec } from './ss/engine.ts';
+import { Batch, Color, DEPTH, DETAIL, Particles, Shakes, U, drawInto, type Vec } from './ss/engine.ts';
 import { M } from './ss/motion.ts';
 import { FighterTarget, type Look, type LookWorld, type Target } from './ss/look.ts';
 import { IceShardLook } from './ss/iceShard.ts';
@@ -29,7 +30,7 @@ import { IronFistLook } from './ss/ironFist.ts';
 import { WaxingMoonLook } from './ss/waxingMoon.ts';
 import { MountainRamLook } from './ss/mountainRam.ts';
 import { VIEW, sunOffset } from './view.ts';
-import { groundAt, thingTop, type RtGround, type RtGroundEvent } from '../../core/realtime/ground.ts';
+import { groundAt, type RtGroundEvent } from '../../core/realtime/ground.ts';
 import { RT_GROUND } from '../../content/realtimeGround.ts';
 import {
   Debris,
@@ -43,7 +44,8 @@ import {
   drawThings,
   scarMark,
 } from './groundView.ts';
-import { RIG, Rig, auraRadius, realmIndex, type RigTier } from './rig.ts';
+import { FINISH, RIG, Rig, auraRadius, realmIndex, type RigTier } from './rig.ts';
+import { syncRock } from './depth.ts';
 import { OUTFITS, outfitOf } from './outfits.ts';
 
 const SIDE_COLOURS = [
@@ -61,6 +63,9 @@ const LINK = new Color(255, 205, 110);
 const BASIC_FADE = 0.18;
 /** R2c: a windup broken off by a hit, a fighter reeling. */
 const BREAK = new Color(255, 250, 235);
+/** R5.2: how high a shot is drawn over the ground plane (lift), which its depth reads too: R5.4's seam, where shots get
+ *  a height of their own and are drawn at it. */
+const drawnHeight = (b: { z: number }) => b.z - RT_GROUND.chest;
 /** The arts with looks of their own (ss/); any other is drawn plain, by its element (plainLook). */
 const LOOKED = new Set<string>([
   'crescent',
@@ -111,6 +116,15 @@ interface Kit {
 
 const tau = Math.PI * 2;
 
+/**
+ * The camera on the fighter you follow: metres from you to the view's nearer edge, the closest the wheel zooms in,
+ * and how far out it may go as a share of your own realm's arena radius (Qi Condensation 16 m, Foundation about
+ * 33, Core Formation about 81). Placeholders for Jan's hands.
+ */
+export const CAM = { half: 10, least: 4, reach: 0.4 };
+/** The marks at the screen's edge for the fighters off it: pixels in from the edge, and their size. */
+const EDGE = { inset: 44, size: 20, bottom: 120 };
+
 export class RtScene implements LookWorld {
   readonly world = new Container();
   private readonly floor = new Graphics();
@@ -133,7 +147,10 @@ export class RtScene implements LookWorld {
   private readonly chunkLayer = new Graphics();
   private readonly chunkShadows = new Graphics();
   private debris: Debris | null = null;
-  /** R5: fire, ash and water over the ground; how hidden each figure is behind higher ground (0 to 1). */
+  /**
+   * R5: fire, ash and water over the ground; how hidden each figure's shadow is behind higher ground (0 to 1), and its
+   * figure too when drawn plain (R5.2 hides the finished figure by the pixel, depth.ts).
+   */
   private fireView: FireView | null = null;
   private readonly fireLayer = new Container();
   private readonly flameLayer = new Container();
@@ -154,6 +171,8 @@ export class RtScene implements LookWorld {
   private readonly things = new Graphics();
   private readonly crowns = new Graphics();
   private readonly barLayer = new Container();
+  /** Marks at the screen's edge pointing to the fighters off it (on the screen, over the world). */
+  private readonly edges = new Graphics();
   /** Whether the fight's ground is drawn (off for the stress test's whole-arena view). */
   withTerrain = false;
   /** Degrees the camera tilts back from straight down (R3): 0 top-down, VIEW.preset the 3/4 view. */
@@ -233,7 +252,7 @@ export class RtScene implements LookWorld {
       this.fxLayerOver,
       this.barLayer,
     );
-    app.stage.addChild(this.world);
+    app.stage.addChild(this.world, this.edges);
   }
 
   /** Draws the looks' texture atlas; call once before load(). */
@@ -602,6 +621,9 @@ export class RtScene implements LookWorld {
     this.stepView(fight, dt);
     this.drawFigures(fight, dt);
     this.camera(fight, realDt);
+    const ground = this.withTerrain ? this.groundView : null;
+    syncRock(ground?.sprite ?? null, fight.ground?.half ?? 1, this.lean);
+    this.markDepths(fight);
     if (!this.over.ready) return;
     // the looks, under the figures and over them
     drawInto(this.under);
@@ -860,7 +882,7 @@ export class RtScene implements LookWorld {
     for (let i = 0; i < bs.length; i++) {
       const b = bs[i]!;
       this.trueBodyY[i] = b.y;
-      b.y -= (b.z - RT_GROUND.chest) * k;
+      b.y -= drawnHeight(b) * k;
       // (Jan: a shot fired down off a ledge "doesn't tilt towards the enemy": a bolt climbing or diving moves up or
       // down the screen as it flies, so the looks, which point a shot along its velocity, are handed that too)
       this.trueBodyVy[i] = b.vy;
@@ -926,14 +948,15 @@ export class RtScene implements LookWorld {
       if (e.kind !== 'rockfall' || falls++ < 12) this.onGroundEvent(fight, e);
     this.groundEvents.length = 0;
     this.debris.step(dt, (x, y) => groundAt(g, x, y), 1);
-    this.debris.draw(this.chunkLayer, this.chunkShadows, k, (x, y) => groundAt(g, x, y));
+    const hidden = (x: number, y: number, z: number, m: number) => view.hides(x, y, z, m);
+    this.debris.draw(this.chunkLayer, this.chunkShadows, k, (x, y) => groundAt(g, x, y), hidden);
     const ty = this.trueY;
     const near = (x: number, y: number, r: number) =>
       fight.fighters.some((f) => f.alive && !f.fled && Math.hypot(f.x - x, (ty[f.index] ?? f.y) - y) < r);
-    drawThings(g, this.thingShadows, this.things, this.crowns, this.warn, near, this.now, k);
+    drawThings(g, this.thingShadows, this.things, this.crowns, this.warn, near, this.now, k, hidden, view.version);
     const fire = this.fireView;
     if (fire) {
-      fire.sync(dt, this.now, k, (x, y) => y - view.height(x, y) * k);
+      fire.sync(dt, this.now, k, (x, y) => y - view.height(x, y) * k, hidden, (x, y) => view.height(x, y), view.version);
       // smoke off the fire, a wisp or two a frame
       for (let i = 0; i < 2; i++) {
         const at = this.rand() < 0.5 ? fire.smokeAt(this.rand()) : null;
@@ -952,23 +975,31 @@ export class RtScene implements LookWorld {
   }
 
   /**
-   * R5 (Jan: "I'm behind that thing"): how much of a figure standing at (x, y), feet at height z, is hidden by higher
-   * ground nearer the eye. The view leans, so a mesa south of you is drawn over where you stand: true when rock or
-   * a roof between you and the near edge shows at your chest's place on the screen.
+   * R5.2: where the looks are hidden behind rock (ss/engine.ts DEPTH): a mark on every fighter and every shot, where
+   * it is drawn, how far its look reaches round it, its y with a margin and the ground it is over. Called lifted.
    */
-  private behind(g: RtGround, x: number, y: number, z: number, k: number): boolean {
-    if (k <= 0.01) return false;
-    let top = g.peak;
-    for (const t of g.things) if (t.stand && t.state !== 'falling') top = Math.max(top, thingTop(t));
-    if (top <= z + RT_GROUND.tall) return false;
-    const chest = y - (z + RT_GROUND.chest) * k;
-    const step = Math.max(0.3, g.cell);
-    const far = Math.min((top - z) * k + step, step * 160);
-    for (let wy = y + step; wy <= y + far; wy += step) {
-      const h = groundAt(g, x, wy);
-      if (h > z + RT_GROUND.tall * 0.6 && wy - h * k < chest) return true;
+  private markDepths(fight: RtFight) {
+    DEPTH.clear();
+    if (!this.withTerrain || !fight.ground || this.lean <= 0.01) return;
+    const least = this.figureScale();
+    for (const f of fight.fighters) {
+      if (this.figures[f.index]!.fade <= 0) continue;
+      const fy = this.trueY[f.index] ?? f.y;
+      const reach = 3 * Math.sqrt(f.reach) * least;
+      DEPTH.add(f.x * U, f.y * U, reach * U, fy + this.figureMargin(), f.z + 0.3);
     }
-    return false;
+    const bs = fight.bodies;
+    for (let i = 0; i < bs.length; i++) {
+      const b = bs[i]!;
+      if (!b.active) continue;
+      const r = Math.max(0.15, b.radius);
+      DEPTH.add(b.x * U, b.y * U, Math.max(1.5, r * 6) * U, (this.trueBodyY[i] ?? b.y) + r + 0.3, drawnHeight(b) - r);
+    }
+  }
+
+  /** R5.2: metres south of where a figure stands that its drawing reaches (its hem, its feet), scaled as it is. */
+  private figureMargin() {
+    return RT_BODY.radius * 1.3 * this.figureScale();
   }
 
   /** The ground's events since the last frame, gathered after each step (onEvents). */
@@ -1058,7 +1089,7 @@ export class RtScene implements LookWorld {
       case 'scar': {
         const view = this.groundView;
         const k = this.lean;
-        if (view && this.scars < 160)
+        if (view && this.scars < 160 && !view.hides(e.x, e.y, view.height(e.x, e.y), e.r * 0.5))
           scarMark(this.decals, e.x, e.y, e.r, (x, y) => y - view.height(x, y) * k, this.scars++);
         this.dust(e.x, this.gy(e.x, e.y), 5, 10 + e.r * 3);
         break;
@@ -1135,7 +1166,6 @@ export class RtScene implements LookWorld {
     const k = this.lean;
     const squash = Math.cos(Math.atan(k));
     this.figureLayer.scale.set(1, 1 / squash);
-    const topDown = this.topDown;
     this.stepTier();
     for (const f of fight.fighters) {
       const fig = this.figures[f.index]!;
@@ -1149,14 +1179,18 @@ export class RtScene implements LookWorld {
       const fy = this.lifted ? (this.trueY[f.index] ?? f.y) : f.y;
       const ground = fight.ground ? groundAt(fight.ground, f.x, fy) : 0;
       const air = Math.max(0, z - ground);
-      // R5: a figure behind higher ground is drawn as a faint mark, so the rock reads as in front of it
-      const hid =
-        fight.ground && this.withTerrain && fight.fighters.length <= 12 && this.behind(fight.ground, f.x, fy, z, k);
+      // R5.2: rock nearer the eye hides the figure by the pixel (depth.ts), your own as a faint silhouette (Jan's
+      // call); its shadow fades as the ground it falls on goes behind rock, and a figure drawn plain fades whole
+      const view = fight.ground && this.withTerrain ? this.groundView : null;
+      const margin = this.figureMargin();
+      const off = sunOffset(air, this.topDown);
+      const hid = !!view && view.hides(f.x + off.x, fy + off.y, ground, margin);
       const cv = (this.cover[f.index] = Math.max(
         0,
         Math.min(1, (this.cover[f.index] ?? 0) + (hid ? dt : -dt) * 8),
       ));
-      const alpha = fig.fade * this.kits[f.index]!.water.bodyAlpha() * (1 - 0.78 * cv);
+      const plain = !FINISH.on && !!view && view.hides(f.x, fy, z + RT_GROUND.chest, margin);
+      const alpha = fig.fade * this.kits[f.index]!.water.bodyAlpha() * (plain ? 0.22 : 1);
       const rc = rig.recoil;
       const x = f.x + rc.x;
       const y = fy - z * k + rc.y;
@@ -1174,10 +1208,10 @@ export class RtScene implements LookWorld {
       rig.stepAvatar(dt, x, y, f.facing);
       if (rig.avatar) rig.avatar.alpha = RIG.avatarAlpha * alpha;
       rig.draw(this.tier, f.index);
+      rig.setDepth(view ? fy + margin : 1e7, z + 0.3, f.index === this.focus ? SIDE_COLOURS[f.side % 2]!.glow : null);
       const shadowOn = !!fight.ground && this.withTerrain && this.tier !== 'symbol';
       fig.shadow.visible = shadowOn && alpha > 0.05;
       if (shadowOn) {
-        const off = sunOffset(air, topDown);
         fig.shadow.position.set(f.x + off.x, fy - ground * k + off.y);
         fig.shadow.scale.set(1 / (1 + 0.08 * air));
         fig.shadow.alpha = alpha * (1 - cv);
@@ -1232,38 +1266,26 @@ export class RtScene implements LookWorld {
     }
     const fit = Math.min(W, H) / (2 * (fight.radius + 2));
     const me = fight.fighters[this.focus];
-    // A duel frames you and your foe with room round you, never wider than the whole arena; the
-    // wheel scales that framing (out to the arena, in close). The stress test fits the arena.
+    // Centred on you (Jan, after R5.2: "center the camera on the player, make their zoom limited by realm"): the
+    // view is CAM.half metres to its nearer edge, the wheel zooms in to CAM.least and out as far as your realm's
+    // sense reaches (CAM.reach of your own arena's radius), never past the whole arena. With no one to follow (the
+    // stress test) it fits the arena.
     let want = fit;
     let tx = 0;
     let ty = 0;
     if (me) {
-      let foe: RtFighter | null = null;
-      let bd = Infinity;
-      for (const o of fight.fighters) {
-        if (o.side === me.side || !o.alive || o.fled) continue;
-        const d = (o.x - me.x) ** 2 + (o.y - me.y) ** 2;
-        if (d < bd) {
-          bd = d;
-          foe = o;
-        }
-      }
-      // Human scale (R2): the room round you is the same at every realm, so a higher realm's arts
-      // reach off the screen rather than the view zooming out to make them look the same.
-      const room = 7;
-      const half = foe ? Math.max(room * 1.4, Math.sqrt(bd) / 2 + room) : room * 1.4;
-      tx = foe ? (me.x + foe.x) / 2 : me.x;
-      ty = foe ? (me.y + foe.y) / 2 : me.y;
-      want = Math.max(fit, Math.min(W, H) / (2 * half));
+      const most = Math.min(fight.radius + 2, Math.max(CAM.half, CAM.reach * rtArenaRadius([me.size], fight.feel.maps ?? 1)));
+      const half = Math.min(most, Math.max(CAM.least, CAM.half / this.zoom));
+      this.zoom = CAM.half / half;
+      want = Math.min(W, H) / (2 * half);
+      tx = me.x;
+      ty = me.y;
     }
-    want = Math.max(fit, want * this.zoom);
-    const ease = 1 - Math.exp(-dt * 3);
+    const ease = 1 - Math.exp(-dt * 6);
     this.camScale = this.camScale > 0 ? this.camScale + (want - this.camScale) * ease : want;
     const scale = this.camScale;
-    // As the view widens toward the whole arena, the centre slides to the arena's middle.
-    const wide = Math.min(1, Math.max(0, (scale - fit) / (fit * 0.5)));
-    this.camX += (tx * wide - this.camX) * (this.camScale === want ? 1 : ease * 2);
-    this.camY += (ty * wide - this.camY) * (this.camScale === want ? 1 : ease * 2);
+    this.camX = tx;
+    this.camY = ty;
     // The camera kick (Studio.shake): u in the world, a nudge of the view, never a freeze or a flash.
     this.shakes.offset(this.now, this.kick);
     // R2b's hit shake on top, on real time.
@@ -1277,6 +1299,56 @@ export class RtScene implements LookWorld {
       W / 2 - (this.camX + this.kick.x / U) * scale,
       H / 2 - (this.camY + this.kick.y / U) * scale * squash,
     );
+    this.drawEdges(fight, W, H);
+  }
+
+  /**
+   * A mark at the screen's edge for every fighter off it (Jan: "an indicator for enemies/allies that are outside
+   * the screen range"): an arrowhead on the line from the middle toward them, in their side's colour, a foe's with a dot behind,
+   * bigger the nearer they are. Called lifted, so it points where they are drawn.
+   */
+  private drawEdges(fight: RtFight, W: number, H: number) {
+    const g = this.edges;
+    g.clear();
+    const me = fight.fighters[this.focus];
+    if (!me || this.fixedView) return;
+    const wx = this.world.position.x;
+    const wy = this.world.position.y;
+    const sx = this.world.scale.x;
+    const sy = this.world.scale.y;
+    const x0 = EDGE.inset;
+    const y0 = EDGE.inset;
+    const x1 = W - EDGE.inset;
+    const y1 = H - EDGE.bottom;
+    const cx = W / 2;
+    const cy = H / 2;
+    for (const f of fight.fighters) {
+      if (f === me || !f.alive || f.fled) continue;
+      const px = wx + f.x * sx;
+      const py = wy + (f.y - this.zOf(f.index) * this.lean) * sy;
+      if (px >= x0 && px <= x1 && py >= y0 && py <= y1) continue;
+      // where the line from the middle to them leaves the inset box
+      const dx = px - cx;
+      const dy = py - cy;
+      const t = Math.min(
+        dx > 0 ? (x1 - cx) / dx : dx < 0 ? (x0 - cx) / dx : Infinity,
+        dy > 0 ? (y1 - cy) / dy : dy < 0 ? (y0 - cy) / dy : Infinity,
+      );
+      const ex = cx + dx * t;
+      const ey = cy + dy * t;
+      const a = Math.atan2(dy, dx);
+      const far = Math.hypot(f.x - me.x, (this.trueY[f.index] ?? f.y) - (this.trueY[me.index] ?? me.y));
+      const k = Math.max(0.6, Math.min(1.25, 1.4 - far / (CAM.half * 6)));
+      const r = EDGE.size * k;
+      const col = SIDE_COLOURS[f.side % 2]!.glow;
+      const foe = f.side !== me.side;
+      const c = Math.cos(a);
+      const n = Math.sin(a);
+      g.poly([ex + c * r, ey + n * r, ex - c * r * 0.6 - n * r * 0.75, ey - n * r * 0.6 + c * r * 0.75, ex - c * r * 0.25, ey - n * r * 0.25, ex - c * r * 0.6 + n * r * 0.75, ey - n * r * 0.6 - c * r * 0.75])
+        .fill({ color: col, alpha: 0.9 })
+        .stroke({ color: 0x0c0a08, width: 1.5, alpha: 0.8 });
+      if (foe) g.circle(ex - c * r * 1.3, ey - n * r * 1.3, r * 0.32).fill({ color: col, alpha: 0.9 });
+    }
   }
 
   /** A point on the canvas, in the arena's metres. */
@@ -1298,6 +1370,7 @@ export class RtScene implements LookWorld {
   }
 
   destroy() {
+    this.edges.destroy();
     this.world.destroy({ children: true });
   }
 }

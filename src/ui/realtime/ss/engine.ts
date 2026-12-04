@@ -25,6 +25,7 @@ import {
 import glowPng from './img/glow.png';
 import runeRingPng from './img/rune_ring.png';
 import iceShardPng from './img/ice_shard.png';
+import { NEVER, ROCK_FRAG, ROCK_VERT, rockDepth } from '../depth.ts';
 
 /** The mod's units in a metre: its cultivator's 10 u radius over ours of 0.45 m. */
 export const U = 10 / 0.45;
@@ -181,25 +182,31 @@ async function drawAtlas(): Promise<HTMLCanvasElement> {
 }
 
 // ── The batch ──────────────────────────────────────────────────────────────────────────────────────────────────
-const FLOATS = 9; // x, y, u, v, r, g, b, a, additive
+const FLOATS = 11; // x, y, u, v, r, g, b, a, additive, depth (y, floor)
 const VERTEX = `
 in vec2 aPosition;
 in vec2 aUV;
 in vec4 aColor;
 in float aAdd;
+in vec2 aDepth;
 out vec2 vUV;
 out vec4 vColor;
 out float vAdd;
+out vec2 vDepth;
+out vec2 vRockUV;
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
 uniform vec4 uColor;
+${ROCK_VERT}
 void main() {
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
   vUV = aUV;
   vColor = vec4(aColor.rgb, aColor.a * uColor.a);
   vAdd = aAdd;
+  vDepth = aDepth;
+  vRockUV = rockUV(aPosition);
 }`;
 // Straight colour in the vertex, a premultiplied texture: out comes premultiplied light under Pixi's normal
 // blend (one, one − src alpha). Additive light (GL's src alpha, one) is the same light with its alpha written
@@ -208,8 +215,12 @@ const FRAGMENT = `
 in vec2 vUV;
 in vec4 vColor;
 in float vAdd;
+in vec2 vDepth;
+in vec2 vRockUV;
 uniform sampler2D uTexture;
+${ROCK_FRAG}
 void main() {
+  if (rockHides(vRockUV, vDepth) > 0.5) discard;
   vec4 t = texture(uTexture, vUV);
   gl_FragColor = vec4(t.rgb * vColor.rgb * vColor.a, t.a * vColor.a * (1.0 - vAdd));
 }`;
@@ -228,6 +239,33 @@ const GL = {
   primN: 0,
 };
 
+/**
+ * R5.2: what the looks are hidden behind (depth.ts). The scene marks, each frame, where every fighter and shot is
+ * drawn (u), how far round it its look reaches, its y (with its margin) and the ground it stands over; each piece
+ * of a look takes the depth of the nearest mark it falls within, and a piece near none is never hidden.
+ */
+const anchors = { n: 0, a: new Float32Array(5 * 64) };
+export const DEPTH = {
+  clear() {
+    anchors.n = 0;
+  },
+  /** A mark at (x, y) u, reaching `reach` u round it, its y `depthY` m (its margin added), over ground `floor` m. */
+  add(x: number, y: number, reach: number, depthY: number, floor: number) {
+    if ((anchors.n + 1) * 5 > anchors.a.length) {
+      const bigger = new Float32Array(anchors.a.length * 2);
+      bigger.set(anchors.a);
+      anchors.a = bigger;
+    }
+    const o = anchors.n++ * 5;
+    const a = anchors.a;
+    a[o] = x;
+    a[o + 1] = y;
+    a[o + 2] = 1 / (reach * reach);
+    a[o + 3] = depthY;
+    a[o + 4] = floor;
+  },
+};
+
 /** Everything a frame draws, in order, as one mesh: one draw call whatever the looks ask for. */
 export class Batch {
   readonly container = new Container();
@@ -240,6 +278,9 @@ export class Batch {
   private n = 0;
   private program: GlProgram;
   private source: TextureSource | null = null;
+  /** The depth the next vertices take (DEPTH). */
+  private dy = NEVER;
+  private dz = 0;
 
   constructor() {
     this.program = GlProgram.from({
@@ -280,10 +321,15 @@ export class Batch {
         aUV: { buffer: this.vbuf, format: 'float32x2', stride, offset: 8 },
         aColor: { buffer: this.vbuf, format: 'float32x4', stride, offset: 16 },
         aAdd: { buffer: this.vbuf, format: 'float32', stride, offset: 32 },
+        aDepth: { buffer: this.vbuf, format: 'float32x2', stride, offset: 36 },
       },
       indexBuffer: this.ibuf,
     });
-    const shader = new Shader({ glProgram: this.program, resources: { uTexture: this.source! } });
+    const rock = rockDepth();
+    const shader = new Shader({
+      glProgram: this.program,
+      resources: { uTexture: this.source!, uDepth: rock.source, rock: rock.uniforms },
+    });
     this.mesh = new Mesh({ geometry: this.geometry, shader });
     this.mesh.eventMode = 'none';
     this.mesh.blendMode = 'normal';
@@ -339,8 +385,26 @@ export class Batch {
     d[o++] = g;
     d[o++] = b;
     d[o++] = a;
-    d[o] = add;
+    d[o++] = add;
+    d[o++] = this.dy;
+    d[o] = this.dz;
     this.n++;
+  }
+
+  /** Takes the depth of the nearest mark (DEPTH) the point (x, y) u falls within, else none. */
+  private depthAt(x: number, y: number) {
+    const a = anchors.a;
+    let best = 1;
+    this.dy = NEVER;
+    this.dz = 0;
+    for (let i = 0, o = 0; i < anchors.n; i++, o += 5) {
+      const d = ((x - a[o]!) ** 2 + (y - a[o + 1]!) ** 2) * a[o + 2]!;
+      if (d < best) {
+        best = d;
+        this.dy = a[o + 3]!;
+        this.dz = a[o + 4]!;
+      }
+    }
   }
 
   /** A quad of region `reg`, centre (x, y), size w × h, turned `deg` degrees, local −y at the image's bottom. */
@@ -375,6 +439,7 @@ export class Batch {
     const cy = y + hx * sn + hy * cs;
     const dx = x - hx * cs - hy * sn;
     const dy = y - hx * sn + hy * cs;
+    this.depthAt(x, y);
     this.put(ax, ay, u0, v0, r, g, b, a, A);
     this.put(bx, by, u1, v0, r, g, b, a, A);
     this.put(cx, cy, u1, v1, r, g, b, a, A);
@@ -405,6 +470,7 @@ export class Batch {
       this.put(p[o]!, p[o + 1]!, WHITE_U, WHITE_V, p[o + 2]!, p[o + 3]!, p[o + 4]!, p[o + 5]!, A);
     };
     const tri = (a: number, b: number, c: number) => {
+      this.depthAt((p[a * 6]! + p[b * 6]! + p[c * 6]!) / 3, (p[a * 6 + 1]! + p[b * 6 + 1]! + p[c * 6 + 1]!) / 3);
       v(a);
       v(b);
       v(c);

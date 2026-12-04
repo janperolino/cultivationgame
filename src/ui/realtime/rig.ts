@@ -32,7 +32,7 @@ import { RT_ARTS, type RtArt } from '../../content/realtime.ts';
 import type { RtFighter } from '../../core/realtime/fight.ts';
 import { LitBatch, lightFrom } from './finish.ts';
 import { HAIR_SHAPES, OUTFITS, trailRoot, type Outfit } from './outfits.ts';
-import { paintFinish, type FinishPose } from './rigFinish.ts';
+import { GEAR_H, HEIGHTS, paintFinish, type FinishPose } from './rigFinish.ts';
 
 /** R4.2: the painted finish (rigFinish.ts); off, the figure draws as R4 left it, flat and inked (the gallery's F). */
 export const FINISH = { on: true };
@@ -272,8 +272,10 @@ export const CLOTH = { on: true };
 const STRANDS = 3;
 /** The cloth's rows from the waist (row 0, pinned) to the hem (the rim's own nodes). */
 const CLOTH_ROWS = 4;
-/** Metres up the body each part sits, for the figure's lean with the view (Rig.lean). */
-const HEIGHTS = { waist: 0.95, hand: 0.95, elbow: 1.15, chest: 1.3, shoulder: 1.4, head: 1.62 };
+/** R5.3, what hangs at the lean (leanPose): the share of its reach along the ground a hanging chain keeps when the
+ *  figure stands (it keeps all of it streaming along), how much longer hair, ribbons and tassels are than the flat
+ *  rig lays them out, and a sleeve's fall against how far its edge lies off the arm. */
+const LEAN = { keep: 0.4, armOut: 0.5, armLong: 1.3, hairSlack: 1.15, sleeveSlack: 1.35 };
 
 const turnTo = (from: number, to: number) => {
   let d = (to - from) % 360;
@@ -459,7 +461,7 @@ export class Rig {
     const h = this.joints[0]!;
     return {
       x: r.position.x + (h.hx * c - h.hy * s) * k,
-      y: r.position.y + (h.hx * s + h.hy * c) * k - HEIGHTS.hand * this.lean * k,
+      y: r.position.y + (h.hx * s + h.hy * c) * k - this.armHeights(0)[1] * this.lean * this.upright * k,
     };
   }
 
@@ -511,6 +513,10 @@ export class Rig {
    * the head higher still, so the front of the robe shows under the head.
    */
   lean = 0;
+  /** R5.3: how much the figure streams along (0 standing, 1 at a run or flying), eased: what hangs then trails. */
+  private stream = 0;
+  /** R5.3: how much of the figure stands (1 alive, easing to 0 as it falls), which the lean goes by. */
+  private upright = 1;
 
   step(f: RtFighter, dt: number, own: number, x: number, y: number, air: number) {
     this.clock += dt;
@@ -539,6 +545,8 @@ export class Rig {
     const ease = 1 - Math.exp(-RIG.leanRate * dt);
     const flyingNow = f.alive && (f.dash !== null || air > 0.3);
     this.flying += ((flyingNow ? 1 : 0) - this.flying) * ease;
+    this.upright += ((f.alive ? 1 : 0) - this.upright) * (1 - Math.exp(-6 * dt));
+    this.stream += ((flyingNow ? 1 : Math.min(1, speed / 7)) - this.stream) * (1 - Math.exp(-5 * dt));
     // the lean: only a little, the way it goes (a skateboard's, not lying down); a fallen figure lies along its facing
     const max = RIG.leanMax + (RIG.leanFly - RIG.leanMax) * this.flying;
     const k = Math.min(max, speed * RIG.leanPer) / Math.max(0.01, speed);
@@ -1234,6 +1242,15 @@ export class Rig {
     }
   }
 
+  /**
+   * R5.2: where rock hides the figure (depth.ts): its y and the ground under it, each with its margin, and the faint
+   * silhouette's colour (your own figure) or null (hidden whole). Only the finished figure reads it; the plain
+   * Graphics one fades as R5's did (the scene's).
+   */
+  setDepth(y: number, floor: number, ghost: number | null) {
+    this.lit?.setDepth(y, floor, ghost);
+  }
+
   /** Which tier draws, and whether this frame redraws (the frozen tier every third frame, staggered). */
   draw(tier: RigTier, index: number) {
     this.frame++;
@@ -1330,48 +1347,133 @@ export class Rig {
     return out;
   }
 
+  /** How high each arm's elbow and hand sit (metres), by how far it hangs (drop). */
+  private armHeights(s: number): [number, number] {
+    const d = this.drop[s]!;
+    // (the rig's arm is drawn short for the view from above: hanging, it is an arm's real length, the hand by the hip)
+    const k = d * LEAN.armLong;
+    return [HEIGHTS.shoulder - RIG.upper * k, HEIGHTS.shoulder - (RIG.upper + RIG.fore) * k];
+  }
+
   /**
-   * Leans a pose with the view: every part moves up the screen by its height × the lean. "Up the screen" in the
-   * figure's own turned frame is (−sin, −cos) of its facing.
+   * R5.3. Leans a pose with the view: every point moves up the screen by its height × the lean ("up the screen" in
+   * the figure's own turned frame is (−sin, −cos) of its facing). The flat rig lays what hangs (hair, ribbons, a
+   * sleeve's fall, a tassel) out along the ground so it shows from straight above; leaned, it hangs: each chain keeps
+   * only a share of its reach along the ground (all of it when the figure streams along) and the rest of its length
+   * drops below its root. The skirt and the legs the finish lifts itself, by the lean it is handed (`up`).
    */
-  private leanPose(p: FinishPose, fc: number, fs: number) {
-    const L = this.lean;
-    const ux = -fs * L;
-    const uy = -fc * L;
-    const lift = (pts: number[], h: number) => {
+  private leanPose(p: FinishPose) {
+    const [ux, uy] = p.up!;
+    const keep = LEAN.keep + (1 - LEAN.keep) * this.stream;
+    p.keep = keep;
+    /** A chain from its root at height h0: pulled in toward the root, each point dropped by the length let go. */
+    const hang = (pts: number[], h0: number, slack: number, least = 0.3) => {
+      const rx = pts[0]!;
+      const ry = pts[1]!;
+      // (what's longer than its root is high doesn't pool on the ground: its whole fall is drawn in to end at `least`)
+      let whole = 0;
+      for (let i = 2; i + 1 < pts.length; i += 2)
+        whole += Math.hypot(pts[i]! - pts[i - 2]!, pts[i + 1]! - pts[i - 1]!);
+      const fit = Math.min(1, (h0 - least) / Math.max(1e-6, whole * slack));
+      let path = 0;
+      let lx = rx;
+      let ly = ry;
       for (let i = 0; i + 1 < pts.length; i += 2) {
-        pts[i] = pts[i]! + ux * h;
-        pts[i + 1] = pts[i + 1]! + uy * h;
+        const x = pts[i]!;
+        const y = pts[i + 1]!;
+        path += Math.hypot(x - lx, y - ly);
+        lx = x;
+        ly = y;
+        const d = Math.hypot(x - rx, y - ry) * keep;
+        const len = path * slack;
+        const h = Math.max(least, h0 - Math.sqrt(Math.max(0, len * len - d * d)) * fit);
+        pts[i] = rx + (x - rx) * keep + ux * h;
+        pts[i + 1] = ry + (y - ry) * keep + uy * h;
       }
     };
-    // the skirt hangs from the waist to the hem on the ground
-    if (p.cloth) {
-      const n = p.cloth.length - 1;
-      p.cloth.forEach((row, r) => lift(row, HEIGHTS.waist * (1 - r / Math.max(1, n))));
-    }
     p.tX += ux * HEIGHTS.chest;
     p.tY += uy * HEIGHTS.chest;
-    p.joints = p.joints.map((j) => ({
-      sx: j.sx + ux * HEIGHTS.shoulder,
-      sy: j.sy + uy * HEIGHTS.shoulder,
-      ex: j.ex + ux * HEIGHTS.elbow,
-      ey: j.ey + uy * HEIGHTS.elbow,
-      hx: j.hx + ux * HEIGHTS.hand,
-      hy: j.hy + uy * HEIGHTS.hand,
-    }));
-    for (const sl of p.sleeves) lift(sl, HEIGHTS.elbow);
-    p.sleeveLines = p.sleeveLines.map((l) => {
-      const c = l.slice();
-      lift(c, HEIGHTS.elbow);
+    const before = p.joints;
+    // (the flat rig holds a hanging arm out from the shoulder so it shows from above: leaned, it hangs close by the
+    // body, the hand a little out from under the shoulder)
+    const flatArms = before.map((j, s) => {
+      const k = 1 - (1 - LEAN.armOut) * this.drop[s]!;
+      return {
+        sx: j.sx,
+        sy: j.sy,
+        ex: j.sx + (j.ex - j.sx) * k,
+        ey: j.sy + (j.ey - j.sy) * k,
+        hx: j.sx + (j.hx - j.sx) * k,
+        hy: j.sy + (j.hy - j.sy) * k,
+      };
+    });
+    p.joints = flatArms.map((j, s) => {
+      const [eh, hh] = this.armHeights(s);
+      return {
+        sx: j.sx + ux * HEIGHTS.shoulder,
+        sy: j.sy + uy * HEIGHTS.shoulder,
+        ex: j.ex + ux * eh,
+        ey: j.ey + uy * eh,
+        hx: j.hx + ux * hh,
+        hy: j.hy + uy * hh,
+      };
+    });
+    // a sleeve: the line it hangs from follows the arm down (a hanging arm's runs back along the body from above:
+    // leaned, most of that is a drop), and its loose edge falls below that line
+    p.sleeveLines = p.sleeveLines.map((l, s) => {
+      const d = this.drop[s]!;
+      const [eh, hh] = this.armHeights(s);
+      // (from above a hanging arm's sleeve hangs from a line run back along the body, so it shows: leaned, it hangs
+      // from the arm itself, shoulder to elbow to wrist)
+      const a = flatArms[s]!;
+      const hs = [HEIGHTS.shoulder, eh, hh - 0.04 * d];
+      const flat = [a.sx, a.sy, a.ex, a.ey, a.hx, a.hy];
+      const c = flat.map((v, i) => v + (i % 2 === 0 ? ux : uy) * hs[i >> 1]!);
+      // the loose edge's nodes, each against its place on the forearm's stretch of the line (rig.ts step)
+      const edge = p.sleeves[s]!;
+      const n = edge.length / 2;
+      for (let i = 0; i < n; i++) {
+        const u = 0.3 + 0.35 * i;
+        const ax = l[2]! + (l[4]! - l[2]!) * u;
+        const ay = l[3]! + (l[5]! - l[3]!) * u;
+        const ah = hs[1]! + (hs[2]! - hs[1]!) * u;
+        const ox = edge[i * 2]! - ax;
+        const oy = edge[i * 2 + 1]! - ay;
+        const far = Math.hypot(ox, oy);
+        const fall = Math.sqrt(Math.max(0, (far * LEAN.sleeveSlack) ** 2 - (far * keep) ** 2));
+        const h = Math.max(0.1, ah - fall);
+        edge[i * 2] = a.ex + (a.hx - a.ex) * u + ox * keep + ux * h;
+        edge[i * 2 + 1] = a.ey + (a.hy - a.ey) * u + oy * keep + uy * h;
+      }
       return c;
     });
     const up = HEIGHTS.head - HEIGHTS.chest;
     p.headOff = [ux * up, uy * up];
-    lift(p.hair, HEIGHTS.head);
-    for (const st of p.strands ?? []) lift(st, HEIGHTS.shoulder);
-    for (const rb of p.ribbons) lift(rb, HEIGHTS.head);
-    for (const tr of p.trails) lift(tr, HEIGHTS.waist);
-    for (const gh of p.ghosts) lift(gh.pts, HEIGHTS.waist);
+    hang(p.hair, HEIGHTS.head - 0.04, LEAN.hairSlack);
+    for (const st of p.strands ?? []) hang(st, HEIGHTS.head - 0.06, LEAN.hairSlack);
+    const rb = this.outfit.ribbons;
+    for (const r of p.ribbons)
+      if (r.length > 1)
+        hang(r, rb?.from === 'head' ? HEIGHTS.head - 0.04 : HEIGHTS.shoulder, LEAN.hairSlack);
+    (this.outfit.trails ?? []).forEach((t, i) => {
+      const pts = p.trails[i];
+      if (!pts || pts.length < 2) return;
+      const h0 =
+        t.at === 'crown'
+          ? HEIGHTS.head + 0.08
+          : t.at === 'nape'
+            ? HEIGHTS.shoulder + 0.06
+            : t.at === 'hilt'
+              ? GEAR_H[this.outfit.gear?.some((g) => g.kind === 'waistSword') ? 'waistSword' : 'sword'][0]
+              : HEIGHTS.waist;
+      hang(pts, h0, LEAN.hairSlack);
+    });
+    // the dash's smear: the robe's ghost, about its middle's height
+    for (const gh of p.ghosts)
+      for (let i = 0; i + 1 < gh.pts.length; i += 2) {
+        gh.pts[i] = gh.pts[i]! + ux * HEIGHTS.waist * 0.5;
+        gh.pts[i + 1] = gh.pts[i + 1]! + uy * HEIGHTS.waist * 0.5;
+      }
   }
 
   /** R4.2: hands this frame's pose to the finish (rigFinish.ts), in local metres, and paints it into the mesh. */
@@ -1451,7 +1553,12 @@ export class Rig {
       armW: RIG.armW,
       hand: RIG.hand,
     };
-    if (this.lean > 0) this.leanPose(pose, fc, fs);
+    // (a fallen figure lies on the ground: nothing of it stands up to lean)
+    const L = this.lean * this.upright;
+    if (L > 0.004) {
+      pose.up = [-fs * L, -fc * L];
+      this.leanPose(pose);
+    }
     b.begin();
     paintFinish(b, pose);
     b.end();

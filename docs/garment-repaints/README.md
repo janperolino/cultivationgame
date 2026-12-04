@@ -22,3 +22,7 @@ The scholar has no request: his sheet is the finish the others match.
 - [swordsman](swordsman.md)
 - [swordswoman](swordswoman.md)
 - [wanderer](wanderer.md)
+
+## R5.3
+
+- [The trunk, and the skirt's inside](r5-3-trunk.md): the cloth the figures' lean bares; not started, drawn in code until then.

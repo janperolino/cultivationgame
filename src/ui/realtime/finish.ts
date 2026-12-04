@@ -24,6 +24,7 @@ import { mulberry32 } from '../../core/rng.ts';
 import painted from './garments/painted.json';
 import sheetLayout from './garments/sheet.json';
 import type { Outfit, Wear, Wearing } from './outfits.ts';
+import { NEVER, ROCK_FRAG, ROCK_VERT, rockDepth } from './depth.ts';
 
 /** R4.2: every painted garment sheet in garments/, by outfit id (`scholar.png` is the scholar's); the template isn't
  *  one. An outfit wears its sheet once one is saved there, no code needed. */
@@ -227,10 +228,12 @@ out vec4 vNormal;
 out vec2 vInk;
 out vec2 vPos;
 out vec4 vFold;
+out vec2 vRockUV;
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
 uniform vec4 uColor;
+${ROCK_VERT}
 void main() {
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
@@ -241,6 +244,7 @@ void main() {
   vInk = aInk;
   vPos = aPosition;
   vFold = aFold;
+  vRockUV = rockUV(aPosition);
 }`;
 // Ink and wash (Jan's reference: Tale of Immortal's painted figures, WLOP's half-real finish): a soft wash lit from
 // up and to the left (cool grey-teal in the shade, the paper's white blooming in the light, never a hard 3D
@@ -254,13 +258,21 @@ in vec4 vNormal;
 in vec2 vInk;
 in vec2 vPos;
 in vec4 vFold;
+in vec2 vRockUV;
 uniform sampler2D uTexture;
 uniform sampler2D uSheet;
 uniform sampler2D uHair;
 uniform vec3 uLight;
 uniform vec4 uPaper;
 uniform vec4 uWash;
+// R5.2: the figure's depth (its y with a margin, the ground it stands on with one, 1 for a faint silhouette where rock
+// hides it) and the silhouette's colour
+uniform vec4 uMe;
+uniform vec4 uGhost;
+${ROCK_FRAG}
 void main() {
+  float hid = rockHides(vRockUV, uMe.xy);
+  if (hid > 0.5 && uMe.z < 0.5) discard;
   vec4 t;
   if (vRect.z < 0.0 && vRect.x > 5.0) {
     // a hair sheet's piece
@@ -329,6 +341,14 @@ void main() {
   float a = max(fillA, inkA);
   vec3 inkC = vec3(0.16, 0.14, 0.13);
   vec3 c = a > 0.0 ? mix(col, inkC, inkA / a) : col;
+  if (hid > 0.5) {
+    // your own figure behind rock (Jan's call, R5.2): your side's colour at about a third, a brighter rim round each
+    // part's edge
+    float rim = vInk.x >= 0.0 ? smoothstep(0.02, 0.1, vInk.x) * (1.0 - smoothstep(0.22, 0.4, vInk.x)) : 0.0;
+    float g = clamp(fillA * uGhost.a + rim * 0.5 * step(0.05, fillA) * vColor.a, 0.0, 1.0);
+    gl_FragColor = vec4(uGhost.rgb * g, g);
+    return;
+  }
   gl_FragColor = vec4(c * a, a);
 }`;
 
@@ -438,6 +458,8 @@ export class LitBatch {
       uLight: { value: new Float32Array([-0.5, -0.5, 0.7]), type: 'vec3<f32>' },
       uPaper: { value: new Float32Array(rects[REGION.paper]!), type: 'vec4<f32>' },
       uWash: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uMe: { value: new Float32Array([NEVER, 0, 0, 0]), type: 'vec4<f32>' },
+      uGhost: { value: new Float32Array([1, 1, 1, 0.35]), type: 'vec4<f32>' },
     });
     const shader = new Shader({
       glProgram: program,
@@ -446,6 +468,8 @@ export class LitBatch {
         uSheet: Texture.WHITE.source,
         uHair: Texture.WHITE.source,
         finish: this.uniforms,
+        uDepth: rockDepth().source,
+        rock: rockDepth().uniforms,
       },
     });
     this.shader = shader;
@@ -494,11 +518,73 @@ export class LitBatch {
     this.uniforms.update();
   }
 
+  /**
+   * R5.2: the figure's depth for the rock to hide it by (depth.ts): its y with its margin, the ground it stands on
+   * with one, and the silhouette's colour where it is hidden, or none to hide it whole.
+   */
+  setDepth(y: number, floor: number, ghost: number | null) {
+    const u = this.uniforms.uniforms as { uMe: Float32Array; uGhost: Float32Array };
+    const on = ghost === null ? 0 : 1;
+    if (u.uMe[0] === y && u.uMe[1] === floor && u.uMe[2] === on) return;
+    u.uMe[0] = y;
+    u.uMe[1] = floor;
+    u.uMe[2] = on;
+    if (ghost !== null) {
+      u.uGhost[0] = ((ghost >> 16) & 255) / 255;
+      u.uGhost[1] = ((ghost >> 8) & 255) / 255;
+      u.uGhost[2] = (ghost & 255) / 255;
+    }
+    this.uniforms.update();
+  }
+
+  /** R5.3: the layers this frame's vertices came in (each from `at` on, lying at `key`), and a scratch to sort in. */
+  private layers: { key: number; at: number }[] = [];
+  private sorted = new Float32Array(0);
+
   begin() {
     this.n = 0;
+    this.layers.length = 0;
+    this.layers.push({ key: 0, at: 0 });
+  }
+
+  /**
+   * R5.3: what is painted from here on lies at `key`: `end` draws the layers lowest first, and the ones at one key
+   * in the order they were painted. So a part can be painted where its code stands and still lie under or over
+   * another by which side of the figure the eye is on, inside the one mesh.
+   */
+  layer(key: number) {
+    const last = this.layers[this.layers.length - 1];
+    if (last && last.at === this.n) last.key = key;
+    else if (!last || last.key !== key) this.layers.push({ key, at: this.n });
+  }
+
+  private order() {
+    const L = this.layers;
+    let inOrder = true;
+    for (let i = 1; i < L.length; i++) if (L[i]!.key < L[i - 1]!.key) inOrder = false;
+    if (inOrder) return;
+    const spans = L.map((l, i) => ({
+      key: l.key,
+      at: l.at,
+      to: i + 1 < L.length ? L[i + 1]!.at : this.n,
+      i,
+    }));
+    spans.sort((a, b) => a.key - b.key || a.i - b.i);
+    // (sorted into a second array of the same size, which then becomes the mesh's: one copy, not two)
+    if (this.sorted.length !== this.data.length) this.sorted = new Float32Array(this.data.length);
+    let k = 0;
+    for (const sp of spans) {
+      this.sorted.set(this.data.subarray(sp.at * FLOATS, sp.to * FLOATS), k);
+      k += (sp.to - sp.at) * FLOATS;
+    }
+    const was = this.data;
+    this.data = this.sorted;
+    this.sorted = was;
+    this.vbuf.data = this.data;
   }
 
   end() {
+    this.order();
     this.mesh.visible = this.n > 0;
     this.geometry.indexCount = this.n;
     if (this.n > 0) this.vbuf.update(this.n * FLOATS * 4);
