@@ -94,6 +94,8 @@ export interface FinishPose {
   /** R4.3: the figure's own number, for how its cloth hangs unevenly. */
   seed: number;
   headX: number;
+  /** The head's shift off the torso's line, local metres (the figure leaned with the view: rig.ts, lean). */
+  headOff?: [number, number];
   headR: number;
   bunR: number;
   torsoD: number;
@@ -1791,7 +1793,8 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   }
 
   // ── the hair down the back, the head's shadow, the head and what sits on it ──
-  const hx0 = p.tX + p.headX;
+  const hx0 = p.tX + p.headX + (p.headOff?.[0] ?? 0);
+  const hy0 = p.tY + (p.headOff?.[1] ?? 0);
   if (o.hair !== 'bald' && o.hairLen > 0 && p.strands) {
     // R4.2, the hair as 2D rigs build it (Live2D's back piece painted whole, on a Spine-like bone chain): one piece
     // down the back, rooted inside the skull so the crown covers its root, no wider there than the head, widest
@@ -1868,23 +1871,23 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   const headR = o.hat === 'hood' ? p.headR * 1.35 : p.headR;
   // the head's shadow on the back (none over painted hair: it would ring the crown where the hair runs on)
   if (!hairPainted)
-    b.blob(hx0 - p.lx * 0.05, p.tY - p.ly * 0.05, headR * 1.9, headR * 1.8, 0, 0x000000, 0.32);
+    b.blob(hx0 - p.lx * 0.05, hy0 - p.ly * 0.05, headR * 1.9, headR * 1.8, 0, 0x000000, 0.32);
   if (o.hat === 'hood') {
     // the hood's peak, falling back, then its crown
-    const peak = [hx0 - headR * 0.3, p.tY, hx0 - headR * 1.15, p.tY, hx0 - headR * 1.6, p.tY];
+    const peak = [hx0 - headR * 0.3, hy0, hx0 - headR * 1.15, hy0, hx0 - headR * 1.6, hy0];
     band(peak, headR * 1.3, headR * 0.2, o.hatCol ?? o.robe, cloth, {
       round: 1,
       shine: 0.03,
       vRep: 2,
     });
-    dome(hx0, p.tY, headR, headR * 0.98, 0, o.hatCol ?? o.robe, cloth, {
+    dome(hx0, hy0, headR, headR * 0.98, 0, o.hatCol ?? o.robe, cloth, {
       flat: 0.1,
       uRep: 3,
       vRep: 0.8,
       shine: 0.03,
     });
   } else if (o.hair === 'bald') {
-    dome(hx0, p.tY, headR, headR * 0.96, 0, SKIN, REGION.flat, {
+    dome(hx0, hy0, headR, headR * 0.96, 0, SKIN, REGION.flat, {
       shine: 0.35,
       tight: 14,
       flat: 0.05,
@@ -1895,21 +1898,21 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       [0.03, 0.03],
       [-0.02, 0],
     ] as const)
-      b.blob(hx0 + dx, p.tY + dy, 0.012, 0.012, 0, 0x7a4a2a, 0.9);
+      b.blob(hx0 + dx, hy0 + dy, 0.012, 0.012, 0, 0x7a4a2a, 0.9);
   } else {
     const hairCol = hairOf(o.hairCol);
     // the crown: painted, its wisps reaching past the skull over a dark head; else strands from the parting
     if (hairPainted) {
-      dome(hx0, p.tY, headR * 0.9, headR * 0.88, 0, PAINTED_HAIR, REGION.flat, {
+      dome(hx0, hy0, headR * 0.9, headR * 0.88, 0, PAINTED_HAIR, REGION.flat, {
         shine: 0.2,
         flat: 0.05,
       });
-      dome(hx0, p.tY, headR * 1.3, headR * 1.27, Math.PI, hairCol, HAIR.crown, {
+      dome(hx0, hy0, headR * 1.3, headR * 1.27, Math.PI, hairCol, HAIR.crown, {
         shine: 0.3,
         tight: 22,
       });
     } else
-      dome(hx0, p.tY, headR, headR * 0.97, Math.PI, hairCol, REGION.hair, {
+      dome(hx0, hy0, headR, headR * 0.97, Math.PI, hairCol, REGION.hair, {
         shine: 0.4,
         tight: 22,
         flat: 0.05,
@@ -1920,9 +1923,9 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
     const shape = HAIR_SHAPES[o.hair];
     const buns: [number, number, number][] =
       shape.buns === 2 && !hairPainted
-        ? [-1, 1].map((sd) => [hx0 - p.headR * 0.3, p.tY + sd * p.headR * 0.8, p.bunR * 0.75])
+        ? [-1, 1].map((sd) => [hx0 - p.headR * 0.3, hy0 + sd * p.headR * 0.8, p.bunR * 0.75])
         : shape.buns === 1 && !hairPainted
-          ? [[hx0 - (shape.from === 'bun' ? p.headR * 0.35 : 0.01), p.tY, p.bunR]]
+          ? [[hx0 - (shape.from === 'bun' ? p.headR * 0.35 : 0.01), hy0, p.bunR]]
           : [];
     for (const [bx, by, br] of buns)
       dome(
@@ -1945,11 +1948,11 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
   switch (o.hat) {
     case 'guan': {
       // a small crown over the topknot, its pin through it
-      band([hx0 - 0.01, p.tY - 0.1, hx0 - 0.01, p.tY + 0.1], 0.018, 0.018, gold, REGION.flat, {
+      band([hx0 - 0.01, hy0 - 0.1, hx0 - 0.01, hy0 + 0.1], 0.018, 0.018, gold, REGION.flat, {
         shine: 0.8,
         tight: 30,
       });
-      dome(hx0, p.tY, 0.05, 0.04, 0, gold, REGION.fret, {
+      dome(hx0, hy0, 0.05, 0.04, 0, gold, REGION.fret, {
         shine: 0.9,
         tight: 26,
         flat: 0.2,
@@ -1963,7 +1966,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         const a = (i / 6) * TAU;
         dome(
           hx0 + Math.cos(a) * 0.045,
-          p.tY + Math.sin(a) * 0.045,
+          hy0 + Math.sin(a) * 0.045,
           0.04,
           0.026,
           a,
@@ -1976,20 +1979,20 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
           },
         );
       }
-      dome(hx0, p.tY, 0.038, 0.038, 0, gold, REGION.flat, { shine: 1, tight: 30 });
+      dome(hx0, hy0, 0.038, 0.038, 0, gold, REGION.flat, { shine: 1, tight: 30 });
       break;
     }
     case 'douli': {
       // a broad straw hat: its shadow over the shoulders, the woven cone, its peak
-      b.blob(hx0 - p.lx * 0.08, p.tY - p.ly * 0.08, 0.34, 0.34, 0, 0x000000, 0.4);
-      dome(hx0, p.tY, 0.3, 0.3, 0, gold, REGION.straw, {
+      b.blob(hx0 - p.lx * 0.08, hy0 - p.ly * 0.08, 0.34, 0.34, 0, 0x000000, 0.4);
+      dome(hx0, hy0, 0.3, 0.3, 0, gold, REGION.straw, {
         cone: true,
         shine: 0.12,
         tight: 8,
         uRep: 1,
         vRep: 1.1,
       });
-      dome(hx0, p.tY, 0.035, 0.035, 0, 0x6b5434, REGION.straw, {
+      dome(hx0, hy0, 0.035, 0.035, 0, 0x6b5434, REGION.straw, {
         shine: 0.2,
         uRep: 0.5,
         vRep: 0.3,
@@ -2000,7 +2003,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       const ring: number[] = [];
       for (let i = 0; i <= 24; i++) {
         const a = (i / 24) * TAU;
-        ring.push(hx0 + Math.cos(a) * headR * 0.93, p.tY + Math.sin(a) * headR * 0.93);
+        ring.push(hx0 + Math.cos(a) * headR * 0.93, hy0 + Math.sin(a) * headR * 0.93);
       }
       band(ring, 0.034, 0.034, gold, REGION.hemp, { round: 0.6, shine: 0.1, vRep: 6 });
       break;
@@ -2018,31 +2021,31 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
         const r = R * (0.96 + 0.22 * v);
         const sway = 0.012 * Math.sin(a * 5 + p.clock * 2.2) * v;
         const x = hx0 + Math.cos(a) * (r + sway) + p.drift[0] * 1.6 * v;
-        const y = p.tY + Math.sin(a) * (r + sway) + p.drift[1] * 1.6 * v;
+        const y = hy0 + Math.sin(a) * (r + sway) + p.drift[1] * 1.6 * v;
         const c = lit(veil, Math.cos(a), Math.sin(a), 0.5 - 0.2 * v, 0.3, 10);
         put(out, k, x, y, (i / 32) * 6, v, c, j === VV.length - 1 ? 0 : 0.5);
       });
-      b.blob(hx0 - p.lx * 0.08, p.tY - p.ly * 0.08, 0.3, 0.3, 0, 0x000000, 0.35);
-      dome(hx0, p.tY, R, R, 0, gold, REGION.straw, {
+      b.blob(hx0 - p.lx * 0.08, hy0 - p.ly * 0.08, 0.3, 0.3, 0, 0x000000, 0.35);
+      dome(hx0, hy0, R, R, 0, gold, REGION.straw, {
         flat: 0.75,
         shine: 0.1,
         tight: 8,
         vRep: 1.1,
       });
-      dome(hx0, p.tY, 0.09, 0.09, 0, gold, REGION.straw, { shine: 0.15, tight: 10 });
+      dome(hx0, hy0, 0.09, 0.09, 0, gold, REGION.straw, { shine: 0.15, tight: 10 });
       break;
     }
     case 'futou': {
       // a black cap, and its two long stiff wings straight out to the sides, a little behind
       for (const side of [1, -1]) {
-        const w = [hx0 - 0.04, p.tY + side * 0.06, hx0 - 0.06, p.tY + side * 0.46];
+        const w = [hx0 - 0.04, hy0 + side * 0.06, hx0 - 0.06, hy0 + side * 0.46];
         const sh = w.map((v, i) => v - (i % 2 === 0 ? p.lx : p.ly) * 0.05);
         band(sh, 0.03, 0.03, 0x000000, REGION.flat, { alpha: 0.35 });
         band(w, 0.026, 0.03, gold, REGION.flat, { round: 0.3, shine: 0.5, tight: 20 });
         dome(w[2]!, w[3]!, 0.03, 0.026, 0, gold, REGION.flat, { shine: 0.6, flat: 0.5 });
       }
-      dome(hx0, p.tY, headR * 1.05, headR * 1.02, 0, gold, REGION.flat, { shine: 0.35, tight: 14 });
-      dome(hx0 - 0.04, p.tY, headR * 0.6, headR * 0.7, 0, gold, REGION.flat, {
+      dome(hx0, hy0, headR * 1.05, headR * 1.02, 0, gold, REGION.flat, { shine: 0.35, tight: 14 });
+      dome(hx0 - 0.04, hy0, headR * 0.6, headR * 0.7, 0, gold, REGION.flat, {
         shine: 0.45,
         tight: 16,
       });
@@ -2055,7 +2058,7 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
           const a = Math.PI - side * (0.55 + f * 0.28);
           const len = 0.2 - f * 0.025;
           const x0 = hx0 - 0.01;
-          const y0 = p.tY + side * 0.03;
+          const y0 = hy0 + side * 0.03;
           band(
             [
               x0,
@@ -2072,8 +2075,8 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
             { round: 0.4, shine: 0.9, tight: 26 },
           );
         }
-      dome(hx0, p.tY, 0.06, 0.055, 0, gold, REGION.fret, { shine: 0.9, tight: 26, flat: 0.2 });
-      dome(hx0 + 0.05, p.tY, 0.02, 0.02, 0, o.hatCol2 ?? 0xc23a4a, REGION.flat, {
+      dome(hx0, hy0, 0.06, 0.055, 0, gold, REGION.fret, { shine: 0.9, tight: 26, flat: 0.2 });
+      dome(hx0 + 0.05, hy0, 0.02, 0.02, 0, o.hatCol2 ?? 0xc23a4a, REGION.flat, {
         shine: 1,
         tight: 40,
       });
@@ -2083,10 +2086,10 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       const ring: number[] = [];
       for (let i = 0; i <= 24; i++) {
         const a = (i / 24) * TAU;
-        ring.push(hx0 + Math.cos(a) * headR * 0.95, p.tY + Math.sin(a) * headR * 0.95);
+        ring.push(hx0 + Math.cos(a) * headR * 0.95, hy0 + Math.sin(a) * headR * 0.95);
       }
       band(ring, 0.016, 0.016, gold, REGION.flat, { round: 1, shine: 0.9, tight: 28 });
-      dome(hx0 + headR * 0.95, p.tY, 0.022, 0.018, 0, o.hatCol2 ?? 0x4fb39a, REGION.flat, {
+      dome(hx0 + headR * 0.95, hy0, 0.022, 0.018, 0, o.hatCol2 ?? 0x4fb39a, REGION.flat, {
         shine: 1,
         tight: 40,
       });
@@ -2097,30 +2100,30 @@ export function paintFinish(b: LitBatch, p: FinishPose) {
       const g2 = o.hatCol2 ?? 0xd4ae5a;
       // (the guard and bowl wear the torso's painted lacquer when there is one, matching the armour)
       const lacquer = sheetOr('torso', REGION.flat);
-      dome(hx0 - 0.07, p.tY, headR * 1.05, headR * 1.45, 0, gold, lacquer, {
+      dome(hx0 - 0.07, hy0, headR * 1.05, headR * 1.45, 0, gold, lacquer, {
         shine: 0.5,
         tight: 18,
         flat: 0.5,
       });
       // a gilt rim round the bowl, so the helm reads apart from the lacquered shoulders
-      dome(hx0, p.tY, headR * 1.2, headR * 1.16, 0, g2, REGION.flat, {
+      dome(hx0, hy0, headR * 1.2, headR * 1.16, 0, g2, REGION.flat, {
         shine: 0.8,
         tight: 24,
         flat: 0.8,
       });
-      dome(hx0, p.tY, headR * 1.12, headR * 1.08, 0, gold, lacquer, { shine: 0.7, tight: 22 });
-      band([hx0 + headR * 1.05, p.tY, hx0 - headR * 1.2, p.tY], 0.022, 0.018, g2, REGION.flat, {
+      dome(hx0, hy0, headR * 1.12, headR * 1.08, 0, gold, lacquer, { shine: 0.7, tight: 22 });
+      band([hx0 + headR * 1.05, hy0, hx0 - headR * 1.2, hy0], 0.022, 0.018, g2, REGION.flat, {
         round: 1,
         shine: 0.9,
         tight: 28,
       });
-      dome(hx0 + headR * 0.9, p.tY, 0.022, 0.03, 0, g2, REGION.flat, { shine: 0.9, tight: 28 });
+      dome(hx0 + headR * 0.9, hy0, 0.022, 0.03, 0, g2, REGION.flat, { shine: 0.9, tight: 28 });
       break;
     }
     default:
       if (o.hair === 'loose' && o.hatCol !== undefined)
         // a hairpin's ornament
-        dome(hx0 - 0.03, p.tY + 0.06, 0.024, 0.024, 0, o.hatCol, REGION.flat, {
+        dome(hx0 - 0.03, hy0 + 0.06, 0.024, 0.024, 0, o.hatCol, REGION.flat, {
           shine: 0.9,
           tight: 26,
         });

@@ -42,6 +42,8 @@ const PALETTES: Record<Exclude<RtGroundKind, 'none'>, Palette> = {
 
 const PX = 720;
 const FN = 512;
+/** Milliseconds a frame the rock's texture may spend catching up with broken chunks. */
+const SYNC_MS = 3;
 
 /**
  * Painted materials (Jan: the terrain's look painted, as the garments are; docs/terrain-materials): a tiling image
@@ -69,6 +71,9 @@ export class GroundView {
   private k = -1;
   private applied = 0;
   private dead = false;
+  /** Columns of the texture waiting to be redrawn (1), and how many. */
+  private readonly dirty = new Uint8Array(PX);
+  private waiting = 0;
 
   constructor(private readonly g: RtGround) {
     this.pal = PALETTES[g.kind as Exclude<RtGroundKind, 'none'>] ?? PALETTES.field;
@@ -211,15 +216,39 @@ export class GroundView {
       hi = Math.max(hi, Math.ceil((x1 + c.top * SUN.k + g.half) / m) + 1);
     }
     if (k !== this.k) {
+      // (the lean changed, or a painted material landed: the whole texture, at once)
       this.k = k;
-      lo = 0;
-      hi = PX - 1;
+      this.dirty.fill(0);
+      this.waiting = 0;
+      this.render(0, PX - 1);
+      this.ctx.putImageData(this.img, 0, 0);
+      this.sprite.texture.source.update();
+      return;
     }
-    if (hi < lo) return;
-    lo = Math.max(0, lo);
-    hi = Math.min(PX - 1, hi);
-    this.render(lo, hi);
-    this.ctx.putImageData(this.img, 0, 0, lo, 0, hi - lo + 1, PX);
+    for (let c = Math.max(0, lo); c <= Math.min(PX - 1, hi); c++)
+      if (!this.dirty[c]) {
+        this.dirty[c] = 1;
+        this.waiting++;
+      }
+    if (!this.waiting) return;
+    // Redrawn a few milliseconds a frame (Jan: "it also lags massively"): a high realm's blow brings down a hundred
+    // chunks in a step, and their columns catch up over the next frames instead of stalling this one.
+    const until = performance.now() + SYNC_MS;
+    let c = 0;
+    while (this.waiting && c < PX) {
+      if (!this.dirty[c]) {
+        c++;
+        continue;
+      }
+      let e = c;
+      while (e + 1 < PX && this.dirty[e + 1] && e - c < 7) e++;
+      this.render(c, e);
+      this.ctx.putImageData(this.img, 0, 0, c, 0, e - c + 1, PX);
+      for (let q = c; q <= e; q++) this.dirty[q] = 0;
+      this.waiting -= e - c + 1;
+      c = e + 1;
+      if (performance.now() > until) break;
+    }
     this.sprite.texture.source.update();
   }
 
@@ -371,6 +400,10 @@ interface Chunk {
 
 /** Everything thrown up by breaking the ground and what stands on it: flying chunks, then pebbles where they lie. */
 export class Debris {
+  /** The pebbles lying where they landed, drawn once each. */
+  readonly resting = new Graphics();
+  private rested = 0;
+  private restK = -1;
   private chunks: Chunk[] = [];
   private readonly rnd: () => number;
   constructor(seed: number) {
@@ -443,13 +476,32 @@ export class Debris {
     }
   }
 
-  /** Draws the chunks at their height (k up the screen a metre), each with its shadow on the ground under it. */
+  /**
+   * Draws the chunks at their height (k up the screen a metre), each with its shadow on the ground under it. Only
+   * what flies is redrawn each frame: a chunk that comes to rest is added once to `resting`, which is kept.
+   */
   draw(gr: Graphics, shadow: Graphics, k: number, ground: (x: number, y: number) => number) {
     gr.clear();
     shadow.clear();
+    if (k !== this.restK || this.rested > 1600) {
+      this.restK = k;
+      this.rested = 0;
+      this.resting.clear();
+    }
+    let flying = 0;
     for (const c of this.chunks) {
       const sy = c.y - c.z * k;
-      if (!c.rest) {
+      if (c.rest) {
+        const rc = Math.cos(c.rot) * c.r;
+        const rs = Math.sin(c.rot) * c.r;
+        this.resting
+          .poly([c.x + rc, sy + rs, c.x - rs * 0.7, sy + rc * 0.7, c.x - rc * 0.8, sy - rs * 0.8, c.x + rs * 0.55, sy - rc * 0.55])
+          .fill({ color: c.colour });
+        this.rested++;
+        continue;
+      }
+      this.chunks[flying++] = c;
+      {
         const h = ground(c.x, c.y);
         const up = c.z - h;
         shadow
@@ -470,10 +522,13 @@ export class Debris {
         sy - cs * 0.55,
       ]).fill({ color: c.colour });
     }
+    this.chunks.length = flying;
   }
 
   clear() {
     this.chunks = [];
+    this.resting.clear();
+    this.rested = 0;
   }
 }
 
@@ -575,6 +630,21 @@ export function drawThings(
   now: number,
   k: number,
 ) {
+  // Nothing is redrawn while nothing changed (Jan: "it also lags massively"): the things only move while one leans
+  // or falls, and a crown only fades as a fighter walks under or out from under it.
+  let moving = false;
+  let under = '';
+  for (const t of g.things) {
+    if (t.state === 'lean' || t.state === 'falling') moving = true;
+    else if (t.crown > 0 && t.state === 'whole' && (near(t.x, t.y - (t.base + t.h) * k, t.crown / 2) || near(t.x, t.y, t.crown / 2))) under += `${t.id},`;
+  }
+  for (const t of g.dress)
+    if (t.crown > 0 && t.state === 'whole' && (near(t.x, t.y - (t.base + t.h) * k, t.crown / 2) || near(t.x, t.y, t.crown / 2))) under += `${t.id},`;
+  const key = `${g.thingRev}|${k}|${under}`;
+  const cache = body as Graphics & { thingsKey?: string; thingsOf?: RtGround };
+  if (!moving && cache.thingsKey === key && cache.thingsOf === g) return;
+  cache.thingsKey = moving ? '' : key;
+  cache.thingsOf = g;
   shadow.clear();
   body.clear();
   crowns.clear();
@@ -893,7 +963,7 @@ export class FireView {
     }
     this.lit = true;
     fl.clear();
-    const stride = Math.max(1, Math.ceil(burning / 420));
+    const stride = Math.max(1, Math.ceil(burning / 150));
     const r = g.fcell * 0.75 * Math.sqrt(stride);
     for (let q = 0; q < burning; q += stride) {
       const cell = g.burning[q]!;

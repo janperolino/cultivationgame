@@ -77,6 +77,8 @@ interface Setup extends RtDuelSetup {
   impact: boolean;
   /** R3: degrees the camera tilts back from straight down (0 top-down; V flips it mid-fight). */
   tilt: number;
+  /** How much of that tilt the figures lean with the ground (0 flat from above, 1 as the ground does). */
+  figLean: number;
   /** R5a: the ground a duel is fought on. */
   ground: RtGroundKind;
   /** The Loadout tab's: the arts on your bar's keys 1 to 6 (RA1), and the movement arts Space cycles, in order. */
@@ -107,6 +109,7 @@ const START: Setup = {
   // R3's pick (Jan, 2026-12-02): top-down. R5a leans it a little so a cliff shows its face (the figures stay drawn
   // from straight above); V flips to flat
   tilt: 20,
+  figLean: 1,
   clock: 'mine',
   feel: RT_FEEL_R2C,
   impact: true,
@@ -454,6 +457,23 @@ function Launcher(props: {
               <span className="rt-num">
                 {s.tilt === 0 ? 'top-down' : `tilted ${s.tilt}° (3/4 at ${VIEW.preset}°)`} ·
                 R3&apos;s test: in a fight V flips top-down and the tilt, [ and ] tilt
+              </span>
+            </label>
+            <label className="rt-field">
+              <span>Figures</span>
+              <input
+                type="range"
+                min={0}
+                max={1.5}
+                step={0.25}
+                value={s.figLean}
+                onChange={(e) => set({ figLean: Number(e.target.value) })}
+              />
+              <span className="rt-num">
+                {s.figLean === 0
+                  ? 'drawn from straight above'
+                  : `lean ${Math.round(s.figLean * 100)}% of the view's tilt (${Math.round(s.tilt * s.figLean)}°)`}{' '}
+                · head over shoulders over hem, as the ground shows a cliff&apos;s face
               </span>
             </label>
             <div className="rt-actions">
@@ -1084,6 +1104,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       scene.lookScale = lookScale;
       scene.withTerrain = mode.kind !== 'stress';
       scene.tiltDeg = tilt.current.now;
+      scene.figureLean = setup.figLean ?? 1;
       scene.load(fight, me);
       // A first camera pass, so the first mouse position maps to the arena.
       scene.frame(0);
@@ -1245,7 +1266,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       scene?.destroy();
       if (app.renderer) app.destroy(true, { children: true });
     };
-  }, [fight, mode, lookScale, setup.clock, setup.impact, atStart, hotbar, moves]);
+  }, [fight, mode, lookScale, setup.clock, setup.impact, setup.figLean, atStart, hotbar, moves]);
 
   return (
     <div className="rt-fight">

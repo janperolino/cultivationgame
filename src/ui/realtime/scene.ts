@@ -158,6 +158,8 @@ export class RtScene implements LookWorld {
   withTerrain = false;
   /** Degrees the camera tilts back from straight down (R3): 0 top-down, VIEW.preset the 3/4 view. */
   tiltDeg = 0;
+  /** How much of the view's tilt the figures lean with it (0 drawn from straight above, 1 as the ground leans). */
+  figureLean = 1;
   /** The looks' layers, in the mod's units: under the figures, and over them. */
   private readonly under = new Batch();
   private readonly over = new Batch();
@@ -306,6 +308,7 @@ export class RtScene implements LookWorld {
       this.fireLayer.addChild(this.fireView.stain);
       this.flameLayer.addChild(this.fireView.flames);
       this.debris = new Debris(fight.seed);
+      this.fireLayer.addChild(this.debris.resting);
     }
     this.targets = fight.fighters.map((f) => new FighterTarget(f));
     this.kits = fight.fighters.map((f) => {
@@ -1164,6 +1167,7 @@ export class RtScene implements LookWorld {
       rig.root.alpha = alpha;
       rig.root.zIndex = fy + (z > 0.4 ? 10000 : 0);
       rig.blade = this.kits[f.index]!.iron.bladeAngle;
+      rig.lean = k * this.figureLean;
       // (the rig is told where the figure stands on the ground, not how high it is drawn: a leap's rise up the
       // screen is not the figure flying north, and its cloth must not whip as if it were)
       rig.step(f, dt, dt * f.tempo, x, fy + rc.y, air);

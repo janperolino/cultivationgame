@@ -139,6 +139,8 @@ export interface RtGround {
   /** Every chunk cracked or broken so far, in order, for the view to redraw (a chunk may come twice). */
   changed: number[];
   things: RtThing[];
+  /** Counts every change to how a thing looks standing still (cracked, broken, laid down, flattened, dropped). */
+  thingRev: number;
   events: RtGroundEvent[];
   /** R5: the dressing (things too small for the arena's realm): drawn, burned, flattened, never in the way. */
   dress: RtThing[];
@@ -332,6 +334,7 @@ export function breakChunk(g: RtGround, c: RtChunk, dir: number) {
     g.events.push({ kind: 'rockfall', chunk: b.id, dir, drop });
     for (const t of g.things)
       if (Math.hypot(t.x - b.x, t.y - b.y) < b.r * 1.6) t.base = Math.min(t.base, tierAt(g, t.x, t.y));
+    g.thingRev++;
     for (const id of near) {
       const o = g.chunks[id]!;
       if (!o.broken && !o.solid && alone(g, o)) queue.push(o);
@@ -411,6 +414,7 @@ export function hitThing(
   if (blow < t.hp) {
     const before = t.hp / t.hpMax;
     t.hp -= blow;
+    if (Math.floor((t.hp / t.hpMax) * 4) !== Math.floor(before * 4)) g.thingRev++;
     if (before > 0.5 && t.hp / t.hpMax <= 0.5) g.events.push({ kind: 'crack', thing: t.id });
     else g.events.push({ kind: 'chip', thing: t.id, x: t.x, y: t.y });
     return -1;
@@ -425,6 +429,7 @@ export function breakThing(g: RtGround, t: RtThing, dir: number, by: number) {
   t.hp = 0;
   t.by = by;
   t.fire = 0;
+  g.thingRev++;
   if (t.kind !== 'fallen' && t.kind !== 'rubble') g.broken[t.kind] = (g.broken[t.kind] ?? 0) + 1;
   // (a well broken open spills: the ground round it is wet)
   if (t.kind === 'well') douseAt(g, t.x, t.y, 6);
@@ -472,6 +477,7 @@ export function stepThings(g: RtGround, dt: number): RtThing[] {
 /** A fallen thing lies along where it fell: as long as it stood, as wide as it was, about as tall as wide. */
 export function layDown(g: RtGround, t: RtThing, size: RtClassSize) {
   const length = t.h;
+  g.thingRev++;
   g.events.push({
     kind: 'land',
     thing: t.id,
@@ -606,6 +612,7 @@ export function makeGround(
     rock: RT_GROUND.rock * size(0),
     changed: [],
     things: [],
+    thingRev: 0,
     events: [],
     dress: [],
     fn: FIRE,
@@ -987,6 +994,7 @@ export function flattenDress(
 
 function flatten(g: RtGround, t: RtThing, i: number, dir: number, charred: boolean) {
   g.broken[t.kind] = (g.broken[t.kind] ?? 0) + 1;
+  g.thingRev++;
   t.was = t.kind;
   t.kind = 'rubble';
   t.state = 'down';

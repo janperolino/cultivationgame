@@ -272,6 +272,8 @@ export const CLOTH = { on: true };
 const STRANDS = 3;
 /** The cloth's rows from the waist (row 0, pinned) to the hem (the rim's own nodes). */
 const CLOTH_ROWS = 4;
+/** Metres up the body each part sits, for the figure's lean with the view (Rig.lean). */
+const HEIGHTS = { waist: 0.95, hand: 0.95, elbow: 1.15, chest: 1.3, shoulder: 1.4, head: 1.62 };
 
 const turnTo = (from: number, to: number) => {
   let d = (to - from) % 360;
@@ -457,7 +459,7 @@ export class Rig {
     const h = this.joints[0]!;
     return {
       x: r.position.x + (h.hx * c - h.hy * s) * k,
-      y: r.position.y + (h.hx * s + h.hy * c) * k,
+      y: r.position.y + (h.hx * s + h.hy * c) * k - HEIGHTS.hand * this.lean * k,
     };
   }
 
@@ -502,6 +504,14 @@ export class Rig {
    * (its arms, which keep time with its windups). `x`, `y` are where the root is drawn; `air` its height over the
    * ground in metres.
    */
+  /**
+   * How far the figure leans with the view (Jan: the characters "20 degrees instead of kept flat. It just
+   * matches"): tan of the tilt, 0 drawn from straight above. Each part is drawn up the screen by its height times
+   * this, as the ground draws a cliff's face: the hem stays on the ground, the waist a metre up, the shoulders and
+   * the head higher still, so the front of the robe shows under the head.
+   */
+  lean = 0;
+
   step(f: RtFighter, dt: number, own: number, x: number, y: number, air: number) {
     this.clock += dt;
     const facing = f.facing;
@@ -1320,6 +1330,50 @@ export class Rig {
     return out;
   }
 
+  /**
+   * Leans a pose with the view: every part moves up the screen by its height × the lean. "Up the screen" in the
+   * figure's own turned frame is (−sin, −cos) of its facing.
+   */
+  private leanPose(p: FinishPose, fc: number, fs: number) {
+    const L = this.lean;
+    const ux = -fs * L;
+    const uy = -fc * L;
+    const lift = (pts: number[], h: number) => {
+      for (let i = 0; i + 1 < pts.length; i += 2) {
+        pts[i] = pts[i]! + ux * h;
+        pts[i + 1] = pts[i + 1]! + uy * h;
+      }
+    };
+    // the skirt hangs from the waist to the hem on the ground
+    if (p.cloth) {
+      const n = p.cloth.length - 1;
+      p.cloth.forEach((row, r) => lift(row, HEIGHTS.waist * (1 - r / Math.max(1, n))));
+    }
+    p.tX += ux * HEIGHTS.chest;
+    p.tY += uy * HEIGHTS.chest;
+    p.joints = p.joints.map((j) => ({
+      sx: j.sx + ux * HEIGHTS.shoulder,
+      sy: j.sy + uy * HEIGHTS.shoulder,
+      ex: j.ex + ux * HEIGHTS.elbow,
+      ey: j.ey + uy * HEIGHTS.elbow,
+      hx: j.hx + ux * HEIGHTS.hand,
+      hy: j.hy + uy * HEIGHTS.hand,
+    }));
+    for (const sl of p.sleeves) lift(sl, HEIGHTS.elbow);
+    p.sleeveLines = p.sleeveLines.map((l) => {
+      const c = l.slice();
+      lift(c, HEIGHTS.elbow);
+      return c;
+    });
+    const up = HEIGHTS.head - HEIGHTS.chest;
+    p.headOff = [ux * up, uy * up];
+    lift(p.hair, HEIGHTS.head);
+    for (const st of p.strands ?? []) lift(st, HEIGHTS.shoulder);
+    for (const rb of p.ribbons) lift(rb, HEIGHTS.head);
+    for (const tr of p.trails) lift(tr, HEIGHTS.waist);
+    for (const gh of p.ghosts) lift(gh.pts, HEIGHTS.waist);
+  }
+
   /** R4.2: hands this frame's pose to the finish (rigFinish.ts), in local metres, and paints it into the mesh. */
   private paintLit(b: LitBatch) {
     const r = this.root;
@@ -1397,6 +1451,7 @@ export class Rig {
       armW: RIG.armW,
       hand: RIG.hand,
     };
+    if (this.lean > 0) this.leanPose(pose, fc, fs);
     b.begin();
     paintFinish(b, pose);
     b.end();
