@@ -1107,6 +1107,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
 
     const stepT = new Samples();
     const drawT = new Samples();
+    const fig3dT = new Samples();
     const frameT = new Samples();
     let readoutAt = 0;
     let endedShown = false;
@@ -1221,9 +1222,11 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         scene.mark = me >= 0 ? controls[me]! : null;
         scene.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), frameDt);
         app.renderer.render(app.stage);
+        const t2 = performance.now();
         scene.figures3d = want3d && !!fig3d;
         if (scene.figures3d) fig3d!.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), fight, scene);
-        const t2 = performance.now();
+        // (R5.6: the figures in 3D are timed apart from the fight's own drawing)
+        fig3dT.push(scene.figures3d ? performance.now() - t2 : 0);
         stepT.push(t1 - t0);
         drawT.push(t2 - t1);
         updateHud(hudEl, fight, me);
@@ -1236,7 +1239,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (perf)
             perf.textContent =
               `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · worst ${f.max.toFixed(1)}\n` +
-              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}\n` +
+              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${scene.figures3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
               `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · C leap · G 3D figures · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
