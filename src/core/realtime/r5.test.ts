@@ -1,0 +1,392 @@
+// R5a, the ground that plays (plan.md): grounds laid out at their true size by seed, height in the rules (leaping to
+// a point, falling by height against the body), shots stopped by a cliff, rock that breaks in chunks by its volume,
+// things that block and break by realm, and a toppling thing that crushes what is under it.
+import { describe, expect, it } from 'vitest';
+import {
+  createFight,
+  lineUp,
+  noControls,
+  stepFight,
+  type RtControls,
+  type RtFight,
+} from './fight.ts';
+import {
+  breakChunk,
+  chunkAt,
+  groundAt,
+  hitChunk,
+  hitThing,
+  makeGround,
+  rubbleAt,
+  tierAt,
+  type RtChunk,
+  type RtGround,
+  type RtThing,
+} from './ground.ts';
+import { runHeadless } from './run.ts';
+import { RT_FEEL_R2C } from '../../content/realtime.ts';
+import { RT_GROUND, RT_GROUNDS, RT_THINGS, type RtGroundKind } from '../../content/realtimeGround.ts';
+import type { RealmId } from '../../content/realms.ts';
+
+/** Two fighters on a ground, hand-driven: me (index 0) and a foe (index 1) who stands still. */
+function duel(kind: RtGroundKind, realm: RealmId = 'qi-condensation', seed = 1): RtFight {
+  return createFight(
+    seed,
+    lineUp([
+      { realm, stage: 5, count: 1, ai: false, mastery: 0.5 },
+      { realm, stage: 5, count: 1, ai: false, mastery: 0.5 },
+    ]),
+    'ground',
+    RT_FEEL_R2C,
+    undefined,
+    kind,
+  );
+}
+
+/** Clears a ground to flat and empty, then raises every cell with x ≥ x0 to height h (a cliff along x = x0). */
+function cliff(g: RtGround, x0: number, h: number) {
+  g.things.length = 0;
+  g.top.fill(-1);
+  for (let j = 0; j < g.n; j++)
+    for (let i = 0; i < g.n; i++) {
+      const x = -g.half + (i + 0.5) * g.cell;
+      g.heights[j * g.n + i] = x >= x0 ? h : 0;
+    }
+}
+
+const run = (fight: RtFight, n: number, hands: (i: number) => Partial<RtControls>[]) => {
+  const events: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const hs = hands(i).map((h) => ({ ...noControls(), ...h }));
+    stepFight(fight, hs);
+    for (const e of fight.ground?.events ?? []) events.push(e.kind);
+  }
+  return events;
+};
+
+/** Puts fighter i at (x, y) on the ground there. */
+function put(fight: RtFight, i: number, x: number, y: number) {
+  const f = fight.fighters[i]!;
+  f.x = x;
+  f.y = y;
+  f.z = fight.ground ? groundAt(fight.ground, x, y) : 0;
+  f.air = false;
+  f.vx = f.vy = 0;
+}
+
+/** The first chunk of rock met walking from (x, 0) north. */
+function firstChunkNorth(g: RtGround, x = 0): RtChunk {
+  for (let y = 0; y > -g.radius; y -= g.cell) {
+    const c = chunkAt(g, x, y);
+    if (c && !c.solid) return c;
+  }
+  throw new Error('no rock north of the middle');
+}
+
+describe('grounds', () => {
+  it('lays out every ground the same from the same seed, and differently from another', () => {
+    for (const { id } of RT_GROUNDS) {
+      const a = makeGround(id, 7, 23, 0, () => 10);
+      const b = makeGround(id, 7, 23, 0, () => 10);
+      const c = makeGround(id, 8, 23, 0, () => 10);
+      if (id === 'none') {
+        expect(a).toBeNull();
+        continue;
+      }
+      expect(a!.things.map((t) => [t.kind, t.x, t.y])).toEqual(b!.things.map((t) => [t.kind, t.x, t.y]));
+      expect(Array.from(a!.heights)).toEqual(Array.from(b!.heights));
+      expect(Array.from(a!.top)).toEqual(Array.from(b!.top));
+      expect(JSON.stringify(a!.things.map((t) => [t.x, t.y]))).not.toEqual(
+        JSON.stringify(c!.things.map((t) => [t.x, t.y])),
+      );
+    }
+  });
+
+  it("never shifts a fighter's own rolls: the same duel on a bare arena and on a ground start alike", () => {
+    const bare = duel('none');
+    const canyon = duel('canyon');
+    expect(bare.ground).toBeNull();
+    expect(canyon.ground).not.toBeNull();
+    expect(canyon.fighters[0]!.rng.next()).toBe(bare.fighters[0]!.rng.next());
+  });
+
+  it('keeps the starts clear and stands what it places on the arena', () => {
+    for (const { id } of RT_GROUNDS)
+      for (const realm of ['qi-condensation', 'core-formation'] as const) {
+        const fight = duel(id, realm);
+        const g = fight.ground;
+        if (!g) continue;
+        for (const f of fight.fighters) expect(groundAt(g, f.x, f.y)).toBeLessThan(RT_GROUND.step);
+        for (const t of g.things) expect(Math.hypot(t.x, t.y)).toBeLessThan(fight.radius);
+        expect(g.things.length).toBeLessThanOrEqual(RT_GROUND.things);
+      }
+  });
+
+  it('keeps the world at its true size whatever the realm: a wider arena is a wider window on it', () => {
+    const qc = duel('canyon', 'qi-condensation').ground!;
+    const core = duel('canyon', 'core-formation').ground!;
+    // the same canyon: its first ledges 4 m and 3 m up at both, and the 40 m rim inside Core Formation's window
+    const levels = (g: RtGround) => new Set(Array.from(g.heights).map((h) => Math.round(h)));
+    expect(levels(qc).has(4)).toBe(true);
+    expect(levels(qc).has(3)).toBe(true);
+    expect(levels(core).has(4)).toBe(true);
+    expect(levels(core).has(40)).toBe(true);
+    expect(qc.peak).toBeLessThan(core.peak);
+    // a boulder is a boulder at every realm; what is more than two realms under the arena's is ground
+    const found = duel('field', 'foundation-establishment').ground!;
+    for (const t of found.things) expect(t.w).toBe(RT_THINGS[t.kind].w);
+    expect(core.things.every((t) => t.cls >= 0)).toBe(true);
+  });
+
+  it('plays an AI duel to its end on every ground', () => {
+    for (const { id } of RT_GROUNDS) {
+      const fight = createFight(
+        3,
+        lineUp([
+          { realm: 'qi-condensation', stage: 5, count: 1, ai: true, mastery: 0.5 },
+          { realm: 'qi-condensation', stage: 5, count: 1, ai: true, mastery: 0.5 },
+        ]),
+        'ground',
+        RT_FEEL_R2C,
+        undefined,
+        id,
+      );
+      runHeadless(fight, 300);
+      expect(fight.winner).not.toBe(-1);
+      for (const f of fight.fighters) expect(Number.isFinite(f.x + f.y + f.z)).toBe(true);
+    }
+  });
+});
+
+describe('height', () => {
+  it('stops a walk at a rise it cannot step up, and leaps onto one within reach', () => {
+    const fight = duel('field');
+    cliff(fight.ground!, 0, 2);
+    put(fight, 0, -1.5, 0);
+    put(fight, 1, 8, 8);
+    run(fight, 6, () => [{ moveX: 1 }, {}]);
+    expect(fight.fighters[0]!.z).toBe(0);
+    expect(fight.fighters[0]!.x).toBeLessThan(0);
+    put(fight, 0, -1.2, 0);
+    const ev = run(fight, 90, (i) => [{ moveX: 1, leap: i === 0 }, {}]);
+    expect(ev).toContain('jump');
+    expect(fight.fighters[0]!.z).toBeCloseTo(2);
+    expect(fight.fighters[0]!.x).toBeGreaterThan(0);
+  });
+
+  it('leaps to a point: onto a ledge three leaps up for more Focus, and not onto one past its reach', () => {
+    const fight = duel('field');
+    const f = fight.fighters[0]!;
+    const L = RT_GROUND.leap * f.reach;
+    cliff(fight.ground!, 0, 2.6 * L);
+    put(fight, 0, -2, 0);
+    put(fight, 1, -8, 8);
+    run(fight, 120, (i) => [{ aimX: 1.5, aimY: 0, leap: i === 0, leapAlong: false }, {}]);
+    expect(f.z).toBeCloseTo(2.6 * L);
+    expect(f.x).toBeCloseTo(1.5, 0);
+    expect(f.focusSpent).toBeCloseTo(RT_GROUND.leapFocus + RT_GROUND.leapClimb * 2.6);
+    // a ledge four leaps up: it leaps at it, meets the face and comes back down
+    const high = duel('field');
+    cliff(high.ground!, 0, 4 * L);
+    put(high, 0, -2, 0);
+    put(high, 1, -8, 8);
+    run(high, 160, (i) => [{ aimX: 1.5, aimY: 0, leap: i === 0, leapAlong: false }, {}]);
+    expect(high.fighters[0]!.z).toBeLessThan(0.1);
+    expect(high.fighters[0]!.x).toBeLessThan(0);
+  });
+
+  it('walks off a ledge into a fall, and a fall hurts by its drop against the body', () => {
+    const fight = duel('field');
+    cliff(fight.ground!, 0, 12);
+    put(fight, 0, 1, 0);
+    put(fight, 1, -8, 8);
+    const f = fight.fighters[0]!;
+    const before = f.shield + f.hp;
+    run(fight, 90, () => [{ moveX: -1 }, {}]);
+    expect(f.z).toBe(0);
+    expect(f.falls).toBe(1);
+    const past = 12 / (RT_GROUND.leap * f.reach) - RT_GROUND.fallSafe;
+    expect(before - (f.shield + f.hp)).toBeCloseTo(RT_GROUND.fallHurt * past * f.hpMax, 0);
+
+    // Foundation's body takes the same drop as nothing (its leap is about twice as high)
+    const high = duel('field', 'foundation-establishment');
+    cliff(high.ground!, 0, 12);
+    put(high, 0, 1, 0);
+    put(high, 1, -8, 8);
+    run(high, 120, () => [{ moveX: -1 }, {}]);
+    expect(high.fighters[0]!.z).toBe(0);
+    expect(high.fighters[0]!.falls).toBe(0);
+  });
+
+  it('stops a shot on a cliff when the foe stands back from its rim, and lets one through at the rim', () => {
+    for (const [back, hurt] of [
+      [6, false],
+      [0.6, true],
+    ] as const) {
+      const fight = duel('field');
+      cliff(fight.ground!, 0, 8);
+      put(fight, 0, -6, 0);
+      put(fight, 1, back, 0);
+      const foe = fight.fighters[1]!;
+      run(fight, 120, (i) => [{ aimX: foe.x, aimY: 0, press: i === 0 ? [1] : [] }, {}]);
+      expect(foe.taken > 0).toBe(hurt);
+    }
+  });
+});
+
+describe('rock in chunks', () => {
+  it("gives a chunk its integrity by its volume, and breaks it by the blow's worth", () => {
+    const g = duel('canyon').ground!;
+    const c = firstChunkNorth(g);
+    expect(c.hpMax).toBeCloseTo(g.rock * c.volume);
+    const before = tierAt(g, c.x, c.y);
+    // a blow short of it: it holds, worn by that much
+    expect(hitChunk(g, c, c.hpMax * 0.4, c.x, c.y, 0)).toBe(-1);
+    expect(c.hp).toBeCloseTo(c.hpMax * 0.6);
+    expect(c.broken).toBe(false);
+    // a blow past it: it breaks, and what is left of the blow comes back to fly on
+    expect(hitChunk(g, c, c.hpMax, c.x, c.y, 0)).toBeCloseTo(c.hpMax * 0.4);
+    expect(c.broken).toBe(true);
+    expect(tierAt(g, c.x, c.y)).toBeLessThan(before);
+    expect(rubbleAt(g, c.x, c.y)).toBe(true);
+    expect(g.events.some((e) => e.kind === 'rockfall')).toBe(true);
+  });
+
+  it('bares the rock behind a broken chunk and brings a higher one down onto the rock under it', () => {
+    const g = duel('canyon', 'foundation-establishment').ground!;
+    // a chunk of the 12 m terrace over the 4 m ledge: broken, the ledge's own rock shows there
+    const high = g.chunks.find((c) => !c.solid && Math.round(c.top) === 12 && g.top[c.cells[0]!] === c.id)!;
+    const k = high.cells.find((q) => g.top[q] === high.id)!;
+    breakChunk(g, high, 0);
+    expect(g.heights[k]!).toBeCloseTo(4);
+    expect(g.top[k]!).toBeGreaterThanOrEqual(0);
+    expect(g.chunks[g.top[k]!]!.broken).toBe(false);
+  });
+
+  it('leaves no pillar: the last chunk of a stack, alone and thin, crumbles with the one beside it', () => {
+    let tried = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const g = duel('canyon', 'qi-condensation', seed).ground!;
+      // a mesa in the floor: one layer's chunks, at least 5 m high, two or more of them
+      for (let l = 0; l < g.layers.length; l++) {
+        const stack = g.chunks.filter((c) => c.layer === l && !c.solid);
+        if (stack.length < 2 || stack.length > 6 || stack[0]!.top < 5 || stack[0]!.top > 8) continue;
+        tried++;
+        for (const c of stack.slice(0, -1)) breakChunk(g, c, 0);
+        const last = stack[stack.length - 1]!;
+        // thin against its height, it went with them; wide, it may stand
+        if (last.top > last.r * 2.4 + RT_GROUND.step) expect(last.broken).toBe(true);
+      }
+    }
+    expect(tried).toBeGreaterThan(0);
+  });
+
+  it('never breaks a ramp', () => {
+    const g = duel('canyon', 'foundation-establishment').ground!;
+    const ramp = g.chunks.find((c) => c.solid)!;
+    expect(hitChunk(g, ramp, 1e12, ramp.x, ramp.y, 0)).toBe(-1);
+    expect(ramp.broken).toBe(false);
+  });
+
+  it('breaks rock with a shot, and a blow worth more flies on into the rock behind', () => {
+    const fight = duel('canyon');
+    const g = fight.ground!;
+    const me = fight.fighters[0]!;
+    const c = firstChunkNorth(g, me.x);
+    put(fight, 1, fight.fighters[1]!.x, 6);
+    // a peer's shard: the chunk holds, chipped
+    let ev = run(fight, 90, (i) => [{ aimX: me.x, aimY: c.y - 3, press: i === 0 ? [1] : [] }, {}]);
+    expect(ev).toContain('rock');
+    expect(c.broken).toBe(false);
+    expect(c.hp).toBeLessThan(c.hpMax);
+    // worn to a sliver, the next breaks it
+    c.hp = 1e-6;
+    me.cooldowns = {};
+    ev = run(fight, 90, (i) => [{ aimX: me.x, aimY: c.y - 3, press: i === 0 ? [1] : [] }, {}]);
+    expect(ev).toContain('rockfall');
+    expect(c.broken).toBe(true);
+  });
+});
+
+describe('things', () => {
+  it('chips a thing from below its class, breaks one at it, shatters one from above in one blow', () => {
+    const g = duel('field').ground!;
+    g.things.length = 0;
+    const crag = makeBoulder(g, 0, 0, 1000);
+    crag.cls = 1;
+    // from Qi Condensation (realm 0) on a Foundation thing: a chip
+    expect(hitThing(g, crag, 0, 900, 0, 0)).toBe(-1);
+    expect(crag.hp).toBeCloseTo(1000 - 900 * RT_GROUND.chip);
+    // from Core (realm 2): gone in one blow, the blow flying on near whole
+    expect(hitThing(g, crag, 2, 1, 0, 0)).toBeGreaterThan(0.99);
+    expect(crag.kind).toBe('rubble');
+  });
+
+  it('lets a shot that shatters cover fly on, and stops one that does not', () => {
+    const fight = duel('field');
+    const g = fight.ground!;
+    cliff(g, 99, 0);
+    put(fight, 0, -6, 0);
+    put(fight, 1, 6, 0);
+    makeBoulder(g, 0, 0, 0.01);
+    const foe = fight.fighters[1]!;
+    run(fight, 120, (i) => [{ aimX: 6, aimY: 0, press: i === 0 ? [1] : [] }, {}]);
+    expect(g.things[0]!.kind).toBe('rubble');
+    expect(foe.taken).toBeGreaterThan(0);
+    const again = duel('field');
+    cliff(again.ground!, 99, 0);
+    put(again, 0, -6, 0);
+    put(again, 1, 6, 0);
+    makeBoulder(again.ground!, 0, 0, 1e9);
+    run(again, 120, (i) => [{ aimX: 6, aimY: 0, press: i === 0 ? [1] : [] }, {}]);
+    expect(again.fighters[1]!.taken).toBe(0);
+    expect(again.ground!.things[0]!.hp).toBeLessThan(1e9);
+  });
+
+  it('topples a broken tall thing the way it was struck, warns, and crushes who stays under it', () => {
+    const fight = duel('field');
+    const g = fight.ground!;
+    cliff(g, 99, 0);
+    const stone = makeBoulder(g, 0, 0, 1);
+    Object.assign(stone, { kind: 'stone', h: 7, w: 1.4, d: 1.4, falls: 'topple' });
+    put(fight, 0, -6, 6);
+    put(fight, 1, 4, 0);
+    const foe = fight.fighters[1]!;
+    hitThing(g, stone, 0, 10, 0, 0);
+    expect(stone.state).toBe('lean');
+    const ev = run(fight, 240, () => [{}, {}]);
+    expect(ev).toContain('land');
+    expect(stone.kind).toBe('fallen');
+    expect(stone.x).toBeGreaterThan(2);
+    expect(foe.taken).toBeGreaterThan(0);
+  });
+});
+
+/** A boulder at (x, y) with this integrity, added to the ground. */
+function makeBoulder(g: RtGround, x: number, y: number, hp: number): RtThing {
+  const t: RtThing = {
+    id: g.things.length,
+    kind: 'boulder',
+    x,
+    y,
+    ang: 0,
+    w: 2.4,
+    d: 2.4,
+    h: 1.8,
+    base: 0,
+    shape: 'round',
+    cls: 0,
+    hp,
+    hpMax: hp,
+    falls: 'shatter',
+    stand: true,
+    crown: 0,
+    state: 'whole',
+    t: 0,
+    dir: 0,
+    by: -1,
+    was: 'boulder',
+  };
+  g.things.push(t);
+  return t;
+}

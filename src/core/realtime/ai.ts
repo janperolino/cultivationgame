@@ -21,6 +21,8 @@ import {
   type RtFighter,
 } from './fight.ts';
 import { rtFormRange, rtFormSpeed, rtHunts, rtInHand } from './parts.ts';
+import { RT_GROUND } from '../../content/realtimeGround.ts';
+import { underFall } from './ground.ts';
 
 const THINK = 0.2;
 const ESCAPE_RANGE = rtFormRange(RT_ARTS['water-escape'].forms[0]!);
@@ -133,6 +135,7 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   c.dash = false;
   c.basic = false;
   c.gather = false;
+  c.leap = false;
   c.move = 'water-escape';
   c.dashAlong = false;
   if (!f.alive || f.fled || f.dash) return;
@@ -319,4 +322,23 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   }
   c.moveX = b.moveX;
   c.moveY = b.moveY;
+  if (fight.ground) onGround(fight, f, c);
+}
+
+/**
+ * R5a, the least the AI needs on a ground (reading it well is RA4's): out from under a thing about to fall on it,
+ * and up a rise in its way, leaping what is in reach. Rolls nothing, so a bare arena's fights stay as they were.
+ */
+function onGround(fight: RtFight, f: RtFighter, c: RtControls) {
+  for (const t of fight.ground!.things) {
+    if (!underFall(t, f.x, f.y, RT_BODY.radius + 1)) continue;
+    // step out sideways from the strip it will land on, toward the nearer side
+    const nx = -Math.sin(t.dir);
+    const ny = Math.cos(t.dir);
+    const side = (f.x - t.x) * nx + (f.y - t.y) * ny >= 0 ? 1 : -1;
+    c.moveX = nx * side;
+    c.moveY = ny * side;
+    return;
+  }
+  if (!f.air && f.rise > 0 && f.rise <= RT_GROUND.leap * RT_GROUND.leapRise * f.reach * 0.95) c.leap = true;
 }

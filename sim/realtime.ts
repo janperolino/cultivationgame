@@ -25,6 +25,7 @@ import {
   replayRecord,
 } from '../src/core/realtime/record.ts';
 import type { RealmId } from '../src/content/realms.ts';
+import { RT_GROUNDS } from '../src/content/realtimeGround.ts';
 import {
   RT_FEEL_R2B,
   RT_FEEL_R2C,
@@ -378,3 +379,46 @@ for (const n of [30, 100]) {
       `over ${times.length} steps; ${fight.bodies.filter((b) => !b.hunts).length} shots and ${fight.bodies.filter((b) => b.hunts).length} runes pooled`,
   );
 }
+
+console.log('\nR5a, the grounds (AI duels between peers at stage 5, 6 seeds each; world seconds):');
+for (const realm of ['qi-condensation', 'foundation-establishment', 'core-formation'] as const)
+  for (const { id } of RT_GROUNDS) {
+    const n = 6;
+    let time = 0;
+    let open = 0;
+    let leaps = 0;
+    let falls = 0;
+    let things = 0;
+    let broke = 0;
+    let ms = 0;
+    for (let seed = 1; seed <= n; seed++) {
+      const fight = createFight(
+        seed,
+        lineUp([
+          { realm, stage: 5, count: 1, ai: true, mastery: 0.5 },
+          { realm, stage: 5, count: 1, ai: true, mastery: 0.5 },
+        ]),
+        'ground',
+        RT_FEEL_R2C,
+        undefined,
+        id,
+      );
+      const t0 = performance.now();
+      runHeadless(fight, 300);
+      ms += (performance.now() - t0) / Math.max(1, fight.steps);
+      time += fight.time;
+      if (fight.winner === -1) open++;
+      for (const f of fight.fighters) {
+        leaps += f.leaps;
+        falls += f.falls;
+      }
+      things += fight.ground?.things.length ?? 0;
+      broke += fight.ground?.things.filter((t) => t.state !== 'whole').length ?? 0;
+    }
+    console.log(
+      `  ${realm.padEnd(25)} ${id.padEnd(8)} ${(time / n).toFixed(1).padStart(6)} s` +
+        `${open ? ` (${open} open at 300 s)` : ''} · things ${(things / n).toFixed(0)}, ${(broke / n).toFixed(1)} broken` +
+        ` · a fight: ${(leaps / n).toFixed(0)} leaps, ${(falls / n).toFixed(1)} falls that hurt` +
+        ` · ${(ms / n).toFixed(3)} ms a step`,
+    );
+  }

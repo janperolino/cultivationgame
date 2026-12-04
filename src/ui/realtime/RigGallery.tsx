@@ -164,6 +164,8 @@ export function RigGallery(props: { onBack(): void }) {
             x1: 0,
             y1: 0,
             struck: [],
+            z0: 0,
+            lift: 0,
           };
         }
         if (c.action === 'Punch') {

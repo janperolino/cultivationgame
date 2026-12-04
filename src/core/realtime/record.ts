@@ -4,6 +4,7 @@
 // whole record as a file; the launcher loads one to replay, and `npm run sim -- realtime` replays the records kept
 // in docs/playtests/realtime. No backend: nothing is sent anywhere by itself.
 import {
+  RT_ARTS,
   RT_BAR,
   RT_FEEL_R2,
   type RtFeel,
@@ -11,6 +12,7 @@ import {
   type RtSlot,
 } from '../../content/realtime.ts';
 import { REALMS, type RealmId } from '../../content/realms.ts';
+import type { RtGroundKind } from '../../content/realtimeGround.ts';
 import {
   RT_DT,
   createFight,
@@ -41,6 +43,8 @@ export interface RtDuelSetup {
   feel: RtFeel;
   /** Your bar (RA1; RT_BAR when unset, as in a record made before it). */
   bar?: (RtSlot | null)[];
+  /** The ground it is fought on (R5a; the bare arena when unset, as in a record made before it). */
+  ground?: RtGroundKind;
 }
 
 /** You against one foe, as the dev screen lays it out. */
@@ -69,6 +73,8 @@ export function createDuel(s: RtDuelSetup): RtFight {
     ]),
     s.map,
     s.feel,
+    RT_ARTS,
+    s.ground ?? 'none',
   );
 }
 
@@ -86,7 +92,7 @@ export function rtSettleHands(c: RtControls) {
   c.aimY = Math.round(c.aimY * 100) / 100;
 }
 
-const PRESSES = ['dash', 'basic', 'slow', 'gather'] as const;
+const PRESSES = ['dash', 'basic', 'slow', 'gather', 'leap'] as const;
 type Press = (typeof PRESSES)[number];
 /**
  * A version 1 record's art keys (R2c, before the bar), as the arts they cast, in the order R2c's rules took them in a
@@ -104,6 +110,7 @@ const HELD = {
   ay: 'aimY',
   mv: 'move',
   al: 'dashAlong',
+  la: 'leapAlong',
 } as const;
 type Held = keyof typeof HELD;
 
@@ -249,6 +256,7 @@ export class RtReplayHands {
           }
       } else if (k === 'mv') this.held.move = String(v);
       else if (k === 'al') this.held.dashAlong = v === 1;
+      else if (k === 'la') this.held.leapAlong = v === 1;
       else this.held[HELD[k]] = Number(v);
       this.i++;
     }

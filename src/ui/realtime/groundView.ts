@@ -1,0 +1,816 @@
+// R5a, the ground drawn (plan.md): a fight map's rock as a lit height map, the things on it, and what breaking it
+// throws up. It reads the ground; it never changes it.
+//
+// The view leans back a little from straight down (R5a, Jan: "elevation isnt shown as easily as i thought"; the old
+// top-down trick of a cliff showing its south face while the figures stay drawn from above). The rock is one
+// texture: each column is walked from the near edge to the far one, a point at height h drawn h × k up the screen, so
+// higher ground hides what is behind it and a rise shows as a face as tall as it is high. Tops are lit from up and
+// to the left (R3's sun) with cast shadows, the seams between chunks drawn in, a worn chunk cracked and a fallen one
+// rubble; only the columns of a chunk that changed are redrawn. Painted materials replace the flat tones as they
+// land (docs/terrain-materials).
+import { Graphics, Sprite, Texture } from 'pixi.js';
+import type { RtGroundKind } from '../../content/realtimeGround.ts';
+import {
+  fallSeconds,
+  leanSeconds,
+  type RtGround,
+  type RtThing,
+} from '../../core/realtime/ground.ts';
+import { hashSeed, mulberry32 } from '../../core/rng.ts';
+import { SUN } from './view.ts';
+
+/** A ground's colours: the floor and the heights (low to high), a cliff's face, rock freshly bared, grain. */
+interface Palette {
+  low: [number, number, number];
+  high: [number, number, number];
+  face: [number, number, number];
+  fresh: [number, number, number];
+  grain: number;
+  strata: number;
+}
+
+const PALETTES: Record<Exclude<RtGroundKind, 'none'>, Palette> = {
+  field: { low: [52, 62, 36], high: [112, 118, 74], face: [74, 66, 52], fresh: [150, 132, 100], grain: 10, strata: 0.06 },
+  forest: { low: [34, 46, 28], high: [84, 92, 54], face: [64, 58, 44], fresh: [128, 108, 78], grain: 12, strata: 0.06 },
+  pass: { low: [62, 60, 54], high: [164, 158, 142], face: [84, 80, 74], fresh: [196, 190, 176], grain: 12, strata: 0.1 },
+  canyon: { low: [92, 58, 38], high: [212, 152, 98], face: [128, 74, 46], fresh: [232, 178, 128], grain: 12, strata: 0.2 },
+  village: { low: [74, 64, 48], high: [136, 120, 92], face: [86, 74, 58], fresh: [168, 148, 116], grain: 9, strata: 0.06 },
+};
+
+const PX = 720;
+const FN = 512;
+
+/**
+ * Painted materials (Jan: the terrain's look painted, as the garments are; docs/terrain-materials): a tiling image
+ * a ground's floor, rock top, cliff face and rubble, dropped into `terrain/<ground>-<material>.png` and worn with no
+ * code. Without one the palette's flat tones stand in.
+ */
+const PAINTED = import.meta.glob<string>('./terrain/*.png', { eager: true, query: '?url', import: 'default' });
+const MATERIALS = ['floor', 'top', 'face', 'rubble'] as const;
+type Material = (typeof MATERIALS)[number];
+/** Metres one tile of a painted material covers. */
+const TILE = 8;
+const TEX = 256;
+
+/** The rock as a texture that leans with the view and follows the chunks as they crack and come down. */
+export class GroundView {
+  readonly sprite: Sprite;
+  private readonly canvas = document.createElement('canvas');
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly img: ImageData;
+  /** The heights the view draws: the rules' grid, finer and softened so a rim is a curve. */
+  private readonly field = new Float32Array(FN * FN);
+  private readonly noise: Float32Array;
+  private readonly pal: Palette;
+  private readonly painted: Partial<Record<Material, Uint8ClampedArray>> = {};
+  private k = -1;
+  private applied = 0;
+  private dead = false;
+
+  constructor(private readonly g: RtGround) {
+    this.pal = PALETTES[g.kind as Exclude<RtGroundKind, 'none'>] ?? PALETTES.field;
+    this.canvas.width = this.canvas.height = PX;
+    this.ctx = this.canvas.getContext('2d')!;
+    this.img = this.ctx.createImageData(PX, PX);
+    this.fill(0, FN - 1, 0, FN - 1);
+    const rnd = mulberry32(hashSeed(`ground-view/${g.kind}/${g.radius}`));
+    this.noise = new Float32Array(64 * 64).map(() => rnd());
+    this.sprite = new Sprite(Texture.from(this.canvas));
+    this.sprite.position.set(-g.half, -g.half);
+    this.sprite.width = this.sprite.height = g.half * 2;
+    for (const m of MATERIALS) {
+      const url = PAINTED[`./terrain/${g.kind}-${m}.png`];
+      if (!url) continue;
+      const image = new Image();
+      image.onload = () => {
+        if (this.dead) return;
+        const c = document.createElement('canvas');
+        c.width = c.height = TEX;
+        const x = c.getContext('2d')!;
+        x.drawImage(image, 0, 0, TEX, TEX);
+        this.painted[m] = x.getImageData(0, 0, TEX, TEX).data;
+        this.k = -1;
+      };
+      image.src = url;
+    }
+  }
+
+  /** The rules' height at a point, between its cells' middles. */
+  private rules(x: number, y: number): number {
+    const g = this.g;
+    const fx = (x + g.half) / g.cell - 0.5;
+    const fy = (y + g.half) / g.cell - 0.5;
+    const i = Math.max(0, Math.min(g.n - 2, Math.floor(fx)));
+    const j = Math.max(0, Math.min(g.n - 2, Math.floor(fy)));
+    const u = Math.max(0, Math.min(1, fx - i));
+    const v = Math.max(0, Math.min(1, fy - j));
+    const h = g.heights;
+    const a = h[j * g.n + i]!;
+    const b = h[j * g.n + i + 1]!;
+    const c = h[(j + 1) * g.n + i]!;
+    const d = h[(j + 1) * g.n + i + 1]!;
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+  }
+
+  /** Fills the view's field over cells i0..i1, j0..j1 from the rules' grid, each softened over its neighbours. */
+  private fill(i0: number, i1: number, j0: number, j1: number) {
+    const g = this.g;
+    const fc = (g.half * 2) / FN;
+    const d = g.cell * 0.6;
+    for (let j = j0; j <= j1; j++) {
+      const y = -g.half + (j + 0.5) * fc;
+      for (let i = i0; i <= i1; i++) {
+        const x = -g.half + (i + 0.5) * fc;
+        this.field[j * FN + i] =
+          (this.rules(x, y) * 2 +
+            this.rules(x + d, y) +
+            this.rules(x - d, y) +
+            this.rules(x, y + d) +
+            this.rules(x, y - d)) /
+          6;
+      }
+    }
+  }
+
+  /** The view's height under a point. */
+  height(x: number, y: number): number {
+    const fc = (this.g.half * 2) / FN;
+    const fx = (x + this.g.half) / fc - 0.5;
+    const fy = (y + this.g.half) / fc - 0.5;
+    const i = Math.max(0, Math.min(FN - 2, Math.floor(fx)));
+    const j = Math.max(0, Math.min(FN - 2, Math.floor(fy)));
+    const u = Math.max(0, Math.min(1, fx - i));
+    const v = Math.max(0, Math.min(1, fy - j));
+    const f = this.field;
+    const a = f[j * FN + i]!;
+    const b = f[j * FN + i + 1]!;
+    const c = f[(j + 1) * FN + i]!;
+    const d = f[(j + 1) * FN + i + 1]!;
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+  }
+
+  /** Smooth value noise, −0.5 to 0.5. */
+  private grain(x: number, y: number): number {
+    const n = this.noise;
+    const at = (i: number, j: number) => n[(((j % 64) + 64) % 64) * 64 + (((i % 64) + 64) % 64)]!;
+    const i = Math.floor(x);
+    const j = Math.floor(y);
+    const u = x - i;
+    const v = y - j;
+    const su = u * u * (3 - 2 * u);
+    const sv = v * v * (3 - 2 * v);
+    const top = at(i, j) + (at(i + 1, j) - at(i, j)) * su;
+    const bot = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * su;
+    return top + (bot - top) * sv - 0.5;
+  }
+
+  /** The rules' cell under a point (−1 off the grid). */
+  private cellAt(x: number, y: number): number {
+    const g = this.g;
+    const i = Math.floor((x + g.half) / g.cell);
+    const j = Math.floor((y + g.half) / g.cell);
+    return i < 0 || j < 0 || i >= g.n || j >= g.n ? -1 : j * g.n + i;
+  }
+
+  /** Brings the texture up to the chunks cracked or broken since the last call, and to the view's lean (k). */
+  sync(k: number) {
+    const g = this.g;
+    let lo = PX;
+    let hi = -1;
+    const m = (g.half * 2) / PX;
+    const fc = (g.half * 2) / FN;
+    while (this.applied < g.changed.length) {
+      const c = g.chunks[g.changed[this.applied++]!]!;
+      let i0 = g.n;
+      let i1 = 0;
+      let j0 = g.n;
+      let j1 = 0;
+      for (const q of c.cells) {
+        const i = q % g.n;
+        const j = Math.floor(q / g.n);
+        if (i < i0) i0 = i;
+        if (i > i1) i1 = i;
+        if (j < j0) j0 = j;
+        if (j > j1) j1 = j;
+      }
+      const x0 = -g.half + (i0 - 1.5) * g.cell;
+      const x1 = -g.half + (i1 + 2.5) * g.cell;
+      const y0 = -g.half + (j0 - 1.5) * g.cell;
+      const y1 = -g.half + (j1 + 2.5) * g.cell;
+      this.fill(
+        Math.max(0, Math.floor((x0 + g.half) / fc)),
+        Math.min(FN - 1, Math.ceil((x1 + g.half) / fc)),
+        Math.max(0, Math.floor((y0 + g.half) / fc)),
+        Math.min(FN - 1, Math.ceil((y1 + g.half) / fc)),
+      );
+      // (its columns, and those its shadow reached or reaches to the right)
+      lo = Math.min(lo, Math.floor((x0 + g.half) / m) - 1);
+      hi = Math.max(hi, Math.ceil((x1 + c.top * SUN.k + g.half) / m) + 1);
+    }
+    if (k !== this.k) {
+      this.k = k;
+      lo = 0;
+      hi = PX - 1;
+    }
+    if (hi < lo) return;
+    lo = Math.max(0, lo);
+    hi = Math.min(PX - 1, hi);
+    this.render(lo, hi);
+    this.ctx.putImageData(this.img, 0, 0, lo, 0, hi - lo + 1, PX);
+    this.sprite.texture.source.update();
+  }
+
+  /** A painted material's colour at tile coordinates (metres), into `out`; false when it isn't painted. */
+  private texel(m: Material, u: number, v: number, out: number[]): boolean {
+    const d = this.painted[m];
+    if (!d) return false;
+    const i = Math.floor((((u / TILE) % 1) + 1) % 1 * TEX);
+    const j = Math.floor((((v / TILE) % 1) + 1) % 1 * TEX);
+    const o = (j * TEX + i) * 4;
+    out[0] = d[o]!;
+    out[1] = d[o + 1]!;
+    out[2] = d[o + 2]!;
+    return true;
+  }
+
+  /** Redraws the texture's columns lo to hi. */
+  private render(lo: number, hi: number) {
+    const g = this.g;
+    const pal = this.pal;
+    const k = this.k;
+    const data = this.img.data;
+    const m = (g.half * 2) / PX;
+    const fc = (g.half * 2) / FN;
+    const e = fc * 1.5;
+    const sl = Math.hypot(SUN.x, SUN.y);
+    const sx = -SUN.x / sl;
+    const sy = -SUN.y / sl;
+    const rise = 1 / SUN.k;
+    const step = fc * 2;
+    const peak = Math.max(g.peak, 1);
+    const rgb = [0, 0, 0];
+    const tex = [0, 0, 0];
+    for (let px = lo; px <= hi; px++) {
+      const x = -g.half + (px + 0.5) * m;
+      let horizon = PX;
+      for (let wy = PX - 1; wy >= 0 && horizon > 0; wy--) {
+        const y = -g.half + (wy + 0.5) * m;
+        const h = this.height(x, y);
+        const row = Math.round(wy - (h * k) / m);
+        if (row >= horizon) continue;
+        // the top's colour here: its height's tone, lit by its slope, shaded by what stands toward the sun
+        const gx = (this.height(x + e, y) - this.height(x - e, y)) / (2 * e);
+        const gy = (this.height(x, y + e) - this.height(x, y - e)) / (2 * e);
+        const nl = Math.hypot(gx, gy, 1);
+        const lit = Math.max(0, (-gx * sx * 0.55 - gy * sy * 0.55 + 0.83) / nl);
+        let shade = 1;
+        const far = Math.min(40 * step, (peak - h) / rise + step);
+        for (let d = step; d < far; d += step)
+          if (this.height(x + sx * d, y + sy * d) > h + d * rise + 0.05) {
+            shade = 0.56;
+            break;
+          }
+        const steep = k > 0 ? 0 : Math.min(1, Math.max(0, (Math.hypot(gx, gy) - 0.9) / 2));
+        const t = Math.min(1, Math.max(0, h / peak)) ** 0.6;
+        // which chunk this is, how worn, and whether its neighbour here is another (a seam between blocks)
+        const q = this.cellAt(x, y);
+        const id = q < 0 ? -1 : g.top[q]!;
+        const rubble = q >= 0 && g.rubble[q] === 1;
+        let mark = 1;
+        if (id >= 0) {
+          const c = g.chunks[id]!;
+          const qx = this.cellAt(x + m * 1.3, y);
+          const qy = this.cellAt(x, y + m * 1.3);
+          if ((qx >= 0 && g.top[qx] !== id && Math.abs(g.heights[qx]! - h) < 0.4) || (qy >= 0 && g.top[qy] !== id && Math.abs(g.heights[qy]! - h) < 0.4))
+            mark = 0.9;
+          const worn = c.solid ? 0 : Math.ceil((1 - c.hp / c.hpMax) * 3 - 1e-6);
+          if (worn > 0 && Math.abs(this.grain(x * 1.1 + id * 7.13, y * 1.1 + id * 3.7)) < 0.022 * worn) mark = 0.45;
+        }
+        const light = (0.42 + 0.8 * lit) * shade * mark;
+        const n = this.grain(x * 3, y * 3) * pal.grain + this.grain(x + 7, y) * pal.grain;
+        const mat: Material = rubble ? 'rubble' : id >= 0 ? 'top' : 'floor';
+        if (this.texel(mat, x, y, tex)) {
+          const tone = 0.8 + 0.45 * t;
+          for (let c = 0; c < 3; c++) rgb[c] = tex[c]! * tone * light;
+        } else {
+          // rubble: broken stones, each its own tone
+          const stones = rubble ? 1 + this.grain(x * 5, y * 5) * 0.7 + this.grain(x * 11, y * 11) * 0.4 : 1;
+          for (let c = 0; c < 3; c++) {
+            let col = pal.low[c]! + (pal.high[c]! - pal.low[c]!) * t;
+            col += (pal.face[c]! * 0.6 - col) * steep * 0.7;
+            if (rubble) col += (pal.fresh[c]! * 0.8 - col) * 0.65;
+            rgb[c] = col * light * stones + n;
+          }
+        }
+        const span = horizon - row;
+        const from = Math.max(0, row);
+        for (let r = from; r < horizon; r++) {
+          const o = (r * PX + px) * 4;
+          const below = r - row;
+          if (span <= 2 || below === 0) {
+            // the top; a rim over a face catches the light
+            const rim = span > 2 ? 1.22 : 1;
+            data[o] = clamp(rgb[0]! * rim);
+            data[o + 1] = clamp(rgb[1]! * rim);
+            data[o + 2] = clamp(rgb[2]! * rim);
+          } else {
+            // the face under it: strata by the height each row stands for, darker toward its foot
+            const zf = h - (below * m) / k;
+            const foot = 0.62 + 0.3 * (1 - below / span);
+            if (this.texel('face', x, -zf, tex)) {
+              for (let c = 0; c < 3; c++) data[o + c] = clamp(tex[c]! * foot * mark);
+            } else {
+              const band = 1 + pal.strata * Math.sin(zf * 2.4 + this.grain(x * 0.12, 3) * 5);
+              const fn = this.grain(x * 2.5, zf * 6) * pal.grain;
+              for (let c = 0; c < 3; c++) data[o + c] = clamp(pal.face[c]! * band * foot * mark + fn);
+            }
+          }
+          data[o + 3] = 255;
+        }
+        horizon = row;
+      }
+      // anything left above the last row drawn is past the map's far edge
+      for (let r = 0; r < horizon; r++) {
+        const o = (r * PX + px) * 4;
+        data[o] = data[o + 1] = data[o + 2] = 0;
+        data[o + 3] = 0;
+      }
+    }
+  }
+
+  destroy() {
+    this.dead = true;
+    this.sprite.destroy({ texture: true, textureSource: true });
+  }
+}
+
+const clamp = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
+
+// ── Debris ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A chunk thrown by a break: it flies, lands, skips once and lies there. */
+interface Chunk {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  r: number;
+  rot: number;
+  spin: number;
+  colour: number;
+  bounced: boolean;
+  rest: boolean;
+  /** A leaf or a splinter: it drifts down slowly. */
+  light: boolean;
+}
+
+/** Everything thrown up by breaking the ground and what stands on it: flying chunks, then pebbles where they lie. */
+export class Debris {
+  private chunks: Chunk[] = [];
+  private readonly rnd: () => number;
+  constructor(seed: number) {
+    this.rnd = mulberry32(hashSeed(`debris/${seed >>> 0}`));
+  }
+
+  /**
+   * Throws `count` chunks from (x, y, z): out all round, or back along −dir in a fan when `dir` is given (a shot's
+   * bite spits rock back the way it came). `size` is a chunk's radius, `speed` metres a second.
+   */
+  burst(
+    x: number,
+    y: number,
+    z: number,
+    count: number,
+    size: number,
+    speed: number,
+    colours: readonly number[],
+    dir: number | null = null,
+    light = false,
+  ) {
+    const r = this.rnd;
+    for (let i = 0; i < count; i++) {
+      const a = dir === null ? r() * Math.PI * 2 : dir + Math.PI + (r() - 0.5) * 2.2;
+      const sp = speed * (0.3 + r() * 0.9);
+      this.chunks.push({
+        x: x + Math.cos(a) * size * 2 * r(),
+        y: y + Math.sin(a) * size * 2 * r(),
+        z: z + r() * size * 2,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        vz: speed * (0.5 + r() * 0.9) * (light ? 0.5 : 1),
+        r: size * (0.35 + r() * r() * 1.4),
+        rot: r() * Math.PI,
+        spin: (r() - 0.5) * 14,
+        colour: colours[Math.floor(r() * colours.length)]!,
+        bounced: false,
+        rest: false,
+        light,
+      });
+    }
+    // the oldest pebbles go once there are too many
+    if (this.chunks.length > 700) this.chunks.splice(0, this.chunks.length - 700);
+  }
+
+  step(dt: number, ground: (x: number, y: number) => number, scale: number) {
+    const grav = 30 * scale;
+    for (const c of this.chunks) {
+      if (c.rest) continue;
+      c.vz -= grav * dt * (c.light ? 0.25 : 1);
+      if (c.light) {
+        c.vx *= 1 - 2.5 * dt;
+        c.vy *= 1 - 2.5 * dt;
+        c.vz = Math.max(c.vz, -2.5 * scale);
+      }
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.z += c.vz * dt;
+      c.rot += c.spin * dt;
+      const h = ground(c.x, c.y);
+      if (c.z > h) continue;
+      c.z = h;
+      if (!c.bounced && !c.light && c.vz < -3 * scale) {
+        c.bounced = true;
+        c.vz *= -0.32;
+        c.vx *= 0.45;
+        c.vy *= 0.45;
+        c.spin *= 0.5;
+      } else c.rest = true;
+    }
+  }
+
+  /** Draws the chunks at their height (k up the screen a metre), each with its shadow on the ground under it. */
+  draw(gr: Graphics, shadow: Graphics, k: number, ground: (x: number, y: number) => number) {
+    gr.clear();
+    shadow.clear();
+    for (const c of this.chunks) {
+      const sy = c.y - c.z * k;
+      if (!c.rest) {
+        const h = ground(c.x, c.y);
+        const up = c.z - h;
+        shadow
+          .ellipse(c.x + SUN.x * up * SUN.k, c.y - h * k + SUN.y * up * SUN.k, c.r, c.r * 0.7)
+          .fill({ color: 0x000000, alpha: 0.3 });
+      }
+      const cs = Math.cos(c.rot) * c.r;
+      const sn = Math.sin(c.rot) * c.r;
+      // an uneven four-sided chip
+      gr.poly([
+        c.x + cs,
+        sy + sn,
+        c.x - sn * 0.7,
+        sy + cs * 0.7,
+        c.x - cs * 0.8,
+        sy - sn * 0.8,
+        c.x + sn * 0.55,
+        sy - cs * 0.55,
+      ]).fill({ color: c.colour });
+    }
+  }
+
+  clear() {
+    this.chunks = [];
+  }
+}
+
+// ── Things ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A thing's seeded roughness, so each boulder is its own shape. */
+function lobes(t: RtThing, n: number, rough: number): number[] {
+  const r = mulberry32(hashSeed(`thing/${t.id}/${t.was}`));
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) out.push(1 + (r() - 0.5) * 2 * rough);
+  return out;
+}
+
+function roughCircle(gr: Graphics, x: number, y: number, rad: number, ks: number[]) {
+  const n = ks.length;
+  const pts: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    pts.push(x + Math.cos(a) * rad * ks[i]!, y + Math.sin(a) * rad * ks[i]!);
+  }
+  gr.poly(pts);
+}
+
+/** A box's corners, grown by `grow`, moved by (ox, oy). */
+function boxPts(t: RtThing, grow = 0, ox = 0, oy = 0): number[] {
+  const c = Math.cos(t.ang);
+  const s = Math.sin(t.ang);
+  const hw = t.w / 2 + grow;
+  const hd = t.d / 2 + grow;
+  const pts: number[] = [];
+  for (const [a, b] of [
+    [-hw, -hd],
+    [hw, -hd],
+    [hw, hd],
+    [-hw, hd],
+  ] as const)
+    pts.push(t.x + ox + a * c - b * s, t.y + oy + a * s + b * c);
+  return pts;
+}
+
+/** A box's walls between its foot (moved by oyB) and its top (by oyT): each side a quad, the near ones drawn last. */
+function walls(gr: Graphics, t: RtThing, oyB: number, oyT: number, colour: number, dark: number) {
+  if (Math.abs(oyB - oyT) < 0.01) return;
+  const b = boxPts(t, 0, 0, oyB);
+  const u = boxPts(t, 0, 0, oyT);
+  const sides = [0, 1, 2, 3].sort((p, q) => b[p * 2 + 1]! + b[((p + 1) % 4) * 2 + 1]! - (b[q * 2 + 1]! + b[((q + 1) % 4) * 2 + 1]!));
+  for (const i of sides) {
+    const j = (i + 1) % 4;
+    const facesLeft = b[i * 2]! + b[j * 2]! < 2 * t.x;
+    gr.poly([b[i * 2]!, b[i * 2 + 1]!, b[j * 2]!, b[j * 2 + 1]!, u[j * 2]!, u[j * 2 + 1]!, u[i * 2]!, u[i * 2 + 1]!]).fill({
+      color: facesLeft ? colour : dark,
+    });
+  }
+}
+
+export const STONE = 0x6e675a;
+export const STONE_LIT = 0x9a917e;
+export const STONE_DARK = 0x3e3a32;
+export const WOOD = 0x5a4028;
+const WOOD_LIT = 0x8a6a44;
+const PLASTER = 0x9a8c74;
+const PLASTER_DARK = 0x6a5e4c;
+const ROOF = 0x3c3a40;
+const ROOF_LIT = 0x5c5866;
+export const LEAF = 0x2c4a26;
+export const LEAF_LIT = 0x4c7038;
+
+/** What a thing breaks into, by what it was. */
+export function chunkColours(kind: string): number[] {
+  if (kind === 'tree' || kind === 'ancient') return [WOOD, WOOD_LIT, LEAF, LEAF_LIT];
+  if (kind === 'cart') return [WOOD, WOOD_LIT];
+  if (kind === 'house' || kind === 'hall' || kind === 'tower' || kind === 'pagoda')
+    return [WOOD, PLASTER, PLASTER_DARK, ROOF, ROOF_LIT];
+  return [STONE, STONE_LIT, STONE_DARK];
+}
+
+/** How far a leaning or falling thing has tipped, 0 standing to π/2 down. */
+function tip(t: RtThing): number {
+  if (t.state === 'lean') return 0.06 + 0.05 * Math.min(1, t.t / leanSeconds(t));
+  if (t.state === 'falling') {
+    const u = Math.min(1, t.t / fallSeconds(t));
+    return 0.11 + (Math.PI / 2 - 0.11) * u * u;
+  }
+  return 0;
+}
+
+/**
+ * Draws every thing, far ones first: shadows into `shadow`, bodies into `body`, tree crowns into `crowns` (over the
+ * figures, faded where a fighter stands under one), and the landing strip of anything about to fall into `warn`. A
+ * thing's foot sits base × k up the screen and its top its height more, so a house shows its near walls.
+ */
+export function drawThings(
+  g: RtGround,
+  shadow: Graphics,
+  body: Graphics,
+  crowns: Graphics,
+  warn: Graphics,
+  near: (x: number, y: number, r: number) => boolean,
+  now: number,
+  k: number,
+) {
+  shadow.clear();
+  body.clear();
+  crowns.clear();
+  warn.clear();
+  const sk = SUN.k;
+  const order = g.things.slice().sort((a, b) => a.y - b.y);
+  for (const t of order) {
+    const lean = tip(t);
+    const oyB = -t.base * k;
+    const gy = t.y + oyB;
+    if (t.state === 'lean' || t.state === 'falling') {
+      // where it will land: a strip from its foot, its height long, pulsing as it comes down
+      const ux = Math.cos(t.dir);
+      const uy = Math.sin(t.dir);
+      const nx = -uy * (t.w / 2);
+      const ny = ux * (t.w / 2);
+      const L = t.h;
+      const pulse = 0.18 + 0.12 * Math.sin(now * 14);
+      warn
+        .poly([t.x + nx, gy + ny, t.x + ux * L + nx, gy + uy * L + ny, t.x + ux * L - nx, gy + uy * L - ny, t.x - nx, gy - ny])
+        .fill({ color: 0x000000, alpha: 0.25 + pulse * (t.state === 'falling' ? 1.5 : 1) });
+    }
+    if (t.kind === 'rubble') {
+      const r = mulberry32(hashSeed(`rubble/${t.id}`));
+      const big = Math.max(t.w, t.d) / 2;
+      const count = Math.min(46, 10 + Math.round(big * 4));
+      const cols = chunkColours(t.was);
+      for (let i = 0; i < count; i++) {
+        const a = r() * Math.PI * 2;
+        const d = Math.sqrt(r()) * big;
+        const s = (0.12 + r() * 0.32) * Math.max(1, big / 4);
+        const x = t.x + Math.cos(a) * d;
+        const y = gy + Math.sin(a) * d;
+        shadow.circle(x + s * 0.3, y + s * 0.4, s).fill({ color: 0x000000, alpha: 0.25 });
+        const rot = r() * Math.PI;
+        const cs = Math.cos(rot) * s;
+        const sn = Math.sin(rot) * s;
+        body
+          .poly([x + cs, y + sn, x - sn * 0.7, y + cs * 0.7, x - cs * 0.8, y - sn * 0.8, x + sn * 0.6, y - cs * 0.6])
+          .fill({ color: cols[Math.floor(r() * cols.length)]! });
+      }
+      continue;
+    }
+    if (t.kind === 'fallen') {
+      const tree = t.was === 'tree' || t.was === 'ancient';
+      const oyT = -(t.base + t.h) * k;
+      shadow.poly(boxPts(t, 0, SUN.x * t.h * sk, oyB + SUN.y * t.h * sk)).fill({ color: 0x000000, alpha: 0.3 });
+      walls(body, t, oyB, oyT, tree ? 0x4a3420 : STONE_DARK, tree ? 0x3a2818 : 0x2e2a24);
+      body.poly(boxPts(t, 0, 0, oyT)).fill({ color: tree ? WOOD : STONE });
+      body.poly(boxPts(t, -t.d * 0.25, 0, oyT)).fill({ color: tree ? 0x6e5034 : STONE_LIT, alpha: 0.6 });
+      if (tree) {
+        // its crown, lying at the far end
+        const far = t.w / 2;
+        const cx = t.x + Math.cos(t.ang) * far;
+        const cy = t.y + oyT + Math.sin(t.ang) * far;
+        body.circle(cx, cy, Math.max(1.5, t.d * 3)).fill({ color: LEAF, alpha: 0.85 });
+        body.circle(cx - t.d, cy - t.d, Math.max(1, t.d * 1.8)).fill({ color: LEAF_LIT, alpha: 0.6 });
+      } else {
+        // broken where it struck: gaps across it
+        const c = Math.cos(t.ang);
+        const s = Math.sin(t.ang);
+        for (const u of [-0.18, 0.2]) {
+          const mx = t.x + c * t.w * u;
+          const my = t.y + oyT + s * t.w * u;
+          body
+            .moveTo(mx - s * t.d * 0.5, my + c * t.d * 0.5)
+            .lineTo(mx + s * t.d * 0.5, my - c * t.d * 0.5)
+            .stroke({ color: 0x14100c, width: Math.max(0.08, t.d * 0.12) });
+        }
+      }
+      continue;
+    }
+    // a standing (or tipping) thing: its top moves out along `dir` as it tips, and stands its height up the screen
+    const reach = Math.sin(lean) * t.h;
+    const tz = Math.cos(lean) * t.h;
+    const tx = t.x + Math.cos(t.dir) * reach;
+    const tgy = gy + Math.sin(t.dir) * reach;
+    const ty = tgy - tz * k;
+    const sx = SUN.x * tz * sk;
+    const sy = SUN.y * tz * sk;
+    switch (t.kind) {
+      case 'tree':
+      case 'ancient': {
+        shadow.moveTo(t.x, gy).lineTo(tx + sx, tgy + sy).stroke({ color: 0x000000, width: t.w, alpha: 0.3, cap: 'round' });
+        shadow.circle(tx + sx, tgy + sy, t.crown / 2).fill({ color: 0x000000, alpha: 0.28 });
+        body.moveTo(t.x, gy).lineTo(tx, ty).stroke({ color: WOOD, width: t.w, cap: 'round' });
+        body.moveTo(t.x - t.w * 0.2, gy).lineTo(tx - t.w * 0.2, ty).stroke({ color: WOOD_LIT, width: t.w * 0.25, alpha: 0.6 });
+        const ks = lobes(t, 14, 0.12);
+        const r = t.crown / 2;
+        const under = near(tx, ty, r) || near(t.x, t.y, r);
+        const a = under ? 0.3 : 0.95;
+        roughCircle(crowns, tx, ty, r, ks);
+        crowns.fill({ color: LEAF, alpha: a });
+        roughCircle(crowns, tx - r * 0.18, ty - r * 0.22, r * 0.62, ks);
+        crowns.fill({ color: LEAF_LIT, alpha: a * 0.7 });
+        break;
+      }
+      case 'house':
+      case 'hall': {
+        const oyT = oyB - t.h * k;
+        shadow.poly(boxPts(t, 0, sx, oyB + sy)).fill({ color: 0x000000, alpha: 0.35 });
+        walls(body, t, oyB, oyT, PLASTER, PLASTER_DARK);
+        // a hipped roof: two slopes either side of the ridge along its length, the lit one up and to the left
+        body.poly(boxPts(t, 0.35, 0, oyT)).fill({ color: ROOF });
+        const c = Math.cos(t.ang);
+        const s = Math.sin(t.ang);
+        const hw = t.w / 2 + 0.35;
+        const hd = t.d / 2 + 0.35;
+        const ridge = hw - hd * 0.8;
+        const cy = t.y + oyT;
+        const half = [-hw, -hd, hw, -hd, ridge, 0, -ridge, 0];
+        const pts: number[] = [];
+        for (let i = 0; i < half.length; i += 2)
+          pts.push(t.x + half[i]! * c - half[i + 1]! * s, cy + half[i]! * s + half[i + 1]! * c);
+        body.poly(pts).fill({ color: ROOF_LIT });
+        body.moveTo(t.x - ridge * c, cy - ridge * s).lineTo(t.x + ridge * c, cy + ridge * s).stroke({ color: 0x8a7a5a, width: 0.25 });
+        // the tiles' rows
+        for (let q = -hd + 0.6; q < hd; q += 0.6) {
+          const w = hw - Math.abs(q) * 0.8;
+          body.moveTo(t.x - w * c - q * s, cy - w * s + q * c).lineTo(t.x + w * c - q * s, cy + w * s + q * c);
+        }
+        body.stroke({ color: 0x24222a, width: 0.06, alpha: 0.7 });
+        cracks(body, t, t.x, cy);
+        break;
+      }
+      case 'tower':
+      case 'pagoda': {
+        shadow.moveTo(t.x, gy).lineTo(tx + sx, tgy + sy).stroke({ color: 0x000000, width: t.w, alpha: 0.35, cap: 'butt' });
+        const tiers = t.kind === 'pagoda' ? 5 : 3;
+        for (let i = 0; i <= tiers; i++) {
+          const u = i / tiers;
+          const x = t.x + (tx - t.x) * u;
+          const y = gy + (ty - gy) * u;
+          const w = (t.w / 2) * (1.3 - 0.55 * u);
+          body.rect(x - w, y - w, w * 2, w * 2).fill({ color: i % 2 ? ROOF_LIT : ROOF }).stroke({ color: 0x8a6a3a, width: 0.12 });
+        }
+        body.circle(tx, ty, t.w * 0.12).fill({ color: 0xc8a050 });
+        cracks(body, t, tx, ty);
+        break;
+      }
+      case 'wall':
+      case 'cart': {
+        const oyT = oyB - t.h * k;
+        const cart = t.kind === 'cart';
+        shadow.poly(boxPts(t, 0, sx, oyB + sy)).fill({ color: 0x000000, alpha: 0.32 });
+        walls(body, t, oyB, oyT, cart ? 0x4a3420 : STONE_DARK, cart ? 0x3a2818 : 0x2e2a24);
+        body.poly(boxPts(t, 0, 0, oyT)).fill({ color: cart ? WOOD : STONE });
+        body.poly(boxPts(t, -0.15, 0, oyT)).stroke({ color: cart ? WOOD_LIT : STONE_LIT, width: 0.1 });
+        cracks(body, t, t.x, t.y + oyT);
+        break;
+      }
+      case 'well': {
+        shadow.circle(t.x + sx, gy + sy, t.w / 2).fill({ color: 0x000000, alpha: 0.3 });
+        body.circle(t.x, gy, t.w / 2).fill({ color: STONE_DARK });
+        body.circle(t.x, ty, t.w / 2).fill({ color: STONE });
+        body.circle(t.x, ty, t.w * 0.3).fill({ color: 0x0c1418 });
+        break;
+      }
+      default: {
+        // stone: a boulder, a crag, an outcrop, a standing stone, a spire, a peak
+        const tall = t.h > t.w * 1.5;
+        const ks = lobes(t, tall ? 9 : 13, tall ? 0.18 : 0.22);
+        const r = t.w / 2;
+        if (tall) shadow.moveTo(t.x, gy).lineTo(tx + sx, tgy + sy).stroke({ color: 0x000000, width: t.w * 0.9, alpha: 0.35, cap: 'round' });
+        else {
+          roughCircle(shadow, t.x + sx, gy + sy, r, ks);
+          shadow.fill({ color: 0x000000, alpha: 0.35 });
+        }
+        // its side, from its foot to its top
+        const dx = tx - t.x;
+        const dy = ty - gy;
+        const len = Math.hypot(dx, dy);
+        if (len > 0.02) {
+          const nx = (-dy / len) * r * 0.92;
+          const ny = (dx / len) * r * 0.92;
+          roughCircle(body, t.x, gy, r, ks);
+          body.fill({ color: 0x2e2a24 });
+          body.poly([t.x + nx, gy + ny, tx + nx, ty + ny, tx - nx, ty - ny, t.x - nx, gy - ny]).fill({ color: STONE_DARK });
+        }
+        roughCircle(body, tx, ty, r, ks);
+        body.fill({ color: STONE });
+        roughCircle(body, tx - r * 0.2, ty - r * 0.25, r * 0.65, ks);
+        body.fill({ color: STONE_LIT, alpha: 0.55 });
+        roughCircle(body, tx + r * 0.25, ty + r * 0.3, r * 0.55, ks);
+        body.fill({ color: STONE_DARK, alpha: 0.35 });
+        if (tall) body.circle(tx, ty, r * 0.35).fill({ color: STONE_LIT, alpha: 0.5 });
+        cracks(body, t, tx, ty);
+      }
+    }
+  }
+}
+
+/** Cracks across a thing's top as it is worn down: one below three quarters of its integrity, more as it nears breaking. */
+function cracks(gr: Graphics, t: RtThing, cx: number, cy: number) {
+  if (t.hpMax <= 0 || t.hp >= t.hpMax * 0.75 || t.state !== 'whole') return;
+  const worn = 1 - t.hp / t.hpMax;
+  const n = worn > 0.75 ? 5 : worn > 0.5 ? 3 : 1;
+  const r = mulberry32(hashSeed(`crack/${t.id}`));
+  const size = Math.min(t.w, t.d) / 2;
+  for (let i = 0; i < n; i++) {
+    let a = r() * Math.PI * 2;
+    let x = cx;
+    let y = cy;
+    gr.moveTo(x, y);
+    for (let q = 0; q < 4; q++) {
+      a += (r() - 0.5) * 1.2;
+      x += Math.cos(a) * size * 0.3;
+      y += Math.sin(a) * size * 0.3;
+      gr.lineTo(x, y);
+    }
+  }
+  gr.stroke({ color: 0x14100c, width: Math.max(0.05, size * 0.06), alpha: 0.85 });
+}
+
+/** A scar on the ground (a blast's, a hard landing's): a dark burn and cracks running out, kept in a decal layer. */
+export function scarMark(
+  gr: Graphics,
+  x: number,
+  y: number,
+  r: number,
+  lift: (x: number, y: number) => number,
+  seed: number,
+) {
+  const rnd = mulberry32(hashSeed(`scar/${seed}`));
+  const cy = lift(x, y);
+  for (const [k, a] of [[1, 0.1], [0.7, 0.12], [0.4, 0.14]] as const) gr.circle(x, cy, r * k).fill({ color: 0x0c0906, alpha: a });
+  for (let i = 0; i < 6; i++) {
+    let a = (i / 6) * Math.PI * 2 + rnd() * 0.8;
+    let px = x + Math.cos(a) * r * 0.5;
+    let py = y + Math.sin(a) * r * 0.5;
+    gr.moveTo(px, lift(px, py));
+    const segs = 2 + Math.floor(rnd() * 3);
+    for (let q = 0; q < segs; q++) {
+      a += (rnd() - 0.5) * 0.9;
+      const len = r * (0.2 + rnd() * 0.3);
+      px += Math.cos(a) * len;
+      py += Math.sin(a) * len;
+      gr.lineTo(px, lift(px, py));
+    }
+  }
+  gr.stroke({ color: 0x120e0a, width: Math.max(0.04, r * 0.035), alpha: 0.55 });
+}

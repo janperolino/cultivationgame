@@ -62,6 +62,23 @@ import {
   rtPower,
   rtSweeps,
 } from './parts.ts';
+import { RT_GROUND, type RtGroundKind } from '../../content/realtimeGround.ts';
+import {
+  blastChunks,
+  chunkAt,
+  groundAt,
+  hitChunk,
+  hitThing,
+  layDown,
+  makeGround,
+  rubbleAt,
+  stepThings,
+  thingHit,
+  tierAt,
+  trunkAt,
+  underFall,
+  type RtGround,
+} from './ground.ts';
 
 export const RT_DT = 1 / 60;
 
@@ -103,6 +120,13 @@ export interface RtControls {
   slow: boolean;
   /** Pressed this step: gather the Shield (R2c, RT_GATHER), a rooted channel. */
   gather: boolean;
+  /** Pressed this step: leap (R5a), up onto a ledge within reach or over what is in the way. */
+  leap: boolean;
+  /**
+   * The leap goes the way the feet go, a leap's length (the AI's hop up a rise); off, it lands on the aim, as far and
+   * as high as a leap reaches (the player's: C leaps to the cursor).
+   */
+  leapAlong: boolean;
   /** The movement art `dash` uses (the player cycles them, RT_MOVES). */
   move: string;
   /**
@@ -123,6 +147,8 @@ export const noControls = (): RtControls => ({
   basic: false,
   slow: false,
   gather: false,
+  leap: false,
+  leapAlong: true,
   move: RT_MOVES[0]!,
   dashAlong: false,
 });
@@ -159,6 +185,9 @@ export interface RtDash {
   y1: number;
   /** A charge's foes already struck (RtCharge), by index. */
   struck: number[];
+  /** R5a: the height it left from, and how high its arc rises over that (a leap's; 0 skims the ground). */
+  z0: number;
+  lift: number;
 }
 
 export interface RtFighter {
@@ -268,6 +297,23 @@ export interface RtFighter {
   gathers: number;
   /** Presses of each form whose cut alternates (RtSweepPart.alternate), by rtCooldownKey: the next one's side. */
   turns: Record<string, number>;
+  /**
+   * R5a: height above the map's zero (metres), rising speed (metres a second of its own), in the air (a leap, a fall,
+   * knocked off a ledge), and the highest it was since it left the ground (a fall hurts by the drop).
+   */
+  z: number;
+  vz: number;
+  air: boolean;
+  fallFrom: number;
+  /** The rise in its way that it can't step up, metres (0 when none): what the AI leaps. */
+  rise: number;
+  /** In a leap's arc (not a fall): the feet don't steer it, so it lands where it was sent. */
+  leaping: boolean;
+  /** Who last knocked it, for what it breaks when hurled into a thing (−1 none). */
+  kBy: number;
+  /** Leaps and falls that hurt, for the sims. */
+  leaps: number;
+  falls: number;
 }
 
 /** A buffered press: which form, how long it has waited, and for a dash, which way it goes. */
@@ -341,6 +387,9 @@ export interface RtBody {
   popped: boolean;
   /** Its family: it hunts (an orbit, then a homing bolt) or flies straight. Its pool slot keeps it (obtainBody). */
   hunts: boolean;
+  /** R5a: its height (metres above the map's zero), and how much it rises a metre flown (aimed up or down a tier). */
+  z: number;
+  slope: number;
 }
 
 export type RtEvent =
@@ -414,6 +463,8 @@ export interface RtFight {
   feel: RtFeel;
   /** The arts its fighters' bars name: the library, or any set of arts made as data. */
   arts: Readonly<Record<string, RtArt>>;
+  /** R5a: the ground it is fought on (its tiers and the things on it), or null for the bare arena of R0 to R4. */
+  ground: RtGround | null;
 }
 
 /** An art of the fight's, by id. */
@@ -504,6 +555,7 @@ export function createFight(
   map: RtMap = 'ground',
   feel: RtFeel = RT_FEEL_R2,
   arts: Readonly<Record<string, RtArt>> = RT_ARTS,
+  groundKind: RtGroundKind = 'none',
 ): RtFight {
   const fighters = specs.map((s, index): RtFighter => {
     const size = rtSize(s.realm, s.stage);
@@ -579,6 +631,15 @@ export function createFight(
       staggered: 0,
       gathers: 0,
       turns: {},
+      z: 0,
+      vz: 0,
+      air: false,
+      fallFrom: 0,
+      rise: 0,
+      leaping: false,
+      kBy: -1,
+      leaps: 0,
+      falls: 0,
     };
   });
   // Face each fighter toward the nearest foe to start.
@@ -586,12 +647,16 @@ export function createFight(
     const foe = nearestFoe(fighters, f);
     if (foe) f.facing = Math.atan2(foe.y - f.y, foe.x - f.x);
   }
+  const radius = rtArenaRadius(fighters.map((f) => f.size));
+  const top = fighters.reduce((a, f) => (f.size > a.size ? f : a), fighters[0]!);
+  const ground = top ? makeGround(groundKind, seed, radius, realmIndex(top.realm), classSize) : null;
+  if (ground) for (const f of fighters) f.z = groundAt(ground, f.x, f.y);
   return {
     seed,
     map,
     time: 0,
     steps: 0,
-    radius: rtArenaRadius(fighters.map((f) => f.size)),
+    radius,
     fighters,
     bodies: [],
     flyers: [],
@@ -600,7 +665,15 @@ export function createFight(
     winner: -1,
     feel: { ...feel },
     arts,
+    ground,
   };
+}
+
+/** The size a thing's class stands for (design § Scale of destruction): its realm at the fifth stage; mortal a tenth. */
+function classSize(cls: number): number {
+  if (cls < 0) return rtSize(REALMS[0]!.id, 1) * 0.1;
+  const r = REALMS[Math.min(cls, REALMS.length - 1)]!;
+  return rtSize(r.id, Math.min(5, r.stages));
 }
 
 /** Lays two sides out facing each other: n a side, in loose ranks across the arena's middle. */
@@ -782,6 +855,8 @@ function knock(target: RtFighter, by: RtFighter, power: number, ux: number, uy: 
   );
   target.kx += (ux / len) * v;
   target.ky += (uy / len) * v;
+  target.kBy = by.index;
+  target.leaping = false;
 }
 
 /** Pays a form's qi and focus, or neither: false when the pool is short or the focus would overfill. */
@@ -867,6 +942,8 @@ function freshBody(hunts: boolean): RtBody {
     told: false,
     popped: false,
     hunts,
+    z: RT_GROUND.chest,
+    slope: 0,
   };
 }
 const NO_PARTS: readonly RtPart[] = [];
@@ -981,6 +1058,8 @@ function startDash(
     x1,
     y1,
     struck: [],
+    z0: f.z,
+    lift: (part.height ?? 0) * f.reach,
   };
   f.lunge = null;
   fight.events.push({ kind: 'dash', fighter: f.index });
@@ -1094,7 +1173,7 @@ function release(fight: RtFight, f: RtFighter, cast: RtCast) {
       body: -1,
       hold: 0,
     });
-    strikeArea(fight, f, art.id, first, f.x, f.y, power);
+    strikeArea(fight, f, art.id, first, f.x, f.y, power, f.z + RT_GROUND.chest);
   } else throw new Error(`A form that opens with a ${first.delivery} isn't run yet.`);
 }
 
@@ -1118,6 +1197,7 @@ function launch(
   light: boolean,
   flip: number,
   fromBody: boolean,
+  z = f.z + RT_GROUND.chest,
 ): number {
   const i = obtainBody(fight, false);
   const s = fight.bodies[i]!;
@@ -1151,7 +1231,10 @@ function launch(
     power,
     scale,
     basic: light,
+    z,
   });
+  // R5a: a bolt aimed at a foe above or below flies up or down to them (the rest fly level)
+  if (fight.ground && fromBody && p.delivery === 'bolt') s.slope = aimSlope(fight, f, s.x, s.y, angle, reach, z);
   if (sweep) {
     // Seeded each time: a cut's tilt off the aim and how hard it bows (never alike twice); a set tilt (a string's
     // left cut, right cut) is roughened a little, and a thrust flies near straight.
@@ -1325,20 +1408,30 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     const a = 1 - e;
     const nx = a * a * d.x0 + 2 * a * e * d.cx + e * e * d.x1;
     const ny = a * a * d.y0 + 2 * a * e * d.cy + e * e * d.y1;
-    f.vx = (nx - f.x) / dt;
-    f.vy = (ny - f.y) / dt;
-    f.x = nx;
-    f.y = ny;
-    f.kx = f.ky = 0;
-    // A charge strikes what its body meets on the way (Mountain Ram's), and with `stop` ends on the first.
     const first = rtArtOf(fight, d.art).forms[d.form]!.parts[0]!;
     const charge = first.delivery === 'dash' ? first.charge : undefined;
+    // R5a: a dash over the ground stops at a rise it can't step up; a leap's arc clears what is under it
+    const g = fight.ground;
+    const blocked = g ? dashOverGround(fight, g, f, d, nx, ny, e, charge) : false;
+    if (!blocked) {
+      f.vx = (nx - f.x) / dt;
+      f.vy = (ny - f.y) / dt;
+      f.x = nx;
+      f.y = ny;
+    }
+    f.kx = f.ky = 0;
+    // A charge strikes what its body meets on the way (Mountain Ram's), and with `stop` ends on the first.
     const struck = !!charge && chargeStrikes(fight, f, d, charge);
-    if (struck && charge?.stop) endDash(fight, f, true);
+    if (blocked) endDash(fight, f, !!charge);
+    else if (struck && charge?.stop) endDash(fight, f, true);
     else if (u >= 1) endDash(fight, f, false);
+    if (g && !f.dash) settleAfterDash(f, g);
     casting(fight, f, c, dt);
     return;
   }
+
+  const g = fight.ground;
+  if (g && c.leap) startLeap(fight, g, f, c);
 
   // Facing follows the aim, unless a windup's aim has locked (R2c).
   if (f.cast?.locked) f.facing = Math.atan2(f.cast.aimY - f.y, f.cast.aimX - f.x);
@@ -1361,10 +1454,29 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     (f.stagger > 0 ? RT_POISE.staggerFeet : 1) *
     (f.gathering > 0 ? 0 : 1);
   const fast = fight.feel.fast;
-  const top = (fast ? RT_BODY.walkFast : RT_BODY.walk) * f.reach ** fight.feel.walkReach * slow;
-  const k = Math.min(1, dt / (fast ? RT_BODY.accelFast : RT_BODY.accel));
-  f.vx += (mx * top - f.vx) * k;
-  f.vy += (my * top - f.vy) * k;
+  const rubble = g && !f.air && rubbleAt(g, f.x, f.y) ? RT_GROUND.rubbleSlow : 1;
+  const top =
+    (fast ? RT_BODY.walkFast : RT_BODY.walk) * f.reach ** fight.feel.walkReach * slow * rubble;
+  // (in the air the feet only steer what the leap or the fall carries)
+  const k =
+    Math.min(1, dt / (fast ? RT_BODY.accelFast : RT_BODY.accel)) *
+    (g && f.air ? RT_GROUND.airSteer : 1);
+  const ox = f.x;
+  const oy = f.y;
+  if (g && f.air && f.leaping) {
+    // a leap flies as it was sent
+  } else if (g && f.air) {
+    // the drift keeps, and the feet add to it up to their share
+    const want = top * RT_GROUND.airSteer;
+    const along = f.vx * mx + f.vy * my;
+    if (along < want) {
+      f.vx += mx * (want - Math.max(0, along)) * k * 4;
+      f.vy += my * (want - Math.max(0, along)) * k * 4;
+    }
+  } else {
+    f.vx += (mx * top - f.vx) * k;
+    f.vy += (my * top - f.vy) * k;
+  }
   f.x += f.vx * dt;
   f.y += f.vy * dt;
   // R2c's lunge: a basic swing's step, on the fighter's clock.
@@ -1385,12 +1497,20 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     f.ky *= bleed;
     const knocked = Math.hypot(f.kx, f.ky) > 0.5;
     if (!knocked) f.kx = f.ky = 0;
+    if (g && knocked) knockInto(fight, g, f);
     const d = Math.hypot(f.x, f.y);
     if (knocked && d > fight.radius) {
       f.x *= fight.radius / d;
       f.y *= fight.radius / d;
       f.kx = f.ky = 0;
     }
+  }
+
+  // R5a: the ground under the feet: steps, rises that block (and grip for a wall run), ledges walked off, falls
+  if (g) {
+    footing(fight, g, f, ox, oy);
+    if (f.air) airStep(fight, g, f, dt);
+    if (!f.alive) return;
   }
 
   // The edge: a fighter who walks out of the arena has retreated.
@@ -1539,7 +1659,16 @@ function endDash(fight: RtFight, f: RtFighter, rebound: boolean) {
   f.dash = null;
   const next = art.forms[d.form]!.parts[1];
   if (next && next.delivery === 'blast')
-    strikeArea(fight, f, art.id, next, f.x, f.y, rtPower(art, next.power, f.mastery));
+    strikeArea(
+      fight,
+      f,
+      art.id,
+      next,
+      f.x,
+      f.y,
+      rtPower(art, next.power, f.mastery),
+      f.z + RT_GROUND.chest,
+    );
   if (rebound) {
     const len = Math.hypot(d.x1 - d.x0, d.y1 - d.y0) || 1;
     f.vx = (-(d.x1 - d.x0) / len) * RAM_REBOUND * f.reach;
@@ -1569,6 +1698,7 @@ function chargeStrikes(fight: RtFight, f: RtFighter, d: RtDash, charge: RtCharge
     const dx = o.x - f.x;
     const dy = o.y - f.y;
     if (dx * dx + dy * dy > rr * rr) continue;
+    if (fight.ground && !reachesZ(o, f.z + RT_GROUND.chest, rr)) continue;
     d.struck.push(o.index);
     const power = rtPower(art, charge.power, f.mastery);
     const dealt = harm(fight, o, f, power * f.size);
@@ -1605,14 +1735,18 @@ function strikeArea(
   x: number,
   y: number,
   power: number,
-  radius = part.radius * owner.reach,
+  z: number,
 ) {
+  const radius = part.radius * owner.reach;
   const rr = radius + RT_BODY.radius;
+  const g = fight.ground;
+  if (g) areaOnThings(g, owner, x, y, z, radius, power);
   for (const f of fight.fighters) {
     if (f.side === owner.side || !f.alive || f.fled || rtUntouchable(fight, f)) continue;
     const dx = f.x - x;
     const dy = f.y - y;
     if (dx * dx + dy * dy > rr * rr) continue;
+    if (g && !reachesZ(f, z, radius)) continue;
     const dealt = harm(fight, f, owner, power * owner.size);
     owner.hits++;
     landStatus(f, owner, part, dealt);
@@ -1663,7 +1797,16 @@ function endBody(fight: RtFight, b: RtBody, i: number) {
     fight.events.push({ kind: 'pop', body: i, x: b.x, y: b.y });
     const power =
       b.pay === b.part + 1 ? b.power : rtPower(rtArtOf(fight, b.art), next.power, owner.mastery);
-    strikeArea(fight, owner, b.art, next, next.self ? owner.x : b.x, next.self ? owner.y : b.y, power);
+    strikeArea(
+      fight,
+      owner,
+      b.art,
+      next,
+      next.self ? owner.x : b.x,
+      next.self ? owner.y : b.y,
+      power,
+      next.self ? owner.z + RT_GROUND.chest : b.z,
+    );
   } else if (rtFlies(next)) {
     // (launched while this body still holds its slot, so a look following that slot sees this one end)
     const art = rtArtOf(fight, b.art);
@@ -1685,6 +1828,7 @@ function endBody(fight: RtFight, b: RtBody, i: number) {
       b.basic,
       flip,
       false,
+      b.z,
     );
     b.active = false;
     fight.events.push({ kind: 'throw', body: j, from: i, fighter: b.owner, art: b.art });
@@ -1698,7 +1842,7 @@ function breakBody(fight: RtFight, b: RtBody, i: number) {
     b.active = false;
     b.popped = true;
     fight.events.push({ kind: 'pop', body: i, x: b.x, y: b.y });
-    strikeArea(fight, fight.fighters[b.owner]!, b.art, pay, b.x, b.y, b.power);
+    strikeArea(fight, fight.fighters[b.owner]!, b.art, pay, b.x, b.y, b.power, b.z);
   } else b.active = false;
 }
 
@@ -1721,6 +1865,11 @@ function stepFlyer(fight: RtFight, s: RtBody, i: number, worldDt: number) {
     s.x += s.vx * dt;
     s.y += s.vy * dt;
   }
+  const g = fight.ground;
+  if (g) {
+    s.z += s.slope * Math.hypot(s.vx, s.vy) * dt;
+    if (!bodyOnGround(fight, g, s, i, owner, rtInHand(part.delivery))) return;
+  }
   const pay = s.parts[s.pay]! as RtPayload;
   const passes = rtPasses(part.delivery);
   const wave = s.width > 0;
@@ -1731,6 +1880,7 @@ function stepFlyer(fight: RtFight, s: RtBody, i: number, worldDt: number) {
   for (const f of fight.fighters) {
     if (f.side === owner.side || !f.alive || f.fled || rtUntouchable(fight, f)) continue;
     if (passes && s.cut.has(f.index)) continue;
+    if (g && !reachesZ(f, s.z, s.radius)) continue;
     const dx = f.x - s.x;
     const dy = f.y - s.y;
     if (wave) {
@@ -1810,6 +1960,7 @@ function stepHunter(fight: RtFight, r: RtBody, i: number, worldDt: number) {
     r.d = (r.v / ORBIT_DRAG) * (1 - Math.exp(-ORBIT_DRAG * r.t));
     r.x = owner.x + Math.cos(r.a) * r.d;
     r.y = owner.y + Math.sin(r.a) * r.d;
+    r.z = owner.z + RT_GROUND.chest;
     if (r.t >= r.go) {
       // Loosed: it hands on to the homing bolt from where it rests, its way out, speeding up.
       if (!seeker) {
@@ -1850,12 +2001,24 @@ function stepHunter(fight: RtFight, r: RtBody, i: number, worldDt: number) {
   r.spd = Math.min(top, r.spd + (top / 0.4) * dt);
   r.x += Math.cos(r.head) * r.spd * dt;
   r.y += Math.sin(r.head) * r.spd * dt;
+  const g = fight.ground;
+  if (g) {
+    // it climbs or dives toward its foe's chest as it turns toward them
+    if (tgt && !r.committed) {
+      const most = r.spd * dt * 0.8;
+      r.z += Math.max(-most, Math.min(most, tgt.z + RT_GROUND.chest - r.z));
+    }
+    if (!bodyOnGround(fight, g, r, i, owner, false)) return;
+  }
   // A proximity fuse: it goes off once its foe is well inside the area that follows it. (The Studio's runes struck
   // a frigate's hull; a cultivator is a far smaller mark, and at full speed a rune would circle one it cannot turn
   // onto.)
   const fuse = rtBodyArea(fight, r) * sk.fuse + RT_BODY.radius;
+  const dz = g && tgt ? tgt.z + RT_GROUND.chest - r.z : 0;
   const struck =
-    !!tgt && !rtUntouchable(fight, tgt) && (tgt.x - r.x) ** 2 + (tgt.y - r.y) ** 2 <= fuse * fuse;
+    !!tgt &&
+    !rtUntouchable(fight, tgt) &&
+    (tgt.x - r.x) ** 2 + (tgt.y - r.y) ** 2 + dz * dz <= fuse * fuse;
   if (struck || r.age >= sk.life) endBody(fight, r, i);
 }
 
@@ -1977,6 +2140,7 @@ function separate(fight: RtFight) {
     for (let j = i + 1; j < fs.length; j++) {
       const b = fs[j]!;
       if (!b.alive || b.fled || b.dash) continue;
+      if (Math.abs(a.z - b.z) > RT_GROUND.tall) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const d2 = dx * dx + dy * dy;
@@ -1988,6 +2152,346 @@ function separate(fight: RtFight) {
       b.x += (dx / d) * push;
       b.y += (dy / d) * push;
     }
+  }
+}
+
+// ── R5a, the ground that plays ──────────────────────────────────────────────────────────────────────────────────
+
+/** Whether something at height z, r round, reaches a fighter's body (its feet to its crown). */
+function reachesZ(f: RtFighter, z: number, r: number): boolean {
+  const rr = Math.max(r, 0.3);
+  return z + rr >= f.z && z - rr <= f.z + RT_GROUND.tall;
+}
+
+/**
+ * The rise a bolt leaving (x0, y0) along `angle` flies at: up or down to the chest of the foe nearest that line, else
+ * level.
+ */
+function aimSlope(
+  fight: RtFight,
+  f: RtFighter,
+  x0: number,
+  y0: number,
+  angle: number,
+  reach: number,
+  z: number,
+): number {
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  let best: RtFighter | null = null;
+  let bestOff = 0.35;
+  for (const o of fight.fighters) {
+    if (o.side === f.side || !o.alive || o.fled) continue;
+    const dx = o.x - f.x;
+    const dy = o.y - f.y;
+    const along = dx * ux + dy * uy;
+    if (along <= 0 || along > reach * 1.3) continue;
+    const off = Math.abs(-dx * uy + dy * ux) / along;
+    if (off < bestOff) {
+      bestOff = off;
+      best = o;
+    }
+  }
+  if (!best) return 0;
+  const dist = Math.hypot(best.x - x0, best.y - y0) || 1;
+  return (best.z + RT_GROUND.chest - z) / dist;
+}
+
+/**
+ * A body meets the ground: a thing in its way takes the blow (it flies on with what is left if that broke it, and
+ * ends there if not), and a tier rising over it stops it (a blow in the hand passes over the ground). False if it
+ * ended.
+ */
+function bodyOnGround(
+  fight: RtFight,
+  g: RtGround,
+  s: RtBody,
+  i: number,
+  owner: RtFighter,
+  inHand: boolean,
+): boolean {
+  const t = thingHit(g, s.x, s.y, s.z, s.width > 0 ? s.width / 2 : s.radius);
+  if (t && !s.cut.has(-1 - t.id)) {
+    s.cut.add(-1 - t.id);
+    const raw = s.power * owner.size;
+    const dir = s.hunts ? s.head : Math.atan2(s.vy, s.vx);
+    const left = hitThing(g, t, realmIndex(owner.realm), raw, dir, owner.index);
+    if (left < 0.05 * raw) {
+      endBody(fight, s, i);
+      return false;
+    }
+    s.power = left / owner.size;
+  }
+  if (!inHand && tierAt(g, s.x, s.y) > s.z) {
+    // it struck the rock: the chunk there takes the blow, and what is left of a blow that broke it flies on into
+    // the rock behind
+    const c = chunkAt(g, s.x, s.y);
+    const raw = s.power * owner.size;
+    const dir = s.hunts ? s.head : Math.atan2(s.vy, s.vx);
+    const left = c ? hitChunk(g, c, raw, s.x, s.y, dir) : -1;
+    if (left < 0.05 * raw) {
+      endBody(fight, s, i);
+      return false;
+    }
+    s.power = left / owner.size;
+  }
+  return true;
+}
+
+/** An area goes off among the things: each it reaches takes the blow, pushed out from the middle. */
+function areaOnThings(
+  g: RtGround,
+  owner: RtFighter,
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  power: number,
+) {
+  const realm = realmIndex(owner.realm);
+  // a blast near the ground scars it, and the rock it reaches takes the blow
+  if (z - tierAt(g, x, y) < radius + RT_GROUND.tall) g.events.push({ kind: 'scar', x, y, r: radius * 0.6 });
+  blastChunks(g, x, y, z, radius, power * owner.size);
+  for (const t of g.things) {
+    if (t.state !== 'whole' || t.kind === 'rubble') continue;
+    if (z + radius < t.base || z - radius > t.base + t.h) continue;
+    if (Math.hypot(t.x - x, t.y - y) > radius + Math.max(t.w, t.d) / 2) continue;
+    hitThing(g, t, realm, power * owner.size, Math.atan2(t.y - y, t.x - x), owner.index);
+  }
+}
+
+/**
+ * A dash over the ground, one step to (nx, ny): a leap's arc rides over what is under it, a dash along the ground
+ * stops at a rise it can't step up or a trunk, and a charge breaks what it runs into or stops on it. True if it is
+ * blocked there (the dash ends where it stood).
+ */
+function dashOverGround(
+  fight: RtFight,
+  g: RtGround,
+  f: RtFighter,
+  d: RtDash,
+  nx: number,
+  ny: number,
+  e: number,
+  charge: RtCharge | undefined,
+): boolean {
+  const step = RT_GROUND.step * f.reach;
+  if (charge) {
+    const t = thingHit(g, nx, ny, f.z + RT_GROUND.chest, RT_BODY.radius);
+    if (t && !d.struck.includes(-1 - t.id)) {
+      d.struck.push(-1 - t.id);
+      const power = rtPower(rtArtOf(fight, d.art), charge.power, f.mastery);
+      const dir = Math.atan2(d.y1 - d.y0, d.x1 - d.x0);
+      if (hitThing(g, t, realmIndex(f.realm), power * f.size, dir, f.index) < 0) return true;
+    }
+  }
+  const h = groundAt(g, nx, ny);
+  if (d.lift > 0) {
+    const arc = d.z0 + 4 * d.lift * e * (1 - e);
+    if (h > arc + step) return true;
+    f.z = Math.max(h, arc);
+    return false;
+  }
+  if (h > f.z + step || trunkAt(g, nx, ny, f.z, RT_BODY.radius)) return true;
+  // (over a drop it skims on at its height, and falls once it ends)
+  if (h >= f.z - step) f.z = h;
+  return false;
+}
+
+/** Where a dash ends: on the ground there, or in the air over a drop. */
+function settleAfterDash(f: RtFighter, g: RtGround) {
+  const h = groundAt(g, f.x, f.y);
+  if (f.z > h + RT_GROUND.step * f.reach) {
+    f.air = true;
+    f.vz = 0;
+    f.fallFrom = f.z;
+  } else f.z = h;
+}
+
+/**
+ * The ground under the feet after a step from (ox, oy): trunks push you out round them; in the air you slide down a
+ * face you meet; on foot you step up what is low, slide along a rise you can't, and walk off a ledge into a fall.
+ */
+function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: number) {
+  for (const t of g.things) {
+    if (t.stand || (t.state !== 'whole' && t.state !== 'lean')) continue;
+    if (f.z >= t.base + t.h) continue;
+    const r = t.w / 2 + RT_BODY.radius;
+    const dx = f.x - t.x;
+    const dy = f.y - t.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= r * r) continue;
+    const d = Math.sqrt(d2) || 1;
+    f.x = t.x + (dx / d) * r;
+    f.y = t.y + (dy / d) * r;
+  }
+  if (f.air) {
+    if (groundAt(g, f.x, f.y) > f.z + 0.05) {
+      // it struck a face in the air: hurled into it, the rock takes the blow; then it slides down along it
+      const sp = Math.hypot(f.kx, f.ky);
+      const c = sp > 2 ? chunkAt(g, f.x, f.y) : null;
+      if (c) {
+        const by = fight.fighters[f.kBy] ?? f;
+        hitChunk(g, c, (RT_GROUND.impact * sp * by.size) / f.reach, f.x, f.y, Math.atan2(f.ky, f.kx));
+      }
+      if (groundAt(g, f.x, oy) <= f.z) {
+        f.y = oy;
+        f.vy = 0;
+      } else if (groundAt(g, ox, f.y) <= f.z) {
+        f.x = ox;
+        f.vx = 0;
+      } else {
+        f.x = ox;
+        f.y = oy;
+        f.vx = f.vy = 0;
+      }
+      f.kx = f.ky = 0;
+    }
+    return;
+  }
+  const step = RT_GROUND.step * f.reach;
+  let h = groundAt(g, f.x, f.y);
+  if (h > f.z + step) {
+    f.rise = h - f.z;
+    f.kx = f.ky = 0;
+    if (groundAt(g, f.x, oy) <= f.z + step) {
+      f.y = oy;
+      f.vy = 0;
+    } else if (groundAt(g, ox, f.y) <= f.z + step) {
+      f.x = ox;
+      f.vx = 0;
+    } else {
+      f.x = ox;
+      f.y = oy;
+      f.vx = f.vy = 0;
+    }
+    h = groundAt(g, f.x, f.y);
+  } else f.rise = 0;
+  if (h < f.z - step) {
+    f.air = true;
+    f.vz = 0;
+    f.fallFrom = f.z;
+  } else f.z = h;
+}
+
+/**
+ * Leaps (R5a, Jan: no wall run, "it just looks weird"): one arc to a point, lightness skill. The player's lands on
+ * the aim, the AI's a leap's length along its feet; either as far as a leap reaches and as high as it rises
+ * (RT_GROUND.leapRange, leapRise), for Focus by how high it climbs. A point too far is pulled in; ground too high
+ * is leapt at anyway, and the face stops you.
+ */
+function startLeap(fight: RtFight, g: RtGround, f: RtFighter, c: RtControls) {
+  if (f.air || f.dash || f.stagger > 0 || f.gathering > 0) return;
+  const L = RT_GROUND.leap * f.reach;
+  let dx = c.leapAlong ? c.moveX : c.aimX - f.x;
+  let dy = c.leapAlong ? c.moveY : c.aimY - f.y;
+  let dist = Math.hypot(dx, dy);
+  if (c.leapAlong && dist < 0.1) {
+    dx = c.aimX - f.x;
+    dy = c.aimY - f.y;
+    dist = Math.hypot(dx, dy);
+  }
+  if (dist < 1e-6) return;
+  const most = RT_GROUND.leapRange * f.reach;
+  const far = c.leapAlong ? L * RT_GROUND.leapAcross : Math.min(dist, most);
+  const tx = f.x + (dx / dist) * far;
+  const ty = f.y + (dy / dist) * far;
+  const rise = Math.min(groundAt(g, tx, ty) - f.z, RT_GROUND.leapRise * L);
+  const cost = RT_GROUND.leapFocus + RT_GROUND.leapClimb * Math.max(0, rise / L);
+  if (f.focus + cost > 1 + 1e-9) return;
+  f.focus += cost;
+  f.focusSpent += cost;
+  if (fight.feel.focusLoop) f.focusPause = RT_FOCUS.pause;
+  // a ballistic arc: its top a little over the higher of its two ends, more the farther it goes
+  const grav = RT_GROUND.gravity * f.reach;
+  const apex = Math.max(0, rise) + L * (0.35 + 0.4 * (far / most));
+  f.vz = Math.sqrt(2 * grav * apex);
+  const down = Math.sqrt((2 * Math.max(0.01, apex - rise)) / grav);
+  const airtime = f.vz / grav + down;
+  f.vx = (tx - f.x) / airtime;
+  f.vy = (ty - f.y) / airtime;
+  f.air = true;
+  f.leaping = true;
+  f.fallFrom = f.z;
+  f.lunge = null;
+  f.leaps++;
+  g.events.push({ kind: 'jump', fighter: f.index });
+}
+
+/** In the air, one step of the fighter's own: gravity, and the landing, which hurts by the drop (RT_GROUND.fall). */
+function airStep(fight: RtFight, g: RtGround, f: RtFighter, dt: number) {
+  f.vz -= RT_GROUND.gravity * f.reach * dt;
+  f.z += f.vz * dt;
+  f.fallFrom = Math.max(f.fallFrom, f.z);
+  const h = groundAt(g, f.x, f.y);
+  if (f.z > h) return;
+  f.z = h;
+  f.air = false;
+  f.leaping = false;
+  f.vz = 0;
+  f.vx *= 0.3;
+  f.vy *= 0.3;
+  const drop = f.fallFrom - h;
+  const past = drop / (RT_GROUND.leap * f.reach) - RT_GROUND.fallSafe;
+  let dealt = 0;
+  if (past > 0) {
+    dealt = hurtBody(fight, f, Math.min(RT_GROUND.fallMost, RT_GROUND.fallHurt * past) * f.hpMax);
+    f.falls++;
+    // a fall that hurts marks the ground it lands on
+    g.events.push({ kind: 'scar', x: f.x, y: f.y, r: RT_BODY.radius * 2.5 * Math.sqrt(f.reach) });
+  }
+  g.events.push({ kind: 'landed', fighter: f.index, drop, damage: dealt });
+}
+
+/** Hurt with no one dealing it (a fall): through the Shield, then Vitality. */
+function hurtBody(fight: RtFight, f: RtFighter, amount: number): number {
+  const toShield = Math.min(f.shield, amount);
+  f.shield -= toShield;
+  f.hp -= amount - toShield;
+  f.taken += amount;
+  f.unhurt = 0;
+  if (f.hp <= 0) {
+    f.hp = 0;
+    f.alive = false;
+    f.cast = f.cast2 = null;
+    f.buffer = null;
+    fight.events.push({ kind: 'fall', fighter: f.index });
+  }
+  return amount;
+}
+
+/** Hurled into a thing: it takes the blow (by whoever hurled you); if it holds, you stop against it. */
+function knockInto(fight: RtFight, g: RtGround, f: RtFighter) {
+  const t = thingHit(g, f.x, f.y, f.z + RT_GROUND.chest * 0.5, RT_BODY.radius);
+  if (!t || t.state !== 'whole') return;
+  const by = fight.fighters[f.kBy] ?? f;
+  const speed = Math.hypot(f.kx, f.ky);
+  const raw = (RT_GROUND.impact * speed * by.size) / f.reach;
+  const left = hitThing(g, t, realmIndex(by.realm), raw, Math.atan2(f.ky, f.kx), by.index);
+  if (left < 0) f.kx = f.ky = 0;
+  else {
+    f.kx *= 0.5;
+    f.ky *= 0.5;
+  }
+}
+
+/** The ground's step: what leans falls, and what lands crushes those under it and lies where it fell. */
+function stepGround(fight: RtFight, g: RtGround, dt: number) {
+  for (const t of stepThings(g, dt)) {
+    const by = fight.fighters[t.by];
+    const raw = (RT_GROUND.crush * t.hpMax) / RT_GROUND.integrity;
+    for (const f of fight.fighters) {
+      if (!f.alive || f.fled || !underFall(t, f.x, f.y, RT_BODY.radius)) continue;
+      if (f.z > t.base + t.w + RT_GROUND.tall) continue;
+      if (by) {
+        harm(fight, f, by, raw);
+        knock(f, by, 1, -Math.sin(t.dir), Math.cos(t.dir));
+      } else hurtBody(fight, f, raw);
+    }
+    // where it lands it scars the ground along its length
+    for (let u = 0.2; u <= 1; u += 0.27)
+      g.events.push({ kind: 'scar', x: t.x + Math.cos(t.dir) * t.h * u, y: t.y + Math.sin(t.dir) * t.h * u, r: t.w });
+    layDown(g, t, classSize);
   }
 }
 
@@ -2006,6 +2510,7 @@ function settle(fight: RtFight) {
  */
 export function stepFight(fight: RtFight, controls: readonly RtControls[], dt = RT_DT) {
   fight.events.length = 0;
+  if (fight.ground) fight.ground.events.length = 0;
   if (fight.winner !== -1) return;
   fight.time += dt;
   fight.steps++;
@@ -2013,6 +2518,7 @@ export function stepFight(fight: RtFight, controls: readonly RtControls[], dt = 
     if (!f.alive || f.fled) continue;
     stepFighter(fight, f, controls[f.index] ?? NONE, dt);
   }
+  if (fight.ground) stepGround(fight, fight.ground, dt);
   separate(fight);
   stepBodies(fight, dt);
   clashes(fight);

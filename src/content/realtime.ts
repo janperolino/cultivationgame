@@ -244,6 +244,11 @@ export interface RtDashPart {
    * form that opens with one may wind up first (Mountain Ram's brace), which a dash that dodges never does.
    */
   charge?: RtCharge;
+  /**
+   * R5a: a leap's arc, metres over where it left at its middle (× reach): it rides over what is under it and can land
+   * on a ledge up to that high. Unset, the dash runs along the ground and stops at a rise it can't step up.
+   */
+  height?: number;
 }
 
 /** A step: one kind and its numbers. The kinds without a shape here aren't run yet (RA3, RA7). */
@@ -661,7 +666,7 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
         cooldown: 3.5,
         windup: 0,
         parts: [
-          { delivery: 'dash', range: 10, seconds: 0.55, bend: 0, safe: [0.15, 0.75] },
+          { delivery: 'dash', range: 10, seconds: 0.55, bend: 0, safe: [0.15, 0.75], height: 4 },
           { delivery: 'blast', power: 0.6, radius: 2.5, self: true },
         ],
       },

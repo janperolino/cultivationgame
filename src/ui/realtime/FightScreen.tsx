@@ -5,13 +5,14 @@
 // stand (the wheel or Q and E pick among Water Escape, Wind Step and Mountain Leap; a
 // move breaks off a windup unless that art casts on the move). Alt toggles the slow-down, which spends
 // focus. Esc leaves the fight. Ctrl and the wheel zoom. R3's view test: V flips top-down and the 3/4 view, [ and ]
-// tilt the camera, T topples the standing stone (or stands it back up). R4: O puts everyone in the next outfit.
+// tilt the camera. R5a: C leaps to the cursor; the launcher picks the ground. R4: O puts everyone in the next outfit.
 //
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
 import { useEffect, useRef, useState } from 'react';
 import { Application } from 'pixi.js';
 import { REALMS, type RealmId } from '../../content/realms.ts';
+import { RT_GROUNDS, type RtGroundKind } from '../../content/realtimeGround.ts';
 import {
   RT_ARENA_NAMES,
   RT_ARTS,
@@ -76,6 +77,8 @@ interface Setup extends RtDuelSetup {
   impact: boolean;
   /** R3: degrees the camera tilts back from straight down (0 top-down; V flips it mid-fight). */
   tilt: number;
+  /** R5a: the ground a duel is fought on. */
+  ground: RtGroundKind;
   /** The Loadout tab's: the arts on your bar's keys 1 to 6 (RA1), and the movement arts Space cycles, in order. */
   hotbar: (RtArtId | null)[];
   moves: RtArtId[];
@@ -94,14 +97,16 @@ const START: Setup = {
   foeRealm: 'qi-condensation',
   foeStage: 5,
   map: 'ground',
+  ground: 'canyon',
   mastery: 0.3,
   crowd: 30,
   seed: 1,
   foeFights: true,
   skill: 0.5,
   lookScale: 1,
-  // R3's pick (Jan, 2026-12-02): top-down; the tilt stays as a dev switch
-  tilt: 0,
+  // R3's pick (Jan, 2026-12-02): top-down. R5a leans it a little so a cliff shows its face (the figures stay drawn
+  // from straight above); V flips to flat
+  tilt: 20,
   clock: 'mine',
   feel: RT_FEEL_R2C,
   impact: true,
@@ -325,6 +330,19 @@ function Launcher(props: {
               </select>
             </label>
             <label className="rt-field">
+              <span>Ground</span>
+              <select
+                value={s.ground}
+                onChange={(e) => set({ ground: e.target.value as RtGroundKind })}
+              >
+                {RT_GROUNDS.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}: {g.blurb}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="rt-field">
               <span>Mastery</span>
               <input
                 type="range"
@@ -435,8 +453,7 @@ function Launcher(props: {
               />
               <span className="rt-num">
                 {s.tilt === 0 ? 'top-down' : `tilted ${s.tilt}° (3/4 at ${VIEW.preset}°)`} ·
-                R3&apos;s test: in a fight V flips top-down and the tilt, [ and ] tilt, T topples
-                the stone
+                R3&apos;s test: in a fight V flips top-down and the tilt, [ and ] tilt
               </span>
             </label>
             <div className="rt-actions">
@@ -867,6 +884,7 @@ const duelSetup = (s: Setup): RtDuelSetup => ({
   clock: s.clock,
   feel: { ...s.feel },
   bar: s.hotbar.map((id) => (id ? { art: id, form: 0 } : null)),
+  ...(s.map === 'ground' && s.ground !== 'none' ? { ground: s.ground } : {}),
 });
 
 /** Hands a file to the player to keep (a duel record). */
@@ -946,6 +964,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       basic: false,
       slow: false,
       gather: false,
+      leap: false,
     };
     // The movement art Space uses: Q and E or the wheel cycle them; the player orders them, no chaining.
     let move = 0;
@@ -976,7 +995,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         return;
       }
       const slot = /^\d$/.test(k) ? hotbar[Number(k) - 1] : undefined;
-      if (['w', 'a', 's', 'd', 'q', 'e', 'f', ' ', 'alt'].includes(k) || slot) e.preventDefault();
+      if (['w', 'a', 's', 'd', 'q', 'e', 'f', 'c', ' ', 'alt'].includes(k) || slot) e.preventDefault();
       if (down) {
         if (k === 'alt' && !keys.has(k)) pressed.slow = true;
         if (k === ' ' && !keys.has(k) && moves.length > 0) pressed.dash = true;
@@ -992,7 +1011,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (v.now > 0) v.last = v.now;
           if (scene) scene.tiltDeg = v.now;
         }
-        if (k === 't' && !keys.has(k)) scene?.toggleStone();
+        if (k === 'c' && !keys.has(k)) pressed.leap = true;
         // R4: O puts everyone in the next outfit (outfits.ts)
         if (k === 'o' && !keys.has(k)) scene?.cycleOutfits();
         keys.add(k);
@@ -1119,8 +1138,10 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             c.slow = pressed.slow;
             c.basic = pressed.basic;
             c.gather = pressed.gather;
+            c.leap = pressed.leap;
+            c.leapAlong = false;
             pressed.dash = pressed.slow = false;
-            pressed.gather = false;
+            pressed.gather = pressed.leap = false;
             pressed.basic = false;
             rtSettleHands(c);
             recorder?.note(fight.steps, c);
@@ -1155,7 +1176,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · T the stone · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · C leap · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {

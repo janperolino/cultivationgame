@@ -4,25 +4,40 @@
     {
       "name": "dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 5173
     },
     {
       "name": "atlas",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["tools/atlas-serve.cjs"],
+      "runtimeArgs": [
+        "tools/atlas-serve.cjs"
+      ],
       "port": 4321
     },
     {
       "name": "dev-alt",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["vite", "--port", "5174", "--strictPort"],
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
       "port": 5174
     },
     {
       "name": "dev-3",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["vite", "--port", "5175", "--strictPort"],
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5175",
+        "--strictPort"
+      ],
       "port": 5175
     },
     {
@@ -38,6 +53,17 @@
         "--strictPort"
       ],
       "port": 4173
+    },
+    {
+      "name": "dev-fnm",
+      "runtimeExecutable": "C:/Users/Jan Perolino/AppData/Roaming/fnm/node-versions/v26.13.1/installation/node.exe",
+      "runtimeArgs": [
+        "node_modules/vite/bin/vite.js",
+        "--port",
+        "5176",
+        "--strictPort"
+      ],
+      "port": 5176
     }
   ]
 }
