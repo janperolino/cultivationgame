@@ -21,12 +21,14 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import { SUN } from '../view.ts';
 
 export const LIT = {
-  /** The sun: its colour and strength, where it stands from the figure (east, up, south), the shadow's softness. */
+  /** The sun: its colour and strength, where it stands from the figure (east, up, south: the fight's own sun,
+   *  view.ts, so a figure's shadow falls as a boulder's does), the shadow's softness. */
   sun: 0xffe0b8,
   sunPower: 2.5,
-  sunFrom: [-0.55, 0.95, -0.75] as const,
+  sunFrom: [-SUN.x * SUN.k, 1, -SUN.y * SUN.k] as const,
   shadowSoft: 5,
   /** The sky's light from above and the ground's bounce from below, and their strength. */
   sky: 0xc9dcff,
@@ -114,40 +116,51 @@ export function relight(vrm: VRM) {
   });
 }
 
-/**
- * The scene's light and the renderer's part of it. `reach` is how far from the middle the shadow must cover, in the
- * scene's own units (metres on the stage, px in a fight), and `res` the shadow map's side in texels.
- */
-export function sunlight(
-  renderer: WebGLRenderer,
-  scene: Scene,
-  reach: number,
-  res = 2048,
-  normalBias = 0.02,
-) {
+/** What a scene's light is made with. */
+export interface SunOptions {
+  /** How far from its middle the shadow covers, in the scene's own units (metres on the stage, px in a fight). */
+  reach: number;
+  /** The shadow map's side in texels. */
+  res?: number;
+  normalBias?: number;
+  sunPower?: number;
+  skyPower?: number;
+  /** The ground's colour, for the light that bounces up off it. */
+  bounce?: number;
+  soft?: number;
+}
+
+/** A scene's light, and the renderer's part of it. `aim` moves the shadow to cover a place (a fight's figures). */
+export function sunlight(renderer: WebGLRenderer, scene: Scene, o: SunOptions) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = LIT.exposure;
-  const sun = new DirectionalLight(LIT.sun, LIT.sunPower);
+  const sun = new DirectionalLight(LIT.sun, o.sunPower ?? LIT.sunPower);
   sun.castShadow = true;
+  const res = o.res ?? 2048;
   sun.shadow.mapSize.set(res, res);
-  sun.shadow.radius = LIT.shadowSoft;
+  sun.shadow.radius = o.soft ?? LIT.shadowSoft;
   sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = normalBias;
-  const far = reach * 6;
-  sun.position.set(
-    LIT.sunFrom[0] * far * 0.5,
-    LIT.sunFrom[1] * far * 0.5,
-    LIT.sunFrom[2] * far * 0.5,
-  );
-  const c = sun.shadow.camera;
-  c.left = c.bottom = -reach;
-  c.right = c.top = reach;
-  c.near = far * 0.05;
-  c.far = far * 1.5;
-  c.updateProjectionMatrix();
-  const sky = new HemisphereLight(LIT.sky, LIT.bounce, LIT.skyPower);
+  sun.shadow.normalBias = o.normalBias ?? 0.02;
+  const sky = new HemisphereLight(LIT.sky, o.bounce ?? LIT.bounce, o.skyPower ?? LIT.skyPower);
   scene.add(sun, sun.target, sky);
-  return { sun, sky };
+  const n = Math.hypot(...LIT.sunFrom);
+  const aim = (x: number, y: number, z: number, reach: number) => {
+    const far = reach * 6;
+    sun.target.position.set(x, y, z);
+    sun.position.set(
+      x + (LIT.sunFrom[0] / n) * far,
+      y + (LIT.sunFrom[1] / n) * far,
+      z + (LIT.sunFrom[2] / n) * far,
+    );
+    const c = sun.shadow.camera;
+    c.left = c.bottom = -reach;
+    c.right = c.top = reach;
+    c.near = far * 0.1;
+    c.far = far * 2;
+    c.updateProjectionMatrix();
+  };
+  aim(0, 0, 0, o.reach);
+  return { sun, sky, aim };
 }

@@ -58,6 +58,7 @@ import { VIEW } from './view.ts';
 import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
+import { groundTone } from './groundView.ts';
 import { RigGallery } from './RigGallery.tsx';
 const Fig3dGallery = lazy(() =>
   import('./fig3d/Fig3dGallery.tsx').then((m) => ({ default: m.Fig3dGallery })),
@@ -990,7 +991,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       if (on && !fig3d)
         void import('./fig3d/layer.ts').then((m) => {
           if (disposed || fig3d) return;
-          fig3d = new m.Fig3dLayer(el);
+          fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined);
           void fig3d.load(fight.fighters.length);
         });
       if (fig3d) fig3d.canvas.style.display = on ? '' : 'none';

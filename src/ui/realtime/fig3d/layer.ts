@@ -31,6 +31,14 @@ const GAITS = [
   { clip: 'Sprint_Loop', from: 6, pace: 7 },
 ] as const;
 
+/**
+ * A figure's light in a fight, matched to how the scene draws everything else (Jan, on the first lit take in a duel:
+ * "it sticks out like a sore thumb"): the sun weaker and the sky stronger than on the stage, so the figure is lit
+ * as flatly as the boulders are; its shadow the scene's own (black at about a third, nearly hard); the shadow map's
+ * side in texels, fitted round the figures.
+ */
+const FIGHT_LIGHT = { sun: 1.7, sky: 1.7, shadow: 0.32, soft: 1.5, res: 1024 };
+
 interface Fig {
   /** Where it stands (and how far it leans back from the eye), and inside that its turn to its facing. */
   spot: Group;
@@ -55,6 +63,7 @@ export class Fig3dLayer {
   private cam = new OrthographicCamera(-1, 1, 1, -1, 1, 20000);
   private figs: (Fig | null)[] = [];
   private dead = false;
+  private drawn = false;
   /**
    * The cheat (Jan: "can we cheat by having the tilt of the character different from the world?"; A Link Between
    * Worlds leans every upright thing back from its top-down camera): degrees a figure leans back from the eye, so
@@ -62,18 +71,34 @@ export class Fig3dLayer {
    */
   lean = Number(new URLSearchParams(location.search).get('lean')) || 0;
 
-  constructor(host: HTMLElement) {
+  private light: ReturnType<typeof sunlight>;
+
+  /** `tone` is the ground's colour (the light that bounces up off it). */
+  constructor(host: HTMLElement, tone?: number) {
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    // (one texel a CSS px: the fight's ground is soft, and a figure drawn finer than it stands out from it)
+    this.renderer.setPixelRatio(1);
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.setClearColor(0x000000, 0);
     this.canvas = this.renderer.domElement;
     Object.assign(this.canvas.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
     host.appendChild(this.canvas);
-    // (the scene's units are CSS px: the shadow covers the screen and a little past it)
-    sunlight(this.renderer, this.scene, 1400, 4096, 1);
+    // the light, matched to the fight's own picture (FIGHT_LIGHT): its sun, a flatter fall of light, the ground's
+    // colour in the bounce; the shadow is fitted round the figures each frame (the scene's units are CSS px)
+    this.light = sunlight(this.renderer, this.scene, {
+      reach: 400,
+      res: FIGHT_LIGHT.res,
+      normalBias: 1,
+      sunPower: FIGHT_LIGHT.sun,
+      skyPower: FIGHT_LIGHT.sky,
+      soft: FIGHT_LIGHT.soft,
+      bounce: tone,
+    });
     // the ground here is the fight's own picture under this canvas: a see-through floor that shows only the shadows
-    const floor = new Mesh(new PlaneGeometry(8000, 8000), new ShadowMaterial({ opacity: 0.42 }));
+    const floor = new Mesh(
+      new PlaneGeometry(8000, 8000),
+      new ShadowMaterial({ opacity: FIGHT_LIGHT.shadow }),
+    );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.scene.add(floor);
@@ -132,6 +157,11 @@ export class Fig3dLayer {
     cam.up.set(0, Math.sin(t), -Math.cos(t));
     cam.lookAt(0, 0, 0);
     cam.updateProjectionMatrix();
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    let tall = 0;
     for (const f of fight.fighters) {
       const fig = this.figs[f.index];
       if (!fig) continue;
@@ -140,6 +170,13 @@ export class Fig3dLayer {
       if (!at) continue;
       fig.spot.position.set(at.x - W / 2, 0, (at.y - H / 2) / Math.max(0.2, Math.cos(t)));
       fig.spot.scale.setScalar(at.ppm);
+      if (fig.spot.visible) {
+        x0 = Math.min(x0, fig.spot.position.x);
+        x1 = Math.max(x1, fig.spot.position.x);
+        z0 = Math.min(z0, fig.spot.position.z);
+        z1 = Math.max(z1, fig.spot.position.z);
+        tall = Math.max(tall, at.ppm * 2.4);
+      }
       // the facing: the fight's angle runs from east toward south; the model faces south at rest
       const want = Math.PI / 2 - f.facing;
       if (fig.turn === null) fig.turn = want;
@@ -168,7 +205,16 @@ export class Fig3dLayer {
       fig.mixer.update(dt);
       fig.vrm.update(dt);
     }
+    if (tall === 0) {
+      // (nothing loaded or showing yet: nothing to draw)
+      if (this.drawn) this.renderer.clear();
+      this.drawn = false;
+      return;
+    }
+    // the shadow covers the figures and a figure's height round them (far apart, it is coarser)
+    this.light.aim((x0 + x1) / 2, 0, (z0 + z1) / 2, Math.max(x1 - x0, z1 - z0) / 2 + tall);
     this.renderer.render(this.scene, cam);
+    this.drawn = true;
   }
 
   destroy() {

@@ -133,7 +133,7 @@ export function Fig3dGallery(props: { onBack(): void }) {
     const spot = new Group();
     leaner.add(spot);
     scene.add(leaner);
-    if (LOOK === 'lit') sunlight(renderer, scene, 4);
+    if (LOOK === 'lit') sunlight(renderer, scene, { reach: 4 });
     else {
       // (the first take's light and blob of a shadow, for &look=wash and &look=mtoon)
       const sun = new DirectionalLight(0xfff1dc, 2.2);

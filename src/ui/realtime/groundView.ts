@@ -41,6 +41,14 @@ const PALETTES: Record<Exclude<RtGroundKind, 'none'>, Palette> = {
   village: { low: [74, 64, 48], high: [136, 120, 92], face: [86, 74, 58], fresh: [168, 148, 116], grain: 9, strata: 0.06 },
 };
 
+/** R5.6: a ground's colour as one tone (between its floor and its heights), for the light a figure in 3D takes
+ *  off it (fig3d/layer.ts). */
+export function groundTone(kind: RtGroundKind): number {
+  const p = PALETTES[kind as Exclude<RtGroundKind, 'none'>] ?? PALETTES.field;
+  const c = (i: 0 | 1 | 2) => Math.round(p.low[i] * 0.4 + p.high[i] * 0.6);
+  return (c(0) << 16) | (c(1) << 8) | c(2);
+}
+
 const PX = ROCK_PX;
 const FN = 512;
 /** Milliseconds a frame the rock's texture may spend catching up with broken chunks. */
