@@ -97,7 +97,7 @@ const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = 
   // (and much of the lean is the slant: the whole figure sheared into its way, which stretches it forward without
   // lifting the feet or folding the back)
   { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.05, hinge: 0.04, slant: 0.08, bend: 0.03, trail: 0, sink: 0.03 },
-  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.1, hinge: 0.12, slant: 0.22, bend: 0.05, trail: 0.35, sink: 0.08 },
+  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.1, hinge: 0.12, slant: 0.22, bend: 0.05, trail: 0.85, sink: 0.08 },
   { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.16, hinge: 0.22, slant: 0.4, bend: 0.08, trail: 1, sink: 0.14 },
 ];
 /**
@@ -137,6 +137,7 @@ const POSED = [
   'leftUpperArm',
   'rightUpperArm',
   'rightLowerArm',
+  'leftLowerArm',
   'leftUpperLeg',
   'rightUpperLeg',
   'leftLowerLeg',
@@ -353,6 +354,9 @@ function bendBody(fig: Fig) {
       qA.setFromAxisAngle(X_AXIS, fig.flip * swing);
       qB.setFromAxisAngle(Z_AXIS, -side * fig.flip * ARM.down);
       bone.quaternion.slerp(qA.multiply(qB), w);
+      // (and the elbow opened, so the arm streams back whole. Jan: "when leaning forward when running, the arms
+      // should be extended backwards, not folded")
+      if (trail > 0) (side === 1 ? b.leftLowerArm : b.rightLowerArm)?.quaternion.slerp(qB.identity(), w * 0.9);
     }
   }
   // the commanding hand: the right arm, which rests straight out to the right, turned about y to point (a quarter

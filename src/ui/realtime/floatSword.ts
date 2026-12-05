@@ -108,7 +108,7 @@ export class FloatSwords {
   frame(
     fight: RtFight | null,
     spot: (i: number) => SwordSpot | null,
-    held: (i: number) => { a: number; cutting: boolean } | null,
+    held: (i: number) => { a: number; cutting: boolean; out?: number } | null,
     tilt: number,
     rise: number,
     now: number,
@@ -180,7 +180,7 @@ export class FloatSwords {
     f: RtFighter,
     facing: number,
     now: number,
-    held: { a: number; cutting: boolean } | null,
+    held: { a: number; cutting: boolean; out?: number } | null,
   ): { h: [number, number, number]; t: [number, number, number]; swing: boolean; side: number; work?: boolean } {
     const s = this.swords[f.index];
     // Iron Edge's own blade (ss/ironEdge.ts: drawn back as a cut forms, with the cut's head as it sweeps, eased
@@ -190,7 +190,13 @@ export class FloatSwords {
       // (Jan: "the sword doesnt extend further out enough when it swings", and at 1.4 m "its still within holding
       // range... Make the sword even further": a cut is thrown well clear of the body, the hilt 2.4 m out and the
       // tip near 3.5; drawn back to form, it waits 1.2 m out)
-      const far = held.cutting ? SWORD.reach : SWORD.out;
+      // (and, Jan: "the sword doesnt follow the edge of the slash": its tip rides the crescent's outer edge where the
+      // cut's head is, however far the cut reaches, the hilt a blade's length inside it)
+      const far = !held.cutting
+        ? SWORD.out
+        : held.out
+          ? Math.max(SWORD.out * 0.5, held.out - SWORD.blade)
+          : SWORD.reach;
       const high = held.cutting ? SWORD.high : SWORD.high + 0.15;
       return {
         h: [Math.cos(a) * far, Math.sin(a) * far, high],
@@ -259,8 +265,10 @@ export class FloatSwords {
     const bob = Math.sin((now * Math.PI * 2) / SWORD.bobSeconds + f.index * 1.7) * SWORD.bob;
     // (Jan: "the sword should try to stay behind him while hes flying backwards": going back in the air the body
     // leans back over where the sword hangs, so it falls further behind by the speed, up to `trail` metres)
-    const back = f.air ? Math.max(0, -(f.vx * Math.cos(facing) + f.vy * Math.sin(facing))) : 0;
-    const behind = SWORD.behind + Math.min(SWORD.trail, back * 0.11);
+    // (on the ground too, where a backpedal leans back as far: "when backpedalling with another spell on the ground,
+    // the sword should stay further behind, not on")
+    const back = Math.max(0, -(f.vx * Math.cos(facing) + f.vy * Math.sin(facing)));
+    const behind = SWORD.behind + Math.min(SWORD.trail, f.air ? back * 0.11 : back * 0.3);
     const bx = -Math.cos(facing) * behind;
     const by = -Math.sin(facing) * behind;
     const px = -Math.sin(facing) * SWORD.slant;

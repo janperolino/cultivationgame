@@ -343,6 +343,8 @@ export class IronEdgeLook extends Look {
   private chunks: Chunk[] = [];
   /** The blade, degrees off the facing, and where it eases back from after a cut. */
   private bladeRel = REST;
+  /** Metres from the cut's middle out to its head on the crescent's outer edge, as it sweeps. */
+  private headOut = 0;
   private settleFrom = REST;
   private settleT = 1;
 
@@ -430,11 +432,11 @@ export class IronEdgeLook extends Look {
    * The blade's way in the world (degrees) while it is at work: drawn back as a cut forms, sweeping with the cut's
    * head (`cutting`), or easing back after; null at rest.
    */
-  get swing(): { a: number; cutting: boolean } | null {
+  get swing(): { a: number; cutting: boolean; out?: number } | null {
     const cur = this.cuts.length ? this.cuts[this.cuts.length - 1]! : null;
     const cutting = !!cur && cur.t < cur.sw;
     if (!cutting && this.gatherQ() < 0 && this.settleT >= 1) return null;
-    return { a: this.facing() + this.bladeRel, cutting };
+    return { a: this.facing() + this.bladeRel, cutting, out: cutting ? this.headOut : undefined };
   }
   /** The blade's angle off the facing in degrees (toward the hand's side), for the rig's arm (R4). */
   get bladeAngle(): number | null {
@@ -672,6 +674,7 @@ export class IronEdgeLook extends Look {
     if (cur && cur.t < cur.sw) {
       const p = cPt(cur, cur.h, 0);
       this.bladeRel = turnTo(this.facing(), toDeg(Math.atan2(p[1] - cur.cy, p[0] - cur.cx)));
+      this.headOut = Math.hypot(p[0] - cur.cx, p[1] - cur.cy) / U;
     } else if (q >= 0) {
       const sgn = this.nextSign();
       const wound = toDeg(Math.atan2(-sgn * this.squash() * fsin(108), fcos(108))) * 0.92;
