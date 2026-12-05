@@ -64,6 +64,7 @@ import { LookViewer } from './LookViewer.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
 import { groundTone } from './groundView.ts';
 import { RigGallery } from './RigGallery.tsx';
+import { FourRigStudy } from './FourRigStudy.tsx';
 const Fig3dGallery = lazy(() =>
   import('./fig3d/Fig3dGallery.tsx').then((m) => ({ default: m.Fig3dGallery })),
 );
@@ -210,12 +211,15 @@ export function FightScreen() {
   const [gallery, setGallery] = useState(() => new URLSearchParams(location.search).has('rigs'));
   // ?rt&fig3d opens R5.6's stage (one figure in 3D, live, under the tilted camera); three.js loads only then
   const [fig3d, setFig3d] = useState(() => new URLSearchParams(location.search).has('fig3d'));
+  const [fourRig, setFourRig] = useState(() => new URLSearchParams(location.search).has('four-rig'));
   return (
     <div className="rt-overlay">
       {fig3d ? (
         <Suspense fallback={null}>
           <Fig3dGallery onBack={() => setFig3d(false)} />
         </Suspense>
+      ) : fourRig ? (
+        <FourRigStudy onBack={() => setFourRig(false)} />
       ) : gallery ? (
         <RigGallery onBack={() => setGallery(false)} />
       ) : viewer ? (
@@ -262,6 +266,7 @@ export function FightScreen() {
           onClose={() => setOpen(false)}
           onViewer={() => setViewer(true)}
           onGallery={() => setGallery(true)}
+          onFourRig={() => setFourRig(true)}
         />
       )}
     </div>
@@ -332,6 +337,7 @@ function Launcher(props: {
   onClose(): void;
   onViewer(): void;
   onGallery(): void;
+  onFourRig(): void;
 }) {
   const s = props.setup;
   const set = (patch: Partial<Setup>) => props.onChange({ ...s, ...patch });
@@ -594,6 +600,9 @@ function Launcher(props: {
               </button>
               <button type="button" className="button" onClick={props.onGallery}>
                 Rig gallery
+              </button>
+              <button type="button" className="button" onClick={props.onFourRig}>
+                Four-facing rig study
               </button>
             </div>
             <h3>Stress test</h3>
