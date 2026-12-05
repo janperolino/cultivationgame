@@ -70,7 +70,7 @@ export interface ChatOptions {
   signal?: AbortSignal;
   /** Swappable for tests. Defaults to the global fetch. */
   fetch?: typeof fetch;
-  /** Sent as X-Title, so calls show up by name in the OpenRouter dashboard. */
+  /** Sent as X-Title, so calls show up by name in the OpenRouter dashboard (OpenRouter only). */
   appTitle?: string;
   /** How long to wait before the one retry of a busy or failing host; tests set 0. */
   retryWaitMs?: number;
@@ -80,8 +80,9 @@ export interface ChatOptions {
 const REQUEST_TIMEOUT_MS = 90_000;
 /** A stream that sends nothing for this long has stalled, and is dropped. */
 const STALL_MS = 30_000;
-/** Statuses worth one more try before the first token: rate limits and a host falling over. */
-const RETRY_STATUSES = [429, 502, 503];
+/** Statuses worth one more try before the first token: rate limits and a host falling over
+ * (529 is Anthropic's overloaded). */
+const RETRY_STATUSES = [429, 502, 503, 529];
 const RETRY_WAIT_MS = 1_500;
 
 /** The first of several signals to abort, where the platform can merge them. */
@@ -91,19 +92,27 @@ function anySignal(signals: (AbortSignal | undefined)[]): AbortSignal | undefine
   return typeof AbortSignal.any === 'function' ? AbortSignal.any(live) : live[0];
 }
 
-/** Anything that answers a chat request: OpenRouter, or the mock provider in tests. */
+/** Anything that answers a chat request: OpenRouter, Anthropic, OpenAI, or the mock in tests. */
 export interface ChatProvider {
   chat(request: ChatRequest, options?: Partial<ChatOptions>): Promise<ChatResult>;
 }
 
-export class OpenRouterError extends Error {
+/** A provider's HTTP error, or an error event mid-stream; `status` says whether a retry helps. */
+export class ProviderError extends Error {
   readonly status: number;
   readonly body: string;
-  constructor(status: number, body: string) {
-    super(`OpenRouter ${status}: ${body.slice(0, 300)}`);
-    this.name = 'OpenRouterError';
+  constructor(label: string, status: number, body: string) {
+    super(`${label} ${status}: ${body.slice(0, 300)}`);
+    this.name = 'ProviderError';
     this.status = status;
     this.body = body;
+  }
+}
+
+export class OpenRouterError extends ProviderError {
+  constructor(status: number, body: string) {
+    super('OpenRouter', status, body);
+    this.name = 'OpenRouterError';
   }
 }
 
@@ -173,46 +182,9 @@ interface Chunk {
 
 const now = () => performance.now();
 
-/**
- * One chat over the stream. It gives up after REQUEST_TIMEOUT_MS, or when the host goes quiet for
- * STALL_MS mid-stream, and tries once more on a rate limit or a failing host before any text has
- * come (never after, so nothing is told twice).
- */
-export async function streamChat(request: ChatRequest, options: ChatOptions): Promise<ChatResult> {
-  const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
-  const start = now();
-  const stall = new AbortController();
-  const timeout =
-    typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : undefined;
-  const signal = anySignal([options.signal, timeout, stall.signal]);
-  const send = () =>
-    doFetch(OPENROUTER_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${options.apiKey}`,
-        'Content-Type': 'application/json',
-        'X-Title': options.appTitle ?? 'Severed Heaven',
-      },
-      body: JSON.stringify(buildBody(request)),
-      signal,
-    });
-  let response = await send();
-  if (RETRY_STATUSES.includes(response.status)) {
-    await response.body?.cancel().catch(() => {});
-    await new Promise((r) => setTimeout(r, options.retryWaitMs ?? RETRY_WAIT_MS));
-    response = await send();
-  }
-  if (!response.ok || !response.body) {
-    throw new OpenRouterError(response.status, await response.text().catch(() => ''));
-  }
-  let quiet: ReturnType<typeof setTimeout> | undefined;
-  const heard = () => {
-    clearTimeout(quiet);
-    quiet = setTimeout(() => stall.abort(new Error('The host went quiet.')), STALL_MS);
-  };
-  heard();
-
-  const result: ChatResult = {
+/** A ChatResult before any of the stream has come. */
+export function emptyResult(): ChatResult {
+  return {
     text: '',
     reasoning: '',
     usage: {
@@ -230,36 +202,63 @@ export async function streamChat(request: ChatRequest, options: ChatOptions): Pr
     ttftMs: -1,
     totalMs: 0,
   };
+}
 
+/** What a provider adapter hands `postStream`: where, how, and what to read from each event. */
+export interface StreamCall {
+  url: string;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+  /** The error a failed status turns into, named for the provider. */
+  error: (status: number, body: string) => Error;
+  /** Reads one parsed `data:` payload into the result; `text` is passed on as visible tokens. */
+  read: (event: unknown, result: ChatResult) => { text?: string } | void;
+}
+
+/**
+ * One chat over a server-sent event stream, for any provider. It gives up after
+ * REQUEST_TIMEOUT_MS, or when the host goes quiet for STALL_MS mid-stream, and tries once more on
+ * a rate limit or a failing host before any text has come (never after, so nothing is told twice).
+ */
+export async function postStream(call: StreamCall, options: ChatOptions): Promise<ChatResult> {
+  const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
+  const start = now();
+  const stall = new AbortController();
+  const timeout =
+    typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : undefined;
+  const signal = anySignal([options.signal, timeout, stall.signal]);
+  const send = () =>
+    doFetch(call.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...call.headers },
+      body: JSON.stringify(call.body),
+      signal,
+    });
+  let response = await send();
+  if (RETRY_STATUSES.includes(response.status)) {
+    await response.body?.cancel().catch(() => {});
+    await new Promise((r) => setTimeout(r, options.retryWaitMs ?? RETRY_WAIT_MS));
+    response = await send();
+  }
+  if (!response.ok || !response.body) {
+    throw call.error(response.status, await response.text().catch(() => ''));
+  }
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  const heard = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(() => stall.abort(new Error('The host went quiet.')), STALL_MS);
+  };
+  heard();
+
+  const result = emptyResult();
   try {
     for await (const raw of readSse(response.body)) {
       heard();
-      const chunk = raw as Chunk;
-      // Errors after the stream has started arrive as a chunk with a 200 status.
-      if (chunk.error)
-        throw new OpenRouterError(chunk.error.code ?? 500, chunk.error.message ?? '');
-      if (chunk.id) result.id = chunk.id;
-      if (chunk.model) result.model = chunk.model;
-      if (chunk.provider) result.provider = chunk.provider;
-      const choice = chunk.choices?.[0];
-      if (choice?.delta?.reasoning) result.reasoning += choice.delta.reasoning;
-      const text = choice?.delta?.content;
+      const text = call.read(raw, result)?.text;
       if (text) {
         if (result.ttftMs < 0) result.ttftMs = now() - start;
         result.text += text;
         options.onToken?.(text);
-      }
-      if (choice?.finish_reason) result.finishReason = choice.finish_reason;
-      if (chunk.usage) {
-        const u = chunk.usage;
-        result.usage = {
-          promptTokens: u.prompt_tokens ?? 0,
-          completionTokens: u.completion_tokens ?? 0,
-          cachedTokens: u.prompt_tokens_details?.cached_tokens ?? 0,
-          cacheWriteTokens: u.prompt_tokens_details?.cache_write_tokens ?? 0,
-          reasoningTokens: u.completion_tokens_details?.reasoning_tokens ?? 0,
-          cost: u.cost ?? 0,
-        };
       }
     }
   } finally {
@@ -267,6 +266,48 @@ export async function streamChat(request: ChatRequest, options: ChatOptions): Pr
   }
   result.totalMs = now() - start;
   return result;
+}
+
+/** Reads one OpenRouter chunk (the OpenAI shape, plus `provider` and `usage.cost`). */
+export function readOpenRouterChunk(raw: unknown, result: ChatResult): { text?: string } {
+  const chunk = raw as Chunk;
+  // Errors after the stream has started arrive as a chunk with a 200 status.
+  if (chunk.error) throw new OpenRouterError(chunk.error.code ?? 500, chunk.error.message ?? '');
+  if (chunk.id) result.id = chunk.id;
+  if (chunk.model) result.model = chunk.model;
+  if (chunk.provider) result.provider = chunk.provider;
+  const choice = chunk.choices?.[0];
+  if (choice?.delta?.reasoning) result.reasoning += choice.delta.reasoning;
+  if (choice?.finish_reason) result.finishReason = choice.finish_reason;
+  if (chunk.usage) {
+    const u = chunk.usage;
+    result.usage = {
+      promptTokens: u.prompt_tokens ?? 0,
+      completionTokens: u.completion_tokens ?? 0,
+      cachedTokens: u.prompt_tokens_details?.cached_tokens ?? 0,
+      cacheWriteTokens: u.prompt_tokens_details?.cache_write_tokens ?? 0,
+      reasoningTokens: u.completion_tokens_details?.reasoning_tokens ?? 0,
+      cost: u.cost ?? 0,
+    };
+  }
+  return { text: choice?.delta?.content ?? undefined };
+}
+
+/** One chat through OpenRouter. */
+export function streamChat(request: ChatRequest, options: ChatOptions): Promise<ChatResult> {
+  return postStream(
+    {
+      url: OPENROUTER_URL,
+      headers: {
+        Authorization: `Bearer ${options.apiKey}`,
+        'X-Title': options.appTitle ?? 'Severed Heaven',
+      },
+      body: buildBody(request),
+      error: (status, body) => new OpenRouterError(status, body),
+      read: readOpenRouterChunk,
+    },
+    options,
+  );
 }
 
 export function openRouterProvider(defaults: ChatOptions): ChatProvider {
