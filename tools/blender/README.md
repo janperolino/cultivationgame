@@ -24,6 +24,17 @@ The sources are not committed. They go in `art/source/3d/`:
   `Command` (raise, point, hold) and `Strokes` (the four directions and the thrust), which the game's numbers
   (`FINGERS` and `STROKE` in `src/ui/realtime/fig3d/layer.ts`) were read from.
 
+## Garments from Marvelous Designer (R5.8)
+
+Jan sews outfits in Marvelous Designer from a reference sheet (a GPT turnaround: front, side and back, orthographic,
+A-pose, the layers shown apart; `art/source/3d/garments/robe-01-reference.webp`), on the bases as avatars:
+`art/source/3d/garments/avatars/female-apose.obj` and `male-apose.obj` (the skin and face, arms let down 42°, in cm,
+y up). Each layer is exported as its own object (OBJ or FBX, thin, in cm, the avatar left out) with one material
+per colour region (the body cloth, the trim, a panel). Back in Blender each layer is bound to the base's armature in
+the same pose, the skin's weights carried over, and exported as a wardrobe piece; the game follows the bones from the
+pose a piece was made in, so the A-pose needs no undoing. Building garments by script was tried and dropped (it
+read as stiff tubes, not cloth).
+
 ## Blender live (R5.8)
 
 Blender can also be driven live from Claude Code through the Blender MCP (`blender-mcp`, run by `uvx`; its add-on
