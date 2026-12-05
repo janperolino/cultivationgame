@@ -1,7 +1,7 @@
-// R5.7, the cliff faces built by rule (the test Jan asked for: "cut them from the painting"): a strip of cliff face
-// cut out of the painted canyon's close-up tiles, the body of a face only (no lip, no ground), several runs joined
-// end to end and cross-faded, the last into the first, so it repeats sideways without a seam. The ground's shader
-// (src/ui/realtime/groundShader.ts) lays it along every cliff, by metres sideways and by height downward.
+// R5.7, painted stand-ins cut from the painted canyon's close-up tiles ("cut them from the painting"): a strip of cliff
+// face, the body of a face only (no lip, no ground), several runs joined end to end and cross-faded, the last into the
+// first, so it repeats sideways without a seam; and a patch of its ground, wrapped both ways. The rock built from the
+// layout wears them (src/ui/realtime/rockBake.ts) until Codex paints its strata material.
 //   npx tsx tools/face-cut.ts
 // The strip keeps the tiles' scale: 24.5 px a metre across, and 15.8 px a metre of height (a face seen at 40°).
 import sharp from 'sharp';
