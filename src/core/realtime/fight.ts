@@ -724,11 +724,20 @@ export function lineUp(
     skill?: number;
     /** The first fighter's bar (the player's, in a duel); the rest keep RT_BAR. */
     bar?: readonly (RtSlot | null)[];
+    /** The others stand still as the first does (a side of dummies); else all but the first think for themselves. */
+    still?: boolean;
+    /** The others' realm and stage, where they are not the first fighter's (your allies' beside you). */
+    rest?: { realm: RealmId; stage: number };
+    /** The others' bars by their id (a rolled kit each, or a copy of yours); RT_BAR where it gives none. */
+    barOf?(id: string): readonly (RtSlot | null)[] | undefined;
     /** Aim help for the first fighter (the player's, in a duel). */
     assist?: boolean;
   }[],
 ): RtFighterSpec[] {
-  const sizes = sides.map((s) => rtSize(s.realm, s.stage));
+  const sizes = sides.flatMap((s) => [
+    rtSize(s.realm, s.stage),
+    ...(s.rest && s.count > 1 ? [rtSize(s.rest.realm, s.rest.stage)] : []),
+  ]);
   const radius = rtArenaRadius(sizes);
   const specs: RtFighterSpec[] = [];
   sides.forEach((side, si) => {
@@ -738,17 +747,20 @@ export function lineUp(
       const row = Math.floor(k / cols);
       const col = k % cols;
       const spread = Math.min(radius * 0.5, 3 * cols);
+      const id = `s${si}-${k}`;
+      const who = k > 0 && side.rest ? side.rest : side;
+      const bar = side.bar && k === 0 ? side.bar : k > 0 || !side.bar ? side.barOf?.(id) : undefined;
       specs.push({
-        id: `s${si}-${k}`,
+        id,
         name: si === 0 ? (k === 0 ? 'You' : `Ally ${k}`) : `Foe ${k + 1}`,
         side: si,
-        realm: side.realm,
-        stage: side.stage,
+        realm: who.realm,
+        stage: who.stage,
         mastery: side.mastery,
         ...(side.skill !== undefined ? { skill: side.skill } : {}),
-        ...(side.bar && k === 0 ? { bar: side.bar } : {}),
+        ...(bar ? { bar } : {}),
         ...(side.assist && k === 0 ? { assist: true } : {}),
-        ai: side.ai || k > 0,
+        ai: side.ai || (k > 0 && !side.still),
         x: dir * radius * (0.35 + row * 0.08),
         y: cols > 1 ? (col / (cols - 1) - 0.5) * spread : 0,
       });

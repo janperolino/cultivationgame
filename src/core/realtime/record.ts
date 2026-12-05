@@ -7,6 +7,7 @@ import { rtScars, scarText, type RtScar } from './ground.ts';
 import {
   RT_ARTS,
   RT_BAR,
+  RT_BAR_SLOTS,
   RT_FEEL_R2,
   type RtFeel,
   type RtMap,
@@ -25,6 +26,34 @@ import {
   type RtFighter,
 } from './fight.ts';
 import { controlsFor, thinkAll } from './run.ts';
+import { Rng, hashSeed } from '../rng.ts';
+
+/**
+ * Whose arts a side's fighters carry (Jan: "change the testing to allow random kits or self made kits"): the
+ * library's starting bar, a bar rolled for each of them, or a copy of the one you made in the Loadout.
+ */
+export type RtKit = 'default' | 'random' | 'yours';
+
+/**
+ * A rolled bar: four of the library's arts that strike and one that moves, from a seed keyed by who carries it (so
+ * the same fight rolls the same kits, and a new fighter never shifts another's).
+ */
+export function rtRandomBar(key: string): (RtSlot | null)[] {
+  const rng = new Rng(hashSeed(`realtime/kit/${key}`));
+  const ids = Object.keys(RT_ARTS) as (keyof typeof RT_ARTS)[];
+  const first = (id: keyof typeof RT_ARTS) => RT_ARTS[id].forms[0]!.parts[0]!;
+  const moves = ids.filter((id) => {
+    const part = first(id);
+    return part.delivery === 'dash' && !part.charge;
+  });
+  const strikes = ids.filter((id) => !moves.includes(id));
+  const take = <T>(from: T[]): T => from.splice(rng.int(0, from.length - 1), 1)[0]!;
+  const bar: (RtSlot | null)[] = [];
+  for (let i = 0; i < 4 && strikes.length; i++) bar.push({ art: take(strikes), form: 0 });
+  if (moves.length) bar.push({ art: take(moves), form: 0 });
+  while (bar.length < RT_BAR_SLOTS) bar.push(null);
+  return bar;
+}
 
 /** What a duel in the dev screen is made from: the launcher's settings that change the fight. */
 export interface RtDuelSetup {
@@ -46,30 +75,54 @@ export interface RtDuelSetup {
   bar?: (RtSlot | null)[];
   /** The ground it is fought on (R5a; the bare arena when unset, as in a record made before it). */
   ground?: RtGroundKind;
+  /**
+   * More than one a side (unset in a record made before it: you against one foe with the library's bar): how many
+   * foes, how many allies beside you with their realm and stage (yours when unset), and each side's kit.
+   */
+  foes?: number;
+  allies?: number;
+  allyRealm?: RealmId;
+  allyStage?: number;
+  foeKit?: RtKit;
+  allyKit?: RtKit;
 }
 
-/** You against one foe, as the dev screen lays it out. */
+/** You (and your allies) against the foes, as the dev screen lays it out. */
 export function createDuel(s: RtDuelSetup): RtFight {
+  const kit = (choice: RtKit | undefined) =>
+    choice === 'random'
+      ? (id: string) => rtRandomBar(`${s.seed}/${id}`)
+      : choice === 'yours' && s.bar
+        ? () => s.bar
+        : undefined;
+  const allyKit = kit(s.allyKit);
+  const foeKit = kit(s.foeKit);
   return createFight(
     s.seed,
     lineUp([
       {
         realm: s.youRealm,
         stage: s.youStage,
-        count: 1,
+        count: 1 + Math.max(0, s.allies ?? 0),
         ai: false,
         mastery: s.mastery,
+        // (your allies think as well as your foes do; a record made before them keeps the fighter's own default)
+        ...(s.allies ? { skill: s.skill } : {}),
         ...(s.bar ? { bar: s.bar } : {}),
+        ...(s.allyRealm ? { rest: { realm: s.allyRealm, stage: s.allyStage ?? 1 } } : {}),
+        ...(allyKit ? { barOf: allyKit } : {}),
         // aim help is yours; it acts only on the feel's switches (RtFeel.aimSnap, aimBend)
         assist: true,
       },
       {
         realm: s.foeRealm,
         stage: s.foeStage,
-        count: 1,
+        count: Math.max(1, s.foes ?? 1),
         ai: s.foeFights,
+        still: !s.foeFights,
         mastery: s.mastery,
         skill: s.skill,
+        ...(foeKit ? { barOf: foeKit } : {}),
       },
     ]),
     s.map,
@@ -188,7 +241,9 @@ const side = (f: RtFighter): RtSideSummary => ({
 });
 
 export function rtSummary(fight: RtFight): RtSummary {
-  const [you, foe] = fight.fighters as [RtFighter, RtFighter];
+  // (the first foe's, where there are several)
+  const you = fight.fighters[0]!;
+  const foe = fight.fighters.find((f) => f.side !== you.side) ?? fight.fighters[1]!;
   const scars = rtScars(fight.ground);
   return {
     time: Math.round(fight.time * 1000) / 1000,

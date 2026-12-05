@@ -28,6 +28,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { loadClips, retarget } from './clips.ts';
 import { relight, sunlight } from './lit.ts';
+import { KID, PLAIN, applyShape } from './shape.ts';
 import { wash } from './wash.ts';
 
 const Q = new URLSearchParams(location.search);
@@ -177,6 +178,14 @@ export function Fig3dGallery(props: { onBack(): void }) {
             const name = (Array.isArray(m) ? m[0] : m)?.name ?? '';
             if (strip.some((k) => name.includes(k))) o.visible = false;
           });
+        // (&kid a child's shape; &tall=0.93&build=1.14&head=1 any other, shape.ts)
+        const num = (k: string, or: number) => (Q.has(k) ? Number(Q.get(k)) || or : or);
+        const base = Q.has('kid') ? KID : PLAIN;
+        applyShape(vrm, {
+          tall: num('tall', base.tall),
+          build: num('build', base.build),
+          head: num('head', base.head),
+        });
         spot.add(vrm.scene);
         mixer = new AnimationMixer(vrm.scene);
         setNote('');

@@ -28,6 +28,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { RtFight } from '../../../core/realtime/fight.ts';
 import { loadClips, retarget } from './clips.ts';
 import { relight, sunlight } from './lit.ts';
+import { applyShape, type Shape } from './shape.ts';
 import { wash } from './wash.ts';
 
 /**
@@ -362,9 +363,13 @@ export class Fig3dLayer {
   }
 
   /** A figure for each fighter (loaded one after another; a fighter shows once its own is in). */
-  async load(count: number) {
+  /**
+   * Loads a figure for each fighter, shaped as its shape says (shape.ts: the fighters' own, rolled from who they
+   * are; none leaves the model as it is).
+   */
+  async load(shapes: readonly (Shape | null)[]) {
     const src = await loadClips();
-    for (let i = 0; i < count && !this.dead; i++) {
+    for (let i = 0; i < shapes.length && !this.dead; i++) {
       const loader = new GLTFLoader();
       loader.register((parser) => new VRMLoaderPlugin(parser));
       const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}fig3d/cultivator.vrm`);
@@ -375,6 +380,8 @@ export class Fig3dLayer {
       VRMUtils.rotateVRM0(vrm);
       if (DRAWN) wash(vrm, CEL);
       else relight(vrm);
+      const shape = shapes[i];
+      if (shape) applyShape(vrm, shape);
       vrm.scene.traverse((o) => {
         o.frustumCulled = false;
         if (DRAWN && (o as Mesh).isMesh) {
@@ -588,3 +595,5 @@ export class Fig3dLayer {
     this.renderer.dispose();
   }
 }
+
+export { KID, shapeOf } from './shape.ts';

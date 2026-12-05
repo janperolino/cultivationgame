@@ -47,10 +47,12 @@ import {
   duelWorldDt,
   formatSummary,
   parseRecord,
+  rtRandomBar,
   recordFileName,
   replayMatches,
   rtSettleHands,
   type RtDuelSetup,
+  type RtKit,
   type RtRecord,
 } from '../../core/realtime/record.ts';
 import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
@@ -91,6 +93,13 @@ interface Setup extends RtDuelSetup {
   /** The Loadout tab's: the arts on your bar's keys 1 to 6 (RA1), and the movement arts Space cycles, in order. */
   hotbar: (RtArtId | null)[];
   moves: RtArtId[];
+  /** How many foes and allies, the allies' realm and stage, and each side's kit (RtDuelSetup's, always set here). */
+  foes: number;
+  allies: number;
+  allyRealm: RealmId;
+  allyStage: number;
+  foeKit: RtKit;
+  allyKit: RtKit;
 }
 
 const HOTBAR_KEYS = RT_BAR_SLOTS;
@@ -122,7 +131,19 @@ const START: Setup = {
   impact: true,
   hotbar: RT_BAR.map((slot) => (slot ? (slot.art as RtArtId) : null)),
   moves: [...RT_MOVES],
+  foes: 1,
+  allies: 0,
+  allyRealm: 'qi-condensation',
+  allyStage: 5,
+  foeKit: 'default',
+  allyKit: 'default',
 };
+
+const KITS: { id: RtKit; name: string }[] = [
+  { id: 'default', name: 'The starting bar' },
+  { id: 'random', name: 'Random, each their own' },
+  { id: 'yours', name: 'Your loadout' },
+];
 
 type Mode =
   | { kind: 'duel' }
@@ -168,6 +189,11 @@ export function FightScreen() {
       tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,
       ground: (q.get('ground') as Setup['ground'] | null) ?? START.ground,
       crowd: Number(q.get('crowd')) || START.crowd,
+      // (&foes=4&allies=2 a skirmish; &kit=random the kits of everyone but you)
+      foes: Math.max(1, Number(q.get('foes')) || START.foes),
+      allies: Math.max(0, Number(q.get('allies')) || START.allies),
+      foeKit: (q.get('kit') as RtKit | null) ?? START.foeKit,
+      allyKit: (q.get('kit') as RtKit | null) ?? START.allyKit,
     };
   });
   const [mode, setMode] = useState<Mode | null>(() => {
@@ -221,6 +247,12 @@ export function FightScreen() {
               ...s,
               ...record.setup,
               hotbar: (record.setup.bar ?? RT_BAR).map((x) => (x ? (x.art as RtArtId) : null)),
+              foes: record.setup.foes ?? 1,
+              allies: record.setup.allies ?? 0,
+              allyRealm: record.setup.allyRealm ?? record.setup.youRealm,
+              allyStage: record.setup.allyStage ?? record.setup.youStage,
+              foeKit: record.setup.foeKit ?? 'default',
+              allyKit: record.setup.allyKit ?? 'default',
             }));
             setMode({ kind: 'replay', record });
             setRun((r) => r + 1);
@@ -352,6 +384,57 @@ function Launcher(props: {
               stage={s.foeStage}
               onChange={(realm, stage) => set({ foeRealm: realm, foeStage: stage })}
             />
+            <label className="rt-field">
+              <span>Foes</span>
+              <input
+                type="range"
+                min={1}
+                max={24}
+                step={1}
+                value={s.foes}
+                onChange={(e) => set({ foes: Number(e.target.value) })}
+              />
+              <span className="rt-num">{s.foes}</span>
+              <select value={s.foeKit} onChange={(e) => set({ foeKit: e.target.value as RtKit })}>
+                {KITS.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="rt-field">
+              <span>Allies</span>
+              <input
+                type="range"
+                min={0}
+                max={23}
+                step={1}
+                value={s.allies}
+                onChange={(e) => set({ allies: Number(e.target.value) })}
+              />
+              <span className="rt-num">{s.allies === 0 ? 'none: you alone' : s.allies}</span>
+              {s.allies > 0 && (
+                <select
+                  value={s.allyKit}
+                  onChange={(e) => set({ allyKit: e.target.value as RtKit })}
+                >
+                  {KITS.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </label>
+            {s.allies > 0 && (
+              <RealmPick
+                label="Allies are"
+                realm={s.allyRealm}
+                stage={s.allyStage}
+                onChange={(realm, stage) => set({ allyRealm: realm, allyStage: stage })}
+              />
+            )}
             <label className="rt-field">
               <span>Map</span>
               <select value={s.map} onChange={(e) => set({ map: e.target.value as RtMap })}>
@@ -522,7 +605,9 @@ function Launcher(props: {
                 value={s.crowd}
                 onChange={(e) => set({ crowd: Number(e.target.value) })}
               />
-              <span className="rt-num">{s.crowd}, two sides at your realm</span>
+              <span className="rt-num">
+                {s.crowd}, half at your realm against half at the foe&apos;s, with the foes&apos; kit
+              </span>
             </label>
             <div className="rt-actions">
               <button type="button" className="button" onClick={props.onStress}>
@@ -591,6 +676,26 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
         Pick a slot, then an art from what you know. A movement art can sit on the hotbar too (cast
         to the cursor). Space uses the movement arts in this order; Q, E or the wheel pick.
       </p>
+      <div className="rt-actions">
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            // (a roll kept as your bar: the fight and its record carry the bar, not the roll)
+            const bar = rtRandomBar(`yours/${s.seed}/${Date.now()}`);
+            setBar(bar.map((x) => (x ? (x.art as RtArtId) : null)));
+          }}
+        >
+          Random bar
+        </button>
+        <button
+          type="button"
+          className="button"
+          onClick={() => setBar(RT_BAR.map((x) => (x ? (x.art as RtArtId) : null)))}
+        >
+          The starting bar
+        </button>
+      </div>
       <h3>Hotbar</h3>
       <div className="rt-lo-row">
         {s.hotbar.map((id, i) => (
@@ -889,6 +994,13 @@ function FeelSwitches(props: { setup: Setup; onChange(s: Setup): void }) {
 function makeFight(setup: Setup, mode: Mode): RtFight {
   if (mode.kind === 'stress') {
     const half = Math.floor(mode.count / 2);
+    const yours = setup.hotbar.map((id) => (id ? { art: id, form: 0 } : null));
+    const kit =
+      setup.foeKit === 'random'
+        ? (id: string) => rtRandomBar(`${setup.seed}/${id}`)
+        : setup.foeKit === 'yours'
+          ? () => yours
+          : undefined;
     return createFight(
       setup.seed,
       lineUp([
@@ -899,14 +1011,16 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
           ai: true,
           mastery: setup.mastery,
           skill: setup.skill,
+          ...(kit ? { barOf: kit } : {}),
         },
         {
-          realm: setup.youRealm,
-          stage: setup.youStage,
+          realm: setup.foeRealm,
+          stage: setup.foeStage,
           count: mode.count - half,
           ai: true,
           mastery: setup.mastery,
           skill: setup.skill,
+          ...(kit ? { barOf: kit } : {}),
         },
       ]),
       setup.map,
@@ -931,6 +1045,17 @@ const duelSetup = (s: Setup): RtDuelSetup => ({
   clock: s.clock,
   feel: { ...s.feel },
   bar: s.hotbar.map((id) => (id ? { art: id, form: 0 } : null)),
+  // (a plain duel keeps the record a duel's has always been)
+  ...(s.foes > 1 ? { foes: s.foes } : {}),
+  ...(s.foeKit !== 'default' ? { foeKit: s.foeKit } : {}),
+  ...(s.allies > 0
+    ? {
+        allies: s.allies,
+        allyRealm: s.allyRealm,
+        allyStage: s.allyStage,
+        ...(s.allyKit !== 'default' ? { allyKit: s.allyKit } : {}),
+      }
+    : {}),
   ...(s.map === 'ground' && s.ground !== 'none' ? { ground: s.ground } : {}),
 });
 
@@ -979,7 +1104,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
   const arenaName = RT_ARENA_NAMES[arenaRealm(fight)] ?? RT_ARENA_NAMES.default;
   const title =
     mode.kind !== 'stress'
-      ? `${mode.kind === 'replay' ? 'Replay · ' : ''}${arenaName} · ${Math.round(fight.radius * 2)} m across · you ${realmName(setup.youRealm)} ${setup.youStage} (×${fight.fighters[0]!.tempo.toFixed(2)}) vs ${realmName(setup.foeRealm)} ${setup.foeStage} (×${fight.fighters[1]!.tempo.toFixed(2)}) · ${setup.clock === 'mine' ? 'your clock' : 'the world’s clock'}`
+      ? `${mode.kind === 'replay' ? 'Replay · ' : ''}${arenaName} · ${Math.round(fight.radius * 2)} m across · you ${realmName(setup.youRealm)} ${setup.youStage} (×${fight.fighters[0]!.tempo.toFixed(2)}) vs ${setup.foes > 1 ? `${setup.foes} × ` : ''}${realmName(setup.foeRealm)} ${setup.foeStage} (×${(fight.fighters.find((x) => x.side === 1) ?? fight.fighters[0]!).tempo.toFixed(2)})${setup.allies > 0 ? ` · ${setup.allies} beside you` : ''} · ${setup.clock === 'mine' ? 'your clock' : 'the world’s clock'}`
       : `Stress test · ${fight.fighters.length} fighters · ${arenaName}, ${Math.round(fight.radius * 2)} m across`;
 
   useEffect(() => {
@@ -999,7 +1124,13 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (disposed || fig3d) return;
           fig3dSize = m.FIG_SIZE;
           fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined);
-          void fig3d.load(fight.fighters.length);
+          // (you stand as the model is; the rest are their own height and build, and with &kids every third a child)
+          const kids = new URLSearchParams(location.search).has('kids');
+          void fig3d.load(
+            fight.fighters.map((f, i) =>
+              i === me ? null : kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
+            ),
+          );
         });
 
     };
