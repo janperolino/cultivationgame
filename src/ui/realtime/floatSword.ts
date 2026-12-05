@@ -17,7 +17,8 @@ import type { RtBody, RtFight, RtFighter } from '../../core/realtime/fight.ts';
  * seconds a rise and fall); a swing's half arc (radians either side of the aim), the height it is swung at and the
  * share of the sweep's reach the tip rides at; how long it holds where a swing ended, and how long it stays out in
  * front (guard) before going back behind (seconds); how fast it follows (a second): a swing, a cut forming or
- * settling, and everything else; and how far out its hilt floats while Iron Edge's blade leads it.
+ * settling, and everything else; how far out its hilt floats while Iron Edge's blade leads it; and how fast the
+ * body takes up a swing and gives it back (a second).
  */
 const SWORD = {
   blade: 1.05,
@@ -38,6 +39,8 @@ const SWORD = {
   work: 26,
   ease: 9,
   out: 0.55,
+  take: 20,
+  give: 7,
 };
 
 interface Sword {
@@ -48,6 +51,23 @@ interface Sword {
   end: { h: [number, number, number]; t: [number, number, number] } | null;
   at: number;
   side: number;
+  /** How much it is at work (0 slung behind, 1 forming or cutting), eased; whether a cut carries it; and the foot
+   *  that steps with the cut (1 the right, -1 the left: the side the blade came from, kept from the cut's start). */
+  work: number;
+  cut: boolean;
+  foot: number;
+  facing: number;
+}
+
+/**
+ * How a sword leads its wielder's body (fig3d/layer.ts poses the figure by it, so the two are one motion): where
+ * the blade is round the body off its facing (radians, toward the right), how much it is at work (0 to 1), and the
+ * foot that steps with this cut.
+ */
+export interface SwordLead {
+  off: number;
+  work: number;
+  foot: number;
 }
 
 export interface SwordSpot {
@@ -60,6 +80,12 @@ export interface SwordSpot {
 }
 
 const smooth = (u: number) => u * u * (3 - 2 * u);
+const wrap = (a: number) => {
+  let d = a % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+};
 
 export class FloatSwords {
   /** Swords further from the eye than their wielders, and those nearer: drawn under and over the figures. */
@@ -100,7 +126,7 @@ export class FloatSwords {
       const want = this.pose(fight, f, at.facing, now, held(f.index));
       let s = this.swords[f.index];
       if (!s) {
-        s = { h: [...want.h], t: [...want.t], end: null, at: -9, side: 1 };
+        s = { h: [...want.h], t: [...want.t], end: null, at: -9, side: 1, work: 0, cut: false, foot: 1, facing: at.facing };
         this.swords[f.index] = s;
       }
       const k = 1 - Math.exp(-(want.swing ? SWORD.swing : want.work ? SWORD.work : SWORD.ease) * dt);
@@ -113,6 +139,16 @@ export class FloatSwords {
         s.at = now;
         s.side = want.side;
       }
+      // how it leads the body: at work while a cut forms, sweeps or settles (and half so while it is held out after)
+      const busy = want.swing || want.work ? 1 : now - s.at < SWORD.guard ? 0.45 : 0;
+      s.work += (busy - s.work) * (1 - Math.exp(-(busy > s.work ? SWORD.take : SWORD.give) * dt));
+      s.facing = at.facing;
+      if (want.swing && !s.cut) {
+        // a cut begins: the foot on the side the blade is on steps with it
+        const off = wrap(Math.atan2(s.h[1] + s.t[1], s.h[0] + s.t[0]) - at.facing);
+        s.foot = off >= 0 ? 1 : -1;
+      }
+      s.cut = want.swing;
       // onto the screen: east is right, south is down by the tilt's squash, up is up by the figure's own rise
       const u = at.ppm;
       const hx = at.x + s.h[0] * u;
@@ -122,6 +158,17 @@ export class FloatSwords {
       const near = (s.h[1] + s.t[1]) / 2 > 0;
       draw(near ? this.over : this.under, hx, hy, tx, ty, u, at.alpha);
     }
+  }
+
+  /** How fighter i's sword leads its body now, or null with no sword out. */
+  lead(i: number): SwordLead | null {
+    const s = this.swords[i];
+    if (!s || s.work < 0.01) return null;
+    return {
+      off: wrap(Math.atan2(s.h[1] + s.t[1], s.h[0] + s.t[0]) - s.facing),
+      work: s.work,
+      foot: s.foot,
+    };
   }
 
   /** Where fighter f's sword should be now: its hilt and tip, and whether a swing is carrying it (and its side). */

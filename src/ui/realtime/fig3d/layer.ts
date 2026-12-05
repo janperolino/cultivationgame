@@ -45,6 +45,33 @@ interface Pose {
   sink: number;
 }
 /**
+ * A sword swing in the body (Jan: "figure out the step/lean per swing. Make sure it floes properly and isnt just
+ * arbitrary"). Nothing here is keyed to a clock: the floating sword leads (floatSword.ts SwordLead) and the body
+ * reads it, so they cannot come apart. `turn`: the trunk turns toward where the blade is round the body, this
+ * share of the blade's angle and no more than `most` (radians), so it coils to the side a cut is drawn back to and
+ * turns through with the sweep; the head turns back `look` of that, kept on the aim. The weight goes onto the front
+ * foot by how far the blade is in front (nothing with it out to the side, all with it dead ahead): the trunk folds
+ * `bend`, the figure tips `pitch` and drops `sink` metres, and the legs open into a step, the stepping foot's
+ * thigh forward `thigh` and its knee bent `knee`, the other leg trailing `rear` with its knee soft `soft`. The
+ * foot that steps is the one on the side the blade came from, so a string's cuts, one from each side, walk
+ * forward foot by foot as the rules step the fighter in. `ease` is how fast the body follows (a second): slower
+ * than the blade, so the weight arrives behind the edge and a string reads as one flow.
+ */
+const SWING = {
+  turn: 0.42,
+  most: 0.75,
+  look: 0.8,
+  bend: 0.26,
+  pitch: 0.07,
+  sink: 0.1,
+  thigh: 0.6,
+  knee: 0.75,
+  rear: 0.35,
+  soft: 0.2,
+  ease: 16,
+  redraw: 0.03,
+};
+/**
  * The gaits (Jan: "can you make the run lower to the ground? So there are three different animations? walking,
  * running and dash? Maybe we can add something in between"): the clip, the least speed it plays from (m/s, at a
  * reach of 1), the speed it was made at, and its pose. A walk upright, a jog as a run starts, the run bent low, and
@@ -82,7 +109,20 @@ const AIR = {
   fore: { pitch: 0.55, bend: 0.3, trail: 0.85, sink: 0 },
   back: { pitch: -0.38, bend: -0.16, trail: -0.75, sink: 0 },
 };
-const POSED = ['spine', 'chest', 'upperChest', 'neck', 'head', 'leftUpperArm', 'rightUpperArm'] as const;
+const POSED = [
+  'spine',
+  'chest',
+  'upperChest',
+  'neck',
+  'head',
+  'leftUpperArm',
+  'rightUpperArm',
+  'leftUpperLeg',
+  'rightUpperLeg',
+  'leftLowerLeg',
+  'rightLowerLeg',
+] as const;
+const Y_AXIS = new Vector3(0, 1, 0);
 const REST: Pose = { pitch: 0, bend: 0, trail: 0, sink: 0 };
 /** The spine's share of a bend each, the head's lift against it, and where a trailing arm points. */
 const BEND = { spine: 0.4, chest: 0.35, upper: 0.25, neck: -0.35, head: -0.3 };
@@ -180,6 +220,13 @@ interface Fig {
   /** Whether its tiles show it as the view is now, and the turn they were drawn at. */
   fresh: boolean;
   turned: number;
+  /** A swing in the body (SWING): the trunk's turn (radians, toward its right), the weight forward (0 to 1), the
+   *  foot stepping (1 right, -1 left), and both as they were last drawn. */
+  twist: number;
+  step: number;
+  foot: number;
+  drawnTwist: number;
+  drawnStep: number;
 }
 
 /**
@@ -188,8 +235,39 @@ interface Fig {
  * toward hanging swept back (or out ahead), by how far they trail.
  */
 function bendBody(fig: Fig) {
-  const { bend, trail } = fig.pose;
+  const { trail } = fig.pose;
+  const bend = fig.pose.bend + SWING.bend * fig.step;
   const b = fig.bones;
+  // a swing: the trunk turned toward the blade (a turn to the figure's right is a turn back about y), the head
+  // turned back onto the aim, and the legs opened into the step
+  if (Math.abs(fig.twist) > 0.005) {
+    for (const name of ['spine', 'chest', 'upperChest'] as const) {
+      const bone = b[name];
+      if (!bone) continue;
+      qA.setFromAxisAngle(Y_AXIS, -fig.twist / 3);
+      bone.quaternion.premultiply(qA);
+    }
+    for (const name of ['neck', 'head'] as const) {
+      const bone = b[name];
+      if (!bone) continue;
+      qA.setFromAxisAngle(Y_AXIS, (fig.twist * SWING.look) / 2);
+      bone.quaternion.premultiply(qA);
+    }
+  }
+  if (fig.step > 0.01) {
+    const right = fig.foot > 0;
+    const legs = [
+      [right ? b.rightUpperLeg : b.leftUpperLeg, -SWING.thigh],
+      [right ? b.rightLowerLeg : b.leftLowerLeg, SWING.knee],
+      [right ? b.leftUpperLeg : b.rightUpperLeg, SWING.rear],
+      [right ? b.leftLowerLeg : b.rightLowerLeg, SWING.soft],
+    ] as const;
+    for (const [bone, by] of legs) {
+      if (!bone) continue;
+      qA.setFromAxisAngle(X_AXIS, fig.flip * by * fig.step);
+      bone.quaternion.premultiply(qA);
+    }
+  }
   if (Math.abs(bend) > 0.005)
     for (const name of ['spine', 'chest', 'upperChest', 'neck', 'head'] as const) {
       const bone = b[name];
@@ -232,6 +310,8 @@ export interface SpotSource {
   tiltDeg: number;
   figureSpot(i: number): { x: number; y: number; ppm: number; alpha: number; drop: number } | null;
   figureFacing(i: number): number | null;
+  /** How fighter i's floating sword leads its body (floatSword.ts SwordLead), or null with none at work. */
+  figureSwing?(i: number): { off: number; work: number; foot: number } | null;
   /** The fighter the player is (-1 none): its figure is drawn again first. */
   focus: number;
 }
@@ -409,7 +489,7 @@ export class Fig3dLayer {
       acts.get('Idle_Loop')?.play();
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, bones, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, bones, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
     }
   }
 
@@ -520,6 +600,17 @@ export class Fig3dLayer {
       ps.bend += (to.bend - ps.bend) * ease;
       ps.trail += (to.trail - ps.trail) * ease;
       ps.sink += (to.sink - ps.sink) * ease;
+      // a swing in the body, led by the sword (SWING); none in the air, in a dash or once fallen
+      const lead = f.alive && !up ? (view.figureSwing?.(f.index) ?? null) : null;
+      const twistTo = lead
+        ? Math.max(-SWING.most, Math.min(SWING.most, lead.off * SWING.turn)) * lead.work
+        : 0;
+      const stepTo = lead ? lead.work * Math.max(0, Math.cos(lead.off)) : 0;
+      const follow = 1 - Math.exp(-SWING.ease * dt);
+      fig.twist += (twistTo - fig.twist) * follow;
+      fig.step += (stepTo - fig.step) * follow;
+      // (the stepping foot changes only with the weight off it, so a leg never jumps)
+      if (lead && fig.step < 0.15) fig.foot = lead.foot;
       if (name !== fig.now) {
         const next = fig.acts.get(name);
         const was = fig.acts.get(fig.now);
@@ -532,14 +623,21 @@ export class Fig3dLayer {
       const act = fig.acts.get(fig.now);
       if (act && f.alive)
         act.timeScale = pace <= 0 ? 1 : rate * Math.min(1.6, Math.max(0.6, speed / (pace * stride)));
+      // (a swing is over in a few poses' time: the figure is drawn again as its body moves with one)
       const due =
-        !fig.fresh || fig.held >= 1 / POSES || Math.abs(fig.turn - fig.turned) > TILES.turn;
+        !fig.fresh ||
+        fig.held >= 1 / POSES ||
+        Math.abs(fig.turn - fig.turned) > TILES.turn ||
+        Math.abs(fig.twist - fig.drawnTwist) > SWING.redraw ||
+        Math.abs(fig.step - fig.drawnStep) > SWING.redraw;
       if (due && (drew === 0 || performance.now() < until)) {
         drew++;
         if (f.index !== mine) this.next = (f.index + 1) % n;
         fig.inner.rotation.order = 'YXZ';
-        fig.inner.rotation.set(ps.pitch, fig.turn, 0);
-        fig.inner.position.y = -ps.sink;
+        fig.inner.rotation.set(ps.pitch + SWING.pitch * fig.step, fig.turn, 0);
+        fig.inner.position.y = -ps.sink - SWING.sink * fig.step;
+        fig.drawnTwist = fig.twist;
+        fig.drawnStep = fig.step;
         fig.spot.rotation.x = lean;
         fig.mixer.update(fig.held);
         if (f.alive) bendBody(fig);

@@ -338,6 +338,10 @@ export class RtScene implements LookWorld {
       dt,
     );
   }
+  /** R5.6: how fighter i's floating sword leads its body (floatSword.ts SwordLead), or null. */
+  figureSwing(i: number) {
+    return this.swords.lead(i);
+  }
   private readonly swords = new FloatSwords();
   private swordsAt = 0;
   /**
