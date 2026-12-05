@@ -1087,6 +1087,11 @@ export class RtScene implements LookWorld {
     return this.groundView?.blockout(deg) ?? null;
   }
 
+  /** R5.7: the tilt the ground's painting is worn at, once it has loaded (null: no painting). */
+  get paintedTilt(): number | null {
+    return this.groundView?.paintedTilt ?? null;
+  }
+
   /** tan(tilt): how far up the world container's y a metre of height sits. */
   private get lean() {
     return Math.tan((Math.min(VIEW.max, Math.max(0, this.tiltDeg)) * Math.PI) / 180);

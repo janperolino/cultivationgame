@@ -750,6 +750,9 @@ export function makeGround(
     case 'canyon': {
       // The floor winds between two walls that step up in terraces: north 4 m, 12 m, 24 m and the rim at 40 m; south
       // 3 m, 9 m and the rim at 30 m. Past the rims the plateau carries buttes. All in true metres.
+      // R5.7 (Jan: "Lets do indestructible terrain generally... We can still do marks", "i want rocks to shatter"):
+      // the walls, their terraces, the noses off the banks and the buttes never break, so a painting of the canyon
+      // stays true; only the mesas and stacks standing in the floor crack and come down.
       // Independent erosion profiles instead of repeated sine-wave ribbons.
       // Broad bends, short angular shoulders, alcoves and benches have different scales.
       const profile = (gap: number, low: number, high: number) => {
@@ -815,12 +818,17 @@ export function makeGround(
         return base + ((a * (1 - sy) + b * sy) * 2 - 1) * Math.min(4, base * 0.3);
       };
       const shelf = (side: number, edge: (x: number) => number, base: number, lower: number) => {
-        plans.push({ top: base + Math.min(4, base * 0.3), at: (x, y) => side * y >= edge(x) ? relief(x, y, base) : NaN });
+        plans.push({
+          top: base + Math.min(4, base * 0.3),
+          solid: true,
+          at: (x, y) => (side * y >= edge(x) ? relief(x, y, base) : NaN),
+        });
         if (base < 9) return;
         // Discontinuous shoulders BELOW the existing lip break a sheer extrusion
         // into overlapping slabs. They never add a crown above the shelf.
         plans.push({
           top: (base + lower) / 2 + 4,
+          solid: true,
           at: (x, y) => {
             const [a, b] = jitter(Math.floor(x / 7), Math.round(base), salt + 431);
             if (a < 0.4 || side * y < edge(x) - (0.5 + b * 2.8)) return NaN;
@@ -848,7 +856,7 @@ export function makeGround(
         const r = 2 + u() * 4;
         const y = side * (edge + r * 0.3);
         if (clearOfStarts(x, y, r))
-          plans.push(blob(rng, x, y, r, r * (0.65 + u() * 0.5), side < 0 ? 4 : 3, 0.35));
+          plans.push({ ...blob(rng, x, y, r, r * (0.65 + u() * 0.5), side < 0 ? 4 : 3, 0.35), solid: true });
       });
       // mesas and stacks standing in the floor
       along(30, (x) => {
@@ -862,8 +870,8 @@ export function makeGround(
       // buttes on the plateaus
       along(70, (x) => {
         const r = 8 + u() * 12;
-        plans.push(blob(rng, x, -(n0(x) + 60 + u() * 60), r, r * 0.8, 40 + 15 + u() * 30));
-        plans.push(blob(rng, x + 20, s0(x) + 50 + u() * 60, r, r * 0.7, 30 + 12 + u() * 25));
+        plans.push({ ...blob(rng, x, -(n0(x) + 60 + u() * 60), r, r * 0.8, 40 + 15 + u() * 30), solid: true });
+        plans.push({ ...blob(rng, x + 20, s0(x) + 50 + u() * 60, r, r * 0.7, 30 + 12 + u() * 25), solid: true });
       });
       break;
     }

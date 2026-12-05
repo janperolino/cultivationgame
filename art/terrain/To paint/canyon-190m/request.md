@@ -61,3 +61,12 @@ Attach the blockout and the first painting. Save as `outputs/canyon-190m-broken.
 - Lay the painting over the blockout at half opacity: cliff tops, cliff feet and the mesa must sit on the same lines.
 - Both paintings are 1536 × 1024 and line up with each other.
 - Write `done.md` here saying what was made and anything that drifted.
+
+## When they are in
+
+The fight wears them with no code: save them in `outputs/` under exactly these names, open the dev fight
+(`?rt&f3d&dummy`), and the canyon opens at 40° in the painting (R5.7, `src/content/paintedArenas.ts`). P takes the
+painting off to compare with the code's ground. Before they're made, `&paint=grey` wears this blockout as a stand-in.
+A painting is matched to the layout by its print (`canyon-m0w8e1`): if the dev fight's canyon is ever laid out
+differently, the painting stops showing until the arena is painted again from a fresh blockout (B; the print is now in
+the file's name).

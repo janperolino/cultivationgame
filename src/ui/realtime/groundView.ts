@@ -20,6 +20,7 @@ import {
 } from '../../core/realtime/ground.ts';
 import { hashSeed, mulberry32 } from '../../core/rng.ts';
 import { SUN } from './view.ts';
+import { PAINTED_ARENAS, type PaintedArena } from '../../content/paintedArenas.ts';
 import { ROCK_PX, rockDepth } from './depth.ts';
 import { groundDamage } from './groundDamage.ts';
 import { rtWear, type RtChunk } from '../../core/realtime/ground.ts';
@@ -116,6 +117,32 @@ type Material = (typeof MATERIALS)[number];
 const TILE = 8;
 const TEX = 256;
 
+/**
+ * R5.7, the painted ground: the arenas' paintings (content/paintedArenas.ts), fetched only when a fight's ground is
+ * one of them. Each folder's blockout too, the stand-in until its paintings are made.
+ */
+const PAINTINGS = import.meta.glob<string>(
+  ['/art/terrain/To paint/*/outputs/*.png', '/art/terrain/To paint/*/blockout-*.png'],
+  { query: '?url', import: 'default' },
+);
+
+/**
+ * R5.7: whether a painted arena wears its painting (P in the dev fight flips it, to compare with the code's ground),
+ * and whether one not yet painted wears its grey blockout as a stand-in (`&paint=grey`).
+ */
+export const PAINT = { on: true, grey: false };
+
+/**
+ * R5.7: a ground's layout as a short print (a hash of its heights), so a painting is only worn by the layout it was
+ * painted over. Taken before anything breaks.
+ */
+export function groundPrint(g: RtGround): string {
+  const words = new Uint32Array(g.heights.buffer, g.heights.byteOffset, g.heights.length);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words[i]!, 0x01000193);
+  return `${g.kind}-${(h >>> 0).toString(36)}`;
+}
+
 /** The rock as a texture that leans with the view and follows the chunks as they crack and come down. */
 export class GroundView {
   readonly sprite: Sprite;
@@ -149,6 +176,14 @@ export class GroundView {
   version = 0;
   /** R5.2: metres a stratum of a cliff's face is, by the map's size (2 m on Qi Condensation's). */
   private readonly stratum: number;
+  /** R5.7: this layout's print, the painted arena it is (if one), and its paintings cut back to the texture's square. */
+  readonly print: string;
+  readonly arena: PaintedArena | null;
+  private paintWhole: Uint8ClampedArray | null = null;
+  private paintBroken: Uint8ClampedArray | null = null;
+  /** R5.7: whether the texture was last drawn from the painting, and the chunk each pixel showed as first painted. */
+  private paintDrawn = false;
+  private readonly firstChunk = new Int32Array(PX * PX).fill(-2);
 
   constructor(
     private readonly g: RtGround,
@@ -165,6 +200,9 @@ export class GroundView {
     this.sprite = new Sprite(Texture.from(this.canvas));
     this.sprite.position.set(-g.half, -g.half);
     this.sprite.width = this.sprite.height = g.half * 2;
+    this.print = groundPrint(g);
+    this.arena = original ? null : (PAINTED_ARENAS.find((a) => a.print === this.print) ?? null);
+    if (this.arena) void this.loadPaintings(this.arena);
     for (const m of MATERIALS) {
       // The rejected canyon tiles are retained as studies, not used by the game.
       if (g.kind === 'canyon') continue;
@@ -182,6 +220,69 @@ export class GroundView {
       };
       image.src = url;
     }
+  }
+
+  /**
+   * R5.7: the arena's two paintings (as it stands, and broken), each cut back out of its sheet by the arena's rect and
+   * stretched to the texture's square (the blockout squashed the square by the tilt's cosine onto the sheet). With
+   * neither painted, the grey blockout stands in when asked (PAINT.grey), its broken self darkened from it.
+   */
+  private async loadPaintings(a: PaintedArena) {
+    const dir = `/art/terrain/To paint/${a.id}/`;
+    const find = (name: string) => PAINTINGS[`${dir}outputs/${name}`];
+    let whole = find(`${a.id}.png`);
+    const broken = find(`${a.id}-broken.png`);
+    let rect = a.rect;
+    let grey = false;
+    if (!whole) {
+      if (!PAINT.grey) return;
+      const key = Object.keys(PAINTINGS).find((k) => k.startsWith(`${dir}blockout-`));
+      const m = key?.match(/-(\d+)-(\d+)-(\d+)x(\d+)(?:-[\w-]+)?\.png$/);
+      if (!key || !m) return;
+      whole = PAINTINGS[key];
+      rect = { x: +m[1]!, y: +m[2]!, w: +m[3]!, h: +m[4]! };
+      grey = true;
+    }
+    const cut = async (load: () => Promise<string>) => {
+      const image = new Image();
+      image.src = await load();
+      await image.decode();
+      const c = document.createElement('canvas');
+      c.width = c.height = PX;
+      const x = c.getContext('2d', { willReadFrequently: true })!;
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(image, rect.x, rect.y, rect.w, rect.h, 0, 0, PX, PX);
+      return x.getImageData(0, 0, PX, PX).data;
+    };
+    const w = await cut(whole!);
+    if (this.dead) return;
+    let b: Uint8ClampedArray;
+    if (broken && !grey) b = await cut(broken);
+    else {
+      // (a stand-in for the broken painting: the same darkened, so where rock broke shows)
+      b = new Uint8ClampedArray(w);
+      for (let i = 0; i < b.length; i += 4) {
+        const n = this.noise[((i >> 2) * 7) & 4095]!;
+        b[i] = b[i]! * 0.55 + 40 * n;
+        b[i + 1] = b[i + 1]! * 0.5 + 24 * n;
+        b[i + 2] = b[i + 2]! * 0.45 + 12 * n;
+      }
+    }
+    if (this.dead) return;
+    this.paintWhole = w;
+    this.paintBroken = b;
+    this.k = -1;
+  }
+
+  /** R5.7: whether the texture is drawn from the painting at lean `k` (only at the tilt it was painted at). */
+  private painting(k: number): boolean {
+    if (!this.arena || !this.paintWhole || !PAINT.on || this.plain) return false;
+    return Math.abs(k - Math.tan((this.arena.tilt * Math.PI) / 180)) < 1e-4;
+  }
+
+  /** R5.7: the tilt this ground's painting is worn at, once it has loaded (null: none). */
+  get paintedTilt(): number | null {
+    return this.arena && this.paintWhole ? this.arena.tilt : null;
   }
 
   /** Broad fractured stone, with irregular joints rather than repeating image tiles. */
@@ -420,12 +521,14 @@ export class GroundView {
       lo = Math.min(lo, Math.floor((Math.min(x0, c.x - stressRadius) + g.half) / m) - 1);
       hi = Math.max(hi, Math.ceil((Math.max(x1, c.x + stressRadius) + c.top * SUN.k + g.half) / m) + 1);
     }
+    if (this.painting(k) !== this.paintDrawn) this.k = -1;
     if (k !== this.k) {
       // The lean changed, a painted material landed, or this is the first picture: the whole texture, which is two
       // seconds and more of work on a wide arena. It was drawn at once and the page stood still for it (Jan:
       // "theres major lag when loading"); now every column waits its turn, FULL_MS of them a frame, so the fight
       // runs while the ground fills in across the screen.
       this.k = k;
+      this.paintDrawn = this.painting(k);
       this.dirty.fill(1);
       this.waiting = PX;
       this.whole = true;
@@ -507,7 +610,7 @@ export class GroundView {
     c.drawImage(this.canvas, rect.x, rect.y, rect.w, rect.h);
     // (the next sync() draws the ground again, at the view's own tilt)
     this.k = -1;
-    return { canvas, rect, kind: this.g.kind };
+    return { canvas, rect, kind: this.g.kind, print: this.print };
   }
 
   /** A painted material's colour at tile coordinates (metres), into `out`; false when it isn't painted. */
@@ -550,6 +653,10 @@ export class GroundView {
     const ledge = B * 2;
     const canyon = g.kind === 'canyon' && !this.original;
     const plain = this.plain;
+    const paint = this.painting(k);
+    const paintA = this.paintWhole!;
+    const paintB = this.paintBroken ?? paintA;
+    const first = this.firstChunk;
     for (let px = lo; px <= hi; px++) {
       const x = -g.half + (px + 0.5) * m;
       let horizon = PX;
@@ -558,6 +665,37 @@ export class GroundView {
         const h = this.height(x, y);
         const row = Math.round(wy - (h * k) / m);
         if (row >= horizon) continue;
+        if (paint) {
+          // R5.7: the painting, where the code's layout puts it. Each pixel keeps the chunk it showed when first
+          // painted; once that chunk has broken, the broken painting shows there (the same patch, painted broken),
+          // and while it is worn its cracks are drawn over the paint.
+          const q0 = this.cellAt(x, y);
+          const id = q0 < 0 ? -1 : g.top[q0]!;
+          let crack = 1;
+          if (id >= 0) {
+            const c = g.chunks[id]!;
+            const worn = rtWear(c);
+            if (worn > 0) crack = this.split(c, x, y, worn, sx, sy, m);
+          }
+          const enc = Math.round(Math.min(1, Math.max(0, (y + half) / (2 * half))) * 65535);
+          for (let r = Math.max(0, row); r < horizon; r++) {
+            const q = r * PX + px;
+            let oc = first[q]!;
+            if (oc === -2) oc = first[q] = id;
+            const src = oc >= 0 && g.chunks[oc]!.broken ? paintB : paintA;
+            const mul = oc === id ? crack : 1;
+            const o = q * 4;
+            data[o] = clamp(src[o]! * mul);
+            data[o + 1] = clamp(src[o + 1]! * mul);
+            data[o + 2] = clamp(src[o + 2]! * mul);
+            data[o + 3] = 255;
+            depth[q] = y;
+            bytes[o] = enc >> 8;
+            bytes[o + 1] = enc & 255;
+          }
+          horizon = row;
+          continue;
+        }
         // the top's colour here: its height's tone, lit by its slope, shaded by what stands toward the sun
         const gx = (this.height(x + e, y) - this.height(x - e, y)) / (2 * e);
         const gy = (this.height(x, y + e) - this.height(x, y - e)) / (2 * e);
