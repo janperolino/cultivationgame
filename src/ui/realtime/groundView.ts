@@ -24,6 +24,7 @@ import { PAINTED_ARENAS, type PaintedArena } from '../../content/paintedArenas.t
 import { ROCK_PX, rockDepth } from './depth.ts';
 import { drawStudy, fitStudy, scoreStudy, studyLayers, type StudyFit, type StudyScore } from './depthStudy.ts';
 import { GroundShader } from './groundShader.ts';
+import { dressCliffs, type CliffChunk } from './cliffKit.ts';
 import { groundDamage } from './groundDamage.ts';
 import { rtWear, type RtChunk } from '../../core/realtime/ground.ts';
 
@@ -134,6 +135,15 @@ const PAINTINGS = import.meta.glob<string>(
  */
 const FITTED = import.meta.glob<string>('/art/terrain/To paint/*/outputs/fitted/*.webp', {
   query: '?url',
+  import: 'default',
+});
+/** R5.7: the arenas' cliff chunks (tools/chunk-cut.ts), the pieces the randomizer dresses cliffs with (cliffKit.ts). */
+const CHUNK_PNGS = import.meta.glob<string>('/art/terrain/To paint/*/outputs/chunks/*.png', {
+  query: '?url',
+  import: 'default',
+});
+type ChunkSpecs = { across: number; down: number; chunks: { file: string; w: number; h: number; lip: number; wall: number }[] };
+const CHUNK_SPECS = import.meta.glob<ChunkSpecs>('/art/terrain/To paint/*/outputs/chunks/chunks.json', {
   import: 'default',
 });
 type FittedTiles = {
@@ -371,7 +381,27 @@ export class GroundView {
     if (face && top) {
       this.shader = new GroundShader(this.field, FN, this.g.half, this.g.peak, L, fit, face, top);
       this.ruled.addChild(this.shader.view);
+      void this.loadChunks(k);
     }
+  }
+
+  /** R5.7: the cliffs dressed with the arena's painted chunks (cliffKit.ts), over the ruled ground, at lean k. */
+  private async loadChunks(k: number) {
+    const dir = `/art/terrain/To paint/${this.arena!.id}/outputs/chunks/`;
+    const load = CHUNK_SPECS[`${dir}chunks.json`];
+    if (!load) return;
+    const spec = await load();
+    const chunks: CliffChunk[] = await Promise.all(
+      spec.chunks.map(async (c) => {
+        const image = new Image();
+        image.src = await CHUNK_PNGS[`${dir}${c.file}`]!();
+        await image.decode();
+        return { texture: Texture.from(image), w: c.w, h: c.h, lip: c.lip, wall: c.wall };
+      }),
+    );
+    if (this.dead) return;
+    const view = dressCliffs((x, y) => this.height(x, y), this.g.half, k, hashSeed(`cliffs/${this.print}`), chunks, spec);
+    this.ruled.addChild(view);
   }
 
   /** R5.7: the depth study's curves and score, once made (the dev fight's `__rtScene.groundView.studyReport`). */
