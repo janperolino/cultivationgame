@@ -41,3 +41,48 @@ Blender can also be driven live from Claude Code through the Blender MCP (`blend
 installed in Blender 5.3, which starts its server when Blender opens; telemetry off). It is the pose bench: a pose is
 set and looked at in the open Blender, and Jan can grab a bone and fix it. Scripts that make a game file still run
 headless, as above, so they replay the same.
+
+## The sewing add-on (R5.8)
+
+`tools/blender/sewing_addon/` is a Blender add-on for making garments the way Marvelous Designer does: flat panels
+on a pattern board, edges paired as seams, each panel given a place round the avatar, then joined and draped as
+Blender cloth that the seams pull shut. It is built on `sew.py` (its cloth presets, collider, pose and finish) and
+loads it from the repo, reloading it when it changes.
+
+Install it once by linking the folder into Blender's add-ons (no admin needed; edits in the repo show up on the next
+Blender start), then tick **Sewing (cultivation game)** in Preferences > Add-ons:
+
+```powershell
+New-Item -ItemType Junction -Path "$env:APPDATA\Blender Foundation\Blender\5.3\scripts\addons\sewing_addon" -Target "$PWD\tools\blender\sewing_addon"
+```
+
+(Installed as a copy instead, from a zip of the folder, it needs the path to `sew.py` set in its preferences.)
+
+The scene is set up as for `sew.py`: the base imported from its `.vrm` (copied to `.glb`, Blender's glTF importer),
+the armature named `Base` and a mesh `Skin` with the skin alone (VRoid's underclothes deleted by material). Then, in
+the sidebar (N), tab **Sewing**:
+
+1. **Pose arms** lets the arms down into the A-pose (42°).
+2. **Pattern board**: Rectangle, Trapezoid or T adds a flat panel beside the avatar, sized by the fields (seen face
+   on in Front view, numpad 1). Shape it with Blender's own tools: move, add and subdivide its outline in Edit
+   Mode. **Resolution** is the distance between the cloth's points; panels are filled to it when draped, or now
+   with **Remesh** (to see it, or to pin points inside).
+3. **Arrange**: each panel's **Place** (front, back, a side, a sleeve; "On the board" leaves it out), **Top at** (neck,
+   shoulders, chest, waist, hips, then **Raise**), **Gap** from the skin, **Shift** round the body, **Radius** to wrap
+   round a circle instead. Body panels wrap round the body row by row, keeping their size; sleeves wrap round the
+   arm, the shoulder at the panel's inner end, their top and bottom edges meeting under the arm.
+4. **Seams**: select the panels, Tab into Edit Mode with them together, select one run of outline edges on each (or
+   two on one panel), **Sew**. Runs are sewn top to top (left to right for runs lying across); **Flip** in the list
+   turns the second round. Seams are drawn in colour with their numbers, and follow a panel through Remesh.
+5. **Pin**: select points in Edit Mode, **Pin** (the `pin` group): they stay where they were placed. An edge between
+   two pinned corners is pinned all along (a waistband: pin the top edge).
+6. **Drape**: pick the cloth (`sew.py`'s presets: silk, robe, stiff), frames, quality, sewing force. **Place** only
+   builds the garment round the body; **Drape** builds it and lets it fall. The cloth keeps the flat pattern's
+   size (its rest lengths come from the shape key `flat`). Self collision is off by default (panels can overlap
+   while the seams pull them shut).
+7. **Freeze** keeps the garment as it hangs at the current frame (scrub to pick one) and drops the sewing edges; a
+   garment draped next falls over the frozen ones. Name each layer in **Garment** first.
+8. **Export piece** calls `export_piece(obj)` from `sew.py` once it exists (rigging and the game export).
+
+Headless test: `blender -b --factory-startup --python tools/blender/sewing_test.py -- art/source/3d/vroid/female.vrm
+<out dir>` drapes a two-panel skirt (front and back sewn at the sides, the waist pinned) and prints PASS.

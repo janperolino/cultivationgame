@@ -35,3 +35,6 @@ public/fig3d/*.vrm
 
 # Codex rig-kit exports (big: the zip, the Godot project); rebuilt by tools/export-cultivator-kit.cjs
 art/rig-kits/
+
+# Python
+__pycache__/
