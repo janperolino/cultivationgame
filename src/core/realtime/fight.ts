@@ -284,6 +284,8 @@ export interface RtFighter {
   stagger: number;
   /** A basic swing's step still to cover (R2c's lunge): its way, the metres left and its speed. */
   lunge: { ux: number; uy: number; left: number; v: number } | null;
+  /** Seconds left that a backpedal's pace holds after a cast (RtFeel.backpedalHold). */
+  backT: number;
   /** Seconds of its own before Focus empties again after a spend (R2c's Focus loop). */
   focusPause: number;
   /** Seconds of its own since it was last hurt (R2c: the Shield refills from Qi after RT_SHIELD.after). */
@@ -637,6 +639,7 @@ export function createFight(
       brain: { strafe: 1, think: 0, dodgeT: 0, moveX: 0, moveY: 0, aimErr: 0 },
       stagger: 0,
       lunge: null,
+      backT: 0,
       focusPause: 0,
       unhurt: 0,
       gathering: 0,
@@ -1545,8 +1548,10 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     my /= ml;
   }
   // (backing away from its aim as it strikes, on the ground: RtFeel.backpedal)
+  if (f.cast || f.recover > 0) f.backT = fight.feel.backpedalHold ?? 0;
+  else if (f.backT > 0) f.backT = Math.max(0, f.backT - dt);
   const backing =
-    !!(f.cast || f.recover > 0) &&
+    !!(f.cast || f.recover > 0 || f.backT > 0) &&
     !f.air &&
     ml > 0.1 &&
     mx * Math.cos(f.facing) + my * Math.sin(f.facing) < -0.25 * Math.min(1, ml);

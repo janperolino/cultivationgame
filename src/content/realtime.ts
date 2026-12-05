@@ -1121,6 +1121,9 @@ export interface RtFeel {
    * facing, its feet go at this share of the pace a cast already leaves them. Unset, 1, in a record made before.
    */
   backpedal?: number;
+  /** Seconds after a cast and its recovery that a backpedal's pace still holds (the figure faces its aim that long,
+   *  rig.ts HEADING.hold, so it is still walking backward). Unset, 0. */
+  backpedalHold?: number;
 }
 
 export const RT_FEEL_R2: RtFeel = {
@@ -1178,6 +1181,7 @@ export const RT_FEEL_NOW: RtFeel = {
   // (Jan: "just lose the forward motion that happens when a sword is swung. just keep it off for now")
   lunge: false,
   backpedal: 0.55,
+  backpedalHold: 1,
 };
 
 /**

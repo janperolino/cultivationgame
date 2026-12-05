@@ -59,7 +59,9 @@ export const DIRS = {
 export const HEADING = {
   on: !new URLSearchParams(globalThis.location?.search ?? '').has('aimface'),
   least: 0.6,
-  hold: 0.45,
+  // (Jan: "the backpedal should recover much slower, like a second or something. Cuz its still twitchy": at 0.45 s
+  // it turned to run between two casts and back again for the next)
+  hold: 1,
   rate: 26,
 };
 

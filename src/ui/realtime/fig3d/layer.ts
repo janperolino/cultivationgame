@@ -166,7 +166,7 @@ const STRIDE = { clips: new Set(['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop']), f
 const HAND = { wind: 1.2, least: -0.7, most: 2.3, up: 16, down: 5, ease: 20, redraw: 0.05 };
 /** The spine's share of a bend each, the head's lift against it, and where a trailing arm points. */
 const BEND = { spine: 0.4, chest: 0.35, upper: 0.25, neck: -0.35, head: -0.3 };
-const ARM = { down: 1.32, back: 1.05, ahead: 0.95 };
+const ARM = { down: 1.45, level: 1.35, clip: 0.3, least: 0.35, ahead: 0.95 };
 const X_AXIS = new Vector3(1, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
 const qA = new Quaternion();
@@ -347,7 +347,11 @@ function bendBody(fig: Fig) {
   const w = Math.min(1, Math.abs(trail));
   if (w >= 0.01) {
     // (at rest an arm points straight out to its side: down by a turn about z, then back or ahead by one about x)
-    const swing = trail > 0 ? ARM.back : -ARM.ahead;
+    // (the sweep back is measured from the trunk, and the trunk leans: with a fixed sweep a leaning runner's arms
+    // pointed at the sky. Jan, drawing them level behind the back: "i meant further back, not further up". So the
+    // sweep is what is left of `level`, a little under level in the world, once the lean is taken off: the tip,
+    // the hip lean, and the `clip` radians the sprint leans by itself)
+    const swing = trail > 0 ? Math.max(ARM.least, ARM.level - ARM.clip - Math.max(0, forward)) : -ARM.ahead;
     for (const side of [1, -1] as const) {
       const bone = side === 1 ? b.leftUpperArm : b.rightUpperArm;
       if (!bone) continue;
