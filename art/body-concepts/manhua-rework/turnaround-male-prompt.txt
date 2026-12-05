@@ -1,0 +1,15 @@
+Built-in image_gen, with comparison-v3.png attached as the body reference. Output: turnaround-male.png beside this file.
+For: the male base body, generated in 3D by Tripo (multi-view image to 3D), then rigged in Blender. The views are
+the 3D generator's input, so they must agree exactly and keep every limb clear of the body.
+
+Use case: character turnaround for image-to-3D. Input image 1 is body reference only: copy the MANHUA CONCEPT male (second figure): lean athletic martial-artist build, broad shoulders tapering to a narrow waist, subtle pectoral, deltoid, arm and calf definition with soft blended contours (no deep grooves or segmented abs), long legs, head about one-eighth of his height. Generate a new clean wide landscape sheet.
+
+FOUR full-body orthographic views side by side, labelled small underneath: FRONT, LEFT, BACK, RIGHT. Same figure, same scale, same head height and the same ground line in all four; no perspective, camera at chest height. Front is authoritative; the others are the same body turned exactly 90, 180 and 270 degrees.
+
+The figure: a smooth seamless matte light-grey clay mannequin of that body, featureless surfaces, no clothing, no nipples, no navel detail, no genitals (a smooth mannequin groin), bald smooth head with a simple calm face (only soft eye sockets, nose and lips shapes, no painted eyes, no hair, no eyebrows), simple ears.
+
+The pose is for rigging: A-pose, arms straight and angled 45 degrees down from the shoulders, a clear gap between each arm and the torso, palms facing the thighs, fingers together but the thumb apart; legs straight and slightly apart with a clear gap between the thighs all the way down; feet flat on the ground, toes forward, smooth simple feet without toes. Standing straight, weight even, head level, looking forward.
+
+Plain flat light-grey background. Flat even lighting from the front, no cast shadows, no rim light, no ambient occlusion darkening, no ground shadow. Crisp clean silhouette edges.
+
+No text other than the four labels, no measurements, no annotations, no extra panels, no props, no overlapping views.
