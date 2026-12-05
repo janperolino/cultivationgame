@@ -23,6 +23,7 @@ A xianxia cultivation idle game with an AI-narrated "go in" mode (GLM 5.2 throug
 - Place and sect names are English first (Clear Heaven Sword Sect), with pinyin and hanzi underneath as flavor. People keep pinyin names (Elder Mo).
 - Jan works on Windows, so npm scripts must also run in PowerShell.
 - Keep `npm test`, `npm run lint` and `npm run build` passing at the end of every phase.
+- Before building a look or a system, say how shipped games usually do it and recommend one. If a first try doesn't land, compare it against those before tuning further.
 
 ## Each session
 
