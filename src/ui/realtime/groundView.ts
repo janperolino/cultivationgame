@@ -8,7 +8,7 @@
 // to the left (R3's sun) with cast shadows, the seams between chunks drawn in, a worn chunk cracked and a fallen one
 // rubble; only the columns of a chunk that changed are redrawn. Painted materials replace the flat tones as they
 // land (docs/terrain-materials).
-import { Graphics, Sprite, Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { RtGroundKind } from '../../content/realtimeGround.ts';
 import {
   fallSeconds,
@@ -127,6 +127,22 @@ const PAINTINGS = import.meta.glob<string>(
 );
 
 /**
+ * R5.7: the arenas' close-up tiles, fitted to their masters (tools/arena-fit.ts): each a sprite of its own over the
+ * ground's texture, about 24 px a metre where the texture's square is 7, so the ground is as sharp as the figures.
+ */
+const FITTED = import.meta.glob<string>('/art/terrain/To paint/*/outputs/fitted/*.webp', {
+  query: '?url',
+  import: 'default',
+});
+type FittedTiles = {
+  size: { w: number; h: number };
+  tiles: { id: string; x: number; y: number; w: number; h: number; broken: boolean }[];
+};
+const FITTED_SPECS = import.meta.glob<FittedTiles>('/art/terrain/To paint/*/outputs/fitted/tiles.json', {
+  import: 'default',
+});
+
+/**
  * R5.7: whether a painted arena wears its painting (P in the dev fight flips it, to compare with the code's ground),
  * and whether one not yet painted wears its grey blockout as a stand-in (`&paint=grey`).
  */
@@ -184,6 +200,13 @@ export class GroundView {
   /** R5.7: whether the texture was last drawn from the painting, and the chunk each pixel showed as first painted. */
   private paintDrawn = false;
   private readonly firstChunk = new Int32Array(PX * PX).fill(-2);
+  /**
+   * R5.7: the close-up tiles over the texture, shown while it wears the painting: the tiles as painted, their broken
+   * twins over them seen only where the rock has broken (a mask at the texture's size), and the chunks' cracks
+   * multiplied over both (white where there are none).
+   */
+  readonly paint = new Container();
+  private overlay: { mask: Overlay; cracks: Overlay } | null = null;
 
   constructor(
     private readonly g: RtGround,
@@ -202,7 +225,8 @@ export class GroundView {
     this.sprite.width = this.sprite.height = g.half * 2;
     this.print = groundPrint(g);
     this.arena = original ? null : (PAINTED_ARENAS.find((a) => a.print === this.print) ?? null);
-    if (this.arena) void this.loadPaintings(this.arena);
+    if (this.arena) void this.loadPaintings(this.arena).then(() => this.loadTiles(this.arena!));
+    this.paint.visible = false;
     for (const m of MATERIALS) {
       // The rejected canyon tiles are retained as studies, not used by the game.
       if (g.kind === 'canyon') continue;
@@ -271,6 +295,55 @@ export class GroundView {
     if (this.dead) return;
     this.paintWhole = w;
     this.paintBroken = b;
+    this.k = -1;
+  }
+
+  /**
+   * R5.7: the arena's fitted tiles as sprites, laid where they fall on the arena (its rect, taken 4×, is the texture's
+   * square), the broken twins in a layer masked to where rock has broken.
+   */
+  private async loadTiles(a: PaintedArena) {
+    const dir = `/art/terrain/To paint/${a.id}/outputs/fitted/`;
+    const load = FITTED_SPECS[`${dir}tiles.json`];
+    if (!load || !this.paintWhole || this.dead) return;
+    const spec = await load();
+    const span = this.g.half * 2;
+    const sprite = async (name: string) => {
+      const url = FITTED[`${dir}${name}.webp`];
+      if (!url) return null;
+      const image = new Image();
+      image.src = await url();
+      await image.decode();
+      return new Sprite(Texture.from(image));
+    };
+    const place = (s: Sprite, t: FittedTiles['tiles'][number]) => {
+      s.position.set(-this.g.half + (t.x / spec.size.w) * span, -this.g.half + (t.y / spec.size.h) * span);
+      s.width = (t.w / spec.size.w) * span;
+      s.height = (t.h / spec.size.h) * span;
+    };
+    const whole = new Container();
+    const broken = new Container();
+    const made = await Promise.all(
+      spec.tiles.map(async (t) => [t, await sprite(t.id), t.broken ? await sprite(`${t.id}-broken`) : null] as const),
+    );
+    if (this.dead) return;
+    for (const [t, ...sprites] of made)
+      sprites.forEach((s, i) => {
+        if (!s) return;
+        place(s, t);
+        (i ? broken : whole).addChild(s);
+      });
+    const mask = overlay(0);
+    const cracks = overlay(255);
+    for (const o of [mask, cracks]) {
+      o.sprite.position.set(-this.g.half, -this.g.half);
+      o.sprite.width = o.sprite.height = span;
+    }
+    cracks.sprite.blendMode = 'multiply';
+    broken.mask = mask.sprite;
+    this.paint.addChild(whole, broken, mask.sprite, cracks.sprite);
+    this.overlay = { mask, cracks };
+    // (drawn again, so the mask and the cracks are filled in)
     this.k = -1;
   }
 
@@ -552,6 +625,8 @@ export class GroundView {
       while (e + 1 < PX && this.dirty[e + 1] && e - c < 7) e++;
       this.render(c, e);
       this.ctx.putImageData(this.img, 0, 0, c, 0, e - c + 1, PX);
+      if (this.overlay)
+        for (const o of [this.overlay.mask, this.overlay.cracks]) o.ctx.putImageData(o.img, 0, 0, c, 0, e - c + 1, PX);
       for (let q = c; q <= e; q++) this.dirty[q] = 0;
       this.waiting -= e - c + 1;
       c = e + 1;
@@ -563,6 +638,8 @@ export class GroundView {
 
   private uploaded() {
     this.sprite.texture.source.update();
+    if (this.overlay) for (const o of [this.overlay.mask, this.overlay.cracks]) o.sprite.texture.source.update();
+    this.paint.visible = !!this.overlay && this.paintDrawn;
     rockDepth().source.update();
     this.version++;
   }
@@ -678,13 +755,20 @@ export class GroundView {
             if (worn > 0) crack = this.split(c, x, y, worn, sx, sy, m);
           }
           const enc = Math.round(Math.min(1, Math.max(0, (y + half) / (2 * half))) * 65535);
+          const mk = this.overlay?.mask.img.data;
+          const ck = this.overlay?.cracks.img.data;
           for (let r = Math.max(0, row); r < horizon; r++) {
             const q = r * PX + px;
             let oc = first[q]!;
             if (oc === -2) oc = first[q] = id;
-            const src = oc >= 0 && g.chunks[oc]!.broken ? paintB : paintA;
+            const gone = oc >= 0 && g.chunks[oc]!.broken;
+            const src = gone ? paintB : paintA;
             const mul = oc === id ? crack : 1;
             const o = q * 4;
+            if (mk && ck) {
+              mk[o] = mk[o + 1] = mk[o + 2] = gone ? 255 : 0;
+              ck[o] = ck[o + 1] = ck[o + 2] = clamp(255 * mul);
+            }
             data[o] = clamp(src[o]! * mul);
             data[o + 1] = clamp(src[o + 1]! * mul);
             data[o + 2] = clamp(src[o + 2]! * mul);
@@ -893,7 +977,21 @@ export class GroundView {
   destroy() {
     this.dead = true;
     this.sprite.destroy({ texture: true, textureSource: true });
+    this.paint.destroy({ children: true, texture: true, textureSource: true });
   }
+}
+
+/** R5.7: a canvas the texture's size, as a sprite, every pixel at `fill` (opaque). */
+type Overlay = { sprite: Sprite; ctx: CanvasRenderingContext2D; img: ImageData };
+function overlay(fill: number): Overlay {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = PX;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(PX, PX);
+  img.data.fill(fill);
+  for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+  ctx.putImageData(img, 0, 0);
+  return { sprite: new Sprite(Texture.from(canvas)), ctx, img };
 }
 
 /** Smooth noise fixed to the world, −1 to 1 (a hash on a unit grid, eased between its corners). */

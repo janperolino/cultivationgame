@@ -38,3 +38,6 @@ art/rig-kits/
 
 # R5.7: an arena's tiles, cut again at will by tools/arena-tiles.ts
 art/terrain/To paint/*/tiles/
+
+# R5.7: Codex's QA renders of a painted arena (big, made again by its inspect.cjs)
+art/terrain/To paint/*/outputs/qa/
