@@ -58,7 +58,7 @@ vec4 relief(vec3 wp, vec3 n) {
 `;
 
 /** The painted face strip with its broad light taken out (divided by itself blurred), so the planes carry the light. */
-async function detail(url: string, blur: number): Promise<THREE.Texture> {
+export async function detail(url: string, blur: number): Promise<THREE.Texture> {
   const image = new Image();
   image.src = url;
   await image.decode();
