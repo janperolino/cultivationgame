@@ -449,7 +449,7 @@ export class Fig3dLayer {
       // how far along its facing it goes: 1 straight ahead, -1 straight back
       const faced = view.figureFacing(f.index) ?? f.facing;
       const along = speed > 0.3 ? (f.vx * Math.cos(faced) + f.vy * Math.sin(faced)) / speed : 1;
-      let name = 'Idle_Loop';
+      let name: string;
       let pace = 0;
       let to: Pose = REST;
       let rate = 1;
