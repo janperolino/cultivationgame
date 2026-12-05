@@ -35,3 +35,6 @@ public/fig3d/*.vrm
 
 # Codex rig-kit exports (big: the zip, the Godot project); rebuilt by tools/export-cultivator-kit.cjs
 art/rig-kits/
+
+# R5.7: an arena's tiles, cut again at will by tools/arena-tiles.ts
+art/terrain/To paint/*/tiles/
