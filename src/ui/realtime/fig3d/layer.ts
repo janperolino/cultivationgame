@@ -36,10 +36,12 @@ import { wash } from './wash.ts';
  * `pitch`, how far the whole figure tips forward about its feet (radians, a little); `bend`, how far it folds
  * forward through the spine and chest with the head held up to look ahead (the lean of a runner, made in the body);
  * `trail`, how far the arms are swept back behind it (1 whole; under 0 they are held out ahead); `sink`, metres it
- * drops toward the ground.
+ * drops toward the ground; `hinge`, how far the trunk leans forward from the hips, the back kept straight and the
+ * legs left under it (a runner's lean: the feet stay under the weight, so it does not look about to fall).
  */
 interface Pose {
   pitch: number;
+  hinge?: number;
   bend: number;
   trail: number;
   sink: number;
@@ -80,12 +82,13 @@ const SWING = {
 const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = [
   { clip: 'Idle_Loop', from: 0, pace: 0, pitch: 0, bend: 0, trail: 0, sink: 0 },
   { clip: 'Walk_Loop', from: 0.25, pace: 1.5, pitch: 0, bend: 0, trail: 0, sink: 0 },
-  // (Jan's picture of the lean, a swordsman at full tilt: the whole body thrown forward in one straight line,
-  // near level at the rush, the head up and the arms streaming behind. So the lean is the figure's pitch about
-  // its feet and the trunk stays straight; the fold through the spine is only a little, to round the back)
-  { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.14, bend: 0.03, trail: 0, sink: 0.03 },
-  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.42, bend: 0.06, trail: 0.35, sink: 0.08 },
-  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.85, bend: 0.1, trail: 1, sink: 0.14 },
+  // (Jan's picture of the lean, a swordsman at full tilt: the trunk thrown forward in one straight line, the head
+  // up and the arms streaming behind. Pitched whole about its feet that far, 0.85 at the rush, "he looks like hes
+  // about to tip over": the weight was a metre ahead of the feet. So on the ground the figure tips only a little
+  // and the trunk leans from the hips, straight-backed, over legs that stay under it)
+  { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.06, hinge: 0.08, bend: 0.03, trail: 0, sink: 0.03 },
+  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.12, hinge: 0.26, bend: 0.05, trail: 0.35, sink: 0.08 },
+  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.2, hinge: 0.5, bend: 0.08, trail: 1, sink: 0.14 },
 ];
 /**
  * Backing away (Jan: "there should be backpedalling on the gruond, slow, and a little faster. We dont need a strafe
@@ -107,9 +110,9 @@ const BACK = {
  */
 const AIR = {
   clip: 'Jump_Loop',
-  dash: { pitch: 0.95, bend: 0.08, trail: 1, sink: 0 },
+  dash: { pitch: 0.8, bend: 0.08, trail: 1, sink: 0 },
   full: 7,
-  fore: { pitch: 0.85, bend: 0.06, trail: 0.9, sink: 0 },
+  fore: { pitch: 0.7, bend: 0.06, trail: 0.9, sink: 0 },
   back: { pitch: -0.4, bend: -0.05, trail: -0.75, sink: 0 },
 };
 const POSED = [
@@ -120,6 +123,7 @@ const POSED = [
   'head',
   'leftUpperArm',
   'rightUpperArm',
+  'rightLowerArm',
   'leftUpperLeg',
   'rightUpperLeg',
   'leftLowerLeg',
@@ -128,7 +132,15 @@ const POSED = [
 const Y_AXIS = new Vector3(0, 1, 0);
 /** The share of a forward lean the neck and the head each turn back by, to keep the eyes ahead. */
 const HEAD_UP = 0.3;
-const REST: Pose = { pitch: 0, bend: 0, trail: 0, sink: 0 };
+const REST: Pose = { pitch: 0, hinge: 0, bend: 0, trail: 0, sink: 0 };
+/**
+ * The hand that commands (Jan: "can you make his hand swing? when casting spells?... Maybe even make him swing his
+ * hand per swing? like commanding the sword?"): the right arm is held out level toward the floating sword while it
+ * works, so the hand sweeps with the blade; casting anything else it starts `wind` radians out to the right and
+ * sweeps onto the aim as the windup runs, then drops. `least` and `most` are how far across the body and round
+ * behind it the arm can point; it comes up at `up` a second, falls at `down`, follows at `ease`.
+ */
+const HAND = { wind: 1.2, least: -0.7, most: 2.3, up: 16, down: 5, ease: 20, redraw: 0.05 };
 /** The spine's share of a bend each, the head's lift against it, and where a trailing arm points. */
 const BEND = { spine: 0.4, chest: 0.35, upper: 0.25, neck: -0.35, head: -0.3 };
 const ARM = { down: 1.32, back: 1.05, ahead: 0.95 };
@@ -234,6 +246,12 @@ interface Fig {
   foot: number;
   drawnTwist: number;
   drawnStep: number;
+  /** The commanding hand (HAND): how far the arm is raised (0 to 1), where it points off the facing (radians,
+   *  toward the right), and both as last drawn. */
+  hand: number;
+  point: number;
+  drawnHand: number;
+  drawnPoint: number;
 }
 
 /**
@@ -246,13 +264,20 @@ function bendBody(fig: Fig) {
   const bend = fig.pose.bend + SWING.bend * fig.step;
   const b = fig.bones;
   // leaning forward, the head is held up to look where it goes: the neck and head turn back by a share of the pitch
-  if (fig.pose.pitch > 0.05)
+  const hinge = fig.pose.hinge ?? 0;
+  const forward = fig.pose.pitch + hinge;
+  if (forward > 0.05)
     for (const name of ['neck', 'head'] as const) {
       const bone = b[name];
       if (!bone) continue;
-      qA.setFromAxisAngle(X_AXIS, -fig.flip * fig.pose.pitch * HEAD_UP);
+      qA.setFromAxisAngle(X_AXIS, -fig.flip * forward * HEAD_UP);
       bone.quaternion.premultiply(qA);
     }
+  // the lean from the hips: the whole trunk forward on the lowest joint of the spine, the back straight
+  if (Math.abs(hinge) > 0.005 && b.spine) {
+    qA.setFromAxisAngle(X_AXIS, fig.flip * hinge);
+    b.spine.quaternion.premultiply(qA);
+  }
   // a swing: the trunk turned toward the blade (a turn to the figure's right is a turn back about y), the head
   // turned back onto the aim, and the legs opened into the step
   if (Math.abs(fig.twist) > 0.005) {
@@ -291,15 +316,26 @@ function bendBody(fig: Fig) {
       bone.quaternion.premultiply(qA);
     }
   const w = Math.min(1, Math.abs(trail));
-  if (w < 0.01) return;
-  // (at rest an arm points straight out to its side: down by a turn about z, then back or ahead by one about x)
-  const swing = trail > 0 ? ARM.back : -ARM.ahead;
-  for (const side of [1, -1] as const) {
-    const bone = side === 1 ? b.leftUpperArm : b.rightUpperArm;
-    if (!bone) continue;
-    qA.setFromAxisAngle(X_AXIS, fig.flip * swing);
-    qB.setFromAxisAngle(Z_AXIS, -side * fig.flip * ARM.down);
-    bone.quaternion.slerp(qA.multiply(qB), w);
+  if (w >= 0.01) {
+    // (at rest an arm points straight out to its side: down by a turn about z, then back or ahead by one about x)
+    const swing = trail > 0 ? ARM.back : -ARM.ahead;
+    for (const side of [1, -1] as const) {
+      const bone = side === 1 ? b.leftUpperArm : b.rightUpperArm;
+      if (!bone) continue;
+      qA.setFromAxisAngle(X_AXIS, fig.flip * swing);
+      qB.setFromAxisAngle(Z_AXIS, -side * fig.flip * ARM.down);
+      bone.quaternion.slerp(qA.multiply(qB), w);
+    }
+  }
+  // the commanding hand: the right arm, which rests straight out to the right, turned about y to point (a quarter
+  // turn brings it dead ahead), less the turn the trunk already made, and the elbow straightened
+  if (fig.hand > 0.01 && b.rightUpperArm) {
+    const off = Math.max(HAND.least, Math.min(HAND.most, fig.point));
+    qA.setFromAxisAngle(Y_AXIS, Math.PI / 2 - off + fig.twist);
+    // (lifted a little, and let down by however far the trunk leans, so it does not point into the ground)
+    qB.setFromAxisAngle(Z_AXIS, -fig.flip * (0.12 + forward * 0.6));
+    b.rightUpperArm.quaternion.slerp(qA.multiply(qB), fig.hand);
+    b.rightLowerArm?.quaternion.slerp(qB.identity(), fig.hand * 0.85);
   }
 }
 
@@ -522,7 +558,7 @@ export class Fig3dLayer {
       acts.get('Idle_Loop')?.play();
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, bones, clipped: {}, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, bones, clipped: {}, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
     }
   }
 
@@ -613,7 +649,7 @@ export class Fig3dLayer {
         const k = Math.min(1, speed / (AIR.full * stride));
         const way = along >= 0 ? AIR.fore : AIR.back;
         const by = k * Math.min(1, Math.abs(along) * 1.5);
-        to = { pitch: way.pitch * by, bend: way.bend * by, trail: way.trail * by, sink: 0 };
+        to = { pitch: way.pitch * by, hinge: 0, bend: way.bend * by, trail: way.trail * by, sink: 0 };
       } else if (along < BACK.from && speed > 0.3) {
         const g = speed >= BACK.fast * stride ? BACK.quick : BACK.slow;
         name = g.clip;
@@ -630,6 +666,7 @@ export class Fig3dLayer {
       const ease = 1 - Math.exp(-10 * dt);
       const ps = fig.pose;
       ps.pitch += (to.pitch - ps.pitch) * ease;
+      ps.hinge = (ps.hinge ?? 0) + ((to.hinge ?? 0) - (ps.hinge ?? 0)) * ease;
       ps.bend += (to.bend - ps.bend) * ease;
       ps.trail += (to.trail - ps.trail) * ease;
       ps.sink += (to.sink - ps.sink) * ease;
@@ -644,6 +681,22 @@ export class Fig3dLayer {
       fig.step += (stepTo - fig.step) * follow;
       // (the stepping foot changes only with the weight off it, so a leg never jumps)
       if (lead && fig.step < 0.15) fig.foot = lead.foot;
+      // the commanding hand (HAND): with the sword while it works, on the ground or off it; else through a cast
+      const blade = f.alive ? (view.figureSwing?.(f.index) ?? null) : null;
+      let handTo = 0;
+      if (blade && blade.work > 0.05) {
+        handTo = blade.work;
+        fig.point += (blade.off - fig.point) * (1 - Math.exp(-HAND.ease * dt));
+      } else if (f.alive && f.cast) {
+        handTo = 1;
+        let aim = Math.atan2(f.cast.aimY - f.y, f.cast.aimX - f.x) - faced;
+        aim = Math.atan2(Math.sin(aim), Math.cos(aim));
+        const left = f.cast.windup > 0 ? Math.max(0, 1 - f.cast.t / f.cast.windup) : 0;
+        // (it starts out at the wind as the arm comes up, not swung there from wherever it last pointed)
+        if (fig.hand < 0.05) fig.point = aim + HAND.wind;
+        fig.point += (aim + HAND.wind * left - fig.point) * (1 - Math.exp(-HAND.ease * dt));
+      }
+      fig.hand += (handTo - fig.hand) * (1 - Math.exp(-(handTo > fig.hand ? HAND.up : HAND.down) * dt));
       if (name !== fig.now) {
         const next = fig.acts.get(name);
         const was = fig.acts.get(fig.now);
@@ -662,7 +715,9 @@ export class Fig3dLayer {
         fig.held >= 1 / POSES ||
         Math.abs(fig.turn - fig.turned) > TILES.turn ||
         Math.abs(fig.twist - fig.drawnTwist) > SWING.redraw ||
-        Math.abs(fig.step - fig.drawnStep) > SWING.redraw;
+        Math.abs(fig.step - fig.drawnStep) > SWING.redraw ||
+        Math.abs(fig.hand - fig.drawnHand) > HAND.redraw ||
+        (fig.hand > 0.1 && Math.abs(fig.point - fig.drawnPoint) > HAND.redraw * 2);
       if (due && (drew === 0 || performance.now() < until)) {
         drew++;
         if (f.index !== mine) this.next = (f.index + 1) % n;
@@ -671,6 +726,8 @@ export class Fig3dLayer {
         fig.inner.position.y = -ps.sink - SWING.sink * fig.step;
         fig.drawnTwist = fig.twist;
         fig.drawnStep = fig.step;
+        fig.drawnHand = fig.hand;
+        fig.drawnPoint = fig.point;
         fig.spot.rotation.x = lean;
         // The pose is laid over what the clip set, and must not pile up (Jan: "the spine pivots around the body and
         // makes a circle, passing through the legs"): the mixer writes a bone only when its value changes, so on a

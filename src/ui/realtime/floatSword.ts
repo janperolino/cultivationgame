@@ -38,7 +38,10 @@ const SWORD = {
   swing: 46,
   work: 26,
   ease: 9,
-  out: 0.55,
+  out: 0.7,
+  /** Metres out from the body the hilt is thrown on a cut, and the most the sword falls further behind flying backward. */
+  reach: 1.4,
+  trail: 0.7,
   take: 20,
   give: 7,
 };
@@ -184,7 +187,9 @@ export class FloatSwords {
     // back after): the floating sword is that blade, out of the hand
     if (held) {
       const a = (held.a * Math.PI) / 180;
-      const far = held.cutting ? SWORD.out + 0.25 : SWORD.out;
+      // (Jan: "the sword doesnt extend further out enough when it swings": a cut is thrown out to arm's length
+      // and more, the blade's tip past two metres; drawn back to form, it waits nearer)
+      const far = held.cutting ? SWORD.reach : SWORD.out;
       const high = held.cutting ? SWORD.high : SWORD.high + 0.15;
       return {
         h: [Math.cos(a) * far, Math.sin(a) * far, high],
@@ -251,8 +256,12 @@ export class FloatSwords {
     }
     // at rest: slung behind the back, tip down and a little across, bobbing
     const bob = Math.sin((now * Math.PI * 2) / SWORD.bobSeconds + f.index * 1.7) * SWORD.bob;
-    const bx = -Math.cos(facing) * SWORD.behind;
-    const by = -Math.sin(facing) * SWORD.behind;
+    // (Jan: "the sword should try to stay behind him while hes flying backwards": going back in the air the body
+    // leans back over where the sword hangs, so it falls further behind by the speed, up to `trail` metres)
+    const back = f.air ? Math.max(0, -(f.vx * Math.cos(facing) + f.vy * Math.sin(facing))) : 0;
+    const behind = SWORD.behind + Math.min(SWORD.trail, back * 0.11);
+    const bx = -Math.cos(facing) * behind;
+    const by = -Math.sin(facing) * behind;
     const px = -Math.sin(facing) * SWORD.slant;
     const py = Math.cos(facing) * SWORD.slant;
     return {
