@@ -1,6 +1,6 @@
 // R5.10, the look study (docs/mockups/r5-10-look.md): the dev server with one more route, a POST that writes a
 // study's picture or data into docs/mockups/r5-10-look/ (names only, no paths), so a page in the browser can
-// export what it renders (R5.12's kit study: into docs/mockups/r5-12-kit/ with `&dir=r5-12-kit`). Not part of the game.
+// export what it renders (R5.10.1's kit study: into docs/mockups/r5-10-1-kit/ with `&dir=r5-10-1-kit`). Not part of the game.
 //   node node_modules/vite/bin/vite.js --config tools/look-study/vite.config.ts --port 5187
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const OUT = fileURLToPath(new URL('../../docs/mockups/', import.meta.url));
-const DIRS = ['r5-10-look', 'r5-12-kit'];
+const DIRS = ['r5-10-look', 'r5-10-1-kit'];
 const NAME = /^[a-z0-9][a-z0-9-]{0,60}\.(png|webp|bin|json)$/;
 
 const save: Plugin = {
@@ -36,5 +36,5 @@ const save: Plugin = {
 export default defineConfig({
   root: fileURLToPath(new URL('../..', import.meta.url)),
   plugins: [react(), save],
-  server: { watch: { ignored: ['**/docs/mockups/r5-10-look/**', '**/docs/mockups/r5-12-kit/**'] } },
+  server: { watch: { ignored: ['**/docs/mockups/r5-10-look/**', '**/docs/mockups/r5-10-1-kit/**'] } },
 });

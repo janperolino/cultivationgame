@@ -1,4 +1,4 @@
-# R5.12, the kit study (docs/mockups/r5-12-kit-study.md): a stand-in rock kit modelled by script in Blender, the
+# R5.10.1, the kit study (docs/mockups/r5-10-1-kit-study.md): a stand-in rock kit modelled by script in Blender, the
 # shapes a hand-made kit would have, sized to the kit's grid. Not the art: the pieces Jan would sculpt or generate
 # replace these one for one, keeping their names, sizes and pivots.
 #

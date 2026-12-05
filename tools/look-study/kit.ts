@@ -1,4 +1,4 @@
-// R5.12, the kit study (docs/mockups/r5-12-kit-study.md): the canyon's rock built from authored pieces placed by
+// R5.10.1, the kit study (docs/mockups/r5-10-1-kit-study.md): the canyon's rock built from authored pieces placed by
 // rules, in place of R5.7's rock computed from the layout. The fight's layout (the same field the look study saves) is
 // snapped to a kit grid (KIT_CELL metres, heights in tiers of TIER metres), and that snapped grid is both what the
 // rock is drawn from and what a fighter would collide with: a wall runs wherever two neighbouring cells differ by a
@@ -471,7 +471,7 @@ console.log(say);
 
 if (q.has('save')) {
   const blob = await new Promise<Blob>((r) => renderer.domElement.toBlob((b) => r(b!), 'image/png'));
-  await fetch(`/__study/save?dir=r5-12-kit&name=${q.get('save')}.png`, { method: 'POST', body: blob });
+  await fetch(`/__study/save?dir=r5-10-1-kit&name=${q.get('save')}.png`, { method: 'POST', body: blob });
   log(say + ' · saved');
   (window as unknown as { __saved: boolean }).__saved = true;
 }
