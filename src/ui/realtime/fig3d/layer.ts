@@ -80,11 +80,12 @@ const SWING = {
 const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = [
   { clip: 'Idle_Loop', from: 0, pace: 0, pitch: 0, bend: 0, trail: 0, sink: 0 },
   { clip: 'Walk_Loop', from: 0.25, pace: 1.5, pitch: 0, bend: 0, trail: 0, sink: 0 },
-  // (the fold is kept small: Jan, on the first numbers, 0.62 at the rush, "look his head is on his ass". The
-  // sprint's clip leans by itself and the eye is above, so a little fold already reads as a lot)
-  { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.04, bend: 0.04, trail: 0, sink: 0.03 },
-  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.08, bend: 0.1, trail: 0.2, sink: 0.08 },
-  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.16, bend: 0.2, trail: 1, sink: 0.14 },
+  // (Jan's picture of the lean, a swordsman at full tilt: the whole body thrown forward in one straight line,
+  // near level at the rush, the head up and the arms streaming behind. So the lean is the figure's pitch about
+  // its feet and the trunk stays straight; the fold through the spine is only a little, to round the back)
+  { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.14, bend: 0.03, trail: 0, sink: 0.03 },
+  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.42, bend: 0.06, trail: 0.35, sink: 0.08 },
+  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.85, bend: 0.1, trail: 1, sink: 0.14 },
 ];
 /**
  * Backing away (Jan: "there should be backpedalling on the gruond, slow, and a little faster. We dont need a strafe
@@ -106,10 +107,10 @@ const BACK = {
  */
 const AIR = {
   clip: 'Jump_Loop',
-  dash: { pitch: 0.7, bend: 0.12, trail: 1, sink: 0 },
+  dash: { pitch: 0.95, bend: 0.08, trail: 1, sink: 0 },
   full: 7,
-  fore: { pitch: 0.5, bend: 0.08, trail: 0.85, sink: 0 },
-  back: { pitch: -0.36, bend: -0.06, trail: -0.75, sink: 0 },
+  fore: { pitch: 0.85, bend: 0.06, trail: 0.9, sink: 0 },
+  back: { pitch: -0.4, bend: -0.05, trail: -0.75, sink: 0 },
 };
 const POSED = [
   'spine',
@@ -125,6 +126,8 @@ const POSED = [
   'rightLowerLeg',
 ] as const;
 const Y_AXIS = new Vector3(0, 1, 0);
+/** The share of a forward lean the neck and the head each turn back by, to keep the eyes ahead. */
+const HEAD_UP = 0.3;
 const REST: Pose = { pitch: 0, bend: 0, trail: 0, sink: 0 };
 /** The spine's share of a bend each, the head's lift against it, and where a trailing arm points. */
 const BEND = { spine: 0.4, chest: 0.35, upper: 0.25, neck: -0.35, head: -0.3 };
@@ -215,6 +218,8 @@ interface Fig {
   /** Its pose over its clip, eased toward the gait's (Pose), and the bones it is made in. */
   pose: Pose;
   bones: Partial<Record<(typeof POSED)[number], Object3D>>;
+  /** Each posed bone as the clip last left it, before the pose was laid over it. */
+  clipped: Partial<Record<(typeof POSED)[number], Quaternion>>;
   /** -1 where the model's bones face the other way round (a VRM 0 model, turned about by rotateVRM0), else 1. */
   flip: number;
   /** Seconds since its pose last changed (the pose is held between). */
@@ -240,6 +245,14 @@ function bendBody(fig: Fig) {
   const { trail } = fig.pose;
   const bend = fig.pose.bend + SWING.bend * fig.step;
   const b = fig.bones;
+  // leaning forward, the head is held up to look where it goes: the neck and head turn back by a share of the pitch
+  if (fig.pose.pitch > 0.05)
+    for (const name of ['neck', 'head'] as const) {
+      const bone = b[name];
+      if (!bone) continue;
+      qA.setFromAxisAngle(X_AXIS, -fig.flip * fig.pose.pitch * HEAD_UP);
+      bone.quaternion.premultiply(qA);
+    }
   // a swing: the trunk turned toward the blade (a turn to the figure's right is a turn back about y), the head
   // turned back onto the aim, and the legs opened into the step
   if (Math.abs(fig.twist) > 0.005) {
@@ -509,7 +522,7 @@ export class Fig3dLayer {
       acts.get('Idle_Loop')?.play();
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, bones, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, bones, clipped: {}, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
     }
   }
 
@@ -659,7 +672,20 @@ export class Fig3dLayer {
         fig.drawnTwist = fig.twist;
         fig.drawnStep = fig.step;
         fig.spot.rotation.x = lean;
+        // The pose is laid over what the clip set, and must not pile up (Jan: "the spine pivots around the body and
+        // makes a circle, passing through the legs"): the mixer writes a bone only when its value changes, so on a
+        // clip that holds a bone still (the hang in the air, most of all) each draw bent it again from where the
+        // last left it. The bones are put back as the clip had them before it plays, and kept so after.
+        for (const name of POSED) {
+          const bone = fig.bones[name];
+          const was = fig.clipped[name];
+          if (bone && was) bone.quaternion.copy(was);
+        }
         fig.mixer.update(fig.held);
+        for (const name of POSED) {
+          const bone = fig.bones[name];
+          if (bone) (fig.clipped[name] ??= new Quaternion()).copy(bone.quaternion);
+        }
         if (f.alive) bendBody(fig);
         fig.vrm.update(fig.held);
         fig.held = 0;
