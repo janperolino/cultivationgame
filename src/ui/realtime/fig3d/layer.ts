@@ -16,6 +16,7 @@ import {
   NotEqualStencilFunc,
   NoToneMapping,
   type Object3D,
+  type Texture,
   OrthographicCamera,
   Quaternion,
   ReplaceStencilOp,
@@ -24,10 +25,12 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { RtFight } from '../../../core/realtime/fight.ts';
 import { loadClips, retarget } from './clips.ts';
+import type { SwordLead } from '../floatSword.ts';
 import { relight, sunlight } from './lit.ts';
+import { dress, type Look, rampable, setRamps } from './look.ts';
 import { applyShape, type Shape } from './shape.ts';
 import { wash } from './wash.ts';
 
@@ -128,6 +131,31 @@ const AIR = {
   fore: { pitch: 0.55, slant: 0.3, bend: 0.06, trail: 0.9, sink: 0 },
   back: { pitch: -0.32, slant: -0.15, bend: -0.05, trail: -0.75, sink: 0 },
 };
+/**
+ * The sword-finger (剑指): index and middle out together, ring and little curled into the palm, the thumb folded
+ * over them. Posed on the cultivator in Blender (R5.8): each bone's turn about the model's z (the curl) or y (the
+ * thumb's fold), degrees, for the right hand of a VRM 0 model, whose arm lies along +x; mirrored for VRM 1.
+ */
+const FINGERS: readonly [FingerBone, 'y' | 'z', number][] = [
+  ['rightIndexProximal', 'z', 0],
+  ['rightIndexIntermediate', 'z', 0],
+  ['rightIndexDistal', 'z', 0],
+  ['rightMiddleProximal', 'z', 0],
+  ['rightMiddleIntermediate', 'z', 0],
+  ['rightMiddleDistal', 'z', 0],
+  ['rightRingProximal', 'z', -85],
+  ['rightRingIntermediate', 'z', -95],
+  ['rightRingDistal', 'z', -60],
+  ['rightLittleProximal', 'z', -85],
+  ['rightLittleIntermediate', 'z', -95],
+  ['rightLittleDistal', 'z', -60],
+  ['rightThumbMetacarpal', 'y', 35],
+  ['rightThumbProximal', 'y', 35],
+  ['rightThumbDistal', 'y', 30],
+];
+type FingerBone =
+  | `right${'Index' | 'Middle' | 'Ring' | 'Little'}${'Proximal' | 'Intermediate' | 'Distal'}`
+  | `rightThumb${'Metacarpal' | 'Proximal' | 'Distal'}`;
 const POSED = [
   'hips',
   'spine',
@@ -138,11 +166,13 @@ const POSED = [
   'leftUpperArm',
   'rightUpperArm',
   'rightLowerArm',
+  'rightHand',
   'leftLowerArm',
   'leftUpperLeg',
   'rightUpperLeg',
   'leftLowerLeg',
   'rightLowerLeg',
+  ...FINGERS.map((f) => f[0]),
 ] as const;
 const Y_AXIS = new Vector3(0, 1, 0);
 /** The share of a forward lean the neck and the head each turn back by, to keep the eyes ahead. */
@@ -183,7 +213,17 @@ const STRIDE = { clips: new Set(['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop']), f
  * sweeps onto the aim as the windup runs, then drops. `least` and `most` are how far across the body and round
  * behind it the arm can point; it comes up at `up` a second, falls at `down`, follows at `ease`.
  */
-const HAND = { wind: 1.2, least: -0.7, most: 2.3, up: 16, down: 5, ease: 20, redraw: 0.05 };
+const HAND = { wind: 1.2, least: -0.7, most: 2.3, up: 16, down: 5, ease: 20, redraw: 0.05, lift: 0.12 };
+/**
+ * R5.8, the hand that commands the sword (Jan: "a commanding hand but more commanding and less swinging look", and
+ * "a cut from left to right, the arm obviously does that in that way"): through each cut the right arm, straight,
+ * points the sword-finger (FINGERS) and draws the cut's line in the air, from where it starts to where it ends:
+ * `across` radians either side of the aim for a cut across (half the blade's own arc, so the hand leads and the
+ * blade follows past it), from `high` to `low` (radians up from level) for a chop down and back for one up; drawn
+ * back to `drawn` of the way up while a thrust forms, then straight out. It snaps there at `ease` a second, faster
+ * than the blade, and holds where the stroke ended until the hand drops.
+ */
+const STROKE = { across: 0.6, high: 0.95, low: -0.35, drawn: 0.55, ease: 26 };
 /** The spine's share of a bend each, the head's lift against it, and where a trailing arm points. */
 const BEND = { spine: 0.4, chest: 0.35, upper: 0.25, neck: -0.35, head: -0.3 };
 // (`stretch`: how much longer a trailing arm is drawn. Jan: "extend the arms further back. Like longer I mean")
@@ -289,6 +329,8 @@ interface Fig {
   hipClip: number | null;
   /** -1 where the model's bones face the other way round (a VRM 0 model, turned about by rotateVRM0), else 1. */
   flip: number;
+  /** Its own colours and what it has on (look.ts), or null as the model was painted. */
+  look: Look | null;
   /** Seconds since its pose last changed (the pose is held between). */
   held: number;
   /** Whether its tiles show it as the view is now, and the turn they were drawn at. */
@@ -307,6 +349,9 @@ interface Fig {
   point: number;
   drawnHand: number;
   drawnPoint: number;
+  /** How far the commanding arm is lifted from level (radians; STROKE), and as last drawn. */
+  lift: number;
+  drawnLift: number;
 }
 
 /**
@@ -397,9 +442,17 @@ function bendBody(fig: Fig) {
     const off = Math.max(HAND.least, Math.min(HAND.most, fig.point));
     qA.setFromAxisAngle(Y_AXIS, Math.PI / 2 - off + fig.twist);
     // (lifted a little, and let down by however far the trunk leans, so it does not point into the ground)
-    qB.setFromAxisAngle(Z_AXIS, -fig.flip * (0.12 + forward * 0.6));
+    qB.setFromAxisAngle(Z_AXIS, -fig.flip * (fig.lift + forward * 0.6));
     b.rightUpperArm.quaternion.slerp(qA.multiply(qB), fig.hand);
     b.rightLowerArm?.quaternion.slerp(qB.identity(), fig.hand * 0.85);
+    b.rightHand?.quaternion.slerp(qB.identity(), fig.hand);
+    // and the sword-finger (a VRM 1 model faces the other way: its turns about z are turned over)
+    for (const [name, axis, deg] of FINGERS) {
+      const bone = b[name];
+      if (!bone) continue;
+      qA.setFromAxisAngle(axis === 'z' ? Z_AXIS : Y_AXIS, ((axis === 'z' ? -fig.flip : 1) * deg * Math.PI) / 180);
+      bone.quaternion.slerp(qA, fig.hand);
+    }
   }
 }
 
@@ -426,9 +479,43 @@ export interface SpotSource {
   figureSpot(i: number): { x: number; y: number; ppm: number; alpha: number; drop: number } | null;
   figureFacing(i: number): number | null;
   /** How fighter i's floating sword leads its body (floatSword.ts SwordLead), or null with none at work. */
-  figureSwing?(i: number): { off: number; work: number; foot: number } | null;
+  figureSwing?(i: number): SwordLead | null;
   /** The fighter the player is (-1 none): its figure is drawn again first. */
   focus: number;
+}
+
+/** A person to draw: its shape (shape.ts) and its look (look.ts); either null leaves the model as it is. */
+export interface Person {
+  shape: Shape | null;
+  look: Look | null;
+}
+
+/** The model's bytes, fetched once a page however many fighters and fights draw it. */
+let modelBytes: Promise<ArrayBuffer> | null = null;
+function fetchModel(): Promise<ArrayBuffer> {
+  return (modelBytes ??= fetch(`${import.meta.env.BASE_URL}fig3d/cultivator.vrm`).then((r) => {
+    if (!r.ok) {
+      modelBytes = null;
+      throw new Error(`fig3d: cultivator.vrm ${r.status}`);
+    }
+    return r.arrayBuffer();
+  }));
+}
+
+/**
+ * Each copy of the model after the first takes the first one's textures instead of decoding its pictures again
+ * (R5.8: a copy's own decode was most of the 0.3 s each figure stalled the load). The first copy records them.
+ */
+function shareTextures(cache: Map<number, Promise<Texture>>, first: boolean) {
+  return (parser: GLTFParser) => ({
+    name: 'FIG3D_shared_textures',
+    loadTexture(index: number) {
+      if (!first) return cache.get(index) ?? null;
+      const p = parser.loadTexture(index) as Promise<Texture>;
+      cache.set(index, p);
+      return p;
+    },
+  });
 }
 
 export class Fig3dLayer {
@@ -439,6 +526,9 @@ export class Fig3dLayer {
   private figs: (Fig | null)[] = [];
   /** The first figure's meshes, whose geometry and materials the rest draw with. */
   private shared: Mesh[] | null = null;
+  /** The textures every copy draws with (shareTextures), and the materials a look recolours (look.ts). */
+  private textures = new Map<number, Promise<Texture>>();
+  private ramps: ReturnType<typeof rampable> | null = null;
   private dead = false;
   /**
    * The cheat (Jan: "can we cheat by having the tilt of the character different from the world?"; A Link Between
@@ -559,17 +649,19 @@ export class Fig3dLayer {
     this.renderer.shadowMap.enabled = false;
   }
 
-  /** A figure for each fighter (loaded one after another; a fighter shows once its own is in). */
   /**
-   * Loads a figure for each fighter, shaped as its shape says (shape.ts: the fighters' own, rolled from who they
-   * are; none leaves the model as it is).
+   * Loads a figure for each fighter (one after another; a fighter shows once its own is in), shaped and dressed as
+   * its person says (shape.ts, look.ts: the fighters' own, rolled from who they are; null leaves the model as it is).
+   * The model is fetched once, its pictures decoded once, and its meshes and materials shared: a figure keeps only
+   * its own bones, and its colours are set as it is drawn.
    */
-  async load(shapes: readonly (Shape | null)[]) {
-    const src = await loadClips();
-    for (let i = 0; i < shapes.length && !this.dead; i++) {
+  async load(people: readonly (Person | null)[]) {
+    const [src, bytes] = await Promise.all([loadClips(), fetchModel()]);
+    for (let i = 0; i < people.length && !this.dead; i++) {
       const loader = new GLTFLoader();
+      loader.register(shareTextures(this.textures, i === 0));
       loader.register((parser) => new VRMLoaderPlugin(parser));
-      const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}fig3d/cultivator.vrm`);
+      const gltf = await loader.parseAsync(bytes, `${import.meta.env.BASE_URL}fig3d/`);
       if (this.dead) return;
       const vrm = gltf.userData.vrm as VRM;
       VRMUtils.removeUnnecessaryVertices(gltf.scene);
@@ -584,7 +676,10 @@ export class Fig3dLayer {
       vrm.scene.traverse((o) => {
         if ((o as Mesh).isMesh) meshes.push(o as Mesh);
       });
-      if (!this.shared) this.shared = meshes;
+      if (!this.shared) {
+        this.shared = meshes;
+        this.ramps = rampable(vrm.scene);
+      }
       else if (this.shared.length === meshes.length)
         meshes.forEach((mesh, k) => {
           const first = this.shared![k]!;
@@ -593,8 +688,9 @@ export class Fig3dLayer {
           mesh.geometry = first.geometry;
           mesh.material = first.material;
         });
-      const shape = shapes[i];
-      if (shape) applyShape(vrm, shape);
+      const person = people[i] ?? null;
+      if (person?.shape) applyShape(vrm, person.shape);
+      dress(vrm.scene, person?.look ?? null);
       vrm.scene.traverse((o) => {
         o.frustumCulled = false;
         if (DRAWN && (o as Mesh).isMesh) {
@@ -622,7 +718,7 @@ export class Fig3dLayer {
       for (const [name, act] of acts) act.play().setEffectiveWeight(name === 'Idle_Loop' ? 1 : 0);
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1, look: person?.look ?? null };
     }
   }
 
@@ -753,11 +849,30 @@ export class Fig3dLayer {
       fig.step += (stepTo - fig.step) * follow;
       // (the stepping foot changes only with the weight off it, so a leg never jumps)
       if (lead && fig.step < 0.15) fig.foot = lead.foot;
-      // the commanding hand (HAND): through a cast that is not the sword's own (Jan, on the hand following the
-      // blade: "the sword follows the hand too well. Just remove the hand swinging for the sword")
+      // the commanding hand (HAND): through a cast, and through a sword's cut, which it draws (STROKE)
       const blade = f.alive ? (view.figureSwing?.(f.index) ?? null) : null;
+      const stroke = f.alive ? (blade?.stroke ?? null) : null;
       let handTo = 0;
-      if (f.alive && f.cast && !(blade && blade.work > 0.05)) {
+      // (between a cut's windup and its sweep, and after it, the hand holds where it was)
+      let liftTo = fig.lift;
+      let handRate: number = HAND.ease;
+      if (stroke) {
+        handTo = stroke.kind === 'thrust' && !stroke.cutting ? STROKE.drawn : 1;
+        let aim = stroke.aim - faced;
+        aim = Math.atan2(Math.sin(aim), Math.cos(aim));
+        const pointTo = stroke.kind === 'across' ? aim + stroke.side * STROKE.across * (stroke.cutting ? 1 : -1) : aim;
+        liftTo = HAND.lift;
+        if (stroke.kind === 'down') liftTo = stroke.cutting ? STROKE.low : STROKE.high;
+        if (stroke.kind === 'up') liftTo = stroke.cutting ? STROKE.high : STROKE.low;
+        handRate = STROKE.ease;
+        // (the arm comes up already at the stroke's start, not swung there from its side)
+        if (fig.hand < 0.05) {
+          fig.point = pointTo;
+          fig.lift = liftTo;
+        }
+        fig.point += (pointTo - fig.point) * (1 - Math.exp(-handRate * dt));
+      } else if (f.alive && f.cast && !(blade && blade.work > 0.05)) {
+        liftTo = HAND.lift;
         handTo = 1;
         let aim = Math.atan2(f.cast.aimY - f.y, f.cast.aimX - f.x) - faced;
         aim = Math.atan2(Math.sin(aim), Math.cos(aim));
@@ -767,6 +882,7 @@ export class Fig3dLayer {
         fig.point += (aim + HAND.wind * left - fig.point) * (1 - Math.exp(-HAND.ease * dt));
       }
       fig.hand += (handTo - fig.hand) * (1 - Math.exp(-(handTo > fig.hand ? HAND.up : HAND.down) * dt));
+      fig.lift += (liftTo - fig.lift) * (1 - Math.exp(-handRate * dt));
       if (name !== fig.now && fig.acts.has(name)) {
         if (name === 'Death01') fig.acts.get(name)!.reset();
         fig.now = name;
@@ -791,7 +907,8 @@ export class Fig3dLayer {
         Math.abs(fig.twist - fig.drawnTwist) > SWING.redraw ||
         Math.abs(fig.step - fig.drawnStep) > SWING.redraw ||
         Math.abs(fig.hand - fig.drawnHand) > HAND.redraw ||
-        (fig.hand > 0.1 && Math.abs(fig.point - fig.drawnPoint) > HAND.redraw * 2);
+        (fig.hand > 0.1 && Math.abs(fig.point - fig.drawnPoint) > HAND.redraw * 2) ||
+        (fig.hand > 0.1 && Math.abs(fig.lift - fig.drawnLift) > HAND.redraw * 2);
       if (due && (drew === 0 || performance.now() < until)) {
         drew++;
         if (f.index !== mine) this.next = (f.index + 1) % n;
@@ -814,6 +931,7 @@ export class Fig3dLayer {
         fig.drawnStep = fig.step;
         fig.drawnHand = fig.hand;
         fig.drawnPoint = fig.point;
+        fig.drawnLift = fig.lift;
         fig.spot.rotation.x = lean;
         // The pose is laid over what the clip set, and must not pile up (Jan: "the spine pivots around the body and
         // makes a circle, passing through the legs"): the mixer writes a bone only when its value changes, so on a
@@ -859,6 +977,7 @@ export class Fig3dLayer {
     const sc = this.scene;
     const T = this.tile;
     fig.spot.visible = true;
+    if (this.ramps) setRamps(this.ramps, fig.look);
     r.autoClear = false;
     r.setScissorTest(true);
     for (const shadow of [false, true]) {
@@ -889,3 +1008,4 @@ export class Fig3dLayer {
 }
 
 export { KID, shapeOf } from './shape.ts';
+export { lookOf } from './look.ts';

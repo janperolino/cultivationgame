@@ -1127,11 +1127,14 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           fig3dSize = m.FIG_SIZE;
           fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined);
           (window as unknown as { __rtFigs?: unknown }).__rtFigs = fig3d;
-          // (you stand as the model is; the rest are their own height and build, and with &kids every third a child)
+          // (you stand as the model is; the rest are their own height, build and colours, and with &kids every
+          // third a child)
           const kids = new URLSearchParams(location.search).has('kids');
           void fig3d.load(
             fight.fighters.map((f, i) =>
-              i === me ? null : kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
+              i === me
+                ? null
+                : { shape: kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id), look: m.lookOf(f.id) },
             ),
           );
         });
