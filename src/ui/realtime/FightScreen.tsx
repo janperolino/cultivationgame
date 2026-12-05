@@ -10,6 +10,7 @@
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { CANYON_SHAPE } from '../../core/realtime/ground.ts';
 import { Application } from 'pixi.js';
 import { REALMS, type RealmId } from '../../content/realms.ts';
 import { RT_GROUNDS, type RtGroundKind } from '../../content/realtimeGround.ts';
@@ -185,6 +186,8 @@ export function FightScreen() {
   // &ground=village the ground; &crowd=16 opens the stress test with that many instead, for the figures' cost)
   const [setup, setSetup] = useState<Setup>(() => {
     const q = new URLSearchParams(location.search);
+    // R5.7: &smooth=1 lays a canyon's cliff lines out smoothed into longer runs (CANYON_SHAPE, 0 to 1)
+    CANYON_SHAPE.smooth = Number(q.get('smooth')) || 0;
     return {
       ...START,
       tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,
