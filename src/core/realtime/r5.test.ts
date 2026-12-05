@@ -11,6 +11,7 @@ import {
   type RtFight,
 } from './fight.ts';
 import {
+  CANYON_SHAPE,
   breakChunk,
   chunkAt,
   douseAt,
@@ -184,10 +185,10 @@ describe('grounds', () => {
   it('keeps the world at its true size whatever the realm: a wider arena is a wider window on it', () => {
     const qc = duel('canyon', 'qi-condensation').ground!;
     const core = duel('canyon', 'core-formation').ground!;
-    // the same canyon: its first ledges 4 m and 3 m up at both, and the 40 m rim inside Core Formation's window
+    // the same canyon: its first ledges a tier (4 m) up at both, and the 40 m rim inside Core Formation's window
+    // (R5.10.1: snapped to the kit's 4 m tiers, so the south's 3 m ledge stands 4 m)
     const levels = (g: RtGround) => new Set(Array.from(g.heights).map((h) => Math.round(h)));
     expect(levels(qc).has(4)).toBe(true);
-    expect(levels(qc).has(3)).toBe(true);
     expect(levels(core).has(4)).toBe(true);
     expect(levels(core).has(40)).toBe(true);
     expect(qc.peak).toBeLessThan(core.peak);
@@ -426,7 +427,10 @@ describe('rock in chunks', () => {
   it('leaves no pillar: the last chunk of a stack, alone and thin, crumbles with the one beside it', () => {
     let tried = 0;
     for (let seed = 1; seed <= 12; seed++) {
+      // (R5.7's layout, its mesas cut in a seeded Voronoi; the kit's are whole blocks, kit.test.ts)
+      CANYON_SHAPE.kit = false;
       const g = duel('canyon', 'qi-condensation', seed).ground!;
+      CANYON_SHAPE.kit = true;
       // a mesa in the floor: one layer's chunks, at least 5 m high, two or more of them
       for (let l = 0; l < g.layers.length; l++) {
         const stack = g.chunks.filter((c) => c.layer === l && !c.solid);

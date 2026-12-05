@@ -15,12 +15,12 @@
 	"nodes":[
 		{
 			"mesh":0,
-			"name":"corner_a"
+			"name":"mesa_rubble"
 		}
 	],
 	"meshes":[
 		{
-			"name":"corner_a",
+			"name":"mesa_rubble",
 			"primitives":[
 				{
 					"attributes":{
@@ -35,44 +35,44 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":36,
+			"count":122,
 			"max":[
-				1.5265589952468872,
-				4,
-				-0.31377339363098145
+				1.9702891111373901,
+				0.9655921459197998,
+				1.945987343788147
 			],
 			"min":[
-				-1.5225167274475098,
+				-2.0111467838287354,
 				0,
-				-3.122516632080078
+				-1.5830358266830444
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5123,
-			"count":180,
+			"count":624,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":432,
+			"byteLength":1464,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":360,
-			"byteOffset":432,
+			"byteLength":1248,
+			"byteOffset":1464,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":792,
-			"uri":"corner_a.bin"
+			"byteLength":2712,
+			"uri":"mesa_rubble.bin"
 		}
 	]
 }

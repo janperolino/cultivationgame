@@ -15,12 +15,12 @@
 	"nodes":[
 		{
 			"mesh":0,
-			"name":"boulder_c"
+			"name":"mesa_cracked"
 		}
 	],
 	"meshes":[
 		{
-			"name":"boulder_c",
+			"name":"mesa_cracked",
 			"primitives":[
 				{
 					"attributes":{
@@ -35,44 +35,44 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":12,
+			"count":100,
 			"max":[
-				0.685064435005188,
-				0.9230840802192688,
-				-0.21336720883846283
+				2.0506274700164795,
+				4,
+				1.8055028915405273
 			],
 			"min":[
-				-0.681216299533844,
+				-1.9278655052185059,
 				0,
-				-1.2223211526870728
+				-1.9385287761688232
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5123,
-			"count":60,
+			"count":528,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":144,
+			"byteLength":1200,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":120,
-			"byteOffset":144,
+			"byteLength":1056,
+			"byteOffset":1200,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":264,
-			"uri":"boulder_c.bin"
+			"byteLength":2256,
+			"uri":"mesa_cracked.bin"
 		}
 	]
 }

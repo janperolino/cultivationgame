@@ -1,0 +1,501 @@
+// R5.10.1, the canyon kit drawn (plan.md; docs/mockups/r5-10-1-kit-study.md): the canyon's cliffs built from a small
+// kit of authored pieces set by rules along the layout the rules snapped to the kit's grid (core/realtime/kit.ts), as
+// Torchlight, Path of Exile and Diablo IV build theirs. Since the rules' heights come from the same grid, a wall is
+// drawn on the cell edge a body stops at.
+//
+// The rules, per edge between two tiers: the edge is walked in runs; each run takes wall modules two cells wide,
+// stacked to the drop (a two-tier piece for a deep drop now and then), stones at their feet; at a run's end a chunk
+// for an outer corner or a buttress for an inner one; a stub one cell wide takes an end cap instead. Each kit cell's
+// top is a flat quad at its tier, a ramp a piece of its own, and a mesa's blocks props whole, cracked or rubble as the
+// rules' chunks stand. Every roll is the layout's own (the kit's salt and the cell), so a layout is always dressed
+// the same. All of it goes through the look's rock material (look.ts), merged a sector a mesh.
+import * as THREE from 'three';
+import { rtWear, type RtGround } from '../../../core/realtime/ground.ts';
+import type { RtKit } from '../../../core/realtime/kit.ts';
+import { CANYON_KIT, type RtKitPieces } from '../../../content/realtimeKit.ts';
+import { RT_KIT } from '../../../content/realtimeGround.ts';
+import { CARDS } from './world.ts';
+
+/** A piece of the kit: its corners (flat, three a triangle), their normals, and its size (x across, y up, z deep). */
+interface Piece {
+  pos: Float32Array;
+  nor: Float32Array;
+  w: number;
+  h: number;
+  d: number;
+}
+
+/** Loads a kit's pieces (glTF geometry, the look paints them), once. */
+const loaded = new Map<string, Promise<Map<string, Piece>>>();
+export function loadKit(kit: RtKitPieces = CANYON_KIT): Promise<Map<string, Piece>> {
+  let got = loaded.get(kit.dir);
+  if (!got) {
+    const names = new Set([
+      ...kit.wall,
+      ...kit.tall,
+      ...kit.outer,
+      ...kit.inner,
+      ...kit.cap,
+      ...kit.ramp,
+      ...kit.boulder,
+      ...kit.mesa,
+      ...kit.cracked,
+      ...kit.rubble,
+    ]);
+    got = Promise.all(
+      [...names].map(async (n) => [n, await loadPiece(`${import.meta.env.BASE_URL}${kit.dir}${n}.gltf`)] as const),
+    ).then((list) => new Map(list));
+    loaded.set(kit.dir, got);
+  }
+  return got;
+}
+
+async function loadPiece(url: string): Promise<Piece> {
+  type Gltf = {
+    buffers: { uri: string }[];
+    bufferViews: { byteOffset?: number }[];
+    accessors: { bufferView: number; byteOffset?: number; count: number; componentType: number }[];
+    meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[];
+  };
+  const g = (await (await fetch(url)).json()) as Gltf;
+  const bin = await (await fetch(new URL(g.buffers[0]!.uri, new URL(url, location.href)))).arrayBuffer();
+  const prim = g.meshes[0]!.primitives[0]!;
+  const view = (i: number) => {
+    const a = g.accessors[i]!;
+    return { at: (g.bufferViews[a.bufferView]!.byteOffset ?? 0) + (a.byteOffset ?? 0), a };
+  };
+  const pv = view(prim.attributes.POSITION);
+  const pos = new Float32Array(bin, pv.at, pv.a.count * 3).slice();
+  const iv = view(prim.indices);
+  const src =
+    iv.a.componentType === 5125 ? new Uint32Array(bin, iv.at, iv.a.count) : new Uint16Array(bin, iv.at, iv.a.count);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(src), 1));
+  // one vertex per corner and flat normals: the chiselled facets are the point
+  const flat = geo.toNonIndexed();
+  flat.computeVertexNormals();
+  const size = new THREE.Box3().setFromArray(pos).getSize(new THREE.Vector3());
+  return {
+    pos: flat.getAttribute('position').array as Float32Array,
+    nor: flat.getAttribute('normal').array as Float32Array,
+    w: size.x,
+    h: size.y,
+    d: size.z,
+  };
+}
+
+/** A seeded number in 0 to 1 for the layout's salt and a few integers. */
+function hash(salt: number, a: number, b: number, c = 0): number {
+  let h = Math.imul(a ^ salt, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const pick = <T,>(list: readonly T[], r: number): T => list[Math.min(list.length - 1, Math.floor(r * list.length))]!;
+
+/** The strata's tints (rockGround.ts's palette): what stands takes a stratum's by its absolute height. */
+const STRATA: [number, number, number][] = [
+  [0.63, 0.41, 0.26],
+  [0.67, 0.47, 0.29],
+  [0.69, 0.52, 0.36],
+  [0.57, 0.41, 0.3],
+  [0.65, 0.44, 0.28],
+  [0.6, 0.45, 0.35],
+];
+/** The tops' tint by height: the low ground cooler, the raised warmer. */
+const topTone = (h: number): [number, number, number] => {
+  const t = Math.min(1, Math.max(0, h / 12));
+  return [0.6 + 0.4 * t, 0.63 + 0.37 * t, 0.74 + 0.26 * t];
+};
+
+/** How far a wall's face stands proud of its line, toward the low side (metres): the body's radius covers it. */
+const PROUD = 0.2;
+/** Cells a wall module covers. */
+const MODULE = 2;
+/** Metres a sector of merged geometry is on a side (culled whole). */
+const SECTOR = 32;
+
+/** Geometry being gathered: corners, normals, tints and the look's cues. */
+class Buf {
+  p: number[] = [];
+  n: number[] = [];
+  c: number[] = [];
+  q: number[] = [];
+  mesh(material: THREE.Material): THREE.Mesh | null {
+    if (!this.p.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('cue', new THREE.Float32BufferAttribute(this.q, 4));
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, material);
+    m.castShadow = m.receiveShadow = true;
+    m.matrixAutoUpdate = false;
+    return m;
+  }
+}
+
+export class Kit3d {
+  readonly group = new THREE.Group();
+  private readonly statics = new THREE.Group();
+  private readonly props = new THREE.Group();
+  private readonly kit: RtKit;
+  /** How many of the rules' changed chunks the props are drawn up to. */
+  private seen = -1;
+  /** The dressing for the scene's painted cards, as R5.7's rock has it (x, y, z, kind, size, five a card): tufts on
+   *  the lips (kind 0), scrub at the walls' feet (1), and a few on the tops (2). */
+  dress = new Float32Array(0);
+  /** Pieces set, and triangles drawn (for the readout). */
+  placed = 0;
+  tris = 0;
+
+  constructor(
+    private readonly g: RtGround,
+    private readonly material: THREE.Material,
+    private readonly pieces: Map<string, Piece>,
+    private readonly set: RtKitPieces = CANYON_KIT,
+    grid = false,
+  ) {
+    this.kit = g.kit!;
+    this.group.add(this.statics, this.props);
+    this.build();
+    this.sync();
+    if (grid) this.group.add(this.gridBand());
+  }
+
+  // ── placing ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+  private bufs = new Map<string, Buf>();
+  private buf(x: number, y: number): Buf {
+    const id = `${Math.floor(x / SECTOR)},${Math.floor(y / SECTOR)}`;
+    let b = this.bufs.get(id);
+    if (!b) this.bufs.set(id, (b = new Buf()));
+    return b;
+  }
+
+  /** Sets a piece turned to face `yaw` (0 faces south, +y), scaled by s (across, up, deep), its pivot at (x, y, base). */
+  private put(b: Buf, name: string, x: number, y: number, base: number, yaw: number, s: [number, number, number], lip: boolean) {
+    const p = this.pieces.get(name);
+    if (!p) return;
+    const m = new THREE.Matrix4()
+      .makeTranslation(x, base, y)
+      .multiply(new THREE.Matrix4().makeRotationY(yaw))
+      .multiply(new THREE.Matrix4().makeScale(...s));
+    const nm = new THREE.Matrix3().getNormalMatrix(m);
+    const v = new THREE.Vector3();
+    const top = base + p.h * s[1];
+    // (a mirrored piece's triangles wound the other way, so their fronts still face out)
+    const mirrored = s[0] * s[1] * s[2] < 0;
+    for (let o = 0; o < p.pos.length; o += 3) {
+      const corner = (o / 3) % 3;
+      const i = mirrored && corner ? o + (corner === 1 ? 3 : -3) : o;
+      v.set(p.pos[i]!, p.pos[i + 1]!, p.pos[i + 2]!).applyMatrix4(m);
+      b.p.push(v.x, v.y, v.z);
+      const wy = v.y;
+      v.set(p.nor[i]!, p.nor[i + 1]!, p.nor[i + 2]!).applyMatrix3(nm).normalize();
+      b.n.push(v.x, v.y, v.z);
+      // the painter's cues: a cool foot, a warm lip on the topmost piece; what faces up takes the painted ground
+      const t = (wy - base) / Math.max(0.1, top - base);
+      const foot = 1 - THREE.MathUtils.smoothstep(t, 0, 0.3);
+      const lp = lip ? THREE.MathUtils.smoothstep(t, 0.75, 1) : 0;
+      const up = v.y > 0.6;
+      const tone = up ? topTone(wy) : STRATA[Math.floor(hash(11, Math.floor(wy / 1.1), 6) * STRATA.length)]!;
+      b.c.push(tone[0] * (1 - 0.3 * foot + 0.08 * lp), tone[1] * (1 - 0.28 * foot + 0.04 * lp), tone[2] * (1 - 0.16 * foot - 0.02 * lp));
+      if (up) b.q.push(0, 0, lp * 0.4, 0);
+      else b.q.push(lp * 0.5, foot, 0, 1);
+    }
+    this.placed++;
+  }
+
+  /** A flat quad of top, x0..x1 by y0..y1 at height h. */
+  private quad(b: Buf, x0: number, y0: number, x1: number, y1: number, h: number) {
+    const tone = topTone(h);
+    for (const [x, y] of [
+      [x0, y0],
+      [x0, y1],
+      [x1, y0],
+      [x1, y0],
+      [x0, y1],
+      [x1, y1],
+    ] as const) {
+      b.p.push(x, h, y);
+      b.n.push(0, 1, 0);
+      b.c.push(...tone);
+      b.q.push(0, 0, 0, 0);
+    }
+  }
+
+  private build() {
+    const k = this.kit;
+    const { n, cell: C, tier: T, salt } = k;
+    const S = this.set;
+    const X0 = -k.half;
+    const tierAt = (i: number, j: number) => k.tiers[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))]!;
+    const inGrid = (i: number, j: number) => i >= 0 && j >= 0 && i < n && j < n;
+    /** Whether the edge from high cell (i, j) down to (i + di, j + dj) is a ramp's lip (walked, no wall). */
+    const lipOf = (i: number, j: number, di: number, dj: number) => {
+      if (!inGrid(i + di, j + dj)) return false;
+      const r = k.rampOf[(j + dj) * n + i + di]!;
+      if (r < 0) return false;
+      const ramp = k.ramps[r]!;
+      if (ramp.di !== -di || ramp.dj !== -dj) return false;
+      // (only its top row meets the high ground)
+      return (i + di - ramp.i) * ramp.di + (j + dj - ramp.j) * ramp.dj === 0;
+    };
+    const corners = new Set<string>();
+    const STEPS: [number, number][] = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    for (const [di, dj] of STEPS) {
+      const yaw = Math.atan2(di, dj);
+      const [ax, ay] = dj !== 0 ? [1, 0] : [0, 1];
+      const dir = (di + 1) * 3 + dj + 1;
+      for (let L = 0; L < n; L++) {
+        const cellOf = (q: number) => (dj !== 0 ? [q, L] : [L, q]) as [number, number];
+        const drop = (q: number) => {
+          if (q < 0 || q >= n) return 0;
+          const [i, j] = cellOf(q);
+          if (!inGrid(i + di, j + dj) || lipOf(i, j, di, dj)) return 0;
+          return tierAt(i, j) - tierAt(i + di, j + dj);
+        };
+        let s = 0;
+        while (s < n) {
+          if (drop(s) <= 0) {
+            s++;
+            continue;
+          }
+          let e = s;
+          while (e < n && drop(e) > 0) e++;
+          // the run's wall line in metres, on the cells' edge toward the low side
+          const [ia, ja] = cellOf(s);
+          const lx = X0 + (ia + 0.5 + di * 0.5) * C - ax * C * 0.5;
+          const ly = X0 + (ja + 0.5 + dj * 0.5) * C - ay * C * 0.5;
+          const at = (u: number): [number, number] => [lx + ax * u * C + di * PROUD, ly + ay * u * C + dj * PROUD];
+          const b = this.buf(lx, ly);
+          // what each end of the run is: an outer corner where the high ground ends, an inner one where it turns
+          const end = (q: number, beyond: number) => {
+            const [ci, cj] = cellOf(q);
+            const [bi, bj] = cellOf(Math.max(0, Math.min(n - 1, beyond)));
+            return beyond < 0 || beyond >= n || tierAt(bi, bj) < tierAt(ci, cj) ? 'outer' : 'inner';
+          };
+          const ends = [end(s, s - 1), end(e - 1, e)] as const;
+          if (e - s === 1 && ends[0] === 'outer' && ends[1] === 'outer') {
+            // a stub one cell wide: an end cap, stacked to the drop
+            const [ci, cj] = cellOf(s);
+            const lo = tierAt(ci + di, cj + dj) * T;
+            const d = drop(s);
+            const [px, py] = at(0.5);
+            const name = pick(S.cap, hash(salt, dir, L * n + s, 3));
+            const cap = this.pieces.get(name);
+            for (let t = 0; t < d; t++)
+              this.put(b, name, px, py, lo + t * T, yaw + (hash(salt, L, s, t + 7) - 0.5) * 0.2, [1, (T - 0.04) / (cap?.h ?? T), 1], t === d - 1);
+            corners.add(`${dir}:${L}:${s}`);
+            s = e;
+            continue;
+          }
+          // wall modules of MODULE cells; the last pulled back to end with the run
+          for (let u = 0; u < e - s; u += MODULE) {
+            const mid = e - s < MODULE ? (e - s) / 2 : Math.min(u + MODULE / 2, e - s - MODULE / 2);
+            const q = s + Math.min(e - s - 1, Math.floor(mid));
+            // the module spans the whole drop under it: from the lowest foot to the highest top of its cells
+            let loT = Infinity;
+            let hiT = -Infinity;
+            for (let c = Math.floor(mid - MODULE / 2); c < Math.ceil(mid + MODULE / 2); c++) {
+              const cq = s + Math.max(0, Math.min(e - s - 1, c));
+              const [ci, cj] = cellOf(cq);
+              loT = Math.min(loT, tierAt(ci + di, cj + dj));
+              hiT = Math.max(hiT, tierAt(ci, cj));
+            }
+            const lo = loT * T;
+            const d = hiT - loT;
+            const [px, py] = at(mid);
+            const key = (L * n + q) * 16 + dir;
+            const sx = ((Math.min(MODULE, e - s) * C) / 4) * (1 + 0.15 * hash(salt, key, 30));
+            for (let t = 0; t < d; ) {
+              const twoTiers = d - t >= 2 && S.tall.length > 0 && hash(salt, key, t + 50) < S.tallOdds;
+              const name = twoTiers ? pick(S.tall, hash(salt, key, t + 51)) : pick(S.wall, hash(salt, key, t * 7 + 1));
+              const piece = this.pieces.get(name);
+              const high = (twoTiers ? 2 : 1) * T;
+              const jut = (hash(salt, key, t + 20) - 0.5) * 0.3;
+              const flip = hash(salt, key, t + 35) < 0.5 ? 1 : -1;
+              const tw = (hash(salt, key, t + 25) - 0.5) * 0.08;
+              const sy = (high - 0.06 - 0.1 * hash(salt, key, t + 45)) / (piece?.h ?? high);
+              const last = t + (twoTiers ? 2 : 1) >= d;
+              this.put(b, name, px + di * jut, py + dj * jut, lo + t * T, yaw + tw, [sx * flip, sy, 1], last);
+              t += twoTiers ? 2 : 1;
+            }
+            // stones at its foot
+            for (let r = 0; r < 2; r++) {
+              if (hash(salt, key, 60 + r) > S.rubbleOdds) continue;
+              const sz = 0.6 + 0.9 * hash(salt, key, 61 + r);
+              const off = 0.5 + 1.4 * hash(salt, key, 62 + r);
+              const slide = (hash(salt, key, 63 + r) - 0.5) * MODULE * C;
+              this.put(b, pick(S.boulder, hash(salt, key, 64 + r)), px + di * off + ax * slide, py + dj * off + ay * slide, lo - 0.1, hash(salt, key, 65 + r) * 6.28, [sz, sz, sz], false);
+            }
+          }
+          // a corner piece at each end, once for each corner point (two runs meet at it)
+          ([
+            [0, s, ends[0]],
+            [e - s, e - 1, ends[1]],
+          ] as const).forEach(([u, q, kind]) => {
+            const [ci, cj] = cellOf(q);
+            const lo = tierAt(ci + di, cj + dj) * T;
+            const [px, py] = at(u);
+            const id = `${Math.round(px * 2)},${Math.round(py * 2)},${lo}`;
+            if (corners.has(id)) return;
+            corners.add(id);
+            const d = drop(q);
+            const names = kind === 'outer' ? S.outer : S.inner;
+            for (let t = 0; t < d; t++) {
+              const name = pick(names, hash(salt, L * n + q, dir, 99 + t));
+              const piece = this.pieces.get(name);
+              const tw = (hash(salt, L * n + q, dir, t + 98) - 0.5) * (kind === 'outer' ? 0.5 : 0.2);
+              const back = kind === 'outer' ? 0.6 : 0.1;
+              this.put(b, name, px - di * back, py - dj * back, lo + t * T, yaw + tw, [1, (T - 0.03) / (piece?.h ?? T), 1], t === d - 1);
+            }
+          });
+          s = e;
+        }
+      }
+    }
+
+    // the ramps: a piece each, its lip on the wall line, scaled for the tiers it climbs
+    for (const r of k.ramps) {
+      const px = X0 + (r.i + 0.5 + r.pi * 0.5) * C + (r.di * C) / 2;
+      const py = X0 + (r.j + 0.5 + r.pj * 0.5) * C + (r.dj * C) / 2;
+      const name = pick(S.ramp, hash(salt, r.i, r.j, 5));
+      const piece = this.pieces.get(name);
+      const across = (RT_KIT.rampWide * C) / (piece?.w ?? RT_KIT.rampWide * C);
+      const up = (r.rise * T) / (piece?.h ?? T);
+      this.put(this.buf(px, py), name, px, py, r.lo * T, Math.atan2(-r.di, -r.dj), [across, up, r.rise], false);
+    }
+
+    // the dressing: a tuft at a lip now and then, scrub at a wall's foot, a few on the tops
+    const dress: number[] = [];
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const c = j * n + i;
+        if (k.rampOf[c]! >= 0 || k.blockOf[c]! >= 0) continue;
+        const h = k.tiers[c]! * T;
+        const cx = X0 + (i + 0.5) * C;
+        const cy = X0 + (j + 0.5) * C;
+        for (const [di, dj] of STEPS) {
+          if (!inGrid(i + di, j + dj)) continue;
+          const o = k.tiers[(j + dj) * n + i + di]! * T;
+          const r = hash(salt, c, di * 3 + dj, 70);
+          const along = (hash(salt, c, di * 3 + dj, 71) - 0.5) * C * 0.8;
+          if (o < h && r < 0.3) dress.push(cx + di * C * 0.38 + dj * along, cy + dj * C * 0.38 + di * along, h, 0, 0.6 + 0.5 * hash(salt, c, 72));
+          else if (o > h && r < 0.16) dress.push(cx + di * C * 0.1 + dj * along, cy + dj * C * 0.1 + di * along, h, 1, 0.7 + 0.6 * hash(salt, c, 73));
+        }
+        if (hash(salt, c, 74) < 0.05) dress.push(cx + (hash(salt, c, 75) - 0.5) * C, cy + (hash(salt, c, 76) - 0.5) * C, h, 2, 0.5 + 0.5 * hash(salt, c, 77));
+      }
+    this.dress = Float32Array.from(dress);
+
+    // the tops: each cell a flat quad at its tier (a ramp's are its own), and a floor under all of it, a little low,
+    // so a gap between pieces shows ground, never sky
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        if (k.rampOf[j * n + i]! >= 0) continue;
+        const x0 = X0 + i * C;
+        const y0 = X0 + j * C;
+        this.quad(this.buf(x0, y0), x0, y0, x0 + C, y0 + C, k.tiers[j * n + i]! * T);
+      }
+    this.quad(this.buf(0, 0), X0, X0, -X0, -X0, -0.3);
+
+    for (const b of this.bufs.values()) {
+      const m = b.mesh(this.material);
+      if (m) {
+        this.statics.add(m);
+        this.tris += b.p.length / 9;
+      }
+    }
+    this.bufs.clear();
+  }
+
+  /** Brings the mesas' blocks up to the rules': whole, cracked once worn, rubble once broken. */
+  sync() {
+    const g = this.g;
+    if (this.seen === g.changed.length) return;
+    this.seen = g.changed.length;
+    for (const o of this.props.children) (o as THREE.Mesh).geometry.dispose();
+    this.props.clear();
+    const k = this.kit;
+    const S = this.set;
+    const T = k.tier;
+    const b = new Buf();
+    for (const block of k.blocks) {
+      const x = -k.half + (block.i + 1) * k.cell;
+      const y = -k.half + (block.j + 1) * k.cell;
+      // as high as the rules stand it now (a level above a broken one stands while the rules keep it)
+      const cell = Math.floor((y + g.half) / g.cell) * g.n + Math.floor((x + g.half) / g.cell);
+      const standing = block.chunks.includes(g.top[cell]!) ? Math.round(g.heights[cell]! / T) : 0;
+      for (let l = 0; l < standing; l++) {
+        const c = g.chunks[block.chunks[l]!]!;
+        // (a level the rules keep standing over a broken one shows cracked)
+        const worn = rtWear(c) > 0 || c.broken;
+        const name = worn ? pick(S.cracked, hash(k.salt, block.i, block.j, l + 3)) : pick(S.mesa, hash(k.salt, block.i, block.j, l));
+        const p = this.pieces.get(name);
+        const turn = Math.floor(hash(k.salt, block.i, block.j, l + 9) * 4) * (Math.PI / 2);
+        const across = (RT_KIT.block * k.cell) / (p?.w ?? 4);
+        this.put(b, name, x, y, l * T, turn + (hash(k.salt, block.i, l, 13) - 0.5) * 0.1, [across, (T - 0.02) / (p?.h ?? T), across], l === standing - 1);
+      }
+      if (block.chunks.some((id) => g.chunks[id]!.broken)) {
+        const name = pick(S.rubble, hash(k.salt, block.i, block.j, 17));
+        const p = this.pieces.get(name);
+        const across = (RT_KIT.block * k.cell) / Math.max(1, p?.w ?? 4);
+        this.put(b, name, x, y, standing * T, hash(k.salt, block.i, block.j, 19) * 6.28, [across * 1.1, 1, across * 1.1], false);
+      }
+    }
+    const m = b.mesh(this.material);
+    if (m) this.props.add(m);
+  }
+
+  /** `&kitgrid`: where the rules stop a body, drawn over all: a red band on the low side of every wall line. */
+  private gridBand(): THREE.Mesh {
+    const k = this.kit;
+    const { n, cell: C, tier: T } = k;
+    const pts: number[] = [];
+    const H = (c: number) => (k.rampOf[c]! >= 0 ? NaN : k.blockOf[c]! >= 0 ? T : k.tiers[c]! * T);
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        for (const [di, dj] of [
+          [1, 0],
+          [0, 1],
+        ] as const) {
+          if (i + di >= n || j + dj >= n) continue;
+          const a = H(j * n + i);
+          const b = H((j + dj) * n + i + di);
+          if (!(Math.abs(a - b) > 0.6)) continue;
+          // the edge, and the side it is low on
+          const ex = -k.half + (i + 1) * C;
+          const ey = -k.half + (j + 1) * C;
+          const [x0, y0, x1, y1] = di ? [ex, ey - C, ex, ey] : [ex - C, ey, ex, ey];
+          const lo = Math.min(a, b) + 0.05;
+          const s = a < b ? -1 : 1;
+          const [ox, oy] = [di * s * 0.25, dj * s * 0.25];
+          pts.push(x0, lo, y0, x1, lo, y1, x0 + ox, lo, y0 + oy, x0 + ox, lo, y0 + oy, x1, lo, y1, x1 + ox, lo, y1 + oy);
+        }
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const band = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({ color: 0xff3a2a, depthTest: false, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
+    );
+    band.renderOrder = 10;
+    band.layers.set(CARDS);
+    return band;
+  }
+
+  dispose() {
+    this.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) m.geometry.dispose();
+    });
+  }
+}

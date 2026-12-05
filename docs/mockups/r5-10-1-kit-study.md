@@ -74,7 +74,7 @@ shapes differ.
 5. **`&grid`** draws the collision: a red band on the low side of every wall line, which is where a fighter would
    stop.
 
-The pieces are **stand-ins modelled by script in Blender** (`tools/look-study/kit-blender.py`, headless). Each one is
+The pieces are **stand-ins modelled by script in Blender** (`tools/kit-blender.py`, headless; moved there, and its pieces to `public/kit/canyon/`, when R5.10.1 built the kit). Each one is
 a stack of strata slabs, split by fractures and chipped by random planes. There are three walls, two corners and three
 boulders, about 20 to 200 triangles each. They show the method. They are not the art. Jan's pieces would replace them
 one for one, keeping the names, sizes and pivots.
@@ -123,7 +123,7 @@ not the kit's job.
 1. Serve: `look-study` in `.claude/launch.json`, port 5187. The layout is R5.10's: copy
    `docs/mockups/r5-10-look/field.bin` and `field.json`, or save them again as `r5-10-look.md` says.
 2. The kit: `"C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup --python
-   tools/look-study/kit-blender.py` writes `tools/look-study/kit/`. Those files are kept in git; they are tiny.
+   tools/kit-blender.py` writes `public/kit/canyon/`. Those files are kept in git; they are tiny.
 3. Render: `/tools/look-study/kit.html?cx=&cy=&gz=0&ppm=&w=&h=&save=<name>`. Pictures go to `docs/mockups/r5-10-1-kit/`
    (the PNGs are ignored by git; the board is kept).
    - The wide crop: `cx=25.9&cy=0&ppm=24.5&w=1536&h=1024` (the painted tile r3c3).

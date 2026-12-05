@@ -15,12 +15,12 @@
 	"nodes":[
 		{
 			"mesh":0,
-			"name":"wall_b"
+			"name":"corner_a"
 		}
 	],
 	"meshes":[
 		{
-			"name":"wall_b",
+			"name":"corner_a",
 			"primitives":[
 				{
 					"attributes":{
@@ -35,44 +35,44 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":90,
+			"count":36,
 			"max":[
-				2.2019410133361816,
+				1.5225167274475098,
 				4,
-				-0.052614010870456696
+				-0.31377339363098145
 			],
 			"min":[
-				-2.1965973377227783,
+				-1.543997883796692,
 				0,
-				-2.613992929458618
+				-3.134939670562744
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5123,
-			"count":456,
+			"count":180,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":1080,
+			"byteLength":432,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":912,
-			"byteOffset":1080,
+			"byteLength":360,
+			"byteOffset":432,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":1992,
-			"uri":"wall_b.bin"
+			"byteLength":792,
+			"uri":"corner_a.bin"
 		}
 	]
 }

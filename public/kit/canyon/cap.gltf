@@ -15,12 +15,12 @@
 	"nodes":[
 		{
 			"mesh":0,
-			"name":"boulder_b"
+			"name":"cap"
 		}
 	],
 	"meshes":[
 		{
-			"name":"boulder_b",
+			"name":"cap",
 			"primitives":[
 				{
 					"attributes":{
@@ -35,44 +35,44 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":12,
+			"count":42,
 			"max":[
-				0.6905854940414429,
-				0.6315423250198364,
-				-0.33619293570518494
+				1.1343331336975098,
+				4,
+				-0.306096613407135
 			],
 			"min":[
-				-0.7018415331840515,
+				-1.1308645009994507,
 				0,
-				-0.8958657383918762
+				-2.4000000953674316
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5123,
-			"count":60,
+			"count":216,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":144,
+			"byteLength":504,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":120,
-			"byteOffset":144,
+			"byteLength":432,
+			"byteOffset":504,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":264,
-			"uri":"boulder_b.bin"
+			"byteLength":936,
+			"uri":"cap.bin"
 		}
 	]
 }

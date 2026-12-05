@@ -22,6 +22,7 @@ import {
   type RtThingFall,
   type RtThingKind,
 } from '../../content/realtimeGround.ts';
+import { kitCell, kitSize, rampHeight, snapKit, type KitMesa, type KitWay, type RtKit } from './kit.ts';
 
 /** One layer of rock: its height at a point (NaN where it isn't), and the chunk each grid cell of it belongs to. */
 export interface RtLayer {
@@ -166,6 +167,8 @@ export interface RtGround {
   broken: Partial<Record<RtThingKind, number>>;
   rockDown: number;
   burnt: number;
+  /** R5.10.1: the layout snapped to the kit's grid (kit.ts), where the ground is built from a kit (the canyon). */
+  kit?: RtKit;
 }
 
 // ── Queries ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -216,6 +219,76 @@ export function groundAt(g: RtGround, x: number, y: number): number {
     if (top > h && inThing(t, x, y)) h = top;
   }
   return h;
+}
+
+/**
+ * R5.10.1, a body against the walls (the kit study's red line): a body `r` round at (x, y), against the rock standing
+ * higher than `top` on the grid's cells, is pushed out of every such cell it overlaps, the deepest first. So it stops
+ * with its edge on the cell's edge, which is where a kit's wall is drawn, and slides along it. Where it ends, how high
+ * the rock it met stands, and that rock's chunk (−1 the floor); null if it met none.
+ */
+export function bodyOut(
+  g: RtGround,
+  x: number,
+  y: number,
+  top: number,
+  r: number,
+): { x: number; y: number; high: number; chunk: number } | null {
+  let high = 0;
+  let chunk = -2;
+  for (let pass = 0; pass < 4; pass++) {
+    const i0 = Math.max(0, Math.floor((x - r + g.half) / g.cell));
+    const i1 = Math.min(g.n - 1, Math.floor((x + r + g.half) / g.cell));
+    const j0 = Math.max(0, Math.floor((y - r + g.half) / g.cell));
+    const j1 = Math.min(g.n - 1, Math.floor((y + r + g.half) / g.cell));
+    let deepest = 0;
+    let nx = 0;
+    let ny = 0;
+    let at = -1;
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const k = j * g.n + i;
+        if (g.heights[k]! <= top) continue;
+        const ax = -g.half + i * g.cell;
+        const ay = -g.half + j * g.cell;
+        const dx = x - Math.max(ax, Math.min(ax + g.cell, x));
+        const dy = y - Math.max(ay, Math.min(ay + g.cell, y));
+        const d = Math.hypot(dx, dy);
+        let depth: number;
+        let ux: number;
+        let uy: number;
+        if (d > 1e-9) {
+          if (d >= r) continue;
+          depth = r - d;
+          ux = dx / d;
+          uy = dy / d;
+        } else {
+          // (its middle inside the cell: out the nearest side)
+          const sides: [number, number, number][] = [
+            [x - ax, -1, 0],
+            [ax + g.cell - x, 1, 0],
+            [y - ay, 0, -1],
+            [ay + g.cell - y, 0, 1],
+          ];
+          const [e, sx, sy] = sides.reduce((p, q) => (q[0] < p[0] ? q : p));
+          depth = r + e;
+          ux = sx;
+          uy = sy;
+        }
+        if (depth > deepest) {
+          deepest = depth;
+          nx = ux;
+          ny = uy;
+          at = k;
+        }
+      }
+    if (at < 0) break;
+    x += nx * (deepest + 1e-4);
+    y += ny * (deepest + 1e-4);
+    high = Math.max(high, g.heights[at]!);
+    if (chunk === -2) chunk = g.top[at]!;
+  }
+  return chunk === -2 ? null : { x, y, high, chunk };
 }
 
 /** A thing that isn't ground (a tree's trunk) in the way of a body `r` round at (x, y), up to height z. */
@@ -539,6 +612,8 @@ interface Plan {
   solid?: boolean;
   /** The most it stands, for sorting the layers low to high. */
   top: number;
+  /** R5.10.1: the square it stands within (x0, y0, x1, y1), if it is local, so a sample asks only the plans near it. */
+  box?: readonly [number, number, number, number];
 }
 
 /** A wavering line: a sum of two sines of x in metres, by the seed. */
@@ -552,8 +627,10 @@ function waver(rng: Rng, a1: number, l1: number, a2: number, l2: number): (x: nu
 function blob(rng: Rng, cx: number, cy: number, rx: number, ry: number, h: number, rough = 0.16): Plan {
   const p1 = rng.next() * Math.PI * 2;
   const p2 = rng.next() * Math.PI * 2;
+  const reach = Math.sqrt(1.6);
   return {
     top: h,
+    box: [cx - rx * reach, cy - ry * reach, cx + rx * reach, cy + ry * reach],
     at: (x, y) => {
       const dx = (x - cx) / rx;
       const dy = (y - cy) / ry;
@@ -568,7 +645,11 @@ function blob(rng: Rng, cx: number, cy: number, rx: number, ry: number, h: numbe
 
 /** A plan that only asks its blob inside a square round it (a map of many hills lays out fast). */
 function boxed(p: Plan, cx: number, cy: number, r: number): Plan {
-  return { ...p, at: (x, y) => (Math.abs(x - cx) > r || Math.abs(y - cy) > r ? NaN : p.at(x, y)) };
+  return {
+    ...p,
+    box: [cx - r, cy - r, cx + r, cy + r],
+    at: (x, y) => (Math.abs(x - cx) > r || Math.abs(y - cy) > r ? NaN : p.at(x, y)),
+  };
 }
 
 /** A ramp `w` wide from (x0, y0) at h0 up to (x1, y1) at h1. */
@@ -599,7 +680,14 @@ function ramp(x0: number, y0: number, x1: number, y1: number, w: number, h0: num
  * are smoothed into longer, cleaner runs, as the painter of the canyon did, 0 (as laid out) to 1. It only scales and
  * averages the lines, never rolls, so everything else lands where it did. The dev fight's `&smooth=` sets it.
  */
-export const CANYON_SHAPE = { smooth: 0 };
+export const CANYON_SHAPE = {
+  smooth: 0,
+  /**
+   * R5.10.1 (Jan: "lets do the kit"): the canyon snapped to the kit's grid (kit.ts), its walls on cells' edges and
+   * built from the kit's pieces; off, R5.7's layout and computed rock (the dev fight's `&kit=0`).
+   */
+  kit: true,
+};
 
 export function makeGround(
   kind: RtGroundKind,
@@ -617,16 +705,21 @@ export function makeGround(
   const rng = new Rng(hashSeed(`realtime/ground/${kind}/${seed >>> 0}`));
   const salt = hashSeed(`realtime/chunks/${kind}/${seed >>> 0}`) | 0;
   const half = R * 1.15;
+  // (a kit's grid: the rules' cells nest in the kit's, and the map is a whole number of kit cells)
+  const kitted = kind === 'canyon' && CANYON_SHAPE.kit;
+  const ks = kitted ? kitSize(half) : null;
+  const N = ks ? ks.n * ks.per : GRID;
+  const gh = ks ? ks.half : half;
   const g: RtGround = {
     kind,
     radius: R,
     realm,
-    n: GRID,
-    cell: (half * 2) / GRID,
-    half,
-    heights: new Float32Array(GRID * GRID),
-    top: new Int32Array(GRID * GRID).fill(-1),
-    rubble: new Uint8Array(GRID * GRID),
+    n: N,
+    cell: (gh * 2) / N,
+    half: gh,
+    heights: new Float32Array(N * N),
+    top: new Int32Array(N * N).fill(-1),
+    rubble: new Uint8Array(N * N),
     layers: [],
     chunks: [],
     peak: 0,
@@ -637,7 +730,7 @@ export function makeGround(
     events: [],
     dress: [],
     fn: FIRE,
-    fcell: (half * 2) / FIRE,
+    fcell: (gh * 2) / FIRE,
     fuel: new Uint8Array(FIRE * FIRE),
     water: new Uint8Array(FIRE * FIRE),
     fire: new Float32Array(FIRE * FIRE),
@@ -656,6 +749,7 @@ export function makeGround(
   const clearOfStarts = (x: number, y: number, r: number) =>
     starts.every(([sx, sy]) => Math.hypot(x - sx, y - sy) > r + 3);
   const plans: Plan[] = [];
+  const ways: KitWay[] = [];
   /** A band of rock from a wavering line outward: north of y = −edge(x) (side −1) or south of y = edge(x). */
   const band = (side: number, edge: (x: number) => number, h: number) =>
     plans.push({ top: h, at: (x, y) => (side * y >= edge(x) ? h : NaN) });
@@ -852,8 +946,11 @@ export function makeGround(
           },
         });
       };
-      const wayUp = (x0: number, y0: number, x1: number, y1: number, w: number, h0: number, h1: number) =>
-        plans.push(ramp(x0, y0, x1, y1, w, relief(x0, y0, h0), relief(x1, y1, h1)));
+      const wayUp = (x0: number, y0: number, x1: number, y1: number, w: number, h0: number, h1: number) => {
+        // (on the kit, a way up is where a ramp piece goes: kit.ts)
+        if (kitted) ways.push({ x0, y0, x1, y1, h1: relief(x1, y1, h1) });
+        else plans.push(ramp(x0, y0, x1, y1, w, relief(x0, y0, h0), relief(x1, y1, h1)));
+      };
       shelf(-1, n0, 4, 0);
       shelf(-1, n1, 12, 4);
       shelf(-1, n2, 24, 12);
@@ -893,62 +990,44 @@ export function makeGround(
     }
   }
 
-  // The layers low to high, each cut into chunks: a jittered lattice's nearest point is a cell's chunk, so the
-  // shapes are the seed's and the same rock is cut the same way whatever breaks first.
-  plans.sort((a, b) => a.top - b.top);
-  const spacing = Math.max(RT_GROUND.chunk, g.cell * 2.6) * cut.chunk;
-  plans.forEach((plan, li) => {
-    const layer: RtLayer = { at: plan.at, chunk: new Int32Array(GRID * GRID).fill(-1), solid: !!plan.solid };
-    g.layers.push(layer);
-    const ids = new Map<number, number>();
-    let rampChunk = -1;
-    for (let j = 0; j < GRID; j++) {
-      const y = -half + (j + 0.5) * g.cell;
-      for (let i = 0; i < GRID; i++) {
-        const x = -half + (i + 0.5) * g.cell;
-        const h = plan.at(x, y);
-        if (!(h > 0)) continue;
-        const k = j * GRID + i;
-        let id: number;
+  if (kitted) layKit(g, plans, ways, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`));
+  else {
+    // The layers low to high, each cut into chunks: a jittered lattice's nearest point is a cell's chunk, so the
+    // shapes are the seed's and the same rock is cut the same way whatever breaks first.
+    plans.sort((a, b) => a.top - b.top);
+    const spacing = Math.max(RT_GROUND.chunk, g.cell * 2.6) * cut.chunk;
+    plans.forEach((plan, li) => {
+      const ids = new Map<number, number>();
+      let rampChunk = -1;
+      lay(g, plan.at, !!plan.solid, (x, y) => {
         if (plan.solid) {
           if (rampChunk < 0) rampChunk = newChunk(g, li, true);
-          id = rampChunk;
-        } else {
-          const gx = Math.floor(x / spacing);
-          const gy = Math.floor(y / spacing);
-          let best = 0;
-          let bd = Infinity;
-          for (let oy = -1; oy <= 1; oy++)
-            for (let ox = -1; ox <= 1; ox++) {
-              const [jx, jy] = jitter(gx + ox, gy + oy, salt + li * 7919);
-              const px = (gx + ox + 0.04 + jx * 0.92) * spacing;
-              const py = (gy + oy + 0.04 + jy * 0.92) * spacing;
-              const d = (px - x) ** 2 + (py - y) ** 2;
-              if (d < bd) {
-                bd = d;
-                best = (gx + ox + 4096) * 8192 + (gy + oy + 4096);
-              }
+          return rampChunk;
+        }
+        const gx = Math.floor(x / spacing);
+        const gy = Math.floor(y / spacing);
+        let best = 0;
+        let bd = Infinity;
+        for (let oy = -1; oy <= 1; oy++)
+          for (let ox = -1; ox <= 1; ox++) {
+            const [jx, jy] = jitter(gx + ox, gy + oy, salt + li * 7919);
+            const px = (gx + ox + 0.04 + jx * 0.92) * spacing;
+            const py = (gy + oy + 0.04 + jy * 0.92) * spacing;
+            const d = (px - x) ** 2 + (py - y) ** 2;
+            if (d < bd) {
+              bd = d;
+              best = (gx + ox + 4096) * 8192 + (gy + oy + 4096);
             }
-          let got = ids.get(best);
-          if (got === undefined) {
-            got = newChunk(g, li, false);
-            ids.set(best, got);
           }
-          id = got;
+        let got = ids.get(best);
+        if (got === undefined) {
+          got = newChunk(g, li, false);
+          ids.set(best, got);
         }
-        layer.chunk[k] = id;
-        const c = g.chunks[id]!;
-        c.cells.push(k);
-        c.x += x;
-        c.y += y;
-        c.top = Math.max(c.top, h);
-        if (h > g.heights[k]!) {
-          g.heights[k] = h;
-          g.top[k] = id;
-        }
-      }
-    }
-  });
+        return got;
+      });
+    });
+  }
   // each chunk's middle, width and integrity: its volume over the rock under it
   const area = g.cell * g.cell;
   for (const c of g.chunks) {
@@ -957,9 +1036,11 @@ export function makeGround(
     c.y /= n;
     c.r = Math.sqrt((n * area) / Math.PI);
     let vol = 0;
-    for (const k of c.cells) {
-      const x = -half + ((k % GRID) + 0.5) * g.cell;
-      const y = -half + (Math.floor(k / GRID) + 0.5) * g.cell;
+    // (rock that never breaks needs no integrity: its volume is never asked, so the rock under it isn't walked)
+    if (c.solid) vol = n * area * c.top;
+    else for (const k of c.cells) {
+      const x = -g.half + ((k % g.n) + 0.5) * g.cell;
+      const y = -g.half + (Math.floor(k / g.n) + 0.5) * g.cell;
       vol += (g.layers[c.layer]!.at(x, y) - under(g, c, k)[0]) * area;
     }
     c.volume = Math.max(vol, 0.5);
@@ -971,6 +1052,129 @@ export function makeGround(
   placeThings(g, rng, size, starts);
   return g;
 }
+
+/** Lays a layer of rock on the grid: its height at each cell's middle, and the chunk each cell of it is cut into. */
+function lay(
+  g: RtGround,
+  at: (x: number, y: number) => number,
+  solid: boolean,
+  chunkOf: (x: number, y: number) => number,
+  /** The cells it can stand on, if fewer than all: i0, j0, i1, j1 (inclusive). */
+  span: readonly [number, number, number, number] = [0, 0, g.n - 1, g.n - 1],
+) {
+  const layer: RtLayer = { at, chunk: new Int32Array(g.n * g.n).fill(-1), solid };
+  g.layers.push(layer);
+  for (let j = Math.max(0, span[1]); j <= Math.min(g.n - 1, span[3]); j++) {
+    const y = -g.half + (j + 0.5) * g.cell;
+    for (let i = Math.max(0, span[0]); i <= Math.min(g.n - 1, span[2]); i++) {
+      const x = -g.half + (i + 0.5) * g.cell;
+      const h = at(x, y);
+      if (!(h > 0)) continue;
+      const k = j * g.n + i;
+      const id = chunkOf(x, y);
+      layer.chunk[k] = id;
+      const c = g.chunks[id]!;
+      c.cells.push(k);
+      c.x += x;
+      c.y += y;
+      c.top = Math.max(c.top, h);
+      if (h > g.heights[k]!) {
+        g.heights[k] = h;
+        g.top[k] = id;
+      }
+    }
+  }
+}
+
+/**
+ * R5.10.1: the layout snapped to the kit's grid (kit.ts) and laid as the rules' rock: the rock that never breaks as
+ * one layer of whole tiers, each ramp a layer of its own, and the breakable blocks a layer a level, a block's level
+ * one chunk.
+ */
+function layKit(g: RtGround, plans: readonly Plan[], ways: readonly KitWay[], salt: number) {
+  // the rock that never breaks, the local plans in buckets so a sample asks only those near it
+  const BUCKET = 16;
+  const wide: Plan[] = [];
+  const near = new Map<number, Plan[]>();
+  const bucket = (bx: number, by: number) => (bx + 4096) * 8192 + by + 4096;
+  for (const p of plans) {
+    if (!p.solid) continue;
+    if (!p.box) {
+      wide.push(p);
+      continue;
+    }
+    const [x0, y0, x1, y1] = p.box;
+    for (let by = Math.floor(y0 / BUCKET); by <= Math.floor(y1 / BUCKET); by++)
+      for (let bx = Math.floor(x0 / BUCKET); bx <= Math.floor(x1 / BUCKET); bx++) {
+        const k = bucket(bx, by);
+        const list = near.get(k);
+        if (list) list.push(p);
+        else near.set(k, [p]);
+      }
+  }
+  // (each list highest first: a plan that stands no higher than what is found already isn't asked)
+  wide.sort((a, b) => b.top - a.top);
+  for (const list of near.values()) list.sort((a, b) => b.top - a.top);
+  const mesas: KitMesa[] = plans.filter((p) => !p.solid);
+  const kit = snapKit(
+    g.half,
+    salt,
+    (x, y) => {
+      let h = 0;
+      for (const p of near.get(bucket(Math.floor(x / BUCKET), Math.floor(y / BUCKET))) ?? []) {
+        if (p.top <= h) break;
+        const v = p.at(x, y);
+        if (v > h) h = v;
+      }
+      for (const p of wide) {
+        if (p.top <= h) break;
+        const v = p.at(x, y);
+        if (v > h) h = v;
+      }
+      return h;
+    },
+    mesas,
+    ways,
+  );
+  g.kit = kit;
+  const rock = newChunk(g, 0, true);
+  lay(g, (x, y) => {
+    const c = kitCell(kit, x, y);
+    return c < 0 || !kit.tiers[c] ? NaN : kit.tiers[c]! * kit.tier;
+  }, true, () => rock);
+  kit.ramps.forEach((ramp, r) => {
+    const id = newChunk(g, g.layers.length, true);
+    // (only its own cells: the ramp's corner cells, east and south, and the rules' cells in them)
+    const ends = [
+      [ramp.i, ramp.j],
+      [ramp.i - (ramp.len - 1) * ramp.di + ramp.pi, ramp.j - (ramp.len - 1) * ramp.dj + ramp.pj],
+    ];
+    const i0 = Math.min(ends[0]![0]!, ends[1]![0]!) * kit.per;
+    const j0 = Math.min(ends[0]![1]!, ends[1]![1]!) * kit.per;
+    const i1 = (Math.max(ends[0]![0]!, ends[1]![0]!) + 1) * kit.per - 1;
+    const j1 = (Math.max(ends[0]![1]!, ends[1]![1]!) + 1) * kit.per - 1;
+    lay(g, (x, y) => rampHeight(kit, r, x, y), true, () => id, [i0, j0, i1, j1]);
+  });
+  for (let level = 1; level <= RT_KIT_LEVELS(kit); level++) {
+    const li = g.layers.length;
+    lay(
+      g,
+      (x, y) => {
+        const c = kitCell(kit, x, y);
+        const b = c < 0 ? -1 : kit.blockOf[c]!;
+        return b >= 0 && kit.blocks[b]!.levels >= level ? level * kit.tier : NaN;
+      },
+      false,
+      (x, y) => {
+        const b = kit.blocks[kit.blockOf[kitCell(kit, x, y)]!]!;
+        return (b.chunks[level - 1] ??= newChunk(g, li, false));
+      },
+    );
+  }
+}
+
+/** The most levels any block of the kit stands. */
+const RT_KIT_LEVELS = (kit: RtKit) => kit.blocks.reduce((m, b) => Math.max(m, b.levels), 0);
 
 function newChunk(g: RtGround, layer: number, solid: boolean): number {
   const id = g.chunks.length;

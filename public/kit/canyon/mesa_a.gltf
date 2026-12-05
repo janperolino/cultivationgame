@@ -15,12 +15,12 @@
 	"nodes":[
 		{
 			"mesh":0,
-			"name":"boulder_a"
+			"name":"mesa_a"
 		}
 	],
 	"meshes":[
 		{
-			"name":"boulder_a",
+			"name":"mesa_a",
 			"primitives":[
 				{
 					"attributes":{
@@ -35,44 +35,44 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":12,
+			"count":56,
 			"max":[
-				0.5099209547042847,
-				0.6033644080162048,
-				-0.2237134426832199
+				1.9570358991622925,
+				4,
+				1.8377546072006226
 			],
 			"min":[
-				-0.4912373721599579,
+				-1.9393646717071533,
 				0,
-				-0.7927884459495544
+				-1.9597725868225098
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5123,
-			"count":60,
+			"count":300,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":144,
+			"byteLength":672,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":120,
-			"byteOffset":144,
+			"byteLength":600,
+			"byteOffset":672,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":264,
-			"uri":"boulder_a.bin"
+			"byteLength":1272,
+			"uri":"mesa_a.bin"
 		}
 	]
 }

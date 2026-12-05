@@ -21,6 +21,7 @@ import type { RockMesh } from '../rockGround.ts';
 import { detail, loadImage } from '../rockBake.ts';
 import { GRADE_SHADER, LOOK, rockMaterial } from './look.ts';
 import { Things3d } from './things.ts';
+import type { Kit3d } from './kit.ts';
 import type { RtGround } from '../../../core/realtime/ground.ts';
 
 /** The sun: the painter's (rockBake.ts's), warm and low from the front left; the sky cool; how dark its shadows are. */
@@ -66,6 +67,8 @@ export class World3d {
   private cards: THREE.SpriteMaterial[][] = [];
   /** The boulders, stones and trees (things.ts), once the rock's paint is in. */
   private things: Things3d | null = null;
+  /** R5.10.1: the canyon's cliffs from the kit's pieces (kit.ts), in place of the sectors of computed rock. */
+  private kit: Kit3d | null = null;
   private composer: EffectComposer | null = null;
   private grade: ShaderPass | null = null;
   private readonly depthMaterial: THREE.ShaderMaterial;
@@ -157,6 +160,27 @@ export class World3d {
     return !!this.rock;
   }
 
+  /** R5.10.1: builds the ground from the kit's pieces on the rules' snapped grid (after paint()). */
+  async setKit(g: RtGround, grid = false) {
+    if (!this.rock || this.kit) return;
+    const m = await import('./kit.ts');
+    const pieces = await m.loadKit();
+    if (this.kit || !this.rock) return;
+    this.kit = new m.Kit3d(g, this.rock.material, pieces, undefined, grid);
+    this.addCards(this.kit.group, this.kit.dress);
+    this.rocks.add(this.kit.group);
+  }
+
+  /** R5.10.1: the kit's breakable blocks brought up to the rules' (whole, cracked, rubble). */
+  syncKit() {
+    this.kit?.sync();
+  }
+
+  /** R5.10.1: the kit's counts, for the readout (pieces set, triangles), or null without one. */
+  get kitStats(): { placed: number; tris: number } | null {
+    return this.kit ? { placed: this.kit.placed, tris: this.kit.tris } : null;
+  }
+
   /** Puts a sector's rock in (replacing what it had), with its dressing as cards. */
   setSector(at: [number, number], m: RockMesh) {
     const id = `${at[0]},${at[1]}`;
@@ -178,7 +202,13 @@ export class World3d {
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
-    const d = m.dress;
+    this.addCards(group, m.dress);
+    this.rocks.add(group);
+    this.sectors.set(id, group);
+  }
+
+  /** The dressing as painted cards (rockGround.ts's dress: x, y, z, kind, size, five a card). */
+  private addCards(group: THREE.Group, d: Float32Array) {
     for (let i = 0; i + 4 < d.length; i += 5) {
       const mats = this.cards[d[i + 3]!] ?? this.cards[0];
       if (!mats?.length) break;
@@ -190,8 +220,6 @@ export class World3d {
       s.layers.set(CARDS);
       group.add(s);
     }
-    this.rocks.add(group);
-    this.sectors.set(id, group);
   }
 
   /** The canvas's size in CSS px, and its resolution. */
@@ -331,6 +359,7 @@ export class World3d {
     for (const g of this.sectors.values())
       g.traverse((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.dispose());
     this.sectors.clear();
+    this.kit?.dispose();
     this.composer?.dispose();
     this.depthTarget?.dispose();
     this.depthMaterial.dispose();

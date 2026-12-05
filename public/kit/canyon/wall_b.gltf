@@ -15,12 +15,12 @@
 	"nodes":[
 		{
 			"mesh":0,
-			"name":"wall_a"
+			"name":"wall_b"
 		}
 	],
 	"meshes":[
 		{
-			"name":"wall_a",
+			"name":"wall_b",
 			"primitives":[
 				{
 					"attributes":{
@@ -35,44 +35,44 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":98,
+			"count":90,
 			"max":[
-				2.190504550933838,
+				2.195679187774658,
 				4,
-				-0.0012731142342090607
+				-0.061977043747901917
 			],
 			"min":[
-				-2.198901891708374,
+				-2.192357301712036,
 				0,
-				-2.616363048553467
+				-2.6077327728271484
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5123,
-			"count":504,
+			"count":456,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":1176,
+			"byteLength":1080,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":1008,
-			"byteOffset":1176,
+			"byteLength":912,
+			"byteOffset":1080,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":2184,
-			"uri":"wall_a.bin"
+			"byteLength":1992,
+			"uri":"wall_b.bin"
 		}
 	]
 }

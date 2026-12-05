@@ -60,7 +60,7 @@ import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
 import { RtScene } from './scene.ts';
 import { DIRS, HEADING } from './rig.ts';
 import { PAINT_TILT, VIEW } from './view.ts';
-import { PAINT } from './groundView.ts';
+import { KIT_VIEW, PAINT } from './groundView.ts';
 import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
@@ -189,6 +189,10 @@ export function FightScreen() {
     const q = new URLSearchParams(location.search);
     // R5.7: &smooth=1 lays a canyon's cliff lines out smoothed into longer runs (CANYON_SHAPE, 0 to 1)
     CANYON_SHAPE.smooth = Number(q.get('smooth')) || 0;
+    // R5.10.1: the canyon is built from the kit (its cliffs on the rules' snapped grid); &cliffs=r57 lays it out and
+    // draws it as R5.7 did, for the two side by side; &kitgrid draws where the rules stop a body
+    CANYON_SHAPE.kit = q.get('cliffs') !== 'r57';
+    KIT_VIEW.grid = q.has('kitgrid');
     return {
       ...START,
       tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,
@@ -1490,7 +1494,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (perf)
             perf.textContent =
               `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · worst ${f.max.toFixed(1)}\n` +
-              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${scene.figures3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}\n` +
+              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${scene.figures3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.kitStats ? `   kit ${world3d.kitStats.placed} pieces ${Math.round(world3d.kitStats.tris / 1000)}k tris` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
               `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · G 3D figures · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
