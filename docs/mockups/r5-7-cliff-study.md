@@ -146,6 +146,39 @@ the light, facets and strata, so a painting over it should drift less from the l
   stone-built village walls are the same columns with different bands, ribs and paint. Terrain that isn't one height
   per point (arches, overhangs, caves) would need meshes beyond a heightmap, plus their own walking and hiding.
 
+## Built into the fight (2026-12-05)
+
+Jan approved the recommendation, and A is now the canyon's ground in the fight (`plan.md`, Log 2026-12-05):
+
+| Part | Where | How |
+| --- | --- | --- |
+| The rock | `src/ui/realtime/rockGround.ts` | The study's columns ported to typed arrays, in 24 m sectors, bigger (4.2 by 2.6 m) with chipped lips. A gentle cell drops a skirt to a lower column beside it. Rubble is heaped where rock has broken. |
+| The build | `src/ui/realtime/rockGround.worker.ts` | In a worker, about 0.6 s for the whole canyon, off the page's thread. |
+| The drawing | `src/ui/realtime/rockBake.ts` | three.js in its own module, **baked**: nine 2048 px tiles at 24.5 px a metre, plus a depth pass written into the rock depth. One piece a frame, with buffers uploaded and shaders compiled ahead. The worst piece is about 55 to 90 ms, once at load. |
+| Wearing it | `GroundView` (`groundView.ts`) | The tiles sit over the column walk. The mesh's depth replaces the column walk's for hiding. A broken chunk's sectors are built again and their tiles re-baked. P cycles rock, painting, study, faces, code ground. |
+| The light | `rockBake.ts` | The painter's ramp from the depth study's numbers (warm lip, cool dark foot, warm rim, darker floor), faint shadows, GTAO. |
+| Dressing | `rockBake.ts` (`dressSprites`) | Tufts and scrub brushed in code, scattered by rule, drawn into the tiles where the rock's depth shows them. These are stand-ins for Codex's sheet. |
+| Paint | `art/terrain/To paint/canyon-kit/request.md` | The new first section asks for a flat-lit, tiling strata material and its height map, plus three ground patches. |
+
+![The fight's own ground at the study's two crops, beside the painting](r5-7-cliff-study/fight-compare.webp)
+
+![Two stacks broken: the rock rebuilt with rubble on their footprints](r5-7-cliff-study/break-pair.webp)
+
+**Not yet checked:** the frame time in a visible window, against R5.6's ~9 ms for 16 figures. This session had no
+window, and a hidden pane throttles everything. The rock's own share is nine static sprites, about 0.1 ms of the
+page's time. To check it, open `?rt&f3d&dummy&ground=canyon&foes=8&allies=7` and read the frame counter.
+
+**Open question for Jan:** should the layout's cliff lines be smoothed into longer, cleaner runs, as the painter did?
+The rock follows every kink in the layout, so it inherits the layout's busyness. Changing the layout changes gameplay
+shapes.
+
+**Known flaws:**
+- One or two dark shards where a gentle cell meets a steep one.
+- The stacks read a little like hollow boxes.
+- The rubble is sparse and grey.
+- The tops tile at 16 m.
+- The code's grey boulders still sit on top of the rock.
+
 ## Re-running the study
 
 1. Serve the study: `node node_modules/vite/bin/vite.js --config tools/cliff-study/vite.config.ts --port 5181`, or
