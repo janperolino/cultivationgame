@@ -30,7 +30,7 @@ import { claim, claimsHere, densityOf, dwellingAt, dwellingNoun } from '../core/
 import { endGuide, lookAt } from './guide.ts';
 import { go } from './nav.ts';
 import { useGame } from './store.ts';
-import { useSettings } from './settings.ts';
+import { hasAiKey, useSettings } from './settings.ts';
 import { Counter, type Act } from './PlaceCounters.tsx';
 import { Room } from './PlaceRooms.tsx';
 import { bannerArt, doorArt } from './placeArt.ts';
@@ -82,7 +82,7 @@ interface Props {
 
 export function PlaceScreen({ game, map, place, onMap, shut = false }: Props) {
   const mapAct = useGame((s) => s.mapAct);
-  const keyed = useSettings((s) => !!s.openRouterKey);
+  const keyed = useSettings(hasAiKey);
   const kind = placeKindOf(place)!;
   const layout = layoutOf(kind);
   // The power seated here: a hall's own, or a city's, a town's or a village's link to its hall.

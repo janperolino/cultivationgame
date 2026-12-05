@@ -21,7 +21,7 @@ import { BRANCHES } from '../content/hours.ts';
 import type { MapPlace, RegionMap } from '../core/map/region.ts';
 import type { GameState } from '../core/state.ts';
 import { goInAt } from './goin.ts';
-import { useSettings } from './settings.ts';
+import { hasAiKey, useSettings } from './settings.ts';
 import { useGame } from './store.ts';
 import { GoInHour } from './GoInHour.tsx';
 
@@ -43,7 +43,7 @@ const OPENING = 4;
 const hourGlyph = (day: number) => BRANCHES[branchOf(day)]?.hanzi ?? '';
 
 function Gathered({ game, map, place }: { game: GameState; map: RegionMap; place: MapPlace }) {
-  const keyed = useSettings((s) => !!s.openRouterKey);
+  const keyed = useSettings(hasAiKey);
   const [why, setWhy] = useState<string | null>(null);
   const today = gatheringsToday(game, place.id);
   if (!today.length) return null;
@@ -107,7 +107,7 @@ function Gathered({ game, map, place }: { game: GameState; map: RegionMap; place
 }
 
 export function AroundYou({ map, place }: { map: RegionMap; place: MapPlace }) {
-  const keyed = useSettings((s) => !!s.openRouterKey);
+  const keyed = useSettings(hasAiKey);
   const game = useGame((s) => s.game);
   const [lines, setLines] = useState<Line[]>([]);
   const [open, setOpen] = useState<number | null>(null);

@@ -103,17 +103,18 @@ describe('grounds', () => {
   it('varies the cliff surfaces themselves while retaining steep edges', () => {
     const g = makeGround('canyon', 42, 45, 0, () => 10)!;
     let unevenLayers = 0;
+    // (R5.7: the canyon's terraces are solid now, never breaking, so they count; a ramp is solid too, and slopes
+    // with no steep edge, so a layer counts only with one)
     for (let l = 0; l < g.layers.length; l++) {
-      if (g.layers[l]!.solid) continue;
       const cells = g.chunks.filter(c => c.layer === l).flatMap(c => c.cells);
       const exposed = cells.filter(q => g.top[q]! >= 0 && g.chunks[g.top[q]!]!.layer === l);
       if (exposed.length < 2) continue;
       const heights = exposed.map(q => g.heights[q]!);
       if (Math.max(...heights) - Math.min(...heights) < 0.5) continue;
-      unevenLayers++;
-      expect(exposed.some(q => [q - 1, q + 1, q - g.n, q + g.n].some(n =>
+      const steep = exposed.some(q => [q - 1, q + 1, q - g.n, q + g.n].some(n =>
         n >= 0 && n < g.heights.length && g.heights[q]! - g.heights[n]! > RT_GROUND.step,
-      ))).toBe(true);
+      ));
+      if (steep) unevenLayers++;
     }
     expect(unevenLayers).toBeGreaterThanOrEqual(3);
   });
@@ -385,7 +386,7 @@ describe('height', () => {
 
 describe('rock in chunks', () => {
   it("gives a chunk its integrity by its volume, and breaks it by the blow's worth", () => {
-    const g = duel('canyon').ground!;
+    const g = duel('highlands').ground!;
     const c = firstChunkNorth(g);
     expect(c.hpMax).toBeCloseTo(g.rock * c.volume);
     // A jagged chunk's centroid can fall outside its exposed footprint.
@@ -407,7 +408,7 @@ describe('rock in chunks', () => {
   });
 
   it('bares the rock behind a broken chunk and brings a higher one down onto the rock under it', () => {
-    const g = duel('canyon', 'foundation-establishment').ground!;
+    const g = duel('highlands', 'foundation-establishment').ground!;
     // A higher terrace breaks down to the actual uneven ledge beneath it.
     const high = g.chunks.find((c) => !c.solid && c.top > 8 && c.top < 16 && g.top[c.cells[0]!] === c.id)!;
     const k = high.cells.find((q) => g.top[q] === high.id)!;
@@ -447,8 +448,19 @@ describe('rock in chunks', () => {
     expect(ramp.broken).toBe(false);
   });
 
+  it("R5.7: a canyon's walls and terraces never break; the mesas in its floor still do", () => {
+    const g = duel('canyon').ground!;
+    const wall = chunkAt(g, 0, -g.radius * 0.6)!;
+    expect(wall.solid).toBe(true);
+    expect(hitChunk(g, wall, 1e12, wall.x, wall.y, 0)).toBe(-1);
+    const mesa = g.chunks.find((c) => !c.solid && Math.abs(c.y) < g.radius * 0.4)!;
+    expect(mesa).toBeDefined();
+    breakChunk(g, mesa, 0);
+    expect(mesa.broken).toBe(true);
+  });
+
   it('breaks rock with a shot, and a blow worth more flies on into the rock behind', () => {
-    const fight = duel('canyon');
+    const fight = duel('pass');
     const g = fight.ground!;
     const me = fight.fighters[0]!;
     const c = firstChunkNorth(g, me.x);
@@ -731,7 +743,7 @@ describe('dressing and scars', () => {
   });
 
   it('reports scars from Core Formation up only: things of note broken, rock down, ground burned', () => {
-    const low = duel('canyon').ground!;
+    const low = duel('highlands').ground!;
     breakChunk(low, firstChunkNorth(low), 0);
     low.rockDown += 1e6;
     expect(rtScars(low)).toEqual([]);

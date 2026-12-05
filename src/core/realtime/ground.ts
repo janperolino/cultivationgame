@@ -594,6 +594,13 @@ function ramp(x0: number, y0: number, x1: number, y1: number, w: number, h0: num
  * seed, at the world's true size. `size` gives a thing class's realm size. The ground keeps clear the spots the
  * fighters start on, `starts` (by default (±0.35 R, 0), lineUp's duel on R2's maps).
  */
+/**
+ * R5.7 (Jan, of the rock built from the layout: "Sure try smoothing it and let me see"): how much a canyon's cliff lines
+ * are smoothed into longer, cleaner runs, as the painter of the canyon did, 0 (as laid out) to 1. It only scales and
+ * averages the lines, never rolls, so everything else lands where it did. The dev fight's `&smooth=` sets it.
+ */
+export const CANYON_SHAPE = { smooth: 0 };
+
 export function makeGround(
   kind: RtGroundKind,
   seed: number,
@@ -750,6 +757,9 @@ export function makeGround(
     case 'canyon': {
       // The floor winds between two walls that step up in terraces: north 4 m, 12 m, 24 m and the rim at 40 m; south
       // 3 m, 9 m and the rim at 30 m. Past the rims the plateau carries buttes. All in true metres.
+      // R5.7 (Jan: "Lets do indestructible terrain generally... We can still do marks", "i want rocks to shatter"):
+      // the walls, their terraces, the noses off the banks and the buttes never break, so a painting of the canyon
+      // stays true; only the mesas and stacks standing in the floor crack and come down.
       // Independent erosion profiles instead of repeated sine-wave ribbons.
       // Broad bends, short angular shoulders, alcoves and benches have different scales.
       const profile = (gap: number, low: number, high: number) => {
@@ -763,16 +773,22 @@ export function makeGround(
           return points[i]! * (1 - ease) + points[i + 1]! * ease;
         };
       };
-      const bend = profile(28, -10, 10);
-      const north = profile(15, 9, 24);
-      const south = profile(19, 9, 26);
-      const teethN = profile(4.5, -1.8, 1.8);
-      const teethS = profile(5.5, -2, 2);
-      const a1 = profile(13, -5, 11);
-      const a2 = profile(21, -8, 15);
-      const a3 = profile(27, -9, 18);
-      const b1 = profile(17, -6, 12);
-      const b2 = profile(23, -9, 16);
+      // (smoothed: a line averaged over `w` metres each side, the teeth gone, the fracture chips smaller)
+      const sm = Math.max(0, Math.min(1, CANYON_SHAPE.smooth));
+      const soft = (f: (x: number) => number, w: number) =>
+        sm > 0 ? (x: number) => (f(x - w * sm) + f(x - w * sm * 0.5) + 2 * f(x) + f(x + w * sm * 0.5) + f(x + w * sm)) / 6 : f;
+      const bend = soft(profile(28, -10, 10), 10);
+      const north = soft(profile(15, 9, 24), 9);
+      const south = soft(profile(19, 9, 26), 9);
+      const teethNRaw = profile(4.5, -1.8, 1.8);
+      const teethSRaw = profile(5.5, -2, 2);
+      const teethN = (x: number) => teethNRaw(x) * (1 - sm);
+      const teethS = (x: number) => teethSRaw(x) * (1 - sm);
+      const a1 = soft(profile(13, -5, 11), 8);
+      const a2 = soft(profile(21, -8, 15), 10);
+      const a3 = soft(profile(27, -9, 18), 12);
+      const b1 = soft(profile(17, -6, 12), 8);
+      const b2 = soft(profile(23, -9, 16), 10);
       // Unevenly spaced broken shoulders, independent for every lip. A separate
       // stream keeps the larger landforms and props where the previous pass put them.
       const edgeRng = new Rng(hashSeed(`canyon/fractures/${seed >>> 0}`));
@@ -793,7 +809,10 @@ export function makeGround(
           return a.y + (b.y - a.y) * t;
         };
       };
-      const chips = Array.from({ length: 7 }, (_, i) => chippedEdge(i < 2 ? 3.4 : 4.2));
+      const chips = Array.from({ length: 7 }, (_, i) => {
+        const c = chippedEdge(i < 2 ? 3.4 : 4.2);
+        return (x: number) => c(x) * (1 - 0.8 * sm);
+      });
       const n0 = (x: number) => Math.max(6, north(x) - bend(x) + teethN(x) + chips[0]!(x));
       const s0 = (x: number) => Math.max(6, south(x) + bend(x) + teethS(x) + chips[1]!(x));
       const n1 = (x: number) => n0(x) + Math.max(0.8, 4 + a1(x) + chips[2]!(x));
@@ -815,15 +834,20 @@ export function makeGround(
         return base + ((a * (1 - sy) + b * sy) * 2 - 1) * Math.min(4, base * 0.3);
       };
       const shelf = (side: number, edge: (x: number) => number, base: number, lower: number) => {
-        plans.push({ top: base + Math.min(4, base * 0.3), at: (x, y) => side * y >= edge(x) ? relief(x, y, base) : NaN });
+        plans.push({
+          top: base + Math.min(4, base * 0.3),
+          solid: true,
+          at: (x, y) => (side * y >= edge(x) ? relief(x, y, base) : NaN),
+        });
         if (base < 9) return;
         // Discontinuous shoulders BELOW the existing lip break a sheer extrusion
         // into overlapping slabs. They never add a crown above the shelf.
         plans.push({
           top: (base + lower) / 2 + 4,
+          solid: true,
           at: (x, y) => {
             const [a, b] = jitter(Math.floor(x / 7), Math.round(base), salt + 431);
-            if (a < 0.4 || side * y < edge(x) - (0.5 + b * 2.8)) return NaN;
+            if (a < 0.4 + 0.45 * sm || side * y < edge(x) - (0.5 + b * 2.8)) return NaN;
             return (relief(x, y, base) + relief(x, y, lower)) / 2;
           },
         });
@@ -848,7 +872,7 @@ export function makeGround(
         const r = 2 + u() * 4;
         const y = side * (edge + r * 0.3);
         if (clearOfStarts(x, y, r))
-          plans.push(blob(rng, x, y, r, r * (0.65 + u() * 0.5), side < 0 ? 4 : 3, 0.35));
+          plans.push({ ...blob(rng, x, y, r, r * (0.65 + u() * 0.5), side < 0 ? 4 : 3, 0.35), solid: true });
       });
       // mesas and stacks standing in the floor
       along(30, (x) => {
@@ -862,8 +886,8 @@ export function makeGround(
       // buttes on the plateaus
       along(70, (x) => {
         const r = 8 + u() * 12;
-        plans.push(blob(rng, x, -(n0(x) + 60 + u() * 60), r, r * 0.8, 40 + 15 + u() * 30));
-        plans.push(blob(rng, x + 20, s0(x) + 50 + u() * 60, r, r * 0.7, 30 + 12 + u() * 25));
+        plans.push({ ...blob(rng, x, -(n0(x) + 60 + u() * 60), r, r * 0.8, 40 + 15 + u() * 30), solid: true });
+        plans.push({ ...blob(rng, x + 20, s0(x) + 50 + u() * 60, r, r * 0.7, 30 + 12 + u() * 25), solid: true });
       });
       break;
     }

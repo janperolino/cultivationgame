@@ -10,6 +10,7 @@
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { CANYON_SHAPE } from '../../core/realtime/ground.ts';
 import { Application } from 'pixi.js';
 import { REALMS, type RealmId } from '../../content/realms.ts';
 import { RT_GROUNDS, type RtGroundKind } from '../../content/realtimeGround.ts';
@@ -59,6 +60,7 @@ import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
 import { RtScene } from './scene.ts';
 import { DIRS, HEADING } from './rig.ts';
 import { PAINT_TILT, VIEW } from './view.ts';
+import { PAINT } from './groundView.ts';
 import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
@@ -184,6 +186,8 @@ export function FightScreen() {
   // &ground=village the ground; &crowd=16 opens the stress test with that many instead, for the figures' cost)
   const [setup, setSetup] = useState<Setup>(() => {
     const q = new URLSearchParams(location.search);
+    // R5.7: &smooth=1 lays a canyon's cliff lines out smoothed into longer runs (CANYON_SHAPE, 0 to 1)
+    CANYON_SHAPE.smooth = Number(q.get('smooth')) || 0;
     return {
       ...START,
       tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,
@@ -1221,10 +1225,18 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             if (!blob) return;
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = `blockout-${b.kind}-${PAINT_TILT}deg-${b.rect.x}-${b.rect.y}-${b.rect.w}x${b.rect.h}.png`;
+            a.download = `blockout-${b.kind}-${PAINT_TILT}deg-${b.rect.x}-${b.rect.y}-${b.rect.w}x${b.rect.h}-${b.print}.png`;
             a.click();
             URL.revokeObjectURL(a.href);
           });
+        }
+        // R5.7: P steps the ground through the rock built from the layout (rockBake.ts), a painted arena's painting,
+        // the depth study (its depth alone, in flat colour from the layout) and the code's ground, to compare
+        if (k === 'p' && !keys.has(k)) {
+          if (PAINT.rock) PAINT.rock = false;
+          else if (!PAINT.on) PAINT.on = PAINT.rock = true;
+          else if (!PAINT.study) PAINT.study = true;
+          else PAINT.on = PAINT.study = false;
         }
         // N holds the figures to four facings, and lets them go again (rig.ts, DIRS)
         if (k === 'n' && !keys.has(k)) DIRS.four = !DIRS.four;
@@ -1323,7 +1335,21 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       scene.figureLean = setup.figLean ?? 1;
       // (&zoom=3 opens closer in, for a still)
       scene.zoom = Number(new URLSearchParams(location.search).get('zoom')) || scene.zoom;
+      // R5.7: &paint=grey wears a painted arena's blockout until its paintings are made (the line-up's check)
+      PAINT.grey = new URLSearchParams(location.search).get('paint') === 'grey';
+      PAINT.study = new URLSearchParams(location.search).get('paint') === 'study';
+      // R5.7: the rock built from the layout is the canyon's ground; any other &paint= opens on that view instead
+      PAINT.rock = (new URLSearchParams(location.search).get('paint') ?? 'rock') === 'rock';
       scene.load(fight, me);
+      // R5.7: a painted arena opens at the tilt it was painted at, once its painting has loaded (unless &tilt= says)
+      let tiltChosen = new URLSearchParams(location.search).has('tilt');
+      const toPainted = () => {
+        const t = tiltChosen ? null : (scene?.paintedTilt ?? null);
+        if (t === null || !scene) return;
+        tiltChosen = true;
+        tilt.current.now = tilt.current.last = t;
+        scene.tiltDeg = t;
+      };
       // A first camera pass, so the first mouse position maps to the arena.
       scene.frame(0);
       if (want3d) flip3d(true);
@@ -1399,6 +1425,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         }
         const t1 = performance.now();
         scene.mark = me >= 0 ? controls[me]! : null;
+        toPainted();
         scene.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), frameDt);
         // R5.6: the figures in 3D are drawn on their own canvas first, then shown in the scene from it
         const t2 = performance.now();
@@ -1474,6 +1501,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
               dash: false,
               slow: false,
             });
+          toPainted();
           scene.frame(worldDt, RT_DT);
           draw3d(worldDt);
         }

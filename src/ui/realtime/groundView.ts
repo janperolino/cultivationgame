@@ -8,7 +8,7 @@
 // to the left (R3's sun) with cast shadows, the seams between chunks drawn in, a worn chunk cracked and a fallen one
 // rubble; only the columns of a chunk that changed are redrawn. Painted materials replace the flat tones as they
 // land (docs/terrain-materials).
-import { Graphics, Sprite, Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { RtGroundKind } from '../../content/realtimeGround.ts';
 import {
   fallSeconds,
@@ -20,9 +20,14 @@ import {
 } from '../../core/realtime/ground.ts';
 import { hashSeed, mulberry32 } from '../../core/rng.ts';
 import { SUN } from './view.ts';
+import { PAINTED_ARENAS, type PaintedArena } from '../../content/paintedArenas.ts';
 import { ROCK_PX, rockDepth } from './depth.ts';
+import { drawStudy, fitStudy, scoreStudy, studyLayers, type StudyFit, type StudyScore } from './depthStudy.ts';
 import { groundDamage } from './groundDamage.ts';
 import { rtWear, type RtChunk } from '../../core/realtime/ground.ts';
+import { RockBake, PPM, dressSprites } from './rockBake.ts';
+import { SECTOR, sectorsOf } from './rockGround.ts';
+import type { RockDone, RockJob } from './rockGround.worker.ts';
 
 /** A ground's colours: the floor and the heights (low to high), a cliff's face, rock freshly bared, grain. */
 interface Palette {
@@ -116,6 +121,85 @@ type Material = (typeof MATERIALS)[number];
 const TILE = 8;
 const TEX = 256;
 
+/**
+ * R5.7, the painted ground: the arenas' paintings (content/paintedArenas.ts), fetched only when a fight's ground is
+ * one of them. Each folder's blockout too, the stand-in until its paintings are made.
+ */
+const PAINTINGS = import.meta.glob<string>(
+  ['/art/terrain/To paint/*/outputs/*.png', '/art/terrain/To paint/*/blockout-*.png'],
+  { query: '?url', import: 'default' },
+);
+
+/**
+ * R5.7: the arenas' close-up tiles, fitted to their masters (tools/arena-fit.ts): each a sprite of its own over the
+ * ground's texture, about 24 px a metre where the texture's square is 7, so the ground is as sharp as the figures.
+ */
+const FITTED = import.meta.glob<string>('/art/terrain/To paint/*/outputs/fitted/*.webp', {
+  query: '?url',
+  import: 'default',
+});
+type FittedTiles = {
+  size: { w: number; h: number };
+  tiles: { id: string; x: number; y: number; w: number; h: number; broken: boolean }[];
+};
+const FITTED_SPECS = import.meta.glob<FittedTiles>('/art/terrain/To paint/*/outputs/fitted/tiles.json', {
+  import: 'default',
+});
+
+/**
+ * R5.7: whether a painted arena wears its painting (P in the dev fight flips it, to compare with the code's ground),
+ * and whether one not yet painted wears its grey blockout as a stand-in (`&paint=grey`); and whether it wears the depth
+ * study in its place (depthStudy.ts: the painting's depth, measured and drawn back in flat colour from the layout).
+ */
+export const PAINT = { on: true, grey: false, study: false, rock: true };
+
+/** R5.7: the painted stand-ins the baked rock wears until Codex paints its strata material (rockBake.ts). */
+const ROCK_PAINT = {
+  face: '/art/terrain/To paint/canyon-190m/outputs/face-body.png',
+  top: '/art/terrain/To paint/canyon-190m/outputs/top-ground.png',
+};
+
+/** R5.7: the baked rock (rockGround.ts, rockBake.ts) while a canyon wears it. */
+type RockState = {
+  worker: Worker;
+  bake: RockBake | null;
+  /** Each sector's dressing (rockGround.ts's dress: x, y, z, kind, size). */
+  dress: Map<string, Float32Array>;
+  tiles: { x: number; v: number; size: number; canvas: HTMLCanvasElement; sprite: Sprite | null }[];
+  sprites: HTMLCanvasElement[][];
+  /** The lean the pictures were baked at, the lean last seen and since when. */
+  bakedK: number;
+  lastK: number;
+  kSince: number;
+  /** Pieces still to bake, one a frame: 'depth' or a tile's index. */
+  queue: ('depth' | number)[];
+  /** The rock's depth at bakedK (depth.ts's bytes), and whether the texture's depth is it. */
+  depth: Uint8Array | null;
+  applied: boolean;
+  /** Sectors waiting to be built again (rock broke), whether the worker is busy, and the last job. */
+  pending: Set<string>;
+  busy: boolean;
+  job: number;
+  shown: boolean;
+  /** Whether a depth pass is being read back (the queue waits for it). */
+  depthPending: boolean;
+  /** Timings: the last build in the worker, and the slowest piece baked on the page's thread. */
+  lastBuildMs: number;
+  pieceMs: number;
+  pieces: string[];
+};
+
+/**
+ * R5.7: a ground's layout as a short print (a hash of its heights), so a painting is only worn by the layout it was
+ * painted over. Taken before anything breaks.
+ */
+export function groundPrint(g: RtGround): string {
+  const words = new Uint32Array(g.heights.buffer, g.heights.byteOffset, g.heights.length);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words[i]!, 0x01000193);
+  return `${g.kind}-${(h >>> 0).toString(36)}`;
+}
+
 /** The rock as a texture that leans with the view and follows the chunks as they crack and come down. */
 export class GroundView {
   readonly sprite: Sprite;
@@ -149,6 +233,27 @@ export class GroundView {
   version = 0;
   /** R5.2: metres a stratum of a cliff's face is, by the map's size (2 m on Qi Condensation's). */
   private readonly stratum: number;
+  /** R5.7: this layout's print, the painted arena it is (if one), and its paintings cut back to the texture's square. */
+  readonly print: string;
+  readonly arena: PaintedArena | null;
+  private paintWhole: Uint8ClampedArray | null = null;
+  private paintBroken: Uint8ClampedArray | null = null;
+  /** R5.7: whether the texture was last drawn from the painting, and the chunk each pixel showed as first painted. */
+  private paintDrawn = false;
+  private studyDrawn = false;
+  /** R5.7: the depth study, made the first time it is asked for: its flat ground, its curves and its score. */
+  private study: { drawn: Uint8ClampedArray; fit: StudyFit; score: StudyScore; ms: number } | null = null;
+  private readonly firstChunk = new Int32Array(PX * PX).fill(-2);
+  /**
+   * R5.7: the close-up tiles over the texture, shown while it wears the painting: the tiles as painted, their broken
+   * twins over them seen only where the rock has broken (a mask at the texture's size), and the chunks' cracks
+   * multiplied over both (white where there are none).
+   */
+  readonly paint = new Container();
+  private overlay: { mask: Overlay; cracks: Overlay } | null = null;
+  /** R5.7: the rock built from the layout and baked (rockGround.ts, rockBake.ts), its tiles over all the rest. */
+  readonly rock = new Container();
+  private rockState: RockState | null = null;
 
   constructor(
     private readonly g: RtGround,
@@ -165,6 +270,12 @@ export class GroundView {
     this.sprite = new Sprite(Texture.from(this.canvas));
     this.sprite.position.set(-g.half, -g.half);
     this.sprite.width = this.sprite.height = g.half * 2;
+    this.print = groundPrint(g);
+    this.arena = original ? null : (PAINTED_ARENAS.find((a) => a.print === this.print) ?? null);
+    if (this.arena) void this.loadPaintings(this.arena).then(() => this.loadTiles(this.arena!));
+    this.paint.visible = false;
+    this.rock.visible = false;
+    if (g.kind === 'canyon' && !original) this.startRock();
     for (const m of MATERIALS) {
       // The rejected canyon tiles are retained as studies, not used by the game.
       if (g.kind === 'canyon') continue;
@@ -182,6 +293,133 @@ export class GroundView {
       };
       image.src = url;
     }
+  }
+
+  /**
+   * R5.7: the arena's two paintings (as it stands, and broken), each cut back out of its sheet by the arena's rect and
+   * stretched to the texture's square (the blockout squashed the square by the tilt's cosine onto the sheet). With
+   * neither painted, the grey blockout stands in when asked (PAINT.grey), its broken self darkened from it.
+   */
+  private async loadPaintings(a: PaintedArena) {
+    const dir = `/art/terrain/To paint/${a.id}/`;
+    const find = (name: string) => PAINTINGS[`${dir}outputs/${name}`];
+    let whole = find(`${a.id}.png`);
+    const broken = find(`${a.id}-broken.png`);
+    let rect = a.rect;
+    let grey = false;
+    if (!whole) {
+      if (!PAINT.grey) return;
+      const key = Object.keys(PAINTINGS).find((k) => k.startsWith(`${dir}blockout-`));
+      const m = key?.match(/-(\d+)-(\d+)-(\d+)x(\d+)(?:-[\w-]+)?\.png$/);
+      if (!key || !m) return;
+      whole = PAINTINGS[key];
+      rect = { x: +m[1]!, y: +m[2]!, w: +m[3]!, h: +m[4]! };
+      grey = true;
+    }
+    const cut = async (load: () => Promise<string>) => {
+      const image = new Image();
+      image.src = await load();
+      await image.decode();
+      const c = document.createElement('canvas');
+      c.width = c.height = PX;
+      const x = c.getContext('2d', { willReadFrequently: true })!;
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(image, rect.x, rect.y, rect.w, rect.h, 0, 0, PX, PX);
+      return x.getImageData(0, 0, PX, PX).data;
+    };
+    const w = await cut(whole!);
+    if (this.dead) return;
+    let b: Uint8ClampedArray;
+    if (broken && !grey) b = await cut(broken);
+    else {
+      // (a stand-in for the broken painting: the same darkened, so where rock broke shows)
+      b = new Uint8ClampedArray(w);
+      for (let i = 0; i < b.length; i += 4) {
+        const n = this.noise[((i >> 2) * 7) & 4095]!;
+        b[i] = b[i]! * 0.55 + 40 * n;
+        b[i + 1] = b[i + 1]! * 0.5 + 24 * n;
+        b[i + 2] = b[i + 2]! * 0.45 + 12 * n;
+      }
+    }
+    if (this.dead) return;
+    this.paintWhole = w;
+    this.paintBroken = b;
+    this.k = -1;
+  }
+
+  /**
+   * R5.7: the arena's fitted tiles as sprites, laid where they fall on the arena (its rect, taken 4×, is the texture's
+   * square), the broken twins in a layer masked to where rock has broken.
+   */
+  private async loadTiles(a: PaintedArena) {
+    const dir = `/art/terrain/To paint/${a.id}/outputs/fitted/`;
+    const load = FITTED_SPECS[`${dir}tiles.json`];
+    if (!load || !this.paintWhole || this.dead) return;
+    const spec = await load();
+    const span = this.g.half * 2;
+    const sprite = async (name: string) => {
+      const url = FITTED[`${dir}${name}.webp`];
+      if (!url) return null;
+      const image = new Image();
+      image.src = await url();
+      await image.decode();
+      return new Sprite(Texture.from(image));
+    };
+    const place = (s: Sprite, t: FittedTiles['tiles'][number]) => {
+      s.position.set(-this.g.half + (t.x / spec.size.w) * span, -this.g.half + (t.y / spec.size.h) * span);
+      s.width = (t.w / spec.size.w) * span;
+      s.height = (t.h / spec.size.h) * span;
+    };
+    const whole = new Container();
+    const broken = new Container();
+    const made = await Promise.all(
+      spec.tiles.map(async (t) => [t, await sprite(t.id), t.broken ? await sprite(`${t.id}-broken`) : null] as const),
+    );
+    if (this.dead) return;
+    for (const [t, ...sprites] of made)
+      sprites.forEach((s, i) => {
+        if (!s) return;
+        place(s, t);
+        (i ? broken : whole).addChild(s);
+      });
+    const mask = overlay(0);
+    const cracks = overlay(255);
+    for (const o of [mask, cracks]) {
+      o.sprite.position.set(-this.g.half, -this.g.half);
+      o.sprite.width = o.sprite.height = span;
+    }
+    cracks.sprite.blendMode = 'multiply';
+    broken.mask = mask.sprite;
+    this.paint.addChild(whole, broken, mask.sprite, cracks.sprite);
+    this.overlay = { mask, cracks };
+    // (drawn again, so the mask and the cracks are filled in)
+    this.k = -1;
+  }
+
+  /** R5.7: the depth study at lean k (about a second, once): the layout's cues, the painting fitted to them, drawn back. */
+  private makeStudy(k: number) {
+    const t = performance.now();
+    const L = studyLayers((x, y) => this.height(x, y), this.g.half, this.g.peak, k, PX);
+    const fit = fitStudy(L, this.paintWhole!);
+    const drawn = drawStudy(L, fit);
+    const score = scoreStudy(L, this.paintWhole!, drawn);
+    this.study = { drawn, fit, score, ms: Math.round(performance.now() - t) };
+  }
+
+  /** R5.7: the depth study's curves and score, once made (the dev fight's `__rtScene.groundView.studyReport`). */
+  get studyReport() {
+    return this.study && { fit: this.study.fit, score: this.study.score, ms: this.study.ms };
+  }
+
+  /** R5.7: whether the texture is drawn from the painting at lean `k` (only at the tilt it was painted at). */
+  private painting(k: number): boolean {
+    if (!this.arena || !this.paintWhole || !PAINT.on || this.plain) return false;
+    return Math.abs(k - Math.tan((this.arena.tilt * Math.PI) / 180)) < 1e-4;
+  }
+
+  /** R5.7: the tilt this ground's painting is worn at, once it has loaded (null: none). */
+  get paintedTilt(): number | null {
+    return this.arena && this.paintWhole ? this.arena.tilt : null;
   }
 
   /** Broad fractured stone, with irregular joints rather than repeating image tiles. */
@@ -415,17 +653,24 @@ export class GroundView {
         Math.max(0, Math.floor((y0 + g.half) / fc)),
         Math.min(FN - 1, Math.ceil((y1 + g.half) / fc)),
       );
+      this.rockBroke(x0, y0, x1, y1);
       // (its columns, and those its shadow reached or reaches to the right)
       const stressRadius = g.kind === 'canyon' && !this.original ? c.r + Math.max(3, g.cell * 2) : 0;
       lo = Math.min(lo, Math.floor((Math.min(x0, c.x - stressRadius) + g.half) / m) - 1);
       hi = Math.max(hi, Math.ceil((Math.max(x1, c.x + stressRadius) + c.top * SUN.k + g.half) / m) + 1);
     }
+    if (this.painting(k) && PAINT.study && !this.study) this.makeStudy(k);
+    const studying = this.painting(k) && PAINT.study && !!this.study;
+    if (this.painting(k) !== this.paintDrawn || studying !== this.studyDrawn) this.k = -1;
+    this.syncRock(k);
     if (k !== this.k) {
       // The lean changed, a painted material landed, or this is the first picture: the whole texture, which is two
       // seconds and more of work on a wide arena. It was drawn at once and the page stood still for it (Jan:
       // "theres major lag when loading"); now every column waits its turn, FULL_MS of them a frame, so the fight
       // runs while the ground fills in across the screen.
       this.k = k;
+      this.paintDrawn = this.painting(k);
+      this.studyDrawn = studying;
       this.dirty.fill(1);
       this.waiting = PX;
       this.whole = true;
@@ -448,7 +693,10 @@ export class GroundView {
       let e = c;
       while (e + 1 < PX && this.dirty[e + 1] && e - c < 7) e++;
       this.render(c, e);
+      this.applyRockDepth(c, e);
       this.ctx.putImageData(this.img, 0, 0, c, 0, e - c + 1, PX);
+      if (this.overlay)
+        for (const o of [this.overlay.mask, this.overlay.cracks]) o.ctx.putImageData(o.img, 0, 0, c, 0, e - c + 1, PX);
       for (let q = c; q <= e; q++) this.dirty[q] = 0;
       this.waiting -= e - c + 1;
       c = e + 1;
@@ -460,6 +708,8 @@ export class GroundView {
 
   private uploaded() {
     this.sprite.texture.source.update();
+    if (this.overlay) for (const o of [this.overlay.mask, this.overlay.cracks]) o.sprite.texture.source.update();
+    this.paint.visible = !!this.overlay && this.paintDrawn && !this.studyDrawn && !this.rock.visible;
     rockDepth().source.update();
     this.version++;
   }
@@ -475,6 +725,225 @@ export class GroundView {
     const row = Math.floor((y - z * this.k + this.g.half) / m);
     if (px < 0 || row < 0 || px >= PX || row >= PX) return false;
     return this.depth[row * PX + px]! > y + margin;
+  }
+
+  /**
+   * R5.7: the rock built from the layout (rockGround.ts, in a worker) and baked (rockBake.ts): started at load, worn
+   * over the ground once its pictures are in.
+   */
+  private startRock() {
+    const worker = new Worker(new URL('./rockGround.worker.ts', import.meta.url), { type: 'module' });
+    const r: RockState = {
+      worker,
+      bake: null,
+      dress: new Map(),
+      tiles: [],
+      sprites: dressSprites(),
+      bakedK: -1,
+      lastK: -1,
+      kSince: 0,
+      queue: [],
+      depth: null,
+      applied: false,
+      pending: new Set(),
+      busy: true,
+      job: 0,
+      shown: false,
+      depthPending: false,
+      lastBuildMs: 0,
+      pieceMs: 0,
+      pieces: [],
+    };
+    this.rockState = r;
+    worker.onmessage = (e: MessageEvent<RockDone>) => void this.rockBuilt(e.data);
+    this.postRock(sectorsOf(this.g.half));
+  }
+
+  /** Sends sectors to the worker to build, from the view's heights as they are now. */
+  private postRock(sectors: [number, number][]) {
+    const r = this.rockState!;
+    r.busy = true;
+    const broken = this.g.chunks.filter((c) => c.broken && !c.solid);
+    const rubble = new Float32Array(broken.flatMap((c) => [c.x, c.y, c.r]));
+    const job: RockJob = { id: ++r.job, field: this.field.slice(), n: FN, half: this.g.half, peak: this.g.peak, rubble, sectors };
+    r.worker.postMessage(job, [job.field.buffer]);
+  }
+
+  private async rockBuilt(done: RockDone) {
+    const r = this.rockState;
+    if (!r || this.dead) return;
+    if (!r.bake) {
+      const [face, top] = await Promise.all([PAINTINGS[ROCK_PAINT.face]?.(), PAINTINGS[ROCK_PAINT.top]?.()]);
+      if (!face || !top || this.dead) return;
+      const bake = await RockBake.make(this.g.half, face, top);
+      if (this.dead) {
+        bake.dispose();
+        return;
+      }
+      for (const b of done.built) bake.setSector(b.at, b.mesh);
+      await bake.warm(Math.max(0.1, this.k));
+      if (this.dead) {
+        bake.dispose();
+        return;
+      }
+      r.bake = bake;
+      r.tiles = bake.tiles().map((t) => ({ ...t, canvas: document.createElement('canvas'), sprite: null }));
+    }
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    for (const b of done.built) {
+      r.bake.setSector(b.at, b.mesh);
+      r.dress.set(`${b.at[0]},${b.at[1]}`, b.mesh.dress);
+      x0 = Math.min(x0, b.at[0]);
+      x1 = Math.max(x1, b.at[0] + SECTOR);
+      y0 = Math.min(y0, b.at[1]);
+      y1 = Math.max(y1, b.at[1] + SECTOR);
+    }
+    r.busy = false;
+    r.lastBuildMs = done.ms;
+    if (r.bakedK > 0) {
+      // (a rebuild: the depth again, and the tiles the rebuilt rock can show in: north by its height at most)
+      const north = y0 - this.g.peak * r.bakedK - 2;
+      const redo: ('depth' | number)[] = ['depth'];
+      r.tiles.forEach((t, i) => {
+        if (t.x < x1 + 2 && t.x + t.size > x0 - 2 && t.v < y1 + 2 && t.v + t.size > north) redo.push(i);
+      });
+      r.queue = [...redo, ...r.queue.filter((q) => !redo.includes(q))];
+    }
+  }
+
+  /** R5.7: rock broke over x0..x1, y0..y1: its sectors (and their neighbours, whose walls face it) are built again. */
+  private rockBroke(x0: number, y0: number, x1: number, y1: number) {
+    const r = this.rockState;
+    if (!r) return;
+    const m = 4;
+    for (let y = Math.floor((y0 - m) / SECTOR) * SECTOR; y < y1 + m; y += SECTOR)
+      for (let x = Math.floor((x0 - m) / SECTOR) * SECTOR; x < x1 + m; x += SECTOR) r.pending.add(`${x},${y}`);
+  }
+
+  /** R5.7: the baked rock brought up to the lean and the breaks, one piece a frame, and shown once it is whole. */
+  private syncRock(k: number) {
+    const r = this.rockState;
+    if (!r) return;
+    if (!r.busy && r.pending.size) {
+      const next = [...r.pending].map((s) => s.split(',').map(Number) as [number, number]);
+      r.pending.clear();
+      this.postRock(next);
+    }
+    const on = PAINT.rock && !!r.bake;
+    if (!on) {
+      if (r.applied) {
+        // (the column walk's own depth again)
+        r.applied = false;
+        r.bakedK = -1;
+        this.k = -1;
+      }
+      this.rock.visible = false;
+      return;
+    }
+    const now = performance.now();
+    if (k !== r.lastK) {
+      r.lastK = k;
+      r.kSince = now;
+    }
+    // a new lean: once it has held a quarter of a second (the tilt eases in), the whole rock again
+    if (k !== r.bakedK && now - r.kSince > 250 && k > 0.01) {
+      r.bakedK = k;
+      r.shown = false;
+      r.applied = false;
+      r.queue = ['depth', ...r.tiles.map((_, i) => i)];
+    }
+    // (new rock's buffers go to the GPU a few milliseconds a frame first)
+    if (r.bake!.uploadNext(4)) return;
+    const piece = r.depthPending ? undefined : r.queue.shift();
+    const t = performance.now();
+    if (piece === 'depth') {
+      const at = r.bakedK;
+      r.depthPending = true;
+      void r.bake!.bakeDepth(at, PX).then((depth) => {
+        r.depthPending = false;
+        if (this.dead || this.rockState !== r || r.bakedK !== at) return;
+        r.depth = depth;
+        r.applied = true;
+        this.applyRockDepth(0, PX - 1);
+        rockDepth().source.update();
+        this.version++;
+      });
+    } else if (piece !== undefined) this.bakeRockTile(piece);
+    if (piece !== undefined) {
+      r.pieceMs = Math.max(r.pieceMs, performance.now() - t);
+      r.pieces.push(`${piece}:${Math.round(performance.now() - t)}`);
+    }
+    if (!r.queue.length && !r.depthPending && r.bakedK === k && r.depth) r.shown = true;
+    this.rock.visible = r.shown && r.bakedK === k;
+    if (this.rock.visible) this.paint.visible = false;
+  }
+
+  /** R5.7: the baked rock's timings, for the dev fight's checks (`__rtScene.groundView.rockReport`). */
+  get rockReport() {
+    const r = this.rockState;
+    return r && { buildMs: r.lastBuildMs, worstPieceMs: Math.round(r.pieceMs), pieces: r.pieces.slice(-24), shown: r.shown, queued: r.queue.length };
+  }
+
+  /** R5.7: one baked tile, its dressing drawn in where the rock's depth shows its ground. */
+  private bakeRockTile(i: number) {
+    const r = this.rockState!;
+    const t = r.tiles[i]!;
+    const k = r.bakedK;
+    r.bake!.bakeTile(t, k, t.canvas);
+    const c = t.canvas.getContext('2d')!;
+    const half = this.g.half;
+    const m = (half * 2) / PX;
+    const sq = t.canvas.height / t.canvas.width;
+    const items: [number, number, number, number, number][] = [];
+    for (const d of r.dress.values())
+      for (let q = 0; q + 4 < d.length; q += 5) {
+        const x = d[q]!;
+        const y = d[q + 1]!;
+        const v = y - d[q + 2]! * k;
+        if (x < t.x - 2 || x > t.x + t.size + 2 || v < t.v - 2 || v > t.v + t.size + 2) continue;
+        // seen only where the rock drawn on its spot is its own ground (or behind it)
+        const px = Math.floor((x + half) / m);
+        const row = Math.floor((v + half) / m);
+        if (r.depth && px >= 0 && row >= 0 && px < PX && row < PX) {
+          const e = (r.depth[(row * PX + px) * 4]! << 8) | r.depth[(row * PX + px) * 4 + 1]!;
+          if ((e / 65535) * 2 * half - half > y + 0.5) continue;
+        }
+        items.push([x, y, v, d[q + 3]!, d[q + 4]!]);
+      }
+    items.sort((a, b) => a[1] - b[1]);
+    for (const [x, , v, kind, size] of items) {
+      const set = r.sprites[kind]!;
+      const img = set[Math.floor((((x * 7.3 + v * 3.1) % set.length) + set.length) % set.length)]!;
+      const w = size * PPM * 1.1;
+      const h = (w * img.height) / img.width;
+      c.drawImage(img, (x - t.x) * PPM - w / 2, (v - t.v) * PPM * sq - h * 0.9, w, h);
+    }
+    if (!t.sprite) {
+      t.sprite = new Sprite(Texture.from(t.canvas));
+      t.sprite.position.set(t.x, t.v);
+      t.sprite.width = t.sprite.height = t.size;
+      this.rock.addChild(t.sprite);
+    } else t.sprite.texture.source.update();
+  }
+
+  /** R5.7: the baked rock's depth over the texture's columns c0..c1, in place of the column walk's. */
+  private applyRockDepth(c0: number, c1: number) {
+    const r = this.rockState;
+    if (!r || !r.applied || !r.depth || r.bakedK !== this.k) return;
+    const bytes = rockDepth().data;
+    const half = this.g.half;
+    for (let row = 0; row < PX; row++)
+      for (let c = c0; c <= c1; c++) {
+        const q = row * PX + c;
+        const hi = r.depth[q * 4]!;
+        const lo = r.depth[q * 4 + 1]!;
+        bytes[q * 4] = hi;
+        bytes[q * 4 + 1] = lo;
+        this.depth[q] = (((hi << 8) | lo) / 65535) * 2 * half - half;
+      }
   }
 
   /**
@@ -507,7 +976,7 @@ export class GroundView {
     c.drawImage(this.canvas, rect.x, rect.y, rect.w, rect.h);
     // (the next sync() draws the ground again, at the view's own tilt)
     this.k = -1;
-    return { canvas, rect, kind: this.g.kind };
+    return { canvas, rect, kind: this.g.kind, print: this.print };
   }
 
   /** A painted material's colour at tile coordinates (metres), into `out`; false when it isn't painted. */
@@ -550,6 +1019,10 @@ export class GroundView {
     const ledge = B * 2;
     const canyon = g.kind === 'canyon' && !this.original;
     const plain = this.plain;
+    const paint = this.painting(k);
+    const paintA = this.studyDrawn && this.study ? this.study.drawn : this.paintWhole!;
+    const paintB = this.studyDrawn ? paintA : (this.paintBroken ?? paintA);
+    const first = this.firstChunk;
     for (let px = lo; px <= hi; px++) {
       const x = -g.half + (px + 0.5) * m;
       let horizon = PX;
@@ -558,6 +1031,44 @@ export class GroundView {
         const h = this.height(x, y);
         const row = Math.round(wy - (h * k) / m);
         if (row >= horizon) continue;
+        if (paint) {
+          // R5.7: the painting, where the code's layout puts it. Each pixel keeps the chunk it showed when first
+          // painted; once that chunk has broken, the broken painting shows there (the same patch, painted broken),
+          // and while it is worn its cracks are drawn over the paint.
+          const q0 = this.cellAt(x, y);
+          const id = q0 < 0 ? -1 : g.top[q0]!;
+          let crack = 1;
+          if (id >= 0) {
+            const c = g.chunks[id]!;
+            const worn = rtWear(c);
+            if (worn > 0) crack = this.split(c, x, y, worn, sx, sy, m);
+          }
+          const enc = Math.round(Math.min(1, Math.max(0, (y + half) / (2 * half))) * 65535);
+          const mk = this.overlay?.mask.img.data;
+          const ck = this.overlay?.cracks.img.data;
+          for (let r = Math.max(0, row); r < horizon; r++) {
+            const q = r * PX + px;
+            let oc = first[q]!;
+            if (oc === -2) oc = first[q] = id;
+            const gone = oc >= 0 && g.chunks[oc]!.broken;
+            const src = gone ? paintB : paintA;
+            const mul = oc === id ? crack : 1;
+            const o = q * 4;
+            if (mk && ck) {
+              mk[o] = mk[o + 1] = mk[o + 2] = gone ? 255 : 0;
+              ck[o] = ck[o + 1] = ck[o + 2] = clamp(255 * mul);
+            }
+            data[o] = clamp(src[o]! * mul);
+            data[o + 1] = clamp(src[o + 1]! * mul);
+            data[o + 2] = clamp(src[o + 2]! * mul);
+            data[o + 3] = 255;
+            depth[q] = y;
+            bytes[o] = enc >> 8;
+            bytes[o + 1] = enc & 255;
+          }
+          horizon = row;
+          continue;
+        }
         // the top's colour here: its height's tone, lit by its slope, shaded by what stands toward the sun
         const gx = (this.height(x + e, y) - this.height(x - e, y)) / (2 * e);
         const gy = (this.height(x, y + e) - this.height(x, y - e)) / (2 * e);
@@ -754,8 +1265,28 @@ export class GroundView {
 
   destroy() {
     this.dead = true;
+    if (this.rockState) {
+      this.rockState.worker.terminate();
+      this.rockState.bake?.dispose();
+      this.rockState = null;
+    }
+    this.rock.destroy({ children: true, texture: true, textureSource: true });
     this.sprite.destroy({ texture: true, textureSource: true });
+    this.paint.destroy({ children: true, texture: true, textureSource: true });
   }
+}
+
+/** R5.7: a canvas the texture's size, as a sprite, every pixel at `fill` (opaque). */
+type Overlay = { sprite: Sprite; ctx: CanvasRenderingContext2D; img: ImageData };
+function overlay(fill: number): Overlay {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = PX;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(PX, PX);
+  img.data.fill(fill);
+  for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+  ctx.putImageData(img, 0, 0);
+  return { sprite: new Sprite(Texture.from(canvas)), ctx, img };
 }
 
 /** Smooth noise fixed to the world, −1 to 1 (a hash on a unit grid, eased between its corners). */

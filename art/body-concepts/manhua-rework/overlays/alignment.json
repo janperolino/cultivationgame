@@ -1,0 +1,98 @@
+{
+  "source": "comparison-v3.png",
+  "method": "Largest connected dark component, enclosed highlights filled; uniform height scaling, head/foot and torso-axis alignment. Main front views only. Shoes/heels affect foot alignment. No pose warping.",
+  "sourceBodies": {
+    "male": {
+      "left": 482,
+      "top": 87,
+      "width": 358,
+      "height": 612
+    },
+    "female": {
+      "left": 1355,
+      "top": 102,
+      "width": 336,
+      "height": 597
+    }
+  },
+  "blueprints": [
+    {
+      "name": "black-gold-robe",
+      "sex": "female",
+      "x": 347,
+      "top": 10,
+      "bottom": 495,
+      "alignment": {
+        "headTop": 10,
+        "footBottom": 495,
+        "bodyAxisX": 347,
+        "uniformScale": 0.8140703517587939
+      }
+    },
+    {
+      "name": "pink-fur-cloak",
+      "sex": "female",
+      "x": 347,
+      "top": 8,
+      "bottom": 515,
+      "alignment": {
+        "headTop": 8,
+        "footBottom": 515,
+        "bodyAxisX": 347,
+        "uniformScale": 0.8509212730318257
+      }
+    },
+    {
+      "name": "navy-jade-robe",
+      "sex": "male",
+      "x": 200,
+      "top": 12,
+      "bottom": 518,
+      "alignment": {
+        "headTop": 12,
+        "footBottom": 518,
+        "bodyAxisX": 200,
+        "uniformScale": 0.8284313725490197
+      }
+    },
+    {
+      "name": "teal-grey-open-robe",
+      "sex": "male",
+      "x": 310,
+      "top": 7,
+      "bottom": 497,
+      "alignment": {
+        "headTop": 7,
+        "footBottom": 497,
+        "bodyAxisX": 310,
+        "uniformScale": 0.8022875816993464
+      }
+    },
+    {
+      "name": "white-split-gown",
+      "sex": "female",
+      "x": 312,
+      "top": 38,
+      "bottom": 550,
+      "alignment": {
+        "headTop": 38,
+        "footBottom": 550,
+        "bodyAxisX": 312,
+        "uniformScale": 0.8592964824120602
+      }
+    },
+    {
+      "name": "silver-yin-yang-robe",
+      "sex": "female",
+      "x": 367,
+      "top": 10,
+      "bottom": 526,
+      "alignment": {
+        "headTop": 10,
+        "footBottom": 526,
+        "bodyAxisX": 367,
+        "uniformScale": 0.8659966499162479
+      }
+    }
+  ]
+}
