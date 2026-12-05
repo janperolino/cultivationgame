@@ -96,6 +96,8 @@ const PX = ROCK_PX;
 const FN = 1024;
 /** Milliseconds a frame the rock's texture may spend catching up with broken chunks. */
 const SYNC_MS = 3;
+/** Milliseconds a frame while the whole picture is drawn again (the first one, a new lean): the fight keeps running. */
+const FULL_MS = 14;
 
 /**
  * Painted materials (Jan: the terrain's look painted, as the garments are; docs/terrain-materials): a tiling image
@@ -134,6 +136,8 @@ export class GroundView {
   /** Columns of the texture waiting to be redrawn (1), and how many. */
   private readonly dirty = new Uint8Array(PX);
   private waiting = 0;
+  /** While the whole picture is being drawn again (FULL_MS a frame), not a chunk's columns (SYNC_MS). */
+  private whole = false;
   /**
    * R5.2: the y of the ground drawn at each pixel of the picture (depth.ts): how near the eye it is. The shaders read
    * the same in rockDepth(); `hides` reads this. Below it, how many times the picture has changed.
@@ -337,14 +341,14 @@ export class GroundView {
       hi = Math.max(hi, Math.ceil((Math.max(x1, c.x + stressRadius) + c.top * SUN.k + g.half) / m) + 1);
     }
     if (k !== this.k) {
-      // (the lean changed, or a painted material landed: the whole texture, at once)
+      // The lean changed, a painted material landed, or this is the first picture: the whole texture, which is two
+      // seconds and more of work on a wide arena. It was drawn at once and the page stood still for it (Jan:
+      // "theres major lag when loading"); now every column waits its turn, FULL_MS of them a frame, so the fight
+      // runs while the ground fills in across the screen.
       this.k = k;
-      this.dirty.fill(0);
-      this.waiting = 0;
-      this.render(0, PX - 1);
-      this.ctx.putImageData(this.img, 0, 0);
-      this.uploaded();
-      return;
+      this.dirty.fill(1);
+      this.waiting = PX;
+      this.whole = true;
     }
     for (let c = Math.max(0, lo); c <= Math.min(PX - 1, hi); c++)
       if (!this.dirty[c]) {
@@ -354,7 +358,7 @@ export class GroundView {
     if (!this.waiting) return;
     // Redrawn a few milliseconds a frame (Jan: "it also lags massively"): a high realm's blow brings down a hundred
     // chunks in a step, and their columns catch up over the next frames instead of stalling this one.
-    const until = performance.now() + SYNC_MS;
+    const until = performance.now() + (this.whole ? FULL_MS : SYNC_MS);
     let c = 0;
     while (this.waiting && c < PX) {
       if (!this.dirty[c]) {
@@ -370,6 +374,7 @@ export class GroundView {
       c = e + 1;
       if (performance.now() > until) break;
     }
+    if (!this.waiting) this.whole = false;
     this.uploaded();
   }
 
