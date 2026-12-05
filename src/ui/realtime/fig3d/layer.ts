@@ -129,6 +129,7 @@ const AIR = {
   back: { pitch: -0.32, slant: -0.15, bend: -0.05, trail: -0.75, sink: 0 },
 };
 const POSED = [
+  'hips',
   'spine',
   'chest',
   'upperChest',
@@ -156,6 +157,25 @@ const SLANT = new Matrix4();
  * shown at, so a change of gait or of direction carries the step on; the clips fade over `fade` seconds, and a gait
  * once taken is kept until the pace is `keep` of the way back under its edge.
  */
+/**
+ * A steadier run (Jan: "its running is too wobbly"): the library's jog and sprint roll the hips, counter-turn the
+ * trunk and sway the hips from side to side with every step, which from above, on a leaning body, reads as the
+ * whole figure wobbling. Of what the clip gives, the hips keep `hips` of their turn, the three joints of the trunk
+ * `trunk` each, the head `head`, and the hips `sway` of their way sideways; the legs and arms are the clip's whole.
+ * By how much of the pose is the jog's or the sprint's (the walk and the rest are left as they are).
+ */
+const STEADY = { hips: 0.45, trunk: 0.4, head: 0.5, sway: 0.3 };
+const STILL = new Quaternion();
+function steady(fig: Fig) {
+  const run = (fig.mix.get('Jog_Fwd_Loop') ?? 0) + (fig.mix.get('Sprint_Loop') ?? 0);
+  if (run < 0.01) return;
+  const b = fig.bones;
+  b.hips?.quaternion.slerp(STILL, (1 - STEADY.hips) * run);
+  for (const name of ['spine', 'chest', 'upperChest'] as const)
+    b[name]?.quaternion.slerp(STILL, (1 - STEADY.trunk) * run);
+  for (const name of ['neck', 'head'] as const) b[name]?.quaternion.slerp(STILL, (1 - STEADY.head) * run);
+  if (b.hips) b.hips.position.x = fig.hipX + (b.hips.position.x - fig.hipX) * (1 - (1 - STEADY.sway) * run);
+}
 const STRIDE = { clips: new Set(['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop']), fade: 0.07, keep: 0.86 };
 /**
  * The hand that casts (Jan: "can you make his hand swing? when casting spells?"): the sword swings by itself, and
@@ -167,7 +187,7 @@ const HAND = { wind: 1.2, least: -0.7, most: 2.3, up: 16, down: 5, ease: 20, red
 /** The spine's share of a bend each, the head's lift against it, and where a trailing arm points. */
 const BEND = { spine: 0.4, chest: 0.35, upper: 0.25, neck: -0.35, head: -0.3 };
 // (`stretch`: how much longer a trailing arm is drawn. Jan: "extend the arms further back. Like longer I mean")
-const ARM = { down: 1.45, level: 1.35, clip: 0.3, least: 0.35, ahead: 0.95, stretch: 0.4 };
+const ARM = { down: 1.45, level: 1.35, clip: 0.15, least: 0.35, ahead: 0.95, stretch: 0.4 };
 const X_AXIS = new Vector3(1, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
 const qA = new Quaternion();
@@ -264,6 +284,9 @@ interface Fig {
   clipped: Partial<Record<(typeof POSED)[number], Quaternion>>;
   /** The model's own upper arm bones (not the normalized ones the clips turn), which a trailing arm lengthens. */
   arms: (Object3D | null)[];
+  /** The hips' place sideways standing, and as the clip last left it (STEADY). */
+  hipX: number;
+  hipClip: number | null;
   /** -1 where the model's bones face the other way round (a VRM 0 model, turned about by rotateVRM0), else 1. */
   flip: number;
   /** Seconds since its pose last changed (the pose is held between). */
@@ -599,7 +622,7 @@ export class Fig3dLayer {
       for (const [name, act] of acts) act.play().setEffectiveWeight(name === 'Idle_Loop' ? 1 : 0);
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, bones, clipped: {}, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
     }
   }
 
@@ -801,12 +824,17 @@ export class Fig3dLayer {
           const was = fig.clipped[name];
           if (bone && was) bone.quaternion.copy(was);
         }
+        if (fig.bones.hips && fig.hipClip !== null) fig.bones.hips.position.x = fig.hipClip;
         fig.mixer.update(fig.held);
         for (const name of POSED) {
           const bone = fig.bones[name];
           if (bone) (fig.clipped[name] ??= new Quaternion()).copy(bone.quaternion);
         }
-        if (f.alive) bendBody(fig);
+        if (fig.bones.hips) fig.hipClip = fig.bones.hips.position.x;
+        if (f.alive) {
+          steady(fig);
+          bendBody(fig);
+        }
         fig.vrm.update(fig.held);
         fig.held = 0;
         fig.turned = fig.turn;
