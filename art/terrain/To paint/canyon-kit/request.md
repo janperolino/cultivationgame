@@ -1,14 +1,18 @@
-# Paint: the canyon kit (pieces the code puts together)
+# Paint: the canyon kit (painted pieces the code places)
 
-For whoever paints this (Codex, or Jan in ChatGPT). Jan starts the job. This is the other half of R5.7's comparison
-(`plan.md`). The painted arena (`../canyon-190m/`) is one fixed layout painted whole. This kit is a set of painted
-pieces, and the code builds a fresh canyon from them every fight. Jan's question: can the kit look even a fraction as
-good as the painted arena?
+For whoever paints this (Codex, or Jan in ChatGPT). Jan starts the job. R5.7 (`plan.md`). The painted arena
+(`../canyon-190m/`) is one layout painted whole, and it is the look to match. This kit is how every other canyon gets
+that look: the code lays out the ground, and a randomizer dresses it with these painted pieces. Cliff chunks go along
+every cliff edge, rubble at their feet, and rocks and scrub over the flats, the way 2.5D games with a fixed camera
+build their cliffs. The camera never moves (40°, fixed light, Jan's call), so each piece's light and shape are
+painted in.
 
 ## The look (Jan: one art direction across the game)
 
-The same as the painted arena's, so the two can be compared fairly. Attach both references to every prompt:
+The same as the painted arena's. Attach these to every prompt:
 
+- `../canyon-190m/outputs/canyon-190m.png`: **the target**. Its cliffs, rocks and scrub are what the pieces must look
+  like.
 - `../canyon-190m/reference-style.webp`: the light, the palette and the mood. Ignore its layout and its building.
 - `public/map/qm-bianhuang/painting.webp`: the finish and the density of detail. Ignore its night colours and its
   map's-eye scale.
@@ -25,69 +29,78 @@ Paste this style block into every prompt, word for word (it is the arena's, the 
 > No people, animals, buildings, paths, banners, text, borders or frames. No trees (they are separate pieces).
 > Nothing European or medieval.
 
-**Scale.** Everything is painted at about 24 px a metre or finer, the same as the arena's tiles, so it is sharp at
-the duel's zoom: a hand-sized stone is about 5 px, a person about 40 px tall.
+**Scale.** Paint at **twice** the game's scale, about 49 px a metre across (the game shrinks them to 24.5). At 40°, a
+metre of height shows as 32 px, and a metre of ground running away from the eye as 38 px. A person is about 80 px
+tall at this scale.
+
+**Every piece** sits on a **transparent background** with a clean, crisp silhouette, has no cast shadow on the ground
+(the game draws shadows), and is lit the way the target's cliffs are: walls turned toward the lower left lit warm,
+walls turned right cool and dark, a warm lit lip along every top edge.
 
 ## The pieces
 
-Save each in `outputs/` under the name given.
+Save each sheet in `outputs/` under the name given. A sheet is a grid of equal cells, one piece per cell, the piece
+centred and standing on the cell's bottom edge (its foot on that line).
 
-### 1. Ground that tiles (three images, 1024 × 1024 each)
+### 1. Cliff chunks: `cliff-chunks.png` (4 × 4 cells of 1024 × 1024, 4096 × 4096)
 
-Each image covers 32 m of ground and must tile on all four edges with no seam. Use even, all-over detail with no
-single landmark, because it repeats across a 200 m map. These pieces don't follow the style block's light: paint them
-with flat, even light and no cast shadows, because the game adds the sun and the shadows itself. Keep them mid-toned,
-nothing near black or white.
+Blocks of layered sandstone cliff, each **one ledge 5 m high** (160 px of wall) with its top surface showing (weathered
+rock, a little dry grass and scree, a lit lip). Tall cliffs are built by stacking them. Irregular, broken, chunky shapes
+as in the target, never box-like, with strata, vertical fractures, and some jutting layers catching light on their top
+edges.
 
-> Paint a seamless, tileable square texture, 1024 × 1024, of [WHAT]: [DETAIL]. It covers 32 metres of ground, so a
-> hand-sized stone is about 5 px. Even, flat light with no shadows cast across it and no light from one side. No
-> large features, and nothing that runs off one edge without continuing on the opposite edge.
+| Row | Pieces (left to right) |
+| --- | --- |
+| 1 | a wide straight run (10 m across); another wide run; a medium run (6 m); another medium run |
+| 2 | a narrow block (3 m); another narrow block; an outer corner turning away to the right; an outer corner turning away to the left |
+| 3 | an inner corner (the wall bending back); a run with a deep cleft; a run with a jutting buttress; a run whose lip has partly crumbled |
+| 4 | a tall single block (two ledges, 10 m high, 5 m across); a low step (2 m high, 8 m across); another low step; a lone broken pillar (3 m across, 7 m high) |
+
+> Paint a sprite sheet on a transparent background, 4096 × 4096, a 4 × 4 grid of 1024 px cells. Each cell holds one
+> chunk of layered sandstone canyon cliff seen from above and in front at 40°, standing on the cell's bottom edge, its
+> top surface visible with a warm lit lip. [the table's pieces, row by row]. They will be placed side by side and
+> stacked to build long cliffs, so their strata and colour must match from piece to piece. No ground around them and
+> no cast shadow.
 >
 > [STYLE BLOCK]
 
-| File | WHAT | DETAIL |
-| --- | --- | --- |
-| `floor.png` | a dry canyon floor | packed ochre and red-brown earth and sand, small stones, dry grass in tufts, a little moss |
-| `top.png` | the top of a sandstone terrace | weathered pale ochre slab, shallow pits, hairline cracks, lichen, sparse dry grass |
-| `rubble.png` | broken rock lying on the ground | angular freshly split stones of mixed size on gravel and dust, paler than the weathered top |
+### 2. Rubble and scree: `rubble.png` (4 × 2 cells of 1024 × 512, 4096 × 1024)
 
-### 2. A cliff face that tiles sideways (one image, 2048 × 512)
+Fallen rock heaped at the foot of a cliff: eight piles, from a long low spill of scree (8 m) to a heap of big broken
+blocks (4 m), with a few dry grass tufts poking through. Their backs are straight-ish, to tuck against a wall.
 
-The face between one terrace and the next, from its lip (the top edge of the image) to its foot (the bottom edge),
-about 85 m along and up to 33 m of cliff high. It must tile left to right with no seam. The top and bottom edges don't
-tile. The code cuts the strip to each cliff's height.
+### 3. Rim dressing: `rim.png` (4 × 2 cells of 512 × 512, 2048 × 1024)
 
-> Paint a horizontal strip, 2048 × 512, of a layered sandstone cliff face as seen from above and in front at a 40°
-> angle. Uneven horizontal strata in ochre and rust, vertical fractures, darker clefts. A warm sunlit lip along the top
-> edge, and a little fallen scree along the bottom edge. It must tile seamlessly left to right. Even light along its
-> length, nothing that marks one place.
->
-> [STYLE BLOCK]
+What overhangs a cliff's lip: four clumps of dry grass and moss hanging over an edge, two loose rock slabs, two small
+heaps of stones. They sit on a lip and hang down over the wall below.
 
-Save as `face.png`.
+### 4. Rocks for the flats: `rocks.png` (4 × 2 cells of 1024 × 1024, 4096 × 2048)
 
-### 3. The rocks that break (one sheet, 2048 × 2048, on a transparent background)
+Lone boulders and outcrops: two large (4 m), two medium (2 m), two clusters of small stones, and two low flat slabs
+breaking through the ground. These replace the code's grey boulders.
 
-The mesas and stacks standing in the canyon floor, the only rock that breaks, up to 13 m across. The sheet is a 4 × 4
-grid of 512 px cells. Each row is one rock in four states, left to right: **whole**, **cracked** (one bold split
-through it), **badly cracked** (split and branching, a piece spalled off), **rubble** (a low heap of its broken stone
-where it stood). Paint four different rocks, one to a row: a wide flat-topped mesa, a tall narrow stack, a pair of
-leaning slabs, a low rounded boulder.
+### 5. Scrub and grass: `scrub.png` (4 × 2 cells of 512 × 512, 2048 × 1024)
 
-> Paint a sprite sheet on a transparent background: a 4 × 4 grid of 512 px cells, 2048 × 2048. Each row is one
-> sandstone rock from a dry canyon in four states, left to right: whole, cracked, badly cracked, and collapsed into a
-> low heap of rubble. Row 1: a wide flat-topped mesa. Row 2: a tall narrow stack. Row 3: a pair of leaning slabs.
-> Row 4: a low rounded boulder. No cast shadow on the ground (the game draws it). Each rock sits centred in its cell
-> with its base on the same line in all four states, and doesn't change size between states except the rubble, which
-> is lower.
->
-> [STYLE BLOCK]
+Dry gold grass tufts (four sizes), two low green scrub bushes, two patches of moss with a few stones.
 
-Save as `rocks.png`.
+For sheets 2 to 5, the prompt is the same as sheet 1's with its own description and grid.
+
+### 6. Ground that tiles (three images, 1024 × 1024 each, at the game's scale)
+
+The flats under the pieces. Each covers 42 m and must tile on all four edges with no seam. Even detail with no
+landmark, flat even light with no cast shadows (the game shades them), mid-toned. The fight today uses a patch cut from
+the painted arena; these replace it.
+
+| File | What |
+| --- | --- |
+| `floor.png` | a dry canyon floor: packed ochre and red-brown earth and sand, small stones, a little moss |
+| `top.png` | the top of a sandstone terrace: weathered pale ochre slab, hairline cracks, lichen, sparse dry grass |
+| `scree.png` | broken stone on the ground: angular split stones of mixed size on gravel and dust |
 
 ## Checks before handing back
 
-- Lay the tiles 2 × 2 (and the face 2 × 1): no seam shows.
-- In `rocks.png`, each rock's base sits on the same line across its row.
-- Set a piece beside a tile of the painted arena (`../canyon-190m/outputs/tiles/`), if those are in: the same finish.
+- Set a few chunks side by side and stacked two high: their strata and colour match across the joins.
+- Each piece's foot sits on its cell's bottom edge, with nothing clipped at the cell's sides.
+- Set a chunk beside the target's cliffs at the same scale: the same finish and light.
+- The ground tiles laid 2 × 2: no seam.
 - Write `done.md` here saying what was made and anything that came out off-brief.
