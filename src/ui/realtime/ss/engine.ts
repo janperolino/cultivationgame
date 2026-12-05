@@ -244,25 +244,62 @@ const GL = {
  * drawn (u), how far round it its look reaches, its y (with its margin) and the ground it stands over; each piece
  * of a look takes the depth of the nearest mark it falls within, and a piece near none is never hidden.
  */
-const anchors = { n: 0, a: new Float32Array(5 * 64) };
+const anchors = { n: 0, a: new Float32Array(6 * 64) };
+/**
+ * Volume under a tilted view (Jan: "make projectiles look 3d and have depth"). The looks' layers lie in the ground's
+ * plane, squashed on y by the tilt, which is right for a ring on the ground and wrong for anything with a body: a
+ * ball of fire is as tall as it is wide from any angle. `k` is how much the tilt squashes (1 / cos tilt; 1 from
+ * straight above), set by the scene each frame. A glow, a spark or a puff of smoke is drawn round, about its own
+ * middle; a long sprite keeps its length along the ground and gets its whole width back; and what a look draws by
+ * hand round a shot marked as standing (DEPTH.add) is stood up about the shot's middle. Off: everything flat.
+ */
+export const STAND = {
+  on: true,
+  k: 1,
+  /** tan(tilt): how far up the layer's y a metre of height is drawn; and the figures' scale on screen. */
+  lean: 0,
+  fig: 1,
+};
+/** What stacked() adds to every vertex's y while it draws a layer (u). */
+let offY = 0;
+/**
+ * Draws `fn` as `n` layers from the ground up to `metres` high (the old trick of stacked slices): what a look draws
+ * flat on the ground, such as a body of running water, stands as a wall of it under a tilted view. `fn` is handed the
+ * share of its alpha a layer takes. From straight above, or with STAND off, it is drawn once, flat.
+ */
+export function stacked(metres: number, n: number, fn: (share: number) => void) {
+  const up = STAND.on ? metres * STAND.fig * STAND.lean * U : 0;
+  if (up < 1 || n < 2) {
+    fn(1);
+    return;
+  }
+  for (let i = 0; i < n; i++) {
+    offY = -(i / (n - 1)) * up;
+    fn(Math.min(1, 2.4 / n));
+  }
+  offY = 0;
+}
+/** The sprites that lie on the ground whatever the view (a rune circle), so never stood up. */
+const FLAT = new Set<Region>(['white', 'rune_ring']);
 export const DEPTH = {
   clear() {
     anchors.n = 0;
   },
   /** A mark at (x, y) u, reaching `reach` u round it, its y `depthY` m (its margin added), over ground `floor` m. */
-  add(x: number, y: number, reach: number, depthY: number, floor: number) {
-    if ((anchors.n + 1) * 5 > anchors.a.length) {
+  add(x: number, y: number, reach: number, depthY: number, floor: number, stands = false) {
+    if ((anchors.n + 1) * 6 > anchors.a.length) {
       const bigger = new Float32Array(anchors.a.length * 2);
       bigger.set(anchors.a);
       anchors.a = bigger;
     }
-    const o = anchors.n++ * 5;
+    const o = anchors.n++ * 6;
     const a = anchors.a;
     a[o] = x;
     a[o + 1] = y;
     a[o + 2] = 1 / (reach * reach);
     a[o + 3] = depthY;
     a[o + 4] = floor;
+    a[o + 5] = stands ? 1 : 0;
   },
 };
 
@@ -281,6 +318,10 @@ export class Batch {
   /** The depth the next vertices take (DEPTH). */
   private dy = NEVER;
   private dz = 0;
+  /** The mark those came from, when it stands (STAND): its middle and 1 / its reach squared; else none (sr 0). */
+  private sx = 0;
+  private sy = 0;
+  private sr = 0;
 
   constructor() {
     this.program = GlProgram.from({
@@ -378,7 +419,7 @@ export class Batch {
     const d = this.data;
     let o = this.n * FLOATS;
     d[o++] = x;
-    d[o++] = y;
+    d[o++] = y + offY;
     d[o++] = u;
     d[o++] = v;
     d[o++] = r;
@@ -397,12 +438,16 @@ export class Batch {
     let best = 1;
     this.dy = NEVER;
     this.dz = 0;
-    for (let i = 0, o = 0; i < anchors.n; i++, o += 5) {
+    this.sr = 0;
+    for (let i = 0, o = 0; i < anchors.n; i++, o += 6) {
       const d = ((x - a[o]!) ** 2 + (y - a[o + 1]!) ** 2) * a[o + 2]!;
       if (d < best) {
         best = d;
         this.dy = a[o + 3]!;
         this.dz = a[o + 4]!;
+        this.sx = a[o]!;
+        this.sy = a[o + 1]!;
+        this.sr = a[o + 5]! ? a[o + 2]! : 0;
       }
     }
   }
@@ -430,15 +475,46 @@ export class Batch {
     const sn = Math.sin(rad);
     const hx = w / 2;
     const hy = h / 2;
+    // the quad's two axes, along its width (u) and its height (v)
+    let ux = cs;
+    let uy = sn;
+    let vx = -sn;
+    let vy = cs;
+    const k = STAND.on ? STAND.k : 1;
+    if (k > 1.001 && !FLAT.has(reg)) {
+      if (w > h * 1.5 || h > w * 1.5) {
+        // long: its length stays along the ground; its width is set square to that on the screen, whole
+        const wide = w > h;
+        const lx = wide ? ux : vx;
+        const ly = wide ? uy : vy;
+        const m = Math.hypot(lx, ly / k) || 1;
+        let px = -ly / k / m;
+        let py = (lx * k) / m;
+        if (px * (wide ? vx : ux) + py * (wide ? vy : uy) < 0) {
+          px = -px;
+          py = -py;
+        }
+        if (wide) {
+          vx = px;
+          vy = py;
+        } else {
+          ux = px;
+          uy = py;
+        }
+      } else {
+        uy *= k;
+        vy *= k;
+      }
+    }
     // corners: A (−hx, −hy), B (hx, −hy), C (hx, hy), D (−hx, hy)
-    const ax = x - hx * cs + hy * sn;
-    const ay = y - hx * sn - hy * cs;
-    const bx = x + hx * cs + hy * sn;
-    const by = y + hx * sn - hy * cs;
-    const cx = x + hx * cs - hy * sn;
-    const cy = y + hx * sn + hy * cs;
-    const dx = x - hx * cs - hy * sn;
-    const dy = y - hx * sn + hy * cs;
+    const ax = x - hx * ux - hy * vx;
+    const ay = y - hx * uy - hy * vy;
+    const bx = x + hx * ux - hy * vx;
+    const by = y + hx * uy - hy * vy;
+    const cx = x + hx * ux + hy * vx;
+    const cy = y + hx * uy + hy * vy;
+    const dx = x - hx * ux + hy * vx;
+    const dy = y - hx * uy + hy * vy;
     this.depthAt(x, y);
     this.put(ax, ay, u0, v0, r, g, b, a, A);
     this.put(bx, by, u1, v0, r, g, b, a, A);
@@ -465,9 +541,17 @@ export class Batch {
     if (tris === 0) return;
     this.room(tris * 3);
     const A = GL.add ? 1 : 0;
+    const k = STAND.on ? STAND.k : 1;
     const v = (i: number) => {
       const o = i * 6;
-      this.put(p[o]!, p[o + 1]!, WHITE_U, WHITE_V, p[o + 2]!, p[o + 3]!, p[o + 4]!, p[o + 5]!, A);
+      const x = p[o]!;
+      let y = p[o + 1]!;
+      if (this.sr > 0 && k > 1.001) {
+        // stood up about its shot's middle, easing off toward the mark's edge so a trail leaving it doesn't kink
+        const d = ((x - this.sx) ** 2 + (y - this.sy) ** 2) * this.sr;
+        if (d < 1) y = this.sy + (y - this.sy) * (1 + (k - 1) * Math.min(1, (1 - d) * 2));
+      }
+      this.put(x, y, WHITE_U, WHITE_V, p[o + 2]!, p[o + 3]!, p[o + 4]!, p[o + 5]!, A);
     };
     const tri = (a: number, b: number, c: number) => {
       this.depthAt((p[a * 6]! + p[b * 6]! + p[c * 6]!) / 3, (p[a * 6 + 1]! + p[b * 6 + 1]! + p[c * 6 + 1]!) / 3);
@@ -633,6 +717,8 @@ class Particle {
   add = true;
   rot = 0;
   spin = 0;
+  /** How fast it slows (a second): a puff thrown out by a blast flies fast and settles. */
+  drag = 0;
   alpha() {
     const t = this.age / this.dur;
     const r = this.ramp;
@@ -689,6 +775,7 @@ export class Particles {
     add: boolean,
     spin: number,
     rnd: () => number,
+    drag = 0,
   ) {
     // a crowd thins them evenly (DETAIL), a duel keeps every one
     if (DETAIL.k < 1) {
@@ -696,6 +783,7 @@ export class Particles {
       if (this.seq > DETAIL.k) return;
     }
     const p = this.take();
+    p.drag = drag;
     p.kind = kind;
     p.x = loc.x;
     p.y = loc.y;
@@ -736,6 +824,20 @@ export class Particles {
     rnd: () => number,
   ) {
     this.spawn(2, loc, vel, size, size * 2, opacity, 0.1, 0.1, dur, col, false, 40, rnd);
+  }
+  /** A puff of dust thrown out: smoke that grows from `size` to `end`, slowed by `drag` a second. */
+  addDustParticle(
+    loc: Vec,
+    vel: Vec,
+    size: number,
+    end: number,
+    opacity: number,
+    dur: number,
+    col: Color,
+    drag: number,
+    rnd: () => number,
+  ) {
+    this.spawn(2, loc, vel, size, end, opacity, 0.08, 0.2, dur, col, false, 30, rnd, drag);
   }
   addNebulaParticle(
     loc: Vec,
@@ -818,6 +920,11 @@ export class Particles {
       if (p.age >= p.dur) continue;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      if (p.drag) {
+        const keep = Math.exp(-p.drag * dt);
+        p.vx *= keep;
+        p.vy *= keep;
+      }
       if (p.spin) p.rot += p.spin * dt;
       if (w !== i) {
         this.pool[i] = this.pool[w]!;

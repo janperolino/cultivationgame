@@ -16,6 +16,7 @@ import { controlsFor, thinkAll } from './run.ts';
 import {
   RtRecorder,
   createDuel,
+  rtRandomBar,
   duelWorldDt,
   formatSummary,
   parseRecord,
@@ -378,5 +379,59 @@ describe('R2c: duel records', () => {
     expect(text.split('\n')).toHaveLength(4);
     expect(() => parseRecord('{"kind":"other"}')).toThrow('Not a duel record');
     expect(() => parseRecord('nope')).toThrow();
+  });
+});
+
+describe('skirmishes and kits in the dev screen', () => {
+  const base: RtDuelSetup = {
+    youRealm: 'qi-condensation',
+    youStage: 5,
+    foeRealm: 'qi-condensation',
+    foeStage: 3,
+    map: 'ground',
+    mastery: 0.3,
+    seed: 9,
+    foeFights: true,
+    skill: 0.5,
+    clock: 'mine',
+    feel: RT_FEEL_R2C,
+  };
+
+  it('lines up as many a side as asked, the allies at their own realm', () => {
+    const fight = createDuel({ ...base, foes: 4, allies: 2, allyRealm: 'foundation-establishment', allyStage: 2 });
+    expect(fight.fighters.map((f) => f.side)).toEqual([0, 0, 0, 1, 1, 1, 1]);
+    expect(fight.fighters[0]!.ai).toBe(false);
+    expect(fight.fighters.slice(1).every((f) => f.ai)).toBe(true);
+    expect(fight.fighters[1]!.realm).toBe('foundation-establishment');
+    expect(fight.fighters[0]!.realm).toBe('qi-condensation');
+    expect(fight.fighters[3]!.stage).toBe(3);
+  });
+
+  it('rolls each fighter a kit of its own, the same every time, and leaves yours alone', () => {
+    const arts = (f: { bar: readonly ({ art: string } | null)[] }) => f.bar.map((x) => x?.art ?? '-').join(' ');
+    const a = createDuel({ ...base, foes: 6, foeKit: 'random' });
+    const b = createDuel({ ...base, foes: 6, foeKit: 'random' });
+    expect(a.fighters.map(arts)).toEqual(b.fighters.map(arts));
+    expect(new Set(a.fighters.slice(1).map(arts)).size).toBeGreaterThan(1);
+    expect(arts(a.fighters[0]!)).toBe(arts(createDuel(base).fighters[0]!));
+    const bar = rtRandomBar('x');
+    expect(bar.filter(Boolean)).toHaveLength(5);
+    expect(new Set(bar.filter(Boolean).map((x) => x!.art)).size).toBe(5);
+  });
+
+  it('hands your loadout to a side that carries yours', () => {
+    const bar = [{ art: 'iron-fist', form: 0 }, null, null, null, null, null];
+    const fight = createDuel({ ...base, bar, foes: 2, foeKit: 'yours' });
+    expect(fight.fighters.map((f) => f.bar[0]?.art)).toEqual(['iron-fist', 'iron-fist', 'iron-fist']);
+  });
+
+  it('a skirmish plays to an end', () => {
+    const fight = createDuel({ ...base, foes: 3, allies: 2, foeKit: 'random', allyKit: 'random' });
+    const controls = controlsFor(fight);
+    for (let i = 0; i < 60 * 600 && fight.winner === -1; i++) {
+      thinkAll(fight, controls);
+      stepFight(fight, controls);
+    }
+    expect(fight.winner).not.toBe(-1);
   });
 });

@@ -555,17 +555,10 @@ export class WaterEscapeLook extends Look {
           xs.push(x - uy * sw);
           ys.push(y + ux * sw);
         }
+        // (it runs along the ground, flat, as it was first drawn; Jan, of a take that stood it a body's height:
+        // "it looks better from above")
         if (xs.length > 2)
-          W.fx.tideBody(
-            xs,
-            ys,
-            xs.length,
-            wid * grow * (1 - 0.5 * drained),
-            shown / 2.4,
-            tide * a,
-            now,
-            W.seed,
-          );
+          W.fx.tideBody(xs, ys, xs.length, wid * grow * (1 - 0.5 * drained), shown / 2.4, tide * a, now, W.seed);
       }
     }
     W.fx.render(a);

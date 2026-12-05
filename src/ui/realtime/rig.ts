@@ -37,6 +37,34 @@ import { GEAR_H, HEIGHTS, paintFinish, type FinishPose } from './rigFinish.ts';
 /** R4.2: the painted finish (rigFinish.ts); off, the figure draws as R4 left it, flat and inked (the gallery's F). */
 export const FINISH = { on: true };
 
+/**
+ * An experiment (Jan: "Try just keeping it to four cardinal directions"): the figure drawn facing only east, south,
+ * west or north, whichever its fighter's facing is nearest, so a figure has four looks to draw and not every angle.
+ * The fight is untouched: a fighter still aims anywhere. `past` is how far past a diagonal (radians) the facing goes
+ * before the figure turns, so it doesn't flicker on one; `rate` how fast it comes round (a second). ?dirs=4, or N.
+ */
+export const DIRS = {
+  four: new URLSearchParams(globalThis.location?.search ?? '').get('dirs') === '4',
+  past: 0.14,
+  rate: 22,
+};
+
+/**
+ * Where the body looks (Jan: "Make aiming/following the cursor separate from movement"): a figure faces the way it
+ * moves, and turns to its aim only to strike (a windup, the strike, and `hold` seconds after), as the action RPGs
+ * with a free cursor do when they have no strafing or backpedal to play. Standing, it stays as it was. The view
+ * only: the fight's facing is still the aim. `least` is the speed (m/s) it counts as moving from, `rate` how fast it
+ * comes round (a second). M in a fight puts it back to always facing the aim (?aimface the same).
+ */
+export const HEADING = {
+  on: !new URLSearchParams(globalThis.location?.search ?? '').has('aimface'),
+  least: 0.6,
+  // (Jan: "the backpedal should recover much slower, like a second or something. Cuz its still twitchy": at 0.45 s
+  // it turned to run between two casts and back again for the next)
+  hold: 1,
+  rate: 26,
+};
+
 /** The rig's knobs. Lengths in metres, local x forward and y to the right. */
 export const RIG = {
   /** The figure's size across, for the tiers (scene.ts). */
@@ -364,6 +392,15 @@ export class Rig {
   private frame = 0;
   /** The gait's phase (radians, a step each pi), how much it shows (0 standing to 1 striding), and flying (0 to 1). */
   private phase = 0;
+  /** Steps taken on foot so far (the scene marks each: a ring of dust, a streak), odd ones the left foot's. */
+  footfalls = 0;
+  /**
+   * The stride's push (Jan: "make each step matter instead of making it feel like an escalator"): −1 to 1 over a
+   * step, forward as the foot drives off and back as the next one lands, by how much it is striding.
+   */
+  get surge(): number {
+    return Math.cos(this.phase * 2) * this.stepping;
+  }
   private stepping = 0;
   private flying = 0;
   private gaitSpeed = 0;
@@ -489,7 +526,10 @@ export class Rig {
 
   /** A windup let go: a fist punches, a spell's palm pushes (a sword's arm follows its blade). */
   released(art: string) {
-    if (!tagged(art, 'movement')) this.lungeT = RIG.lunge;
+    if (!tagged(art, 'movement')) {
+      this.lungeT = RIG.lunge;
+      this.aimHold = HEADING.hold;
+    }
     if (tagged(art, 'fist')) {
       this.hold = { pose: this.punchLeft ? POSES.punchL : POSES.punchR, t: 0.14 };
       this.punchLeft = !this.punchLeft;
@@ -518,9 +558,52 @@ export class Rig {
   /** R5.3: how much of the figure stands (1 alive, easing to 0 as it falls), which the lean goes by. */
   private upright = 1;
 
+  /** DIRS: the quarter the figure faces (0 east, 1 south, 2 west, 3 north; −1 with DIRS off, −2 before its first frame), and the
+   *  facing it is drawn at, coming round to that quarter. */
+  private quarter = -2;
+  private shown = 0;
+
+  /** HEADING: seconds left looking along the aim after a strike, and the heading held (null before the first). */
+  private aimHold = 0;
+  private heading: number | null = null;
+
+  /**
+   * The facing the figure is drawn at this frame: its fighter's aim while it strikes, else the way it moves (HEADING),
+   * and under DIRS the nearest quarter to that.
+   */
+  face(f: RtFighter, dt: number, free = HEADING.on): number {
+    let a = f.facing;
+    if (free) {
+      if (f.cast || f.recover > 0) this.aimHold = HEADING.hold;
+      else this.aimHold = Math.max(0, this.aimHold - dt);
+      const speed = Math.hypot(f.vx, f.vy);
+      if (this.heading === null || this.aimHold > 0 || !f.alive) a = f.alive ? f.facing : (this.heading ?? f.facing);
+      else if (speed > HEADING.least && f.stagger <= 0) a = Math.atan2(f.vy, f.vx);
+      else a = this.heading;
+      this.heading = a;
+    } else this.heading = null;
+    const H = Math.PI / 2;
+    const first = this.quarter === -2;
+    if (DIRS.four) {
+      const off = Math.atan2(Math.sin(a - this.quarter * H), Math.cos(a - this.quarter * H));
+      if (this.quarter < 0 || Math.abs(off) > H / 2 + DIRS.past)
+        this.quarter = ((Math.round(a / H) % 4) + 4) % 4;
+      a = this.quarter * H;
+    } else this.quarter = -1;
+    if (first || (!DIRS.four && !free)) return (this.shown = a);
+    const d = Math.atan2(Math.sin(a - this.shown), Math.cos(a - this.shown));
+    return (this.shown += d * (1 - Math.exp(-(DIRS.four ? DIRS.rate : HEADING.rate) * dt)));
+  }
+
+  /** The facing last drawn (face()). */
+  get facing(): number {
+    return this.shown;
+  }
+
+  /** Steps the figure; face() comes first each frame (its facing is the one drawn). */
   step(f: RtFighter, dt: number, own: number, x: number, y: number, air: number) {
     this.clock += dt;
-    const facing = f.facing;
+    const facing = this.shown;
     const c = Math.cos(facing);
     const sn = Math.sin(facing);
     const vx = dt > 0 && this.ready ? (x - this.lx) / dt : 0;
@@ -564,7 +647,11 @@ export class Rig {
     // the gait: a step each pi of phase, longer steps the faster it goes
     const onFoot = f.alive && !flyingNow && speed > 0.4;
     this.gaitSpeed = Math.min(speed, 9);
-    if (onFoot) this.phase += (speed / (RIG.stride + RIG.strideK * speed)) * Math.PI * dt;
+    if (onFoot) {
+      const was = Math.floor(this.phase / Math.PI);
+      this.phase += (speed / (RIG.stride + RIG.strideK * speed)) * Math.PI * dt;
+      if (Math.floor(this.phase / Math.PI) !== was) this.footfalls++;
+    }
     this.stepping += ((onFoot ? Math.min(1, speed / 2) : 0) - this.stepping) * ease;
 
     // the robe's rim: springs in the world toward the bell, blown back by the wind of moving, flared by a spin

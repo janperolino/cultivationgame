@@ -129,6 +129,8 @@ export interface RtControls {
   gather: boolean;
   /** Pressed this step: leap (R5a), up onto a ledge within reach or over what is in the way. */
   leap: boolean;
+  /** Pressed this step: take off, or come down (flight; one button that rises or lands by where you are). */
+  fly: boolean;
   /**
    * The leap goes the way the feet go, a leap's length (the AI's hop up a rise); off, it lands on the aim, as far and
    * as high as a leap reaches (the player's: C leaps to the cursor).
@@ -156,6 +158,7 @@ export const noControls = (): RtControls => ({
   gather: false,
   leap: false,
   leapAlong: true,
+  fly: false,
   move: RT_MOVES[0]!,
   dashAlong: false,
 });
@@ -195,6 +198,8 @@ export interface RtDash {
   /** R5a: the height it left from, and how high its arc rises over that (a leap's; 0 skims the ground). */
   z0: number;
   lift: number;
+  /** How much higher it ends than it began (a movement art aimed at other ground, RtFeel.reachHeights), else 0. */
+  climb: number;
 }
 
 export interface RtFighter {
@@ -279,6 +284,8 @@ export interface RtFighter {
   stagger: number;
   /** A basic swing's step still to cover (R2c's lunge): its way, the metres left and its speed. */
   lunge: { ux: number; uy: number; left: number; v: number } | null;
+  /** Seconds left that a backpedal's pace holds after a cast (RtFeel.backpedalHold). */
+  backT: number;
   /** Seconds of its own before Focus empties again after a spend (R2c's Focus loop). */
   focusPause: number;
   /** Seconds of its own since it was last hurt (R2c: the Shield refills from Qi after RT_SHIELD.after). */
@@ -316,6 +323,16 @@ export interface RtFighter {
   rise: number;
   /** In a leap's arc (not a fall): the feet don't steer it, so it lands where it was sent. */
   leaping: boolean;
+  /**
+   * Flight (Jan: "just try implementing flight now. Make it smooth have momentum, even a little slide-y", "an
+   * ascend/descend button, depending on the heights"): flying, it rides RT_GROUND.flyHover over the ground under and
+   * just ahead of it, so it climbs a cliff as it comes to it and sinks past a rim; landing, it is coming down to the
+   * ground under it. Either way it is in the air (`air`), and no fall hurts it.
+   */
+  flying: boolean;
+  landing: boolean;
+  /** How far a run has built toward its top speed, 0 to 1 (RtFeel.momentum). */
+  run: number;
   /** Who last knocked it, for what it breaks when hurled into a thing (−1 none). */
   kBy: number;
   /** Leaps and falls that hurt, for the sims. */
@@ -622,6 +639,7 @@ export function createFight(
       brain: { strafe: 1, think: 0, dodgeT: 0, moveX: 0, moveY: 0, aimErr: 0 },
       stagger: 0,
       lunge: null,
+      backT: 0,
       focusPause: 0,
       unhurt: 0,
       gathering: 0,
@@ -644,6 +662,9 @@ export function createFight(
       fallFrom: 0,
       rise: 0,
       leaping: false,
+      flying: false,
+      landing: false,
+      run: 0,
       kBy: -1,
       leaps: 0,
       falls: 0,
@@ -667,6 +688,7 @@ export function createFight(
         realmIndex(top.realm),
         classSize,
         fighters.map((f) => [f.x, f.y] as const),
+        feel.rock,
       )
     : null;
   if (ground) for (const f of fighters) f.z = groundAt(ground, f.x, f.y);
@@ -706,11 +728,20 @@ export function lineUp(
     skill?: number;
     /** The first fighter's bar (the player's, in a duel); the rest keep RT_BAR. */
     bar?: readonly (RtSlot | null)[];
+    /** The others stand still as the first does (a side of dummies); else all but the first think for themselves. */
+    still?: boolean;
+    /** The others' realm and stage, where they are not the first fighter's (your allies' beside you). */
+    rest?: { realm: RealmId; stage: number };
+    /** The others' bars by their id (a rolled kit each, or a copy of yours); RT_BAR where it gives none. */
+    barOf?(id: string): readonly (RtSlot | null)[] | undefined;
     /** Aim help for the first fighter (the player's, in a duel). */
     assist?: boolean;
   }[],
 ): RtFighterSpec[] {
-  const sizes = sides.map((s) => rtSize(s.realm, s.stage));
+  const sizes = sides.flatMap((s) => [
+    rtSize(s.realm, s.stage),
+    ...(s.rest && s.count > 1 ? [rtSize(s.rest.realm, s.rest.stage)] : []),
+  ]);
   const radius = rtArenaRadius(sizes);
   const specs: RtFighterSpec[] = [];
   sides.forEach((side, si) => {
@@ -720,17 +751,20 @@ export function lineUp(
       const row = Math.floor(k / cols);
       const col = k % cols;
       const spread = Math.min(radius * 0.5, 3 * cols);
+      const id = `s${si}-${k}`;
+      const who = k > 0 && side.rest ? side.rest : side;
+      const bar = side.bar && k === 0 ? side.bar : k > 0 || !side.bar ? side.barOf?.(id) : undefined;
       specs.push({
-        id: `s${si}-${k}`,
+        id,
         name: si === 0 ? (k === 0 ? 'You' : `Ally ${k}`) : `Foe ${k + 1}`,
         side: si,
-        realm: side.realm,
-        stage: side.stage,
+        realm: who.realm,
+        stage: who.stage,
         mastery: side.mastery,
         ...(side.skill !== undefined ? { skill: side.skill } : {}),
-        ...(side.bar && k === 0 ? { bar: side.bar } : {}),
+        ...(bar ? { bar } : {}),
         ...(side.assist && k === 0 ? { assist: true } : {}),
-        ai: side.ai || k > 0,
+        ai: side.ai || (k > 0 && !side.still),
         x: dir * radius * (0.35 + row * 0.08),
         y: cols > 1 ? (col / (cols - 1) - 0.5) * spread : 0,
       });
@@ -1050,13 +1084,24 @@ function startDash(
   const dy = along ? c.moveY : c.aimY - f.y;
   const len = Math.hypot(dx, dy) || 1;
   // (a charge runs its whole length toward the aim: it means to meet what is there, not stop short of it)
-  const reach = along || part.charge ? part.range * f.reach : Math.min(len, part.range * f.reach);
+  let reach = along || part.charge ? part.range * f.reach : Math.min(len, part.range * f.reach);
   const ux = dx / len;
   const uy = dy / len;
+  // Aimed at ground higher or lower, within its longer reach and what it can climb: it goes there, in an arc.
+  const g = fight.ground;
+  let climb = 0;
+  if (g && fight.feel.reachHeights && !along && !part.charge && !f.air) {
+    const far = Math.min(len, part.range * f.reach * RT_GROUND.dashFar);
+    const dz = groundAt(g, f.x + ux * far, f.y + uy * far) - f.z;
+    if (Math.abs(dz) > RT_GROUND.step * f.reach && Math.abs(dz) <= RT_GROUND.dashClimb * f.reach) {
+      reach = far;
+      climb = dz;
+    }
+  }
   // Bend toward the side the fighter was moving, or a seeded side from a stand.
   const side = ux * c.moveY - uy * c.moveX;
   const sign = Math.abs(side) > 0.2 ? Math.sign(side) : f.rng.next() < 0.5 ? -1 : 1;
-  const bend = sign * reach * (part.bend ?? 0.3 + f.rng.next() * 0.15);
+  const bend = climb !== 0 ? 0 : sign * reach * (part.bend ?? 0.3 + f.rng.next() * 0.15);
   let x1 = f.x + ux * reach;
   let y1 = f.y + uy * reach;
   const r = fight.radius + 3;
@@ -1079,7 +1124,19 @@ function startDash(
     struck: [],
     z0: f.z,
     lift: (part.height ?? 0) * f.reach,
+    climb,
   };
+  if (g && climb !== 0) {
+    // the arc: over the line from where it leaves to where it lands, high enough to clear the ground between
+    const d = f.dash;
+    let lift = Math.max(d.lift, RT_GROUND.dashClear * f.reach + Math.abs(climb) * 0.25);
+    for (let e = 0.05; e < 0.96; e += 0.05) {
+      const a = 1 - e;
+      const h = groundAt(g, a * a * d.x0 + 2 * a * e * d.cx + e * e * d.x1, a * a * d.y0 + 2 * a * e * d.cy + e * e * d.y1);
+      lift = Math.max(lift, (h + RT_GROUND.dashClear * f.reach - d.z0 - climb * e) / (4 * e * a));
+    }
+    d.lift = lift;
+  }
   f.lunge = null;
   fight.events.push({ kind: 'dash', fighter: f.index });
   // A dodge breaks the lock of every seeker hunting the dodger that is homing or showing its tell (R2b, fair
@@ -1473,6 +1530,7 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
 
   const g = fight.ground;
   if (g && c.leap) startLeap(fight, g, f, c);
+  if (g && c.fly) toggleFlight(g, f);
 
   // Facing follows the aim, unless a windup's aim has locked (R2c).
   if (f.cast?.locked) f.facing = Math.atan2(f.cast.aimY - f.y, f.cast.aimX - f.x);
@@ -1489,7 +1547,16 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     mx /= ml;
     my /= ml;
   }
+  // (backing away from its aim as it strikes, on the ground: RtFeel.backpedal)
+  if (f.cast || f.recover > 0) f.backT = fight.feel.backpedalHold ?? 0;
+  else if (f.backT > 0) f.backT = Math.max(0, f.backT - dt);
+  const backing =
+    !!(f.cast || f.recover > 0 || f.backT > 0) &&
+    !f.air &&
+    ml > 0.1 &&
+    mx * Math.cos(f.facing) + my * Math.sin(f.facing) < -0.25 * Math.min(1, ml);
   const slow =
+    (backing ? (fight.feel.backpedal ?? 1) : 1) *
     (f.cast || f.recover > 0 ? 0.55 : 1) *
     (f.chillT > 0 ? 1 - f.chillSlow : 1) *
     (f.stagger > 0 ? RT_POISE.staggerFeet : 1) *
@@ -1504,7 +1571,12 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     (g && f.air ? RT_GROUND.airSteer : 1);
   const ox = f.x;
   const oy = f.y;
-  if (g && f.air && f.leaping) {
+  if (g && f.flying) {
+    // flight glides: it comes up to speed and bleeds it off slowly, so a turn carries wide
+    const glide = 1 - Math.exp(-dt / RT_GROUND.flyGlide);
+    f.vx += (mx * top * RT_GROUND.flySpeed - f.vx) * glide;
+    f.vy += (my * top * RT_GROUND.flySpeed - f.vy) * glide;
+  } else if (g && f.air && f.leaping) {
     // a leap flies as it was sent
   } else if (g && f.air) {
     // the drift keeps, and the feet add to it up to their share
@@ -1513,6 +1585,23 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     if (along < want) {
       f.vx += mx * (want - Math.max(0, along)) * k * 4;
       f.vy += my * (want - Math.max(0, along)) * k * 4;
+    }
+  } else if (fight.feel.momentum) {
+    const ml2 = Math.hypot(mx, my);
+    if (ml2 > 0.1) {
+      // a run builds while it keeps its heading; a turn sharper than a right angle starts it again
+      const sp = Math.hypot(f.vx, f.vy);
+      const with_ = sp > 0.5 ? (f.vx * mx + f.vy * my) / (sp * ml2) : 1;
+      f.run = with_ < 0 ? 0 : Math.min(1, f.run + dt / RT_BODY.runBuild);
+      const want = top * (RT_BODY.runBase + (RT_BODY.runTop - RT_BODY.runBase) * f.run);
+      const turn = Math.min(1, dt / RT_BODY.runTurn);
+      f.vx += (mx * want - f.vx) * turn;
+      f.vy += (my * want - f.vy) * turn;
+    } else {
+      f.run = Math.max(0, f.run - dt / RT_BODY.runStop);
+      const stop = Math.min(1, dt / RT_BODY.runStop);
+      f.vx -= f.vx * stop;
+      f.vy -= f.vy * stop;
     }
   } else {
     f.vx += (mx * top - f.vx) * k;
@@ -1714,6 +1803,15 @@ function endDash(fight: RtFight, f: RtFighter, rebound: boolean) {
     const len = Math.hypot(d.x1 - d.x0, d.y1 - d.y0) || 1;
     f.vx = (-(d.x1 - d.x0) / len) * RAM_REBOUND * f.reach;
     f.vy = (-(d.y1 - d.y0) / len) * RAM_REBOUND * f.reach;
+  } else if (fight.feel.momentum) {
+    // (Jan: "let dashes retain momentum"): it comes out running the way it was going, at a run's top speed
+    const ex = d.x1 - d.cx;
+    const ey = d.y1 - d.cy;
+    const el = Math.hypot(ex, ey) || 1;
+    const top = RT_BODY.walk * f.reach ** fight.feel.walkReach * RT_BODY.runTop;
+    f.vx = (ex / el) * top;
+    f.vy = (ey / el) * top;
+    f.run = 1;
   } else {
     f.vx *= 0.35;
     f.vy *= 0.35;
@@ -2425,7 +2523,7 @@ function dashOverGround(
   }
   const h = groundAt(g, nx, ny);
   if (d.lift > 0) {
-    const arc = d.z0 + 4 * d.lift * e * (1 - e);
+    const arc = d.z0 + d.climb * e + 4 * d.lift * e * (1 - e);
     if (h > arc + step) return true;
     f.z = Math.max(h, arc);
     return false;
@@ -2464,6 +2562,8 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
     f.y = t.y + (dy / d) * r;
   }
   if (f.air) {
+    // (a flyer that meets a face remembers how high it stands over it, and rises up it: flightStep)
+    f.rise = f.flying ? Math.max(0, groundAt(g, f.x, f.y) - f.z) : 0;
     if (groundAt(g, f.x, f.y) > f.z + 0.05) {
       // it struck a face in the air: hurled into it, the rock takes the blow; then it slides down along it
       const sp = Math.hypot(f.kx, f.ky);
@@ -2489,8 +2589,22 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
   }
   const step = RT_GROUND.step * f.reach;
   let h = groundAt(g, f.x, f.y);
-  if (h > f.z + step) {
-    f.rise = h - f.z;
+  // A slope too steep to walk (Jan: "its walking into the cliff"): the grid's cells are small, so a face that leans
+  // back a little is a stair of steps each low enough to take, and feet went up it. What rises faster than
+  // RT_GROUND.steep over the next stretch of the way is a wall, as it is drawn.
+  let steep = false;
+  if (fight.feel.steep && h > f.z + 0.02) {
+    const mx = f.x - ox;
+    const my = f.y - oy;
+    const ml = Math.hypot(mx, my);
+    if (ml > 1e-6) {
+      const run = RT_GROUND.steepRun * f.reach;
+      const ahead = groundAt(g, ox + (mx / ml) * run, oy + (my / ml) * run);
+      steep = ahead - f.z > run * RT_GROUND.steep;
+    }
+  }
+  if (h > f.z + step || steep) {
+    f.rise = Math.max(h - f.z, step);
     // hurled along the ground into a rise: the rock takes the blow, and so does the one hurled
     const sp = Math.hypot(f.kx, f.ky);
     const c = sp > 2 ? chunkAt(g, f.x, f.y) : null;
@@ -2498,10 +2612,12 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
       slamRock(fight, g, f, fight.fighters[f.kBy] ?? f, c, sp);
     }
     f.kx = f.ky = 0;
-    if (groundAt(g, f.x, oy) <= f.z + step) {
+    // (along a face it slides; up a steep one's stair it doesn't)
+    const most = f.z + (steep ? 0.02 : step);
+    if (groundAt(g, f.x, oy) <= most) {
       f.y = oy;
       f.vy = 0;
-    } else if (groundAt(g, ox, f.y) <= f.z + step) {
+    } else if (groundAt(g, ox, f.y) <= most) {
       f.x = ox;
       f.vx = 0;
     } else {
@@ -2562,8 +2678,66 @@ function startLeap(fight: RtFight, g: RtGround, f: RtFighter, c: RtControls) {
   g.events.push({ kind: 'jump', fighter: f.index });
 }
 
+/**
+ * Flight's one button: on the ground, or falling, it takes off; flying, it starts down. Not mid-dash, staggered or
+ * gathering. Free for now (a placeholder for Jan's hands: its realm and its cost are the design's to set).
+ */
+function toggleFlight(g: RtGround, f: RtFighter) {
+  if (f.flying) {
+    f.flying = false;
+    f.landing = true;
+    return;
+  }
+  if (f.dash || f.stagger > 0 || f.gathering > 0) return;
+  f.flying = true;
+  f.landing = false;
+  f.leaping = false;
+  if (!f.air) g.events.push({ kind: 'jump', fighter: f.index });
+  f.air = true;
+  f.fallFrom = f.z;
+  f.lunge = null;
+}
+
+/**
+ * A flying fighter's height, one step: it eases toward its hover over the highest ground under it and a little way
+ * along its course (so a wall ahead lifts it before it meets it), no faster than flyClimb; landing, toward the
+ * ground under it, where it touches down unhurt.
+ */
+function flightStep(g: RtGround, f: RtFighter, dt: number) {
+  const h = groundAt(g, f.x, f.y);
+  let want = h;
+  if (f.flying) {
+    const look = RT_GROUND.flyLook;
+    want =
+      Math.max(
+        h,
+        groundAt(g, f.x + f.vx * look * 0.5, f.y + f.vy * look * 0.5),
+        groundAt(g, f.x + f.vx * look, f.y + f.vy * look),
+      ) +
+      RT_GROUND.flyHover * f.reach;
+    // against a face it couldn't see coming (it had stopped): up it
+    if (f.rise > 0) want = Math.max(want, f.z + f.rise + RT_GROUND.flyHover * f.reach);
+  }
+  const most = RT_GROUND.flyClimb * f.reach;
+  const vz = Math.max(-most, Math.min(most, (want - f.z) * RT_GROUND.flyEase));
+  f.vz += (vz - f.vz) * (1 - Math.exp(-dt * 10));
+  f.z = Math.max(h, f.z + f.vz * dt);
+  f.fallFrom = f.z;
+  if (f.landing && f.z <= h + 0.03) {
+    f.z = h;
+    f.vz = 0;
+    f.air = false;
+    f.landing = false;
+    g.events.push({ kind: 'landed', fighter: f.index, drop: 0, damage: 0 });
+  }
+}
+
 /** In the air, one step of the fighter's own: gravity, and the landing, which hurts by the drop (RT_GROUND.fall). */
 function airStep(fight: RtFight, g: RtGround, f: RtFighter, dt: number) {
+  if (f.flying || f.landing) {
+    flightStep(g, f, dt);
+    return;
+  }
   f.vz -= RT_GROUND.gravity * f.reach * dt;
   f.z += f.vz * dt;
   f.fallFrom = Math.max(f.fallFrom, f.z);

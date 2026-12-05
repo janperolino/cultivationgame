@@ -260,6 +260,16 @@ export function underFall(t: RtThing, x: number, y: number, pad = 0): boolean {
   return along >= -t.w / 2 - pad && along <= t.h + pad && across <= t.w / 2 + pad;
 }
 
+/**
+ * How worn a chunk shows (Jan: "the threshold for cracks should be higher, basically less cracks in total"): whole
+ * to the eye until half its integrity is gone (0), split from there (1), and breaking up with a fifth left (2).
+ */
+export function rtWear(c: RtChunk): 0 | 1 | 2 {
+  if (c.solid || c.broken || !(c.hpMax > 0)) return 0;
+  const left = c.hp / c.hpMax;
+  return left <= 0.2 ? 2 : left <= 0.5 ? 1 : 0;
+}
+
 // ── Breaking rock ────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -271,10 +281,9 @@ export function hitChunk(g: RtGround, c: RtChunk, raw: number, x: number, y: num
   if (c.broken || raw <= 0) return raw;
   if (c.solid) return -1;
   if (raw < c.hp) {
-    // (a third and two thirds gone, it shows new cracks)
-    const before = Math.floor((c.hp / c.hpMax) * 3);
+    const before = rtWear(c);
     c.hp -= raw;
-    if (Math.floor((c.hp / c.hpMax) * 3) < before) g.changed.push(c.id);
+    if (rtWear(c) > before) g.changed.push(c.id);
     g.events.push({ kind: 'rock', chunk: c.id, x, y, dir });
     return -1;
   }
@@ -595,6 +604,7 @@ export function makeGround(
     [-0.35 * R, 0],
     [0.35 * R, 0],
   ],
+  cut: { chunk: number; tough: number } = { chunk: 1, tough: 1 },
 ): RtGround | null {
   if (kind === 'none') return null;
   const rng = new Rng(hashSeed(`realtime/ground/${kind}/${seed >>> 0}`));
@@ -613,7 +623,7 @@ export function makeGround(
     layers: [],
     chunks: [],
     peak: 0,
-    rock: RT_GROUND.rock * size(0),
+    rock: RT_GROUND.rock * size(0) * cut.tough,
     changed: [],
     things: [],
     thingRev: 0,
@@ -740,33 +750,113 @@ export function makeGround(
     case 'canyon': {
       // The floor winds between two walls that step up in terraces: north 4 m, 12 m, 24 m and the rim at 40 m; south
       // 3 m, 9 m and the rim at 30 m. Past the rims the plateau carries buttes. All in true metres.
-      const wn = waver(rng, 5, 37, 2.5, 13);
-      const ws = waver(rng, 5, 41, 2.5, 11);
-      const a1 = waver(rng, 2.5, 19, 1.2, 7);
-      const a2 = waver(rng, 4, 29, 2, 9);
-      const a3 = waver(rng, 4, 33, 2, 12);
-      const b1 = waver(rng, 2.5, 23, 1.2, 8);
-      const b2 = waver(rng, 4, 27, 2, 10);
-      const n0 = (x: number) => 18 + wn(x);
-      const s0 = (x: number) => 17 + ws(x);
-      band(-1, n0, 4);
-      band(-1, (x) => n0(x) + 6 + a1(x), 12);
-      band(-1, (x) => n0(x) + 17 + a2(x), 24);
-      band(-1, (x) => n0(x) + 31 + a3(x), 40);
-      band(1, s0, 3);
-      band(1, (x) => s0(x) + 7 + b1(x), 9);
-      band(1, (x) => s0(x) + 20 + b2(x), 30);
+      // Independent erosion profiles instead of repeated sine-wave ribbons.
+      // Broad bends, short angular shoulders, alcoves and benches have different scales.
+      const profile = (gap: number, low: number, high: number) => {
+        const count = Math.ceil(2 * E / gap) + 3;
+        const points = Array.from({ length: count }, () => low + u() * (high - low));
+        return (x: number) => {
+          const q = Math.max(0, Math.min(count - 1.001, (x + E) / gap));
+          const i = Math.floor(q);
+          const t = q - i;
+          const ease = t * 0.55 + t * t * (3 - 2 * t) * 0.45;
+          return points[i]! * (1 - ease) + points[i + 1]! * ease;
+        };
+      };
+      const bend = profile(28, -10, 10);
+      const north = profile(15, 9, 24);
+      const south = profile(19, 9, 26);
+      const teethN = profile(4.5, -1.8, 1.8);
+      const teethS = profile(5.5, -2, 2);
+      const a1 = profile(13, -5, 11);
+      const a2 = profile(21, -8, 15);
+      const a3 = profile(27, -9, 18);
+      const b1 = profile(17, -6, 12);
+      const b2 = profile(23, -9, 16);
+      // Unevenly spaced broken shoulders, independent for every lip. A separate
+      // stream keeps the larger landforms and props where the previous pass put them.
+      const edgeRng = new Rng(hashSeed(`canyon/fractures/${seed >>> 0}`));
+      const chippedEdge = (amplitude: number) => {
+        const points: { x: number; y: number }[] = [];
+        for (let x = -E - 8; x < E + 14; x += 1.8 + edgeRng.next() * 6.5) {
+          const fracture = edgeRng.next();
+          points.push({ x, y: (fracture - 0.45) * amplitude * (fracture < 0.65 ? 0.22 : 1.15) });
+        }
+        return (x: number) => {
+          let lo = 0, hi = points.length - 1;
+          while (hi - lo > 1) {
+            const mid = (lo + hi) >> 1;
+            if (points[mid]!.x <= x) lo = mid; else hi = mid;
+          }
+          const a = points[lo]!, b = points[hi]!;
+          const t = Math.max(0, Math.min(1, ((x - a.x) / (b.x - a.x) - 0.18) / 0.64));
+          return a.y + (b.y - a.y) * t;
+        };
+      };
+      const chips = Array.from({ length: 7 }, (_, i) => chippedEdge(i < 2 ? 3.4 : 4.2));
+      const n0 = (x: number) => Math.max(6, north(x) - bend(x) + teethN(x) + chips[0]!(x));
+      const s0 = (x: number) => Math.max(6, south(x) + bend(x) + teethS(x) + chips[1]!(x));
+      const n1 = (x: number) => n0(x) + Math.max(0.8, 4 + a1(x) + chips[2]!(x));
+      const n2 = (x: number) => Math.max(n1(x) + 0.8, n0(x) + 14 + a2(x) + chips[3]!(x));
+      const n3 = (x: number) => Math.max(n2(x) + 1, n0(x) + 28 + a3(x) + chips[4]!(x));
+      const s1 = (x: number) => s0(x) + Math.max(0.8, 5 + b1(x) + chips[5]!(x));
+      const s2 = (x: number) => Math.max(s1(x) + 1, s0(x) + 17 + b2(x) + chips[6]!(x));
+      // Modest relief belongs to the shelf itself, not a row of extra rocks on top.
+      // Broad two-dimensional rises and dips vary the lip elevation and the top plane.
+      const relief = (x: number, y: number, base: number) => {
+        if (base === 0) return 0;
+        const fx = x / 13, fy = y / 19;
+        const ix = Math.floor(fx), iy = Math.floor(fy);
+        const tx = fx - ix, ty = fy - iy;
+        const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+        const value = (i: number, j: number) => jitter(i, j, salt + Math.round(base) * 173)[0];
+        const a = value(ix, iy) * (1 - sx) + value(ix + 1, iy) * sx;
+        const b = value(ix, iy + 1) * (1 - sx) + value(ix + 1, iy + 1) * sx;
+        return base + ((a * (1 - sy) + b * sy) * 2 - 1) * Math.min(4, base * 0.3);
+      };
+      const shelf = (side: number, edge: (x: number) => number, base: number, lower: number) => {
+        plans.push({ top: base + Math.min(4, base * 0.3), at: (x, y) => side * y >= edge(x) ? relief(x, y, base) : NaN });
+        if (base < 9) return;
+        // Discontinuous shoulders BELOW the existing lip break a sheer extrusion
+        // into overlapping slabs. They never add a crown above the shelf.
+        plans.push({
+          top: (base + lower) / 2 + 4,
+          at: (x, y) => {
+            const [a, b] = jitter(Math.floor(x / 7), Math.round(base), salt + 431);
+            if (a < 0.4 || side * y < edge(x) - (0.5 + b * 2.8)) return NaN;
+            return (relief(x, y, base) + relief(x, y, lower)) / 2;
+          },
+        });
+      };
+      const wayUp = (x0: number, y0: number, x1: number, y1: number, w: number, h0: number, h1: number) =>
+        plans.push(ramp(x0, y0, x1, y1, w, relief(x0, y0, h0), relief(x1, y1, h1)));
+      shelf(-1, n0, 4, 0);
+      shelf(-1, n1, 12, 4);
+      shelf(-1, n2, 24, 12);
+      shelf(-1, n3, 40, 24);
+      shelf(1, s0, 3, 0);
+      shelf(1, s1, 9, 3);
+      shelf(1, s2, 30, 9);
       // ways up: the floor to the first ledge each side, and the first ledge to the second, here and there
-      along(52, (x) => plans.push(ramp(x, -(n0(x) - 5), x + 3, -(n0(x) + 2), 3.5, 0, 4)));
-      along(58, (x) => plans.push(ramp(x, s0(x) - 4, x - 3, s0(x) + 2, 3.5, 0, 3)));
-      along(90, (x) => plans.push(ramp(x, -(n0(x) + 3), x + 8, -(n0(x) + 9 + a1(x + 8)), 3, 4, 12)));
+      along(52, (x) => wayUp(x, -(n0(x) - 5), x + 3, -(n0(x + 3) + 2), 3.5, 0, 4));
+      along(58, (x) => wayUp(x, s0(x) - 4, x - 3, s0(x - 3) + 2, 3.5, 0, 3));
+      along(90, (x) => wayUp(x, -(n0(x) + 0.5), x + 4, -(n1(x + 4) + 1), 3, 4, 12));
+      // Broken noses of rock project from the banks, with open pockets between them.
+      along(22, (x) => {
+        const side = u() < 0.5 ? -1 : 1;
+        const edge = side < 0 ? n0(x) : s0(x);
+        const r = 2 + u() * 4;
+        const y = side * (edge + r * 0.3);
+        if (clearOfStarts(x, y, r))
+          plans.push(blob(rng, x, y, r, r * (0.65 + u() * 0.5), side < 0 ? 4 : 3, 0.35));
+      });
       // mesas and stacks standing in the floor
       along(30, (x) => {
-        const y = (u() - 0.5) * 18;
+        const y = bend(x) + (u() - 0.5) * 12;
         const r = 2.5 + u() * 4;
         const h = 2.5 + u() * 5;
         if (!clearOfStarts(x, y, r)) return;
-        plans.push(blob(rng, x, y, r, r * (0.7 + u() * 0.3), h, 0.2));
+        plans.push(blob(rng, x, y, r, r * (0.7 + u() * 0.3), h, 0.38));
         if (u() < 0.5) plans.push(blob(rng, x + r * 0.9, y + r * 0.7, r * 0.6, r * 0.5, h * 0.4, 0.2));
       });
       // buttes on the plateaus
@@ -782,7 +872,7 @@ export function makeGround(
   // The layers low to high, each cut into chunks: a jittered lattice's nearest point is a cell's chunk, so the
   // shapes are the seed's and the same rock is cut the same way whatever breaks first.
   plans.sort((a, b) => a.top - b.top);
-  const spacing = Math.max(RT_GROUND.chunk, g.cell * 2.6);
+  const spacing = Math.max(RT_GROUND.chunk, g.cell * 2.6) * cut.chunk;
   plans.forEach((plan, li) => {
     const layer: RtLayer = { at: plan.at, chunk: new Int32Array(GRID * GRID).fill(-1), solid: !!plan.solid };
     g.layers.push(layer);
@@ -1293,3 +1383,4 @@ export function scarText(s: RtScar): string {
   const how = def.falls === 'topple' ? 'toppled' : def.falls === 'collapse' ? 'brought down' : 'shattered';
   return `${s.count} × ${def.name.toLowerCase()} ${how}`;
 }
+

@@ -5,11 +5,11 @@
 // stand (the wheel or Q and E pick among Water Escape, Wind Step and Mountain Leap; a
 // move breaks off a windup unless that art casts on the move). Alt toggles the slow-down, which spends
 // focus. Esc leaves the fight. Ctrl and the wheel zoom. R3's view test: V flips top-down and the 3/4 view, [ and ]
-// tilt the camera. R5a: C leaps to the cursor; the launcher picks the ground. R4: O puts everyone in the next outfit.
+// tilt the camera. R5a: the launcher picks the ground. R4: O puts everyone in the next outfit.
 //
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Application } from 'pixi.js';
 import { REALMS, type RealmId } from '../../content/realms.ts';
 import { RT_GROUNDS, type RtGroundKind } from '../../content/realtimeGround.ts';
@@ -20,6 +20,7 @@ import {
   RT_BAR,
   RT_BAR_SLOTS,
   RT_FEEL_R2B,
+  RT_FEEL_NOW,
   RT_FEEL_R2C,
   RT_MOVES,
   type RtArtId,
@@ -46,18 +47,26 @@ import {
   duelWorldDt,
   formatSummary,
   parseRecord,
+  rtRandomBar,
   recordFileName,
   replayMatches,
   rtSettleHands,
   type RtDuelSetup,
+  type RtKit,
   type RtRecord,
 } from '../../core/realtime/record.ts';
 import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
 import { RtScene } from './scene.ts';
-import { VIEW } from './view.ts';
+import { DIRS, HEADING } from './rig.ts';
+import { PAINT_TILT, VIEW } from './view.ts';
 import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
+import type { Fig3dLayer } from './fig3d/layer.ts';
+import { groundTone } from './groundView.ts';
 import { RigGallery } from './RigGallery.tsx';
+const Fig3dGallery = lazy(() =>
+  import('./fig3d/Fig3dGallery.tsx').then((m) => ({ default: m.Fig3dGallery })),
+);
 import { useRtOpen } from './open.ts';
 import './realtime.css';
 
@@ -84,6 +93,13 @@ interface Setup extends RtDuelSetup {
   /** The Loadout tab's: the arts on your bar's keys 1 to 6 (RA1), and the movement arts Space cycles, in order. */
   hotbar: (RtArtId | null)[];
   moves: RtArtId[];
+  /** How many foes and allies, the allies' realm and stage, and each side's kit (RtDuelSetup's, always set here). */
+  foes: number;
+  allies: number;
+  allyRealm: RealmId;
+  allyStage: number;
+  foeKit: RtKit;
+  allyKit: RtKit;
 }
 
 const HOTBAR_KEYS = RT_BAR_SLOTS;
@@ -111,11 +127,23 @@ const START: Setup = {
   tilt: 20,
   figLean: 1,
   clock: 'mine',
-  feel: RT_FEEL_R2C,
+  feel: RT_FEEL_NOW,
   impact: true,
   hotbar: RT_BAR.map((slot) => (slot ? (slot.art as RtArtId) : null)),
   moves: [...RT_MOVES],
+  foes: 1,
+  allies: 0,
+  allyRealm: 'qi-condensation',
+  allyStage: 5,
+  foeKit: 'default',
+  allyKit: 'default',
 };
+
+const KITS: { id: RtKit; name: string }[] = [
+  { id: 'default', name: 'The starting bar' },
+  { id: 'random', name: 'Random, each their own' },
+  { id: 'yours', name: 'Your loadout' },
+];
 
 type Mode =
   | { kind: 'duel' }
@@ -152,16 +180,43 @@ class Samples {
 
 export function FightScreen() {
   const setOpen = useRtOpen((s) => s.setOpen);
-  const [setup, setSetup] = useState<Setup>(START);
-  const [mode, setMode] = useState<Mode | null>(null);
+  // (?rt&f3d opens a duel straight away with its fighters in 3D, R5.6's spike; &tilt=40 sets the view's tilt,
+  // &ground=village the ground; &crowd=16 opens the stress test with that many instead, for the figures' cost)
+  const [setup, setSetup] = useState<Setup>(() => {
+    const q = new URLSearchParams(location.search);
+    return {
+      ...START,
+      tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,
+      ground: (q.get('ground') as Setup['ground'] | null) ?? START.ground,
+      crowd: Number(q.get('crowd')) || START.crowd,
+      // (&foes=4&allies=2 a skirmish; &kit=random the kits of everyone but you)
+      foes: Math.max(1, Number(q.get('foes')) || START.foes),
+      // (&dummy: the foes stand still)
+      foeFights: !q.has('dummy'),
+      allies: Math.max(0, Number(q.get('allies')) || START.allies),
+      foeKit: (q.get('kit') as RtKit | null) ?? START.foeKit,
+      allyKit: (q.get('kit') as RtKit | null) ?? START.allyKit,
+    };
+  });
+  const [mode, setMode] = useState<Mode | null>(() => {
+    const q = new URLSearchParams(location.search);
+    if (Number(q.get('crowd')) > 1) return { kind: 'stress', count: Number(q.get('crowd')) };
+    return q.has('f3d') ? { kind: 'duel' } : null;
+  });
   const [run, setRun] = useState(0);
   // ?rt&look=ice-shard opens the look viewer straight away (with &at=seconds, paused there; &dist=metres)
   const [viewer, setViewer] = useState(() => new URLSearchParams(location.search).has('look'));
   // ?rt&rigs opens R4.2's rig gallery (the outfits in the reference sheet's poses)
   const [gallery, setGallery] = useState(() => new URLSearchParams(location.search).has('rigs'));
+  // ?rt&fig3d opens R5.6's stage (one figure in 3D, live, under the tilted camera); three.js loads only then
+  const [fig3d, setFig3d] = useState(() => new URLSearchParams(location.search).has('fig3d'));
   return (
     <div className="rt-overlay">
-      {gallery ? (
+      {fig3d ? (
+        <Suspense fallback={null}>
+          <Fig3dGallery onBack={() => setFig3d(false)} />
+        </Suspense>
+      ) : gallery ? (
         <RigGallery onBack={() => setGallery(false)} />
       ) : viewer ? (
         <LookViewer map={setup.map} onBack={() => setViewer(false)} />
@@ -194,6 +249,12 @@ export function FightScreen() {
               ...s,
               ...record.setup,
               hotbar: (record.setup.bar ?? RT_BAR).map((x) => (x ? (x.art as RtArtId) : null)),
+              foes: record.setup.foes ?? 1,
+              allies: record.setup.allies ?? 0,
+              allyRealm: record.setup.allyRealm ?? record.setup.youRealm,
+              allyStage: record.setup.allyStage ?? record.setup.youStage,
+              foeKit: record.setup.foeKit ?? 'default',
+              allyKit: record.setup.allyKit ?? 'default',
             }));
             setMode({ kind: 'replay', record });
             setRun((r) => r + 1);
@@ -325,6 +386,57 @@ function Launcher(props: {
               stage={s.foeStage}
               onChange={(realm, stage) => set({ foeRealm: realm, foeStage: stage })}
             />
+            <label className="rt-field">
+              <span>Foes</span>
+              <input
+                type="range"
+                min={1}
+                max={24}
+                step={1}
+                value={s.foes}
+                onChange={(e) => set({ foes: Number(e.target.value) })}
+              />
+              <span className="rt-num">{s.foes}</span>
+              <select value={s.foeKit} onChange={(e) => set({ foeKit: e.target.value as RtKit })}>
+                {KITS.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="rt-field">
+              <span>Allies</span>
+              <input
+                type="range"
+                min={0}
+                max={23}
+                step={1}
+                value={s.allies}
+                onChange={(e) => set({ allies: Number(e.target.value) })}
+              />
+              <span className="rt-num">{s.allies === 0 ? 'none: you alone' : s.allies}</span>
+              {s.allies > 0 && (
+                <select
+                  value={s.allyKit}
+                  onChange={(e) => set({ allyKit: e.target.value as RtKit })}
+                >
+                  {KITS.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </label>
+            {s.allies > 0 && (
+              <RealmPick
+                label="Allies are"
+                realm={s.allyRealm}
+                stage={s.allyStage}
+                onChange={(realm, stage) => set({ allyRealm: realm, allyStage: stage })}
+              />
+            )}
             <label className="rt-field">
               <span>Map</span>
               <select value={s.map} onChange={(e) => set({ map: e.target.value as RtMap })}>
@@ -495,7 +607,9 @@ function Launcher(props: {
                 value={s.crowd}
                 onChange={(e) => set({ crowd: Number(e.target.value) })}
               />
-              <span className="rt-num">{s.crowd}, two sides at your realm</span>
+              <span className="rt-num">
+                {s.crowd}, half at your realm against half at the foe&apos;s, with the foes&apos; kit
+              </span>
             </label>
             <div className="rt-actions">
               <button type="button" className="button" onClick={props.onStress}>
@@ -564,6 +678,26 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
         Pick a slot, then an art from what you know. A movement art can sit on the hotbar too (cast
         to the cursor). Space uses the movement arts in this order; Q, E or the wheel pick.
       </p>
+      <div className="rt-actions">
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            // (a roll kept as your bar: the fight and its record carry the bar, not the roll)
+            const bar = rtRandomBar(`yours/${s.seed}/${Date.now()}`);
+            setBar(bar.map((x) => (x ? (x.art as RtArtId) : null)));
+          }}
+        >
+          Random bar
+        </button>
+        <button
+          type="button"
+          className="button"
+          onClick={() => setBar(RT_BAR.map((x) => (x ? (x.art as RtArtId) : null)))}
+        >
+          The starting bar
+        </button>
+      </div>
       <h3>Hotbar</h3>
       <div className="rt-lo-row">
         {s.hotbar.map((id, i) => (
@@ -862,6 +996,13 @@ function FeelSwitches(props: { setup: Setup; onChange(s: Setup): void }) {
 function makeFight(setup: Setup, mode: Mode): RtFight {
   if (mode.kind === 'stress') {
     const half = Math.floor(mode.count / 2);
+    const yours = setup.hotbar.map((id) => (id ? { art: id, form: 0 } : null));
+    const kit =
+      setup.foeKit === 'random'
+        ? (id: string) => rtRandomBar(`${setup.seed}/${id}`)
+        : setup.foeKit === 'yours'
+          ? () => yours
+          : undefined;
     return createFight(
       setup.seed,
       lineUp([
@@ -872,14 +1013,16 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
           ai: true,
           mastery: setup.mastery,
           skill: setup.skill,
+          ...(kit ? { barOf: kit } : {}),
         },
         {
-          realm: setup.youRealm,
-          stage: setup.youStage,
+          realm: setup.foeRealm,
+          stage: setup.foeStage,
           count: mode.count - half,
           ai: true,
           mastery: setup.mastery,
           skill: setup.skill,
+          ...(kit ? { barOf: kit } : {}),
         },
       ]),
       setup.map,
@@ -904,6 +1047,17 @@ const duelSetup = (s: Setup): RtDuelSetup => ({
   clock: s.clock,
   feel: { ...s.feel },
   bar: s.hotbar.map((id) => (id ? { art: id, form: 0 } : null)),
+  // (a plain duel keeps the record a duel's has always been)
+  ...(s.foes > 1 ? { foes: s.foes } : {}),
+  ...(s.foeKit !== 'default' ? { foeKit: s.foeKit } : {}),
+  ...(s.allies > 0
+    ? {
+        allies: s.allies,
+        allyRealm: s.allyRealm,
+        allyStage: s.allyStage,
+        ...(s.allyKit !== 'default' ? { allyKit: s.allyKit } : {}),
+      }
+    : {}),
   ...(s.map === 'ground' && s.ground !== 'none' ? { ground: s.ground } : {}),
 });
 
@@ -952,7 +1106,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
   const arenaName = RT_ARENA_NAMES[arenaRealm(fight)] ?? RT_ARENA_NAMES.default;
   const title =
     mode.kind !== 'stress'
-      ? `${mode.kind === 'replay' ? 'Replay · ' : ''}${arenaName} · ${Math.round(fight.radius * 2)} m across · you ${realmName(setup.youRealm)} ${setup.youStage} (×${fight.fighters[0]!.tempo.toFixed(2)}) vs ${realmName(setup.foeRealm)} ${setup.foeStage} (×${fight.fighters[1]!.tempo.toFixed(2)}) · ${setup.clock === 'mine' ? 'your clock' : 'the world’s clock'}`
+      ? `${mode.kind === 'replay' ? 'Replay · ' : ''}${arenaName} · ${Math.round(fight.radius * 2)} m across · you ${realmName(setup.youRealm)} ${setup.youStage} (×${fight.fighters[0]!.tempo.toFixed(2)}) vs ${setup.foes > 1 ? `${setup.foes} × ` : ''}${realmName(setup.foeRealm)} ${setup.foeStage} (×${(fight.fighters.find((x) => x.side === 1) ?? fight.fighters[0]!).tempo.toFixed(2)})${setup.allies > 0 ? ` · ${setup.allies} beside you` : ''} · ${setup.clock === 'mine' ? 'your clock' : 'the world’s clock'}`
       : `Stress test · ${fight.fighters.length} fighters · ${arenaName}, ${Math.round(fight.radius * 2)} m across`;
 
   useEffect(() => {
@@ -961,6 +1115,28 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     let disposed = false;
     let raf = 0;
     const app = new Application();
+    // R5.6: the figures in 3D (fig3d/layer.ts), made the first time G asks for them (or ?rt&f3d); three.js loads then
+    let fig3d: Fig3dLayer | null = null;
+    let fig3dSize = 1;
+    let want3d = new URLSearchParams(location.search).has('f3d');
+    const flip3d = (on = !want3d) => {
+      want3d = on;
+      if (on && !fig3d)
+        void import('./fig3d/layer.ts').then((m) => {
+          if (disposed || fig3d) return;
+          fig3dSize = m.FIG_SIZE;
+          fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined);
+          (window as unknown as { __rtFigs?: unknown }).__rtFigs = fig3d;
+          // (you stand as the model is; the rest are their own height and build, and with &kids every third a child)
+          const kids = new URLSearchParams(location.search).has('kids');
+          void fig3d.load(
+            fight.fighters.map((f, i) =>
+              i === me ? null : kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
+            ),
+          );
+        });
+
+    };
     const controls = controlsFor(fight);
     const me = mode.kind === 'stress' ? -1 : 0;
     // R2: on your clock the world advances 1 ÷ your tempo of a second for each of yours, so you move as
@@ -985,6 +1161,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       slow: false,
       gather: false,
       leap: false,
+      fly: false,
     };
     // The movement art Space uses: Q and E or the wheel cycle them; the player orders them, no chaining.
     let move = 0;
@@ -1031,7 +1208,28 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (v.now > 0) v.last = v.now;
           if (scene) scene.tiltDeg = v.now;
         }
-        if (k === 'c' && !keys.has(k)) pressed.leap = true;
+        // (Jan: the leap is off your keys; a movement art aimed at other ground, or flight on X, takes you there.
+        // The rule stays, for the foes that leap by themselves)
+        // X takes off, and X again comes down (flight)
+        if (k === 'x' && !keys.has(k)) pressed.fly = true;
+        // R5.6: G draws the fighters as figures in 3D, over the canvas (the spike; G again for the drawn rig)
+        if (k === 'g' && !keys.has(k)) flip3d();
+        // B saves the ground's blockout (its shape in plain greys at the painted tilt), for a painter to paint over
+        if (k === 'b' && !keys.has(k)) {
+          const b = scene?.blockout(PAINT_TILT);
+          b?.canvas.toBlob((blob) => {
+            if (!blob) return;
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `blockout-${b.kind}-${PAINT_TILT}deg-${b.rect.x}-${b.rect.y}-${b.rect.w}x${b.rect.h}.png`;
+            a.click();
+            URL.revokeObjectURL(a.href);
+          });
+        }
+        // N holds the figures to four facings, and lets them go again (rig.ts, DIRS)
+        if (k === 'n' && !keys.has(k)) DIRS.four = !DIRS.four;
+        // M: the body faces the way it moves and turns to the aim to strike, or always faces the aim (rig.ts, HEADING)
+        if (k === 'm' && !keys.has(k)) HEADING.on = !HEADING.on;
         // R4: O puts everyone in the next outfit (outfits.ts)
         if (k === 'o' && !keys.has(k)) scene?.cycleOutfits();
         keys.add(k);
@@ -1052,8 +1250,17 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       const rect = app.canvas.getBoundingClientRect();
       mouseX = ((e.clientX - rect.left) * app.screen.width) / rect.width;
       mouseY = ((e.clientY - rect.top) * app.screen.height) / rect.height;
+      if (scene) scene.pointer = { x: mouseX, y: mouseY };
     };
-    const onMove = (e: MouseEvent) => toCanvas(e);
+    const onMove = (e: MouseEvent) => {
+      // (with no one to play, the stress test, a drag moves the view)
+      if (me < 0 && scene && e.buttons & 1) {
+        const rect = app.canvas.getBoundingClientRect();
+        const k = app.screen.width / rect.width;
+        scene.pan(-e.movementX * k, -e.movementY * k);
+      }
+      toCanvas(e);
+    };
     // The left button plays the basic of the technique you hold (R2b).
     const onDown = (e: MouseEvent) => {
       toCanvas(e);
@@ -1062,14 +1269,23 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     // The wheel cycles the movement arts (R2 playtest); Ctrl and the wheel zoom.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      if (!e.ctrlKey) cycle(e.deltaY > 0 ? 1 : -1);
+      // (the stress test has no arts to pick: its wheel zooms with or without Ctrl, as far in as a duel's view)
+      if (!e.ctrlKey && me >= 0) cycle(e.deltaY > 0 ? 1 : -1);
       else if (scene)
-        scene.zoom = Math.min(4, Math.max(0.1, scene.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+        scene.zoom = Math.min(me < 0 ? 60 : 4, Math.max(0.1, scene.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
     };
     const noMenu = (e: Event) => e.preventDefault();
 
     const stepT = new Samples();
     const drawT = new Samples();
+    const fig3dT = new Samples();
+    const draw3d = (dt: number) => {
+      if (!scene) return;
+      scene.figures3d = want3d && !!fig3d;
+      if (fig3d) scene.figure3d = { lean: fig3d.lean, size: fig3dSize };
+      const tiles = scene.figures3d ? fig3d!.frame(dt, fight, scene) : null;
+      scene.showFigures3d(tiles ? fig3d!.canvas : null, tiles);
+    };
     const frameT = new Samples();
     let readoutAt = 0;
     let endedShown = false;
@@ -1105,9 +1321,12 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       scene.withTerrain = mode.kind !== 'stress';
       scene.tiltDeg = tilt.current.now;
       scene.figureLean = setup.figLean ?? 1;
+      // (&zoom=3 opens closer in, for a still)
+      scene.zoom = Number(new URLSearchParams(location.search).get('zoom')) || scene.zoom;
       scene.load(fight, me);
       // A first camera pass, so the first mouse position maps to the arena.
       scene.frame(0);
+      if (want3d) flip3d(true);
 
       let acc = 0;
       let last = performance.now();
@@ -1160,9 +1379,10 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             c.basic = pressed.basic;
             c.gather = pressed.gather;
             c.leap = pressed.leap;
+            c.fly = pressed.fly;
             c.leapAlong = false;
             pressed.dash = pressed.slow = false;
-            pressed.gather = pressed.leap = false;
+            pressed.gather = pressed.leap = pressed.fly = false;
             pressed.basic = false;
             rtSettleHands(c);
             recorder?.note(fight.steps, c);
@@ -1180,10 +1400,15 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         const t1 = performance.now();
         scene.mark = me >= 0 ? controls[me]! : null;
         scene.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), frameDt);
-        app.renderer.render(app.stage);
+        // R5.6: the figures in 3D are drawn on their own canvas first, then shown in the scene from it
         const t2 = performance.now();
+        draw3d(stop > 0 ? 0 : frameDt * (worldDt / RT_DT));
+        const t3 = performance.now();
+        app.renderer.render(app.stage);
+        // (R5.6: the figures in 3D are timed apart from the fight's own drawing)
+        fig3dT.push(scene.figures3d ? t3 - t2 : 0);
         stepT.push(t1 - t0);
-        drawT.push(t2 - t1);
+        drawT.push(t2 - t1 + (performance.now() - t3));
         updateHud(hudEl, fight, me);
         if (now - readoutAt > 250) {
           readoutAt = now;
@@ -1194,10 +1419,10 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (perf)
             perf.textContent =
               `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · worst ${f.max.toFixed(1)}\n` +
-              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}\n` +
+              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${scene.figures3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · C leap · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · G 3D figures · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {
@@ -1250,6 +1475,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
               slow: false,
             });
           scene.frame(worldDt, RT_DT);
+          draw3d(worldDt);
         }
         app.renderer.render(app.stage);
         return { time: fight.time, me: fight.fighters[0], foe: fight.fighters[1] };
@@ -1263,6 +1489,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', letGo);
       document.removeEventListener('visibilitychange', letGo);
+      fig3d?.destroy();
       scene?.destroy();
       if (app.renderer) app.destroy(true, { children: true });
     };

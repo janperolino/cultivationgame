@@ -9,6 +9,9 @@
 /** Degrees: the 3/4 preset V flips to, the slider's top and a [ or ] step (R4: the rig lies flat under any tilt). */
 export const VIEW = { preset: 50, max: 65, step: 5 };
 
+/** Degrees a painted ground is painted at (Jan: a painting bakes in one tilt): the blockout B saves is drawn at it. */
+export const PAINT_TILT = 40;
+
 /** The sun the top-down view's shadows fall from: down and to the right, a share of a thing's height long. */
 export const SUN = { x: 0.55, y: 0.75, k: 0.45 };
 

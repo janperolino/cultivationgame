@@ -343,6 +343,10 @@ export class IronEdgeLook extends Look {
   private chunks: Chunk[] = [];
   /** The blade, degrees off the facing, and where it eases back from after a cut. */
   private bladeRel = REST;
+  /** Metres from the cut's middle out to its head on the crescent's outer edge, as it sweeps. */
+  private headOut = 0;
+  /** Where the cut's head is on the crescent's outer edge, and the cut's middle, in the fight's metres. */
+  private headAt = { x: 0, y: 0, cx: 0, cy: 0 };
   private settleFrom = REST;
   private settleT = 1;
 
@@ -423,6 +427,23 @@ export class IronEdgeLook extends Look {
   /** The sign the next swing will cut with (vary(): forehand then backhand by turns). */
   nextSign() {
     return this.varyK() > 0 && this.swingN % 2 ? 1 : -1;
+  }
+  /** R5.6: the blade floats by a 3D figure (floatSword.ts draws it there), so it is not drawn in the hand. */
+  floating = false;
+  /**
+   * The blade's way in the world (degrees) while it is at work: drawn back as a cut forms, sweeping with the cut's
+   * head (`cutting`), or easing back after; null at rest.
+   */
+  get swing(): {
+    a: number;
+    cutting: boolean;
+    out?: number;
+    head?: { x: number; y: number; cx: number; cy: number };
+  } | null {
+    const cur = this.cuts.length ? this.cuts[this.cuts.length - 1]! : null;
+    const cutting = !!cur && cur.t < cur.sw;
+    if (!cutting && this.gatherQ() < 0 && this.settleT >= 1) return null;
+    return { a: this.facing() + this.bladeRel, cutting, out: cutting ? this.headOut : undefined, head: cutting ? this.headAt : undefined };
   }
   /** The blade's angle off the facing in degrees (toward the hand's side), for the rig's arm (R4). */
   get bladeAngle(): number | null {
@@ -660,6 +681,8 @@ export class IronEdgeLook extends Look {
     if (cur && cur.t < cur.sw) {
       const p = cPt(cur, cur.h, 0);
       this.bladeRel = turnTo(this.facing(), toDeg(Math.atan2(p[1] - cur.cy, p[0] - cur.cx)));
+      this.headOut = Math.hypot(p[0] - cur.cx, p[1] - cur.cy) / U;
+      this.headAt = { x: p[0] / U, y: p[1] / U, cx: cur.cx / U, cy: cur.cy / U };
     } else if (q >= 0) {
       const sgn = this.nextSign();
       const wound = toDeg(Math.atan2(-sgn * this.squash() * fsin(108), fcos(108))) * 0.92;
@@ -749,7 +772,7 @@ export class IronEdgeLook extends Look {
   /** The blade in the hand: a slim steel shape with a lit edge (the Studio draws the sword's sprite here). */
   drawBlade(a: number) {
     const f = this.fighter;
-    if (!f.alive || f.fled || f.dash) return;
+    if (!f.alive || f.fled || f.dash || this.floating) return;
     // the sword is in the hand only while a sword art is held; holding a spell, the hand is bare (Jan, after RA1)
     const held = f.stance ? (RT_ARTS as Record<string, RtArt | undefined>)[f.stance] : undefined;
     if (!held?.tags.includes('sword')) return;

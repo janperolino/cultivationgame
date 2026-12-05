@@ -33,12 +33,12 @@ import {
   type RtThing,
 } from './ground.ts';
 import { runHeadless } from './run.ts';
-import { RT_FEEL_R2C } from '../../content/realtime.ts';
+import { RT_FEEL_NOW, RT_FEEL_R2C, type RtFeel } from '../../content/realtime.ts';
 import { RT_GROUND, RT_GROUNDS, RT_THINGS, type RtGroundKind } from '../../content/realtimeGround.ts';
 import type { RealmId } from '../../content/realms.ts';
 
 /** Two fighters on a ground, hand-driven: me (index 0) and a foe (index 1) who stands still. */
-function duel(kind: RtGroundKind, realm: RealmId = 'qi-condensation', seed = 1): RtFight {
+function duel(kind: RtGroundKind, realm: RealmId = 'qi-condensation', seed = 1, feel: RtFeel = RT_FEEL_R2C): RtFight {
   return createFight(
     seed,
     lineUp([
@@ -46,10 +46,17 @@ function duel(kind: RtGroundKind, realm: RealmId = 'qi-condensation', seed = 1):
       { realm, stage: 5, count: 1, ai: false, mastery: 0.5 },
     ]),
     'ground',
-    RT_FEEL_R2C,
+    feel,
     undefined,
     kind,
   );
+}
+
+/** Clears a ground to flat and empty, then slopes it up from x = 0 eastward by `slope` metres a metre. */
+function ramp(g: RtGround, slope: number) {
+  cliff(g, 1e9, 0);
+  for (let j = 0; j < g.n; j++)
+    for (let i = 0; i < g.n; i++) g.heights[j * g.n + i] = Math.max(0, (-g.half + (i + 0.5) * g.cell) * slope);
 }
 
 /** Clears a ground to flat and empty, then raises every cell with x ≥ x0 to height h (a cliff along x = x0). */
@@ -93,6 +100,48 @@ function firstChunkNorth(g: RtGround, x = 0): RtChunk {
 }
 
 describe('grounds', () => {
+  it('varies the cliff surfaces themselves while retaining steep edges', () => {
+    const g = makeGround('canyon', 42, 45, 0, () => 10)!;
+    let unevenLayers = 0;
+    for (let l = 0; l < g.layers.length; l++) {
+      if (g.layers[l]!.solid) continue;
+      const cells = g.chunks.filter(c => c.layer === l).flatMap(c => c.cells);
+      const exposed = cells.filter(q => g.top[q]! >= 0 && g.chunks[g.top[q]!]!.layer === l);
+      if (exposed.length < 2) continue;
+      const heights = exposed.map(q => g.heights[q]!);
+      if (Math.max(...heights) - Math.min(...heights) < 0.5) continue;
+      unevenLayers++;
+      expect(exposed.some(q => [q - 1, q + 1, q - g.n, q + g.n].some(n =>
+        n >= 0 && n < g.heights.length && g.heights[q]! - g.heights[n]! > RT_GROUND.step,
+      ))).toBe(true);
+    }
+    expect(unevenLayers).toBeGreaterThanOrEqual(3);
+  });
+  it('leaves a walkable canyon route between the starts across varied layouts', () => {
+    for (const radius of [23, 45, 90]) for (const seed of [1, 7, 42]) {
+      const g = makeGround('canyon', seed, radius, 0, () => 10)!;
+      const cell = (x: number, y: number) => Math.floor((y + g.half) / g.cell) * g.n + Math.floor((x + g.half) / g.cell);
+      const start = cell(-radius * 0.35, 0);
+      const end = cell(radius * 0.35, 0);
+      const seen = new Uint8Array(g.n * g.n);
+      const queue = [start];
+      seen[start] = 1;
+      for (let head = 0; head < queue.length && !seen[end]; head++) {
+        const q = queue[head]!;
+        const x = q % g.n;
+        const y = Math.floor(q / g.n);
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const nx = x + dx!, ny = y + dy!;
+          if (nx < 0 || ny < 0 || nx >= g.n || ny >= g.n) continue;
+          const next = ny * g.n + nx;
+          if (seen[next] || Math.abs(g.heights[next]! - g.heights[q]!) > RT_GROUND.step) continue;
+          seen[next] = 1;
+          queue.push(next);
+        }
+      }
+      expect(seen[end], `radius ${radius}, seed ${seed}`).toBe(1);
+    }
+  });
   it('lays out every ground the same from the same seed, and differently from another', () => {
     for (const { id } of RT_GROUNDS) {
       const a = makeGround(id, 7, 23, 0, () => 10);
@@ -204,6 +253,97 @@ describe('height', () => {
     expect(high.fighters[0]!.x).toBeLessThan(0);
   });
 
+  it('flies: one press takes off over a cliff it could not climb, glides on when the feet stop, and lands unhurt', () => {
+    const fight = duel('field');
+    cliff(fight.ground!, 0, 12);
+    put(fight, 0, -6, 0);
+    put(fight, 1, -8, 8);
+    const f = fight.fighters[0]!;
+    const before = f.shield + f.hp;
+    run(fight, 150, (i) => [{ moveX: 1, fly: i === 0 }, {}]);
+    expect(f.flying).toBe(true);
+    expect(f.x).toBeGreaterThan(2);
+    expect(f.z).toBeGreaterThan(12);
+    // the feet let go: it carries on a way before it stops
+    const x = f.x;
+    run(fight, 6, () => [{}, {}]);
+    expect(f.x).toBeGreaterThan(x + 0.2);
+    // the press again brings it down onto the top, and no fall hurts
+    run(fight, 120, (i) => [{ fly: i === 0 }, {}]);
+    expect(f.flying).toBe(false);
+    expect(f.air).toBe(false);
+    expect(f.z).toBeCloseTo(12);
+    expect(f.shield + f.hp).toBeCloseTo(before);
+  });
+
+  it('R5.6: a slope too steep is a wall to feet, and a gentle one is walked', () => {
+    const steep = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
+    ramp(steep.ground!, 1.4);
+    put(steep, 0, -2, 0);
+    put(steep, 1, -8, 8);
+    run(steep, 120, () => [{ moveX: 1 }, {}]);
+    expect(steep.fighters[0]!.z).toBeLessThan(0.8);
+    const gentle = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
+    ramp(gentle.ground!, 0.4);
+    put(gentle, 0, -2, 0);
+    put(gentle, 1, -8, 8);
+    run(gentle, 120, () => [{ moveX: 1 }, {}]);
+    expect(gentle.fighters[0]!.z).toBeGreaterThan(1.5);
+  });
+
+  it('R5.6: a movement art aimed up onto a ledge lands on it, in an arc over the lip', () => {
+    const fight = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
+    cliff(fight.ground!, 0, 3);
+    put(fight, 0, -1, 0);
+    put(fight, 1, -8, 8);
+    const f = fight.fighters[0]!;
+    let top = 0;
+    for (let i = 0; i < 90; i++) {
+      stepFight(fight, [
+        { ...noControls(), aimX: 1.6, aimY: 0, dash: i === 0, dashAlong: false, move: 'wind-step' },
+        noControls(),
+      ]);
+      top = Math.max(top, f.z);
+    }
+    expect(f.dash).toBeNull();
+    expect(f.x).toBeGreaterThan(0.5);
+    expect(f.z).toBeCloseTo(3);
+    expect(top).toBeGreaterThan(3.3);
+    // and it comes out of it still moving
+    const still = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
+    cliff(still.ground!, 1e9, 0);
+    put(still, 0, -3, 0);
+    put(still, 1, -8, 8);
+    const s = still.fighters[0]!;
+    let out = 0;
+    for (let i = 0; i < 90 && out === 0; i++) {
+      stepFight(still, [
+        { ...noControls(), aimX: 3, aimY: 0, dash: i === 0, dashAlong: false, move: 'wind-step' },
+        noControls(),
+      ]);
+      if (i > 0 && !s.dash) out = Math.hypot(s.vx, s.vy);
+    }
+    expect(out).toBeGreaterThan(3);
+  });
+
+  it('R5.6: a run builds to its top speed, and a turn about starts it again', () => {
+    const fight = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
+    cliff(fight.ground!, 1e9, 0);
+    put(fight, 0, -6, 0);
+    put(fight, 1, -8, 8);
+    const f = fight.fighters[0]!;
+    run(fight, 12, () => [{ moveX: 1 }, {}]);
+    const early = Math.hypot(f.vx, f.vy);
+    run(fight, 90, () => [{ moveX: 1 }, {}]);
+    const full = Math.hypot(f.vx, f.vy);
+    expect(early).toBeGreaterThan(2);
+    expect(full).toBeGreaterThan(early * 1.2);
+    expect(f.run).toBe(1);
+    run(fight, 8, () => [{ moveX: -1 }, {}]);
+    expect(f.vx).toBeLessThan(0);
+    expect(f.run).toBeLessThan(0.5);
+  });
+
   it('walks off a ledge into a fall, and a fall hurts by its drop against the body', () => {
     const fight = duel('field');
     cliff(fight.ground!, 0, 12);
@@ -248,7 +388,12 @@ describe('rock in chunks', () => {
     const g = duel('canyon').ground!;
     const c = firstChunkNorth(g);
     expect(c.hpMax).toBeCloseTo(g.rock * c.volume);
-    const before = tierAt(g, c.x, c.y);
+    // A jagged chunk's centroid can fall outside its exposed footprint.
+    // Check destruction at a cell belonging to the rock actually struck.
+    const q = c.cells.find(q => g.top[q] === c.id)!;
+    const x = -g.half + (q % g.n + 0.5) * g.cell;
+    const y = -g.half + (Math.floor(q / g.n) + 0.5) * g.cell;
+    const before = tierAt(g, x, y);
     // a blow short of it: it holds, worn by that much
     expect(hitChunk(g, c, c.hpMax * 0.4, c.x, c.y, 0)).toBe(-1);
     expect(c.hp).toBeCloseTo(c.hpMax * 0.6);
@@ -256,18 +401,23 @@ describe('rock in chunks', () => {
     // a blow past it: it breaks, and what is left of the blow comes back to fly on
     expect(hitChunk(g, c, c.hpMax, c.x, c.y, 0)).toBeCloseTo(c.hpMax * 0.4);
     expect(c.broken).toBe(true);
-    expect(tierAt(g, c.x, c.y)).toBeLessThan(before);
-    expect(rubbleAt(g, c.x, c.y)).toBe(true);
+    expect(tierAt(g, x, y)).toBeLessThan(before);
+    expect(rubbleAt(g, x, y)).toBe(true);
     expect(g.events.some((e) => e.kind === 'rockfall')).toBe(true);
   });
 
   it('bares the rock behind a broken chunk and brings a higher one down onto the rock under it', () => {
     const g = duel('canyon', 'foundation-establishment').ground!;
-    // a chunk of the 12 m terrace over the 4 m ledge: broken, the ledge's own rock shows there
-    const high = g.chunks.find((c) => !c.solid && Math.round(c.top) === 12 && g.top[c.cells[0]!] === c.id)!;
+    // A higher terrace breaks down to the actual uneven ledge beneath it.
+    const high = g.chunks.find((c) => !c.solid && c.top > 8 && c.top < 16 && g.top[c.cells[0]!] === c.id)!;
     const k = high.cells.find((q) => g.top[q] === high.id)!;
+    const x = -g.half + (k % g.n + 0.5) * g.cell;
+    const y = -g.half + (Math.floor(k / g.n) + 0.5) * g.cell;
+    const under = Math.max(0, ...g.layers.filter((_, l) => l !== high.layer)
+      .map(l => l.at(x, y)).filter(h => Number.isFinite(h) && h < g.heights[k]!));
+    expect(under).toBeGreaterThan(0);
     breakChunk(g, high, 0);
-    expect(g.heights[k]!).toBeCloseTo(4);
+    expect(g.heights[k]!).toBeCloseTo(under);
     expect(g.top[k]!).toBeGreaterThanOrEqual(0);
     expect(g.chunks[g.top[k]!]!.broken).toBe(false);
   });
@@ -302,6 +452,9 @@ describe('rock in chunks', () => {
     const g = fight.ground!;
     const me = fight.fighters[0]!;
     const c = firstChunkNorth(g, me.x);
+    // The impact test needs rock that holds the first shot. Natural relief can
+    // make the first exposed chunk a small chip, whose volume is tested separately.
+    c.hp = c.hpMax = 1e6;
     put(fight, 1, fight.fighters[1]!.x, 6);
     // a peer's shard: the chunk holds, chipped
     let ev = run(fight, 90, (i) => [{ aimX: me.x, aimY: me.y - 0.5, press: i === 0 ? [1] : [] }, {}]);
@@ -597,3 +750,4 @@ describe('dressing and scars', () => {
     expect(scars.map(scarText).join('; ')).toMatch(/great boulder shattered.*rock brought down.*ground burned/);
   });
 });
+
