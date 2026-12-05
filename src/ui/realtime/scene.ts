@@ -329,6 +329,9 @@ export class RtScene implements LookWorld {
           ppm: at.ppm * tiles.size,
           alpha: at.alpha,
           facing: this.figureFacing(i) ?? f.facing,
+          ground: at.ppm,
+          // (liftToChest: a chest's height up the tilted ground, squashed with it)
+          chest: RT_GROUND.chest * FIGS.scale * FIGS.up * this.lean * Math.cos(Math.atan(this.lean)) * at.ppm,
         };
       },
       (i) => this.kits[i]?.iron.swing ?? null,

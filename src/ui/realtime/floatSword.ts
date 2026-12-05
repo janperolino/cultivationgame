@@ -80,6 +80,18 @@ export interface SwordSpot {
   ppm: number;
   alpha: number;
   facing: number;
+  /** Px a metre of the fight's ground here (a figure's own metre is `ppm`), and px up the screen that what is
+   *  drawn at a fighter's chest is lifted: the slash a cutting sword rides is drawn by these. */
+  ground: number;
+  chest: number;
+}
+
+/** Iron Edge's blade as its look has it (ss/ironEdge.ts IronEdgeLook.swing). */
+export interface HeldBlade {
+  a: number;
+  cutting: boolean;
+  out?: number;
+  head?: { x: number; y: number; cx: number; cy: number };
 }
 
 const smooth = (u: number) => u * u * (3 - 2 * u);
@@ -108,7 +120,7 @@ export class FloatSwords {
   frame(
     fight: RtFight | null,
     spot: (i: number) => SwordSpot | null,
-    held: (i: number) => { a: number; cutting: boolean; out?: number } | null,
+    held: (i: number) => HeldBlade | null,
     tilt: number,
     rise: number,
     now: number,
@@ -126,13 +138,30 @@ export class FloatSwords {
         this.swords[f.index] = undefined;
         continue;
       }
-      const want = this.pose(fight, f, at.facing, now, held(f.index));
+      const blade = held(f.index);
+      const want = this.pose(fight, f, at.facing, now, blade);
+      // A cut of Iron Edge's: the sword is the slash's own edge, where the look draws it on the ground's metres
+      // and at the chest's lift, out from the cut's middle and not from the body, which may have moved on since
+      // (Jan: "it still doesnt follow the edge of the blade slash. And it wobbles weirdly. It should be completely
+      // separate from the cultivator"). Put into the figure's own metres here, and taken at once, not eased.
+      const edge = blade?.cutting ? blade.head : undefined;
+      if (edge) {
+        const m = at.ground / at.ppm;
+        const tx = (edge.x - f.x) * m;
+        const ty = (edge.y - f.y) * m;
+        const dx = edge.x - edge.cx;
+        const dy = edge.y - edge.cy;
+        const d = Math.hypot(dx, dy) || 1;
+        const z = at.chest / (up * at.ppm);
+        want.t = [tx, ty, z];
+        want.h = [tx - (dx / d) * SWORD.blade, ty - (dy / d) * SWORD.blade, z];
+      }
       let s = this.swords[f.index];
       if (!s) {
         s = { h: [...want.h], t: [...want.t], end: null, at: -9, side: 1, work: 0, cut: false, foot: 1, facing: at.facing };
         this.swords[f.index] = s;
       }
-      const k = 1 - Math.exp(-(want.swing ? SWORD.swing : want.work ? SWORD.work : SWORD.ease) * dt);
+      const k = edge ? 1 : 1 - Math.exp(-(want.swing ? SWORD.swing : want.work ? SWORD.work : SWORD.ease) * dt);
       for (let c = 0; c < 3; c++) {
         s.h[c]! += (want.h[c]! - s.h[c]!) * k;
         s.t[c]! += (want.t[c]! - s.t[c]!) * k;
@@ -180,7 +209,7 @@ export class FloatSwords {
     f: RtFighter,
     facing: number,
     now: number,
-    held: { a: number; cutting: boolean; out?: number } | null,
+    held: HeldBlade | null,
   ): { h: [number, number, number]; t: [number, number, number]; swing: boolean; side: number; work?: boolean } {
     const s = this.swords[f.index];
     // Iron Edge's own blade (ss/ironEdge.ts: drawn back as a cut forms, with the cut's head as it sweeps, eased

@@ -166,7 +166,8 @@ const STRIDE = { clips: new Set(['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop']), f
 const HAND = { wind: 1.2, least: -0.7, most: 2.3, up: 16, down: 5, ease: 20, redraw: 0.05 };
 /** The spine's share of a bend each, the head's lift against it, and where a trailing arm points. */
 const BEND = { spine: 0.4, chest: 0.35, upper: 0.25, neck: -0.35, head: -0.3 };
-const ARM = { down: 1.45, level: 1.35, clip: 0.3, least: 0.35, ahead: 0.95 };
+// (`stretch`: how much longer a trailing arm is drawn. Jan: "extend the arms further back. Like longer I mean")
+const ARM = { down: 1.45, level: 1.35, clip: 0.3, least: 0.35, ahead: 0.95, stretch: 0.4 };
 const X_AXIS = new Vector3(1, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
 const qA = new Quaternion();
@@ -261,6 +262,8 @@ interface Fig {
   bones: Partial<Record<(typeof POSED)[number], Object3D>>;
   /** Each posed bone as the clip last left it, before the pose was laid over it. */
   clipped: Partial<Record<(typeof POSED)[number], Quaternion>>;
+  /** The model's own upper arm bones (not the normalized ones the clips turn), which a trailing arm lengthens. */
+  arms: (Object3D | null)[];
   /** -1 where the model's bones face the other way round (a VRM 0 model, turned about by rotateVRM0), else 1. */
   flip: number;
   /** Seconds since its pose last changed (the pose is held between). */
@@ -345,6 +348,8 @@ function bendBody(fig: Fig) {
       bone.quaternion.premultiply(qA);
     }
   const w = Math.min(1, Math.abs(trail));
+  // (the model's own arm bones lie along x, and their scale is no clip's: the whole arm lengthens from the shoulder)
+  for (const arm of fig.arms) if (arm) arm.scale.x = 1 + (trail > 0 ? ARM.stretch * w : 0);
   if (w >= 0.01) {
     // (at rest an arm points straight out to its side: down by a turn about z, then back or ahead by one about x)
     // (the sweep back is measured from the trunk, and the trunk leans: with a fixed sweep a leaning runner's arms
@@ -594,7 +599,7 @@ export class Fig3dLayer {
       for (const [name, act] of acts) act.play().setEffectiveWeight(name === 'Idle_Loop' ? 1 : 0);
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, bones, clipped: {}, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, bones, clipped: {}, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
     }
   }
 
