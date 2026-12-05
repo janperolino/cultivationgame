@@ -46,5 +46,50 @@ for (const r of runs) {
 }
 const px = Buffer.alloc(W * H * 3);
 for (let q = 0; q < W * H; q++) for (let k = 0; k < 3; k++) px[q * 3 + k] = Math.round(out[q * 3 + k]! / weight[q]!);
-await sharp(px, { raw: { width: W, height: H, channels: 3 } }).png().toFile(`${DIR}/face-body.png`);
+// (its broad light taken out, so it carries the strata and cracks only and the ground's rules light each wall: each
+// pixel divided by the strip blurred, wrapping sideways, and multiplied by the strip's mean)
+const SOFT = 14;
+const wide = await sharp(px, { raw: { width: W, height: H, channels: 3 } })
+  .extend({ left: SOFT * 3, right: SOFT * 3, extendWith: 'repeat' })
+  .blur(SOFT)
+  .raw()
+  .toBuffer({ resolveWithObject: true });
+const soft = await sharp(wide.data, { raw: { width: wide.info.width, height: H, channels: 3 } })
+  .extract({ left: SOFT * 3, top: 0, width: W, height: H })
+  .raw()
+  .toBuffer();
+const mean = [0, 0, 0];
+for (let q = 0; q < W * H; q++) for (let k = 0; k < 3; k++) mean[k] = mean[k]! + px[q * 3 + k]! / (W * H);
+const detail = Buffer.alloc(W * H * 3);
+for (let q = 0; q < W * H; q++)
+  for (let k = 0; k < 3; k++)
+    detail[q * 3 + k] = Math.max(0, Math.min(255, Math.round((px[q * 3 + k]! / Math.max(8, soft[q * 3 + k]!)) * mean[k]!)));
+await sharp(detail, { raw: { width: W, height: H, channels: 3 } }).png().toFile(`${DIR}/face-body.png`);
 console.log(`face-body.png: ${W} × ${H} (${(W / 24.5).toFixed(1)} m across, ${(H / 15.8).toFixed(1)} m of height)`);
+
+// The tops: a patch of the painted ground (cracked flat stone, dry grass), wrapped both ways the same way, cross-faded
+// over FADE at each edge into the opposite one. Seen at 40°, so 24.5 px a metre across and 18.8 down.
+{
+  const r = { tile: 'r4c3', left: 1030, top: 300, width: 500, height: 480 };
+  const { data } = await sharp(`${DIR}/tiles/${r.tile}.png`)
+    .extract({ left: r.left, top: r.top, width: r.width, height: r.height })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const w = r.width - FADE;
+  const h = r.height - FADE;
+  const acc = new Float32Array(w * h * 3);
+  const wt = new Float32Array(w * h);
+  for (let y = 0; y < r.height; y++)
+    for (let x = 0; x < r.width; x++) {
+      const a =
+        Math.min(1, (x + 0.5) / FADE, (r.width - x - 0.5) / FADE) * Math.min(1, (y + 0.5) / FADE, (r.height - y - 0.5) / FADE);
+      const q = (y % h) * w + (x % w);
+      for (let k = 0; k < 3; k++) acc[q * 3 + k] = acc[q * 3 + k]! + data[(y * r.width + x) * 3 + k]! * a;
+      wt[q] = wt[q]! + a;
+    }
+  const top = Buffer.alloc(w * h * 3);
+  for (let q = 0; q < w * h; q++) for (let k = 0; k < 3; k++) top[q * 3 + k] = Math.round(acc[q * 3 + k]! / wt[q]!);
+  await sharp(top, { raw: { width: w, height: h, channels: 3 } }).png().toFile(`${DIR}/top-ground.png`);
+  console.log(`top-ground.png: ${w} × ${h} (${(w / 24.5).toFixed(1)} m across, ${(h / 18.8).toFixed(1)} m down)`);
+}

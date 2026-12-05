@@ -367,8 +367,9 @@ export class GroundView {
     const score = scoreStudy(L, this.paintWhole!, drawn);
     this.study = { drawn, fit, score, ms: Math.round(performance.now() - t) };
     const face = this.arena && PAINTINGS[`/art/terrain/To paint/${this.arena.id}/outputs/face-body.png`];
-    if (face) {
-      this.shader = new GroundShader(this.field, FN, this.g.half, this.g.peak, L, fit, face);
+    const top = this.arena && PAINTINGS[`/art/terrain/To paint/${this.arena.id}/outputs/top-ground.png`];
+    if (face && top) {
+      this.shader = new GroundShader(this.field, FN, this.g.half, this.g.peak, L, fit, face, top);
       this.ruled.addChild(this.shader.view);
     }
   }
