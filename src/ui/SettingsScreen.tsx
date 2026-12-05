@@ -1,5 +1,5 @@
 // Settings (design § UI and screens, the Settings row): saves, the life's clock speed, colors and
-// glass, text size and motion, and going in's OpenRouter key and cost meter. The clock belongs to the life and saves with the slot; the rest
+// glass, text size and motion, and going in's keys, provider and model, and cost meter. The clock belongs to the life and saves with the slot; the rest
 // are the player's and live in ui/settings.ts.
 import { GUIDE_IDS, GUIDE_NAMES } from '../content/guides.ts';
 import { replayGuide } from './guide.ts';
@@ -32,6 +32,7 @@ import { realmOf } from '../core/state.ts';
 import { useGame } from './store.ts';
 import { meter } from './ai.ts';
 import { ROLES } from '../ai/call.ts';
+import { defaultModel, PROVIDER_IDS, PROVIDERS, type ProviderId } from '../ai/providers.ts';
 import { FullscreenButton, Why } from './widgets.tsx';
 import { SHIPPED } from './sound/engine.ts';
 
@@ -648,58 +649,172 @@ const ROLE_NAMES: Record<(typeof ROLES)[number], string> = {
 
 const dollars = (x: number) => `$${x < 1 ? x.toFixed(4) : x.toFixed(2)}`;
 
+/** One provider's key: kept in this browser, never in a save or an export. */
+function KeyRow({ provider }: { provider: ProviderId }) {
+  const info = PROVIDERS[provider];
+  const key = useSettings((s) => s.aiKeys[provider]);
+  const [draft, setDraft] = useState(key);
+  const put = (value: string) =>
+    saveSettings({ aiKeys: { ...useSettings.getState().aiKeys, [provider]: value } });
+  const save = () => put(draft);
+  return (
+    <div className="look-grid">
+      <label className="field">
+        <span>
+          {info.name} key{key ? '' : ' (none)'}
+        </span>
+        <input
+          type="password"
+          className="wide"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={info.placeholder}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => e.key === 'Enter' && save()}
+        />
+      </label>
+      <div className="actions">
+        <button type="button" className="button" disabled={draft === key} onClick={save}>
+          Keep key
+        </button>
+        <button
+          type="button"
+          className="button button-quiet"
+          disabled={!key}
+          onClick={() => {
+            setDraft('');
+            put('');
+          }}
+        >
+          Forget key
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const OTHER_MODEL = '__other__';
+
 /**
- * Going in (src/ai): the OpenRouter key, kept in this browser and never in a save, and what the
- * calls have cost, every call by its role, until reset.
+ * Who going in calls (ai/providers.ts): a provider with a key, and its model from a short list or
+ * typed by its id. A provider with no key can't be picked; its key goes in above first.
+ */
+function AiChoice() {
+  const provider = useSettings((s) => s.aiProvider);
+  const keys = useSettings((s) => s.aiKeys);
+  const chosen = useSettings((s) => s.aiModels[provider]);
+  const info = PROVIDERS[provider];
+  const listed = info.models.some((m) => m.id === chosen);
+  const [typing, setTyping] = useState(false);
+  const other = typing || (!!chosen && !listed);
+  const model = chosen || defaultModel(provider);
+  const priced = provider === 'openrouter' || info.models.some((m) => m.id === model && m.price);
+  const setModel = (id: string) =>
+    saveSettings({ aiModels: { ...useSettings.getState().aiModels, [provider]: id } });
+  return (
+    <>
+      <h3 className="sub-heading spaced">Calls go to</h3>
+      <div className="seg" role="group" aria-label="AI provider">
+        {PROVIDER_IDS.map((p) => (
+          <button
+            key={p}
+            type="button"
+            aria-pressed={provider === p}
+            disabled={!keys[p] && provider !== p}
+            title={keys[p] ? undefined : `No ${PROVIDERS[p].name} key yet`}
+            onClick={() => {
+              setTyping(false);
+              saveSettings({ aiProvider: p });
+            }}
+          >
+            {PROVIDERS[p].name}
+            {keys[p] ? '' : ' · no key'}
+          </button>
+        ))}
+      </div>
+      <div className="look-grid spaced">
+        <label className="field">
+          <span>Model</span>
+          <select
+            value={other ? OTHER_MODEL : model}
+            onChange={(e) => {
+              if (e.target.value === OTHER_MODEL) setTyping(true);
+              else {
+                setTyping(false);
+                // The default is kept as empty, so it follows the list when the list moves on.
+                setModel(e.target.value === defaultModel(provider) ? '' : e.target.value);
+              }
+            }}
+          >
+            {info.models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+            <option value={OTHER_MODEL}>Another, by id…</option>
+          </select>
+        </label>
+        {other && (
+          <ModelId key={provider} value={listed ? '' : chosen} onSave={(id) => setModel(id)} />
+        )}
+      </div>
+      <p className="caption">
+        {keys[provider]
+          ? `Going in calls ${info.name}, ${model}.`
+          : `No ${info.name} key: trips run on the engine, with nothing to go into.`}{' '}
+        {provider === 'openrouter'
+          ? 'The game was tuned on GLM 5.2; other models may read and tell less well.'
+          : 'The game was tuned on GLM 5.2 through OpenRouter; this model may read and tell differently.'}
+        {!priced && ' This model isn’t in the list, so its calls count on the meter at $0.'}
+      </p>
+    </>
+  );
+}
+
+/** A model typed by its id, kept on Enter or leaving the field. */
+function ModelId({ value, onSave }: { value: string; onSave: (id: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const save = () => onSave(draft.trim());
+  return (
+    <label className="field">
+      <span>Model id</span>
+      <input
+        type="text"
+        className="wide"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder="as the provider names it"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === 'Enter' && save()}
+      />
+    </label>
+  );
+}
+
+/**
+ * Going in (src/ai): the keys, one per provider, kept in this browser and never in a save; who the
+ * calls go to and on which model; and what the calls have cost, every call by its role, until reset.
  */
 function GoingInPanel() {
-  const key = useSettings((s) => s.openRouterKey);
   const totals = useSettings((s) => s.aiMeter);
-  const [draft, setDraft] = useState(key);
-  const save = () => saveSettings({ openRouterKey: draft });
   return (
     <section className="panel" aria-labelledby="going-in-heading">
       <h2 id="going-in-heading" className="panel-heading">
         Going in
       </h2>
-      <div className="look-grid">
-        <label className="field">
-          <span>OpenRouter key</span>
-          <input
-            type="password"
-            className="wide"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="sk-or-…"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={save}
-            onKeyDown={(e) => e.key === 'Enter' && save()}
-          />
-        </label>
-        <div className="actions">
-          <button type="button" className="button" disabled={draft === key} onClick={save}>
-            Keep key
-          </button>
-          <button
-            type="button"
-            className="button button-quiet"
-            disabled={!key}
-            onClick={() => {
-              setDraft('');
-              saveSettings({ openRouterKey: '' });
-            }}
-          >
-            Forget key
-          </button>
-        </div>
-      </div>
+      <h3 className="sub-heading">AI keys</h3>
+      {PROVIDER_IDS.map((p) => (
+        <KeyRow key={p} provider={p} />
+      ))}
       <p className="caption spaced">
-        {key
-          ? 'A key is kept in this browser.'
-          : 'No key: trips run on the engine, with nothing to go into.'}{' '}
-        It stays in this browser and never goes in a save or an export.
+        Keys stay in this browser and never go in a save or an export. Each call goes from this
+        browser straight to the provider, on your key and your bill.
       </p>
+      <AiChoice />
       <h3 className="sub-heading spaced">What the calls have cost</h3>
       <p>
         {totals.calls} calls · {dollars(totals.cost)}

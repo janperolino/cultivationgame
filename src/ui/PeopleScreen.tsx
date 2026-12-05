@@ -57,7 +57,7 @@ import { useGame } from './store.ts';
 import { BUTTON_STEP, usePanZoom } from './usePanZoom.ts';
 import { EventLine } from './widgets.tsx';
 import { goInAt, useGoIn } from './goin.ts';
-import { useSettings } from './settings.ts';
+import { hasAiKey, useSettings } from './settings.ts';
 import { canCompact, fold, foldable, voiceOf } from '../core/voices.ts';
 import { GoInHour } from './GoInHour.tsx';
 
@@ -257,7 +257,7 @@ function PersonActs({ game, id }: { game: GameState; id: string }) {
         ? 'They are beyond this map.'
         : null;
   const { mapAct } = useGame.getState();
-  const keyed = useSettings((x) => !!x.openRouterKey);
+  const keyed = useSettings(hasAiKey);
   return (
     <>
       <div className="actions spaced">
