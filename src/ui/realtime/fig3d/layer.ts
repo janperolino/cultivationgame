@@ -17,11 +17,9 @@ import {
   NoToneMapping,
   type Object3D,
   OrthographicCamera,
-  PlaneGeometry,
   Quaternion,
   ReplaceStencilOp,
   Scene,
-  ShadowMaterial,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
@@ -106,7 +104,7 @@ const SHADOW = { x: 0.4, z: 0.55, opacity: 0.34 };
  * as flatly as the boulders are; its shadow the scene's own (black at about a third, nearly hard); the shadow map's
  * side in texels, fitted round the figures.
  */
-const FIGHT_LIGHT = { sun: 1.7, sky: 1.7, shadow: 0.32, soft: 1.5, res: 1024 };
+const FIGHT_LIGHT = { sun: 1.7, sky: 1.7, soft: 1.5, res: 1024 };
 
 /**
  * The figure's look in a fight. Jan, on the lit take over the canyon: "its still too 3d and the mismatch is jarring
@@ -143,6 +141,13 @@ export const FIG_RES = {
 
 /** How fast a figure comes round to its facing (a second). */
 const TURN = 45;
+/**
+ * A figure's tile: metres of the figure across it (room for a dive, a trailing arm and the shadow), how far down it
+ * the feet are, the milliseconds a frame has for drawing figures again (one costs about 2.7 ms: a duel never
+ * reaches it, and in a crowd the poses come less often instead of the frame running long), and the turn (radians)
+ * that draws one again at once.
+ */
+const TILES = { across: 4.6, above: 0.62, ms: 6, turn: 0.12 };
 
 const CEL = {
   toony: 0.92,
@@ -171,6 +176,9 @@ interface Fig {
   flip: number;
   /** Seconds since its pose last changed (the pose is held between). */
   held: number;
+  /** Whether its tiles show it as the view is now, and the turn they were drawn at. */
+  fresh: boolean;
+  turned: number;
 }
 
 /**
@@ -201,10 +209,30 @@ function bendBody(fig: Fig) {
   }
 }
 
+/**
+ * How the figures' tiles lie on the canvas, for the scene to draw them from: `cols` × `rows` square tiles, fighter
+ * i's body in tile 2i and its shadow in 2i + 1 (counted along the rows from the top left); a tile is `across` of
+ * the figure's metres wide, its feet in the middle and `above` of the way down; a metre off the ground slides its
+ * shadow `sun` metres east and south; `size` is a figure's metre in its fighter's; `shown`, whose tiles are drawn;
+ * `changed`, whether any tile was drawn again this frame.
+ */
+export interface FigureTiles {
+  cols: number;
+  rows: number;
+  across: number;
+  above: number;
+  sun: { x: number; z: number };
+  size: number;
+  shown: boolean[];
+  changed: boolean;
+}
+
 export interface SpotSource {
   tiltDeg: number;
   figureSpot(i: number): { x: number; y: number; ppm: number; alpha: number; drop: number } | null;
   figureFacing(i: number): number | null;
+  /** The fighter the player is (-1 none): its figure is drawn again first. */
+  focus: number;
 }
 
 export class Fig3dLayer {
@@ -214,7 +242,6 @@ export class Fig3dLayer {
   private cam = new OrthographicCamera(-1, 1, 1, -1, 1, 20000);
   private figs: (Fig | null)[] = [];
   private dead = false;
-  private drawn = false;
   /**
    * The cheat (Jan: "can we cheat by having the tilt of the character different from the world?"; A Link Between
    * Worlds leans every upright thing back from its top-down camera): degrees a figure leans back from the eye, so
@@ -222,12 +249,8 @@ export class Fig3dLayer {
    */
   lean = Q3.has('lean') ? Number(Q3.get('lean')) || 0 : 35;
 
-  private light: ReturnType<typeof sunlight>;
   private control: HTMLElement | null = null;
   private readonly host: HTMLElement;
-  /** The picture's size in CSS px, the host's. */
-  width = 0;
-  height = 0;
   /** The shadow's pass: everything laid on the ground (its height squashed away, slid along the sun), in one tone. */
   private readonly flat = new Matrix4().set(1, SHADOW.x, 0, 0, 0, 0.001, 0, 0, 0, SHADOW.z, 1, 0, 0, 0, 0, 1);
   private readonly shade = new MeshBasicMaterial({
@@ -241,8 +264,15 @@ export class Fig3dLayer {
     stencilFunc: NotEqualStencilFunc,
     stencilZPass: ReplaceStencilOp,
   });
-  /** The pixel ratio the picture is drawn at now (FIG_RES). */
-  private ratio = 1 / GRAIN;
+  /** The tiles now: how many across and down, a tile's side in texels, and the view they were drawn for. */
+  private cols = 0;
+  private rows = 0;
+  private tile = 0;
+  private tilt = -1;
+  private leaned = 0;
+  /** Whose turn it is to be drawn again first, and whether any tile was since the scene last asked. */
+  private next = 0;
+  private changed = false;
 
   /** `tone` is the ground's colour (the light that bounces up off it). */
   constructor(host: HTMLElement, tone?: number) {
@@ -254,8 +284,7 @@ export class Fig3dLayer {
       // (the scene reads this canvas as a texture after it is drawn: figurePicture.ts)
       preserveDrawingBuffer: true,
     });
-    // (one texel a CSS px: the fight's ground is soft, and a figure drawn finer than it stands out from it)
-    this.renderer.setPixelRatio(1 / GRAIN);
+    this.renderer.setPixelRatio(1);
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.setClearColor(0x000000, 0);
     this.canvas = this.renderer.domElement;
@@ -314,9 +343,9 @@ export class Fig3dLayer {
       this.control = box;
     }
     // the light, matched to the fight's own picture (FIGHT_LIGHT): its sun, a flatter fall of light, the ground's
-    // colour in the bounce; the shadow is fitted round the figures each frame (the scene's units are CSS px)
-    this.light = sunlight(this.renderer, this.scene, {
-      reach: 400,
+    // colour in the bounce (the scene's units are a figure's metres, one figure at its middle at a time)
+    const light = sunlight(this.renderer, this.scene, {
+      reach: 4,
       res: FIGHT_LIGHT.res,
       normalBias: 1,
       sunPower: DRAWN ? CEL.sun : FIGHT_LIGHT.sun,
@@ -324,21 +353,12 @@ export class Fig3dLayer {
       soft: FIGHT_LIGHT.soft,
       bounce: tone,
     });
+    light.aim(0, 0, 0, 4);
     if (DRAWN) this.renderer.toneMapping = NoToneMapping;
     this.scene.matrixAutoUpdate = false;
-    if (DRAWN) {
-      // (the drawn figure's shadow is its own shape laid on the ground, in frame())
-      this.renderer.shadowMap.enabled = false;
-      return;
-    }
-    // the ground here is the fight's own picture under this canvas: a see-through floor that shows only the shadows
-    const floor = new Mesh(
-      new PlaneGeometry(8000, 8000),
-      new ShadowMaterial({ opacity: FIGHT_LIGHT.shadow }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.scene.add(floor);
+    this.scene.matrixWorldAutoUpdate = false;
+    // (a figure's shadow is its own shape laid on the ground, in draw(); no shadow map)
+    this.renderer.shadowMap.enabled = false;
   }
 
   /** A figure for each fighter (loaded one after another; a fighter shows once its own is in). */
@@ -366,6 +386,7 @@ export class Fig3dLayer {
       const inner = new Group();
       inner.add(vrm.scene);
       spot.add(inner);
+      spot.visible = false;
       this.scene.add(spot);
       const mixer = new AnimationMixer(vrm.scene);
       const acts = new Map<string, AnimationAction>();
@@ -381,73 +402,83 @@ export class Fig3dLayer {
       acts.get('Idle_Loop')?.play();
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1, pose: { ...REST }, bones, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, bones, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
     }
   }
 
-  /** Each frame, after the scene's own step: the figures where the scene draws its fighters; false with none. */
-  frame(dt: number, fight: RtFight, view: SpotSource) {
-    const W = this.host.clientWidth;
-    const H = this.host.clientHeight;
-    if (this.width !== W || this.height !== H) {
-      this.width = W;
-      this.height = H;
-      this.renderer.setSize(W, H, false);
-    }
+  /**
+   * Each frame, after the scene's own step. The figures are sprites made as they are needed (Jan: "we need to do some
+   * tests to see how itll do with more cultivators"; sixteen drawn whole, twice, every frame cost 26 ms): each has a
+   * tile of the canvas for its body and one for its shadow, drawn again only when its pose is due (POSES a second)
+   * or it has turned, for at most TILES.ms a frame, yours first and the rest in turn; the scene draws the tiles where the
+   * fighters are. A tile is a fixed size in texels, so the figure's resolution is locked by what it is. Returns
+   * how the tiles lie, or null with nothing to show.
+   */
+  frame(dt: number, fight: RtFight, view: SpotSource): FigureTiles | null {
     const t = (Math.max(0, view.tiltDeg) * Math.PI) / 180;
+    const n = fight.fighters.length;
+    const cols = Math.max(2, Math.ceil(Math.sqrt(n * 2)));
+    const rows = Math.ceil((n * 2) / cols);
+    const px = FIG_RES.px > 0 ? FIG_RES.px : 96;
+    const T = Math.max(24, Math.min(Math.round((px * TILES.across) / FIG_RES.tall), Math.floor(4096 / cols)));
+    const lean = (-this.lean * Math.PI) / 180;
+    if (cols !== this.cols || rows !== this.rows || T !== this.tile) {
+      this.cols = cols;
+      this.rows = rows;
+      this.tile = T;
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(cols * T, rows * T, false);
+      for (const fig of this.figs) if (fig) fig.fresh = false;
+    }
+    if (t !== this.tilt || lean !== this.leaned) {
+      this.tilt = t;
+      this.leaned = lean;
+      for (const fig of this.figs) if (fig) fig.fresh = false;
+    }
     const cam = this.cam;
-    // (the scene's units here are CSS px: a figure is scaled by its own px a metre)
-    cam.left = -W / 2;
-    cam.right = W / 2;
-    cam.top = H / 2;
-    cam.bottom = -H / 2;
-    cam.position.set(0, Math.cos(t) * 8000, Math.sin(t) * 8000);
+    cam.left = -TILES.across / 2;
+    cam.right = TILES.across / 2;
+    cam.top = TILES.across * TILES.above;
+    cam.bottom = -TILES.across * (1 - TILES.above);
+    cam.position.set(0, Math.cos(t) * 200, Math.sin(t) * 200);
     cam.up.set(0, Math.sin(t), -Math.cos(t));
     cam.lookAt(0, 0, 0);
     cam.updateProjectionMatrix();
-    let x0 = Infinity;
-    let x1 = -Infinity;
-    let z0 = Infinity;
-    let z1 = -Infinity;
-    let tall = 0;
-    let ppm = 0;
-    for (const f of fight.fighters) {
+    const W = this.host.clientWidth;
+    const H = this.host.clientHeight;
+    const shown: boolean[] = [];
+    let any = false;
+    const until = performance.now() + TILES.ms;
+    let drew = 0;
+    // (your own first, then the rest in turn from where the last frame stopped)
+    const first = this.next;
+    const mine = view.focus >= 0 && view.focus < n ? view.focus : -1;
+    for (let q = mine >= 0 ? -1 : 0; q < n; q++) {
+      const f = fight.fighters[q < 0 ? mine : (first + q) % n]!;
+      if (q >= 0 && f.index === mine) continue;
       const fig = this.figs[f.index];
       if (!fig) continue;
       const at = view.figureSpot(f.index);
-      fig.spot.visible = !!at && at.alpha > 0.02;
-      if (!at) continue;
-      // (off the ground it is drawn that far up, over the place on the ground its shadow falls from)
-      const high = t > 0.05 ? at.drop / Math.sin(t) : 0;
-      fig.spot.position.set(at.x - W / 2, high, (at.y + at.drop - H / 2) / Math.max(0.2, Math.cos(t)));
-      fig.spot.scale.setScalar(at.ppm * FIG_SIZE);
-      if (fig.spot.visible) {
-        x0 = Math.min(x0, fig.spot.position.x);
-        x1 = Math.max(x1, fig.spot.position.x);
-        z0 = Math.min(z0, fig.spot.position.z);
-        z1 = Math.max(z1, fig.spot.position.z);
-        tall = Math.max(tall, at.ppm * 2.4);
-        ppm = Math.max(ppm, at.ppm);
-      }
+      // (one off the screen is not drawn, nor moved: it takes up where it was when it comes back on)
+      const m = at ? at.ppm * FIG_SIZE * TILES.across : 0;
+      const on = !!at && at.alpha > 0.02 && at.x > -m && at.x < W + m && at.y > -m && at.y - at.drop < H + m;
+      if (!on) continue;
       // the facing: the fight's angle runs from east toward south; the model faces south at rest
-      const want = Math.PI / 2 - (view.figureFacing(f.index) ?? f.facing);
+      const faced = view.figureFacing(f.index) ?? f.facing;
+      const want = Math.PI / 2 - faced;
       if (fig.turn === null) fig.turn = want;
       let d = (want - fig.turn) % (Math.PI * 2);
       if (d > Math.PI) d -= Math.PI * 2;
       if (d < -Math.PI) d += Math.PI * 2;
       // (Jan: "make the direction changing when moving of the 3d rig snappier": it comes round in about a twentieth
-      // of a second, every frame, where the pose itself is held)
+      // of a second, and a turn is drawn at once where a pose waits its time)
       fig.turn += d * (1 - Math.exp(-TURN * dt));
       fig.held += dt;
-      const pose = fig.held >= 1 / POSES;
-      fig.inner.rotation.y = fig.turn;
-      fig.spot.rotation.x = (-this.lean * Math.PI) / 180;
       const speed = Math.hypot(f.vx, f.vy);
       // (feet grow with √reach, and the gaits' speeds with them)
       const stride = Math.sqrt(f.reach);
       const up = !!f.dash || f.air;
       // how far along its facing it goes: 1 straight ahead, -1 straight back
-      const faced = view.figureFacing(f.index) ?? f.facing;
       const along = speed > 0.3 ? (f.vx * Math.cos(faced) + f.vy * Math.sin(faced)) / speed : 1;
       let name: string;
       let pace = 0;
@@ -482,9 +513,6 @@ export class Fig3dLayer {
       ps.bend += (to.bend - ps.bend) * ease;
       ps.trail += (to.trail - ps.trail) * ease;
       ps.sink += (to.sink - ps.sink) * ease;
-      fig.inner.rotation.order = 'YXZ';
-      fig.inner.rotation.x = ps.pitch;
-      fig.inner.position.y = -ps.sink;
       if (name !== fig.now) {
         const next = fig.acts.get(name);
         const was = fig.acts.get(fig.now);
@@ -497,51 +525,61 @@ export class Fig3dLayer {
       const act = fig.acts.get(fig.now);
       if (act && f.alive)
         act.timeScale = pace <= 0 ? 1 : rate * Math.min(1.6, Math.max(0.6, speed / (pace * stride)));
-      if (pose) {
+      const due =
+        !fig.fresh || fig.held >= 1 / POSES || Math.abs(fig.turn - fig.turned) > TILES.turn;
+      if (due && (drew === 0 || performance.now() < until)) {
+        drew++;
+        if (f.index !== mine) this.next = (f.index + 1) % n;
+        fig.inner.rotation.order = 'YXZ';
+        fig.inner.rotation.set(ps.pitch, fig.turn, 0);
+        fig.inner.position.y = -ps.sink;
+        fig.spot.rotation.x = lean;
         fig.mixer.update(fig.held);
         if (f.alive) bendBody(fig);
         fig.vrm.update(fig.held);
         fig.held = 0;
+        fig.turned = fig.turn;
+        this.draw(fig, f.index);
+        fig.fresh = true;
+        this.changed = true;
+      }
+      if (fig.fresh) {
+        shown[f.index] = true;
+        any = true;
       }
     }
-    if (tall === 0) {
-      // (nothing loaded or showing yet: nothing to draw)
-      if (this.drawn) this.renderer.clear();
-      this.drawn = false;
-      return false;
-    }
-    // the shadow covers the figures and a figure's height round them (far apart, it is coarser)
-    // FIG_RES: the picture's texels to a CSS px, so the biggest figure on screen is `px` texels tall; changed only
-    // by a step, since each change makes the picture's buffer again
-    if (DRAWN && ppm > 0) {
-      const most = Math.min(2, window.devicePixelRatio || 1);
-      const want = FIG_RES.px > 0 ? Math.min(most, Math.max(0.04, FIG_RES.px / (ppm * FIG_RES.tall))) : 1 / GRAIN;
-      if (Math.abs(want - this.ratio) > this.ratio * 0.04) {
-        this.ratio = want;
-        this.renderer.setPixelRatio(want);
-      }
-    }
-    this.light.aim((x0 + x1) / 2, 0, (z0 + z1) / 2, Math.max(x1 - x0, z1 - z0) / 2 + tall);
+    if (!any) return null;
+    const changed = this.changed;
+    this.changed = false;
+    return { cols, rows, across: TILES.across, above: TILES.above, sun: SHADOW, size: FIG_SIZE, shown, changed };
+  }
+
+  /** Figure i's two tiles, drawn again: its body, and its shadow (its shape laid on the ground along the sun). */
+  private draw(fig: Fig, i: number) {
+    const r = this.renderer;
     const sc = this.scene;
-    if (DRAWN) {
-      // the shadows first: the figures laid flat on the ground along the sun's way, in one dark tone (the stencil
-      // keeps a shape's overlapping parts from doubling up), then the figures themselves over them
-      sc.matrix.copy(this.flat);
-      sc.overrideMaterial = this.shade;
-      sc.updateMatrixWorld(true);
-      this.renderer.render(sc, cam);
-      sc.matrix.identity();
-      sc.overrideMaterial = null;
-      sc.updateMatrixWorld(true);
-      this.renderer.autoClear = false;
-      this.renderer.render(sc, cam);
-      this.renderer.autoClear = true;
-    } else {
-      sc.updateMatrixWorld(true);
-      this.renderer.render(sc, cam);
+    const T = this.tile;
+    fig.spot.visible = true;
+    r.autoClear = false;
+    r.setScissorTest(true);
+    for (const shadow of [false, true]) {
+      const k = i * 2 + (shadow ? 1 : 0);
+      const x = (k % this.cols) * T;
+      const y = (this.rows - 1 - Math.floor(k / this.cols)) * T;
+      r.setViewport(x, y, T, T);
+      r.setScissor(x, y, T, T);
+      r.clear();
+      // (only this figure's own bones are placed again, not every figure's: the scene does not update itself)
+      if (shadow) sc.matrixWorld.copy(this.flat);
+      else sc.matrixWorld.identity();
+      sc.overrideMaterial = shadow ? this.shade : null;
+      fig.spot.updateMatrixWorld(true);
+      r.render(sc, this.cam);
     }
-    this.drawn = true;
-    return true;
+    sc.overrideMaterial = null;
+    sc.matrixWorld.identity();
+    r.setScissorTest(false);
+    fig.spot.visible = false;
   }
 
   destroy() {

@@ -160,18 +160,21 @@ class Samples {
 export function FightScreen() {
   const setOpen = useRtOpen((s) => s.setOpen);
   // (?rt&f3d opens a duel straight away with its fighters in 3D, R5.6's spike; &tilt=40 sets the view's tilt,
-  // &ground=village the ground)
+  // &ground=village the ground; &crowd=16 opens the stress test with that many instead, for the figures' cost)
   const [setup, setSetup] = useState<Setup>(() => {
     const q = new URLSearchParams(location.search);
     return {
       ...START,
       tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,
       ground: (q.get('ground') as Setup['ground'] | null) ?? START.ground,
+      crowd: Number(q.get('crowd')) || START.crowd,
     };
   });
-  const [mode, setMode] = useState<Mode | null>(() =>
-    new URLSearchParams(location.search).has('f3d') ? { kind: 'duel' } : null,
-  );
+  const [mode, setMode] = useState<Mode | null>(() => {
+    const q = new URLSearchParams(location.search);
+    if (Number(q.get('crowd')) > 1) return { kind: 'stress', count: Number(q.get('crowd')) };
+    return q.has('f3d') ? { kind: 'duel' } : null;
+  });
   const [run, setRun] = useState(0);
   // ?rt&look=ice-shard opens the look viewer straight away (with &at=seconds, paused there; &dist=metres)
   const [viewer, setViewer] = useState(() => new URLSearchParams(location.search).has('look'));
@@ -1137,8 +1140,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       if (!scene) return;
       scene.figures3d = want3d && !!fig3d;
       if (fig3d) scene.figure3d = { lean: fig3d.lean, size: fig3dSize };
-      const any = scene.figures3d && fig3d!.frame(dt, fight, scene);
-      scene.showFigures3d(any ? fig3d!.canvas : null, fig3d?.width, fig3d?.height);
+      const tiles = scene.figures3d ? fig3d!.frame(dt, fight, scene) : null;
+      scene.showFigures3d(tiles ? fig3d!.canvas : null, tiles);
     };
     const frameT = new Samples();
     let readoutAt = 0;

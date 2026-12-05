@@ -49,6 +49,7 @@ import {
 import { FINISH, RIG, Rig, auraRadius, realmIndex, type RigTier } from './rig.ts';
 import { NEVER, syncRock } from './depth.ts';
 import { FigurePicture, type FigurePiece } from './figurePicture.ts';
+import type { FigureTiles } from './fig3d/layer.ts';
 import { OUTFITS, outfitOf } from './outfits.ts';
 
 const SIDE_COLOURS = [
@@ -252,38 +253,61 @@ export class RtScene implements LookWorld {
   private airOf: number[] = [];
   private readonly figurePicture = new FigurePicture();
   /**
-   * R5.6: the 3D figures' picture this frame (the canvas fig3d/layer.ts drew them on, as wide as the screen), shown
-   * in the scene's own order: a piece of it round each figure and its shadow, at that figure's depth, so rock nearer
-   * the eye hides it and the fog and the looks' upper layer are over it. None shows nothing.
+   * R5.6: the 3D figures this frame (the canvas fig3d/layer.ts keeps their tiles on, and how the tiles lie), shown
+   * in the scene's own order: each figure's shadow tile on the ground under it and its body tile at its feet, at
+   * that figure's depth, so rock nearer the eye hides it and the fog and the looks' upper layer are over it.
    */
-  showFigures3d(canvas: HTMLCanvasElement | null, width = 0, height = 0) {
+  showFigures3d(canvas: HTMLCanvasElement | null, tiles: FigureTiles | null) {
     const fight = this.fight;
     const pieces: FigurePiece[] = [];
-    if (canvas && fight) {
+    if (canvas && fight && tiles) {
       const rock = !!fight.ground && this.withTerrain;
       const margin = this.figureMargin();
+      const tilt = Math.atan(this.lean);
+      const bodies: FigurePiece[] = [];
       for (const f of fight.fighters) {
+        if (!tiles.shown[f.index]) continue;
         const at = this.figureSpot(f.index);
         if (!at || at.alpha <= 0.02) continue;
-        const m = at.ppm;
+        // a tile's side on the screen, the feet in its middle and `above` of the way down it
+        const side = tiles.across * at.ppm * tiles.size;
+        const x0 = at.x - side / 2;
+        const y0 = at.y - side * tiles.above;
+        const piece = (k: number, dx: number, dy: number): FigurePiece => {
+          const u0 = (k % tiles.cols) / tiles.cols;
+          const v0 = Math.floor(k / tiles.cols) / tiles.rows;
+          return {
+            x0: x0 + dx,
+            y0: y0 + dy,
+            x1: x0 + dx + side,
+            y1: y0 + dy + side,
+            u0,
+            v0,
+            u1: u0 + 1 / tiles.cols,
+            v1: v0 + 1 / tiles.rows,
+            depthY: rock ? f.y + margin : NEVER,
+            floor: f.z + 0.3,
+            alpha: at.alpha,
+            ghost: f.index === this.focus,
+          };
+        };
+        // the shadow on the ground under it: down by its height, and slid along the sun by that height
+        const high = tilt > 0.05 ? at.drop / Math.sin(tilt) : 0;
         pieces.push({
-          x0: at.x - 1.6 * m,
-          x1: at.x + 2.8 * m + at.drop,
-          y0: at.y - 2.8 * m,
-          y1: at.y + at.drop * 1.6 + 1.8 * m,
-          depthY: rock ? f.y + margin : NEVER,
-          floor: f.z + 0.3,
-          alpha: at.alpha,
-          ghost: f.index === this.focus,
+          ...piece(f.index * 2 + 1, tiles.sun.x * high, at.drop + tiles.sun.z * high * Math.cos(tilt)),
+          ghost: false,
         });
+        bodies.push(piece(f.index * 2, 0, 0));
       }
+      // (every shadow under every body, and the bodies nearer the eye over those further)
+      bodies.sort((p, q) => p.depthY - q.depthY);
+      for (const b of bodies) pieces.push(b);
     }
     // (its pieces are in the screen's px: the world's own place and scale undone)
     const w = this.world;
     this.figurePicture.container.scale.set(1 / (w.scale.x || 1), 1 / (w.scale.y || 1));
     this.figurePicture.container.position.set(-w.position.x / (w.scale.x || 1), -w.position.y / (w.scale.y || 1));
-    // (the canvas is as wide as the fight's host, which can be wider than the scene's own)
-    this.figurePicture.show(canvas, width || this.app.screen.width, height || this.app.screen.height, pieces);
+    this.figurePicture.show(canvas, !!tiles?.changed, pieces);
   }
   /**
    * The figures in 3D as the layer draws them: degrees they lean back from the eye and their size against a
