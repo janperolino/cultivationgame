@@ -80,9 +80,11 @@ const SWING = {
 const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = [
   { clip: 'Idle_Loop', from: 0, pace: 0, pitch: 0, bend: 0, trail: 0, sink: 0 },
   { clip: 'Walk_Loop', from: 0.25, pace: 1.5, pitch: 0, bend: 0, trail: 0, sink: 0 },
-  { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.05, bend: 0.1, trail: 0, sink: 0.03 },
-  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.1, bend: 0.3, trail: 0.2, sink: 0.1 },
-  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.18, bend: 0.62, trail: 1, sink: 0.18 },
+  // (the fold is kept small: Jan, on the first numbers, 0.62 at the rush, "look his head is on his ass". The
+  // sprint's clip leans by itself and the eye is above, so a little fold already reads as a lot)
+  { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.04, bend: 0.04, trail: 0, sink: 0.03 },
+  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.08, bend: 0.1, trail: 0.2, sink: 0.08 },
+  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.16, bend: 0.2, trail: 1, sink: 0.14 },
 ];
 /**
  * Backing away (Jan: "there should be backpedalling on the gruond, slow, and a little faster. We dont need a strafe
@@ -104,10 +106,10 @@ const BACK = {
  */
 const AIR = {
   clip: 'Jump_Loop',
-  dash: { pitch: 0.75, bend: 0.4, trail: 1, sink: 0 },
+  dash: { pitch: 0.7, bend: 0.12, trail: 1, sink: 0 },
   full: 7,
-  fore: { pitch: 0.55, bend: 0.3, trail: 0.85, sink: 0 },
-  back: { pitch: -0.38, bend: -0.16, trail: -0.75, sink: 0 },
+  fore: { pitch: 0.5, bend: 0.08, trail: 0.85, sink: 0 },
+  back: { pitch: -0.36, bend: -0.06, trail: -0.75, sink: 0 },
 };
 const POSED = [
   'spine',
@@ -322,6 +324,8 @@ export class Fig3dLayer {
   private scene = new Scene();
   private cam = new OrthographicCamera(-1, 1, 1, -1, 1, 20000);
   private figs: (Fig | null)[] = [];
+  /** The first figure's meshes, whose geometry and materials the rest draw with. */
+  private shared: Mesh[] | null = null;
   private dead = false;
   /**
    * The cheat (Jan: "can we cheat by having the tilt of the character different from the world?"; A Link Between
@@ -460,6 +464,22 @@ export class Fig3dLayer {
       VRMUtils.rotateVRM0(vrm);
       if (DRAWN) wash(vrm, CEL);
       else relight(vrm);
+      // Every figure is the same model, so they share the first one's meshes and materials (Jan, on ten a side:
+      // "its very laggy too": each copy sent its own textures and vertices to the card, a second's stall apiece);
+      // a figure keeps only its own bones.
+      const meshes: Mesh[] = [];
+      vrm.scene.traverse((o) => {
+        if ((o as Mesh).isMesh) meshes.push(o as Mesh);
+      });
+      if (!this.shared) this.shared = meshes;
+      else if (this.shared.length === meshes.length)
+        meshes.forEach((mesh, k) => {
+          const first = this.shared![k]!;
+          if (first.geometry.attributes.position?.count !== mesh.geometry.attributes.position?.count) return;
+          mesh.geometry.dispose();
+          mesh.geometry = first.geometry;
+          mesh.material = first.material;
+        });
       const shape = shapes[i];
       if (shape) applyShape(vrm, shape);
       vrm.scene.traverse((o) => {

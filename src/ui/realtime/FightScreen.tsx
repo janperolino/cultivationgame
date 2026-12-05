@@ -1251,7 +1251,15 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       mouseY = ((e.clientY - rect.top) * app.screen.height) / rect.height;
       if (scene) scene.pointer = { x: mouseX, y: mouseY };
     };
-    const onMove = (e: MouseEvent) => toCanvas(e);
+    const onMove = (e: MouseEvent) => {
+      // (with no one to play, the stress test, a drag moves the view)
+      if (me < 0 && scene && e.buttons & 1) {
+        const rect = app.canvas.getBoundingClientRect();
+        const k = app.screen.width / rect.width;
+        scene.pan(-e.movementX * k, -e.movementY * k);
+      }
+      toCanvas(e);
+    };
     // The left button plays the basic of the technique you hold (R2b).
     const onDown = (e: MouseEvent) => {
       toCanvas(e);
@@ -1260,9 +1268,10 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     // The wheel cycles the movement arts (R2 playtest); Ctrl and the wheel zoom.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      if (!e.ctrlKey) cycle(e.deltaY > 0 ? 1 : -1);
+      // (the stress test has no arts to pick: its wheel zooms with or without Ctrl, as far in as a duel's view)
+      if (!e.ctrlKey && me >= 0) cycle(e.deltaY > 0 ? 1 : -1);
       else if (scene)
-        scene.zoom = Math.min(4, Math.max(0.1, scene.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+        scene.zoom = Math.min(me < 0 ? 60 : 4, Math.max(0.1, scene.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
     };
     const noMenu = (e: Event) => e.preventDefault();
 

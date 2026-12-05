@@ -389,6 +389,15 @@ export class RtScene implements LookWorld {
   zoom = 1;
   private camScale = 0;
   private camX = 0;
+  /** Where the view is centred with no one to follow (metres), moved by pan(). */
+  private freeX = 0;
+  private freeY = 0;
+  /** Moves a view that follows no one by this many px of the screen. */
+  pan(dx: number, dy: number) {
+    const s = this.world.scale;
+    this.freeX += dx / (s.x || 1);
+    this.freeY += dy / (s.y || 1);
+  }
   private camY = 0;
   focus = -1;
   now = 0;
@@ -1592,7 +1601,9 @@ export class RtScene implements LookWorld {
                 : 0xffffff;
       // Bars over the head (kept unsquashed by the tilt).
       const w = 1.4 * least;
-      fig.bars.visible = f.alive && !f.fled;
+      // (not over your own: Jan, "lose the health bar and mana bar on the character... They already see it on the
+      // bottom left")
+      fig.bars.visible = f.alive && !f.fled && f.index !== this.focus;
       fig.bars.position.set(
         f.x - w / 2,
         fy - z * k - (this.tier === 'symbol' ? 1.1 * least : 1.3),
@@ -1635,6 +1646,16 @@ export class RtScene implements LookWorld {
     let want = fit;
     let tx = 0;
     let ty = 0;
+    if (!me) {
+      // no one to follow (the stress test): the wheel zooms in from the whole arena, and a drag moves the view
+      this.zoom = Math.min(60, Math.max(1, this.zoom));
+      want = fit * this.zoom;
+      const reach = fight.radius + 2;
+      this.freeX = Math.min(reach, Math.max(-reach, this.freeX));
+      this.freeY = Math.min(reach, Math.max(-reach, this.freeY));
+      tx = this.freeX;
+      ty = this.freeY;
+    }
     if (me) {
       const most = Math.min(fight.radius + 2, Math.max(CAM.half, CAM.reach * rtArenaRadius([me.size], fight.feel.maps ?? 1)));
       const half = Math.min(most, Math.max(CAM.least, CAM.half / this.zoom));
