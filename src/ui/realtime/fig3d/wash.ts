@@ -56,8 +56,9 @@ export function wash(
       );
       m.outlineColorFactor = new Color(WASH3D.ink);
       m.outlineLightingMixFactor = 0;
+      // (a line of 0 takes it off: the painted figure has none)
       if (m.outlineWidthFactor > 0)
-        m.outlineWidthFactor = Math.max(w.lineMin, m.outlineWidthFactor * w.line);
+        m.outlineWidthFactor = w.line > 0 ? Math.max(w.lineMin, m.outlineWidthFactor * w.line) : 0;
       m.parametricRimColorFactor = new Color(0x000000);
       m.rimLightingMixFactor = 0;
       m.matcapFactor = new Color(0x000000);

@@ -2,8 +2,9 @@
 # mostly its pictures (2048-texel PNGs); this rewrites each picture at most MAX texels a side (a figure is drawn at
 # most ~100 texels tall, so 1024 is still far more than it shows), as JPEG where it has no see-through part and PNG
 # where it has, and keeps every other byte as it was: meshes, bones, spring bones, the VRM's own extensions.
-# It also drops the face's expressions (VRoid's blend shapes: a third of the file, and a face is a few texels in a
-# fight), keeping the expression names with nothing in them; --keep-face keeps them.
+# It also drops the face's expressions (VRoid's blend shapes on its Face mesh: a third of the file, and a face is a
+# few texels in a fight; portraits are paintings), keeping the expression names with nothing in them; --keep-face
+# keeps them. The body's own shape keys (muscle, bust: the wardrobe's builds) are always kept.
 #   python tools/fig3d-slim.py art/source/3d/vroid/cultivator.vrm public/fig3d/cultivator.vrm [MAX] [--keep-face]
 # Needs Pillow (pip install pillow).
 import io, json, struct, sys
@@ -65,6 +66,8 @@ for img in gltf.get('images', []):
 # the face's expressions dropped: the morph targets, and what pointed at them
 if not KEEP_FACE:
     for m in gltf.get('meshes', []):
+        if not m.get('name', '').startswith('Face'):
+            continue
         m.pop('weights', None)
         if 'extras' in m:
             m['extras'].pop('targetNames', None)

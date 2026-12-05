@@ -13,6 +13,13 @@ The sources are not committed. They go in `art/source/3d/`:
   at `public/fig3d/cultivator.vrm` (4.2 MB, ignored by git), made by `tools/fig3d-slim.py` (R5.8, needs Pillow):
   `python tools/fig3d-slim.py art/source/3d/vroid/cultivator.vrm public/fig3d/cultivator.vrm` (pictures to 1024
   texels a side, the face's expressions dropped; `--keep-face` keeps them).
+- `vroid/male.vrm`, `vroid/female.vrm` : Jan's two bases (VRoid Studio, 2026-12-05), whole bodies in VRoid's
+  plain underclothes, exported with the body kept under the clothes. They become the game's
+  `public/fig3d/male.vrm` and `female.vrm` (ignored by git) in two steps: `tools/fig3d-builds.py` adds the builds as
+  shape keys (male: muscle, weight; female: muscle, weight, bust, hips; needs numpy), writing
+  `vroid/<body>-built.vrm`, and `tools/fig3d-slim.py` slims that, keeping the body's shape keys:
+  `python tools/fig3d-builds.py art/source/3d/vroid/male.vrm art/source/3d/vroid/male-built.vrm male`, then
+  `python tools/fig3d-slim.py art/source/3d/vroid/male-built.vrm public/fig3d/male.vrm`.
 - `vroid/command.blend` : the cultivator posed for R5.8's commanding hand: the sword-finger, and the actions
   `Command` (raise, point, hold) and `Strokes` (the four directions and the thrust), which the game's numbers
   (`FINGERS` and `STROKE` in `src/ui/realtime/fig3d/layer.ts`) were read from.

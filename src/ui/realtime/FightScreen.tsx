@@ -1130,11 +1130,27 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           // (you stand as the model is; the rest are their own height, build and colours, and with &kids every
           // third a child)
           const kids = new URLSearchParams(location.search).has('kids');
+          const wardrobe = new URLSearchParams(location.search).has('wardrobe');
+          const buildQ = new URLSearchParams(location.search).get('build');
+          const build = buildQ
+            ? Object.fromEntries(buildQ.split(',').map((kv) => [kv.split(':')[0]!, Number(kv.split(':')[1] ?? 1)]))
+            : null;
           void fig3d.load(
             fight.fighters.map((f, i) =>
               i === me
                 ? null
-                : { shape: kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id), look: m.lookOf(f.id) },
+                : {
+                    shape: kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
+                    // (R5.8, &wardrobe: stripped bare and dressed again from pieces cut from another copy, the
+                    // wardrobe's check: they look as before when its binding is right)
+                    look: {
+                      ...m.lookOf(f.id),
+                      ...(wardrobe ? { off: ['_CLOTH', '_HAIR'] } : {}),
+                      // (&build=muscle:1,bust:1 sets everyone's build, to check the builds and the fit)
+                      ...(build ? { build } : {}),
+                    },
+                    wear: wardrobe ? m.PIECES.filter((p) => p.file === 'cultivator.vrm').map((p) => p.id) : undefined,
+                  },
             ),
           );
         });

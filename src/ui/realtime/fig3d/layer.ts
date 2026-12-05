@@ -4,7 +4,7 @@
 // A spike's shortcuts, all owed if R5.6 is built on: the figures are over everything the scene draws (rock nearer
 // the eye doesn't hide them, effects don't cover them), every fighter is the same model, and strikes, casts, dashes
 // and hits have no motion of their own yet.
-import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
+import type { VRM } from '@pixiv/three-vrm';
 import {
   type AnimationAction,
   AnimationMixer,
@@ -16,7 +16,6 @@ import {
   NotEqualStencilFunc,
   NoToneMapping,
   type Object3D,
-  type Texture,
   OrthographicCamera,
   Quaternion,
   ReplaceStencilOp,
@@ -25,14 +24,15 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { GLTFLoader, type GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { RtFight } from '../../../core/realtime/fight.ts';
 import { loadClips, retarget } from './clips.ts';
 import type { SwordLead } from '../floatSword.ts';
 import { relight, sunlight } from './lit.ts';
-import { dress, type Look, rampable, setRamps } from './look.ts';
+import { dress, type Look, setRamps } from './look.ts';
 import { applyShape, type Shape } from './shape.ts';
 import { wash } from './wash.ts';
+import { BODIES, fit, Models, offFor, pieceById, shapeKeys, wear } from './wardrobe.ts';
+import { FigurePaint, PAINT } from './paint.ts';
 
 /**
  * A pose over a clip (Jan, on the first rush: "its just tilting the model and not really positioning it properly"):
@@ -300,6 +300,12 @@ const CEL = {
   sun: 2.2,
   sky: 1.1,
 };
+/**
+ * R5.8, the figure painted (paint.ts): lit as the canyon is painted, a softer turn into a warm shade, no ink line
+ * (nothing in the painting is outlined); the paint filter breaks it into strokes after.
+ */
+const PAINTED = { ...CEL, toony: 0.6, shift: -0.1, shade: [0.66, 0.54, 0.47] as const, line: 0, sun: 2.4, sky: 1.0 };
+const LOOK = PAINT.on ? PAINTED : CEL;
 
 interface Fig {
   /** Where it stands (and how far it leans back from the eye), and inside that its turn to its facing. */
@@ -472,6 +478,8 @@ export interface FigureTiles {
   size: number;
   shown: boolean[];
   changed: boolean;
+  /** The tiles are painted (paint.ts) and are shown smoothed, not stepped. */
+  smooth: boolean;
 }
 
 export interface SpotSource {
@@ -488,35 +496,13 @@ export interface SpotSource {
 export interface Person {
   shape: Shape | null;
   look: Look | null;
+  /** R5.8, the wardrobe (wardrobe.ts): the model file its body is, and the pieces it wears from other files. */
+  body?: string;
+  wear?: readonly string[];
 }
 
-/** The model's bytes, fetched once a page however many fighters and fights draw it. */
-let modelBytes: Promise<ArrayBuffer> | null = null;
-function fetchModel(): Promise<ArrayBuffer> {
-  return (modelBytes ??= fetch(`${import.meta.env.BASE_URL}fig3d/cultivator.vrm`).then((r) => {
-    if (!r.ok) {
-      modelBytes = null;
-      throw new Error(`fig3d: cultivator.vrm ${r.status}`);
-    }
-    return r.arrayBuffer();
-  }));
-}
-
-/**
- * Each copy of the model after the first takes the first one's textures instead of decoding its pictures again
- * (R5.8: a copy's own decode was most of the 0.3 s each figure stalled the load). The first copy records them.
- */
-function shareTextures(cache: Map<number, Promise<Texture>>, first: boolean) {
-  return (parser: GLTFParser) => ({
-    name: 'FIG3D_shared_textures',
-    loadTexture(index: number) {
-      if (!first) return cache.get(index) ?? null;
-      const p = parser.loadTexture(index) as Promise<Texture>;
-      cache.set(index, p);
-      return p;
-    },
-  });
-}
+/** The body a figure is when its person names none: R5.6's cultivator, dressed. */
+const BODY = 'cultivator.vrm';
 
 export class Fig3dLayer {
   readonly canvas: HTMLCanvasElement;
@@ -524,11 +510,11 @@ export class Fig3dLayer {
   private scene = new Scene();
   private cam = new OrthographicCamera(-1, 1, 1, -1, 1, 20000);
   private figs: (Fig | null)[] = [];
-  /** The first figure's meshes, whose geometry and materials the rest draw with. */
-  private shared: Mesh[] | null = null;
-  /** The textures every copy draws with (shareTextures), and the materials a look recolours (look.ts). */
-  private textures = new Map<number, Promise<Texture>>();
-  private ramps: ReturnType<typeof rampable> | null = null;
+  /** The models, read once and shared between figures, with the materials a look recolours (wardrobe.ts, look.ts). */
+  private readonly models = new Models(`${import.meta.env.BASE_URL}fig3d/`, (vrm) => {
+    if (DRAWN) wash(vrm, LOOK);
+    else relight(vrm);
+  });
   private dead = false;
   /**
    * The cheat (Jan: "can we cheat by having the tilt of the character different from the world?"; A Link Between
@@ -538,6 +524,7 @@ export class Fig3dLayer {
   lean = Q3.has('lean') ? Number(Q3.get('lean')) || 0 : 35;
 
   private control: HTMLElement | null = null;
+  private readonly paint = PAINT.on ? new FigurePaint() : null;
   private readonly host: HTMLElement;
   /** The shadow's pass: everything laid on the ground (its height squashed away, slid along the sun), in one tone. */
   private readonly flat = new Matrix4().set(1, SHADOW.x, 0, 0, 0, 0.001, 0, 0, 0, SHADOW.z, 1, 0, 0, 0, 0, 1);
@@ -636,12 +623,16 @@ export class Fig3dLayer {
       reach: 4,
       res: FIGHT_LIGHT.res,
       normalBias: 1,
-      sunPower: DRAWN ? CEL.sun : FIGHT_LIGHT.sun,
-      skyPower: DRAWN ? CEL.sky : FIGHT_LIGHT.sky,
+      sunPower: DRAWN ? LOOK.sun : FIGHT_LIGHT.sun,
+      skyPower: DRAWN ? LOOK.sky : FIGHT_LIGHT.sky,
       soft: FIGHT_LIGHT.soft,
       bounce: tone,
     });
     light.aim(0, 0, 0, 4);
+    if (PAINT.on) {
+      light.sun.color.set(PAINT.sun);
+      light.sky.color.set(PAINT.sky);
+    }
     if (DRAWN) this.renderer.toneMapping = NoToneMapping;
     this.scene.matrixAutoUpdate = false;
     this.scene.matrixWorldAutoUpdate = false;
@@ -656,41 +647,27 @@ export class Fig3dLayer {
    * its own bones, and its colours are set as it is drawn.
    */
   async load(people: readonly (Person | null)[]) {
-    const [src, bytes] = await Promise.all([loadClips(), fetchModel()]);
+    const src = await loadClips();
     for (let i = 0; i < people.length && !this.dead; i++) {
-      const loader = new GLTFLoader();
-      loader.register(shareTextures(this.textures, i === 0));
-      loader.register((parser) => new VRMLoaderPlugin(parser));
-      const gltf = await loader.parseAsync(bytes, `${import.meta.env.BASE_URL}fig3d/`);
-      if (this.dead) return;
-      const vrm = gltf.userData.vrm as VRM;
-      VRMUtils.removeUnnecessaryVertices(gltf.scene);
-      VRMUtils.combineSkeletons(gltf.scene);
-      VRMUtils.rotateVRM0(vrm);
-      if (DRAWN) wash(vrm, CEL);
-      else relight(vrm);
-      // Every figure is the same model, so they share the first one's meshes and materials (Jan, on ten a side:
-      // "its very laggy too": each copy sent its own textures and vertices to the card, a second's stall apiece);
-      // a figure keeps only its own bones.
-      const meshes: Mesh[] = [];
-      vrm.scene.traverse((o) => {
-        if ((o as Mesh).isMesh) meshes.push(o as Mesh);
-      });
-      if (!this.shared) {
-        this.shared = meshes;
-        this.ramps = rampable(vrm.scene);
-      }
-      else if (this.shared.length === meshes.length)
-        meshes.forEach((mesh, k) => {
-          const first = this.shared![k]!;
-          if (first.geometry.attributes.position?.count !== mesh.geometry.attributes.position?.count) return;
-          mesh.geometry.dispose();
-          mesh.geometry = first.geometry;
-          mesh.material = first.material;
-        });
       const person = people[i] ?? null;
+      // its body: a base of the wardrobe's that its look names (wearing what the look says), or the cultivator
+      const base = person?.look?.body ? BODIES[person.look.body] : null;
+      const worn = person?.wear ?? (base ? (person?.look?.wear ?? []) : []);
+      const vrm = await this.models.parse(person?.body ?? base?.file ?? BODY);
+      if (this.dead) return;
+      // (what it takes off, before what it puts on: a piece from another file may share a taken-off one's name)
+      dress(vrm.scene, base && person?.look ? { ...person.look, off: offFor(base, worn) } : (person?.look ?? null));
+      // what it wears from other files, each read as a copy of its own and given up to this body
+      for (const id of worn) {
+        const piece = pieceById(id);
+        if (!piece) continue;
+        const put = wear(vrm, await this.models.parse(piece.file), piece);
+        // (on a base, fitted to its skin and given its builds; the cultivator's own pieces already fit him)
+        if (base) fit(vrm, put, `${piece.id}|${base.file}`, this.models.fits);
+        if (this.dead) return;
+      }
       if (person?.shape) applyShape(vrm, person.shape);
-      dress(vrm.scene, person?.look ?? null);
+      if (person?.look?.build) shapeKeys(vrm, person.look.build);
       vrm.scene.traverse((o) => {
         o.frustumCulled = false;
         if (DRAWN && (o as Mesh).isMesh) {
@@ -968,7 +945,7 @@ export class Fig3dLayer {
     if (!any) return null;
     const changed = this.changed;
     this.changed = false;
-    return { cols, rows, across: TILES.across, above: TILES.above, sun: SHADOW, size: FIG_SIZE, shown, changed };
+    return { cols, rows, across: TILES.across, above: TILES.above, sun: SHADOW, size: FIG_SIZE, shown, changed, smooth: !!this.paint };
   }
 
   /** Figure i's two tiles, drawn again: its body, and its shadow (its shape laid on the ground along the sun). */
@@ -977,7 +954,7 @@ export class Fig3dLayer {
     const sc = this.scene;
     const T = this.tile;
     fig.spot.visible = true;
-    if (this.ramps) setRamps(this.ramps, fig.look);
+    setRamps(this.models.ramps, fig.look);
     r.autoClear = false;
     r.setScissorTest(true);
     for (const shadow of [false, true]) {
@@ -992,7 +969,8 @@ export class Fig3dLayer {
       else sc.matrixWorld.identity();
       sc.overrideMaterial = shadow ? this.shade : null;
       fig.spot.updateMatrixWorld(true);
-      r.render(sc, this.cam);
+      if (this.paint && !shadow) this.paint.draw(r, sc, this.cam, x, y, T);
+      else r.render(sc, this.cam);
     }
     sc.overrideMaterial = null;
     sc.matrixWorld.identity();
@@ -1003,9 +981,11 @@ export class Fig3dLayer {
   destroy() {
     this.dead = true;
     this.control?.remove();
+    this.paint?.dispose();
     this.renderer.dispose();
   }
 }
 
 export { KID, shapeOf } from './shape.ts';
 export { lookOf } from './look.ts';
+export { PIECES } from './wardrobe.ts';
