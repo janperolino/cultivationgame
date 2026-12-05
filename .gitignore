@@ -41,3 +41,7 @@ art/terrain/To paint/*/tiles/
 
 # R5.7: Codex's QA renders of a painted arena (big, made again by its inspect.cjs)
 art/terrain/To paint/*/outputs/qa/
+
+# R5.7 cliff study: raw renders and the layout's heights, made again by tools/cliff-study (the comparisons are kept)
+docs/mockups/r5-7-cliff-study/*.png
+docs/mockups/r5-7-cliff-study/field.*
