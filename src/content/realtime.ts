@@ -1109,6 +1109,12 @@ export interface RtFeel {
   /** How many times R2's maps are across at every realm (after R5.2, Jan: "double the size of the maps at each
    *  realm"): 2 in the dev screen; unset, 1, in a record made before. */
   maps?: number;
+  /**
+   * How the rock is cut (Jan: "make terrain a little stronger and break in bigger chunks"): `chunk`, a chunk's
+   * width against RT_GROUND.chunk's, and `tough`, a cubic metre's integrity against RT_GROUND.rock's. A chunk's
+   * integrity is its rock, so one 1.6 times as wide holds 2.5 times as much. Unset, 1 and 1, in a record made before.
+   */
+  rock?: { chunk: number; tough: number };
 }
 
 export const RT_FEEL_R2: RtFeel = {
@@ -1161,6 +1167,8 @@ export const RT_FEEL_NOW: RtFeel = {
   reachHeights: true,
   // (Jan, a second time: "double the size of the arena at every realm again")
   maps: 4,
+  // (chunks 1.6 times as wide, each taking half again the blows it did)
+  rock: { chunk: 1.6, tough: 0.6 },
 };
 
 /**

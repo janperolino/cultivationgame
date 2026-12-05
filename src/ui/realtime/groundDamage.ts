@@ -1,4 +1,4 @@
-import type { RtGround } from '../../core/realtime/ground.ts';
+import { rtWear, type RtGround } from '../../core/realtime/ground.ts';
 
 /** Visual stress around struck rock, without changing neighbouring chunks' integrity. */
 export function groundDamage(g: RtGround): Float32Array {
@@ -6,7 +6,8 @@ export function groundDamage(g: RtGround): Float32Array {
   for (const id of new Set(g.changed)) {
     const c = g.chunks[id]!;
     if (c.solid || (!c.broken && c.hp >= c.hpMax)) continue;
-    const stress = c.broken ? 1 : Math.ceil((1 - c.hp / c.hpMax) * 3) / 3;
+    const stress = c.broken ? 1 : rtWear(c) / 2;
+    if (stress <= 0) continue;
     const radius = c.r + Math.max(3, g.cell * 2);
     const i0 = Math.max(0, Math.floor((c.x - radius + g.half) / g.cell));
     const i1 = Math.min(g.n - 1, Math.ceil((c.x + radius + g.half) / g.cell));

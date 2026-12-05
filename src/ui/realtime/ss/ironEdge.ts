@@ -424,6 +424,18 @@ export class IronEdgeLook extends Look {
   nextSign() {
     return this.varyK() > 0 && this.swingN % 2 ? 1 : -1;
   }
+  /** R5.6: the blade floats by a 3D figure (floatSword.ts draws it there), so it is not drawn in the hand. */
+  floating = false;
+  /**
+   * The blade's way in the world (degrees) while it is at work: drawn back as a cut forms, sweeping with the cut's
+   * head (`cutting`), or easing back after; null at rest.
+   */
+  get swing(): { a: number; cutting: boolean } | null {
+    const cur = this.cuts.length ? this.cuts[this.cuts.length - 1]! : null;
+    const cutting = !!cur && cur.t < cur.sw;
+    if (!cutting && this.gatherQ() < 0 && this.settleT >= 1) return null;
+    return { a: this.facing() + this.bladeRel, cutting };
+  }
   /** The blade's angle off the facing in degrees (toward the hand's side), for the rig's arm (R4). */
   get bladeAngle(): number | null {
     return this.bladeRel;
@@ -749,7 +761,7 @@ export class IronEdgeLook extends Look {
   /** The blade in the hand: a slim steel shape with a lit edge (the Studio draws the sword's sprite here). */
   drawBlade(a: number) {
     const f = this.fighter;
-    if (!f.alive || f.fled || f.dash) return;
+    if (!f.alive || f.fled || f.dash || this.floating) return;
     // the sword is in the hand only while a sword art is held; holding a spell, the hand is bare (Jan, after RA1)
     const held = f.stance ? (RT_ARTS as Record<string, RtArt | undefined>)[f.stance] : undefined;
     if (!held?.tags.includes('sword')) return;

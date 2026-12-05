@@ -685,6 +685,7 @@ export function createFight(
         realmIndex(top.realm),
         classSize,
         fighters.map((f) => [f.x, f.y] as const),
+        feel.rock,
       )
     : null;
   if (ground) for (const f of fighters) f.z = groundAt(ground, f.x, f.y);

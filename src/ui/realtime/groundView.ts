@@ -22,6 +22,7 @@ import { hashSeed, mulberry32 } from '../../core/rng.ts';
 import { SUN } from './view.ts';
 import { ROCK_PX, rockDepth } from './depth.ts';
 import { groundDamage } from './groundDamage.ts';
+import { rtWear, type RtChunk } from '../../core/realtime/ground.ts';
 
 /** A ground's colours: the floor and the heights (low to high), a cliff's face, rock freshly bared, grain. */
 interface Palette {
@@ -129,6 +130,8 @@ export class GroundView {
   private k = -1;
   private applied = 0;
   private damage: Float32Array = new Float32Array(0);
+  /** Each worn chunk's cracks, made once (split()). */
+  private strokes = new Map<number, { pts: number[]; wide: number; level: number }[]>();
   private damageRevision = -1;
   private dead = false;
   /** While a blockout is drawn (blockout()): plain greys in place of the ground's materials. */
@@ -290,6 +293,83 @@ export class GroundView {
     const top = at(i, j) + (at(i + 1, j) - at(i, j)) * su;
     const bot = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * su;
     return top + (bot - top) * sv - 0.5;
+  }
+
+  /**
+   * A worn chunk's cracks as brushwork (Jan: "a painterly looking terrain... cracks that suit deatruction of
+   * terrain while also supporting that painterly look", and fewer of them): not a web of hairlines but one bold
+   * split through the block, and two more branching off it as it nears breaking. Each is a stroke of a loaded
+   * brush: thick in its middle and thinning to a point, its edge uneven, dark at its heart with a soft shade round
+   * it and a pale lip of fresh stone on the side away from the sun. Returns how much it darkens (or lifts) the
+   * pixel at (x, y); `m` is a pixel's metres.
+   */
+  private split(c: RtChunk, x: number, y: number, worn: number, sx: number, sy: number, m: number): number {
+    let strokes = this.strokes.get(c.id);
+    if (!strokes) {
+      const r = mulberry32(hashSeed(`crack/chunk/${c.id}`));
+      const made: { pts: number[]; wide: number; level: number }[] = [];
+      const reach = Math.max(c.r, 1.2);
+      const run = (x0: number, y0: number, a0: number, len: number, wide: number, level: number) => {
+        const pts: number[] = [x0, y0];
+        let a = a0;
+        let px = x0;
+        let py = y0;
+        const segs = 3;
+        for (let q = 0; q < segs; q++) {
+          a += (r() - 0.5) * 0.9;
+          px += (Math.cos(a) * len) / segs;
+          py += (Math.sin(a) * len) / segs;
+          pts.push(px, py);
+        }
+        made.push({ pts, wide, level });
+        return pts;
+      };
+      // the split: two arms out of a point near the middle, about opposite, right across the block
+      const ox = c.x + (r() - 0.5) * reach * 0.4;
+      const oy = c.y + (r() - 0.5) * reach * 0.4;
+      const a = r() * Math.PI * 2;
+      const wide = reach * 0.075;
+      const one = run(ox, oy, a, reach * 1.15, wide, 1);
+      const two = run(ox, oy, a + Math.PI + (r() - 0.5) * 0.7, reach * 1.15, wide, 1);
+      // and near breaking, a branch off each arm
+      for (const arm of [one, two]) {
+        const side = r() < 0.5 ? 1 : -1;
+        const from = Math.atan2(arm[5]! - arm[3]!, arm[4]! - arm[2]!);
+        run(arm[2]!, arm[3]!, from + side * (0.7 + r() * 0.5), reach * 0.8, wide * 0.7, 2);
+      }
+      strokes = made;
+      this.strokes.set(c.id, strokes);
+    }
+    let best = Infinity;
+    let side = 0;
+    for (const st of strokes) {
+      if (st.level > worn) continue;
+      const pts = st.pts;
+      const n = pts.length / 2 - 1;
+      for (let q = 0; q < n; q++) {
+        const ax = pts[q * 2]!;
+        const ay = pts[q * 2 + 1]!;
+        const bx = pts[q * 2 + 2]! - ax;
+        const by = pts[q * 2 + 3]! - ay;
+        const u = Math.min(1, Math.max(0, ((x - ax) * bx + (y - ay) * by) / (bx * bx + by * by)));
+        const dx = x - ax - bx * u;
+        const dy = y - ay - by * u;
+        // the brush: full a little way along the stroke, thinning to a point at its far end, never under a pixel
+        const along = (q + u) / n;
+        const body = Math.min(1, 0.45 + along * 2.2) * (1 - along) ** 0.7;
+        const rough = 0.7 + (this.grain(x * 1.7 + c.id, y * 1.7) + 0.5) * 0.6;
+        const w = Math.max(m * 0.55, st.wide * body * rough);
+        const v = Math.hypot(dx, dy) / w;
+        if (v < best) {
+          best = v;
+          side = dx * sx + dy * sy;
+        }
+      }
+    }
+    if (best < 1) return 0.34 + 0.22 * best * best;
+    // (the lip: fresh stone catching the light on the far side from the sun; a soft shade on the near)
+    if (best < 2.1) return side < 0 ? 1.16 - (best - 1) * 0.14 : 0.8 + (best - 1) * 0.18;
+    return 1;
   }
 
   /** The rules' cell under a point (−1 off the grid). */
@@ -513,14 +593,8 @@ export class GroundView {
             (qy >= 0 && g.top[qy] !== id && Math.abs(g.heights[qy]! - h) < 0.4)
           )
             mark = canyon ? 1 - stress * 0.38 : 0.9;
-          const worn = c.solid ? 0 : Math.ceil((1 - c.hp / c.hpMax) * 3 - 1e-6);
-          if (
-            !canyon && worn > 0 &&
-            Math.abs(this.grain(x * 1.1 + id * 7.13, y * 1.1 + id * 3.7)) < 0.022 * worn
-          )
-            mark = 0.45;
-          if (canyon && stress > 0.08 && Math.abs(this.grain(x * 0.45 + 13, y * 0.45 - 7)) < 0.025 * stress)
-            mark *= 0.55;
+          const worn = rtWear(c);
+          if (worn > 0) mark *= this.split(c, x, y, worn, sx, sy, m);
         }
         const low = 0.9 ** Math.min(3, Math.max(0, (peak - h) / ledge));
         const light = (0.42 + 0.8 * lit) * shade * mark * low;
@@ -1282,29 +1356,57 @@ export function drawThings(
   }
 }
 
-/** Cracks across a thing's top as it is worn down: one below three quarters of its integrity, more as it nears breaking. */
-function cracks(gr: Graphics, t: RtThing, cx: number, cy: number) {
-  if (t.hpMax <= 0 || t.hp >= t.hpMax * 0.75 || t.state !== 'whole') return;
-  const worn = 1 - t.hp / t.hpMax;
-  const n = worn > 0.75 ? 5 : worn > 0.5 ? 3 : 1;
-  const r = mulberry32(hashSeed(`crack/${t.id}`));
-  const size = Math.min(t.w, t.d) / 2;
+/**
+ * A crack as one stroke of a loaded brush: a filled shape along the points, `wide` across at its fullest and
+ * thinning to a point at its end (and a little at its start), in place of a line of one width.
+ */
+function brush(gr: Graphics, pts: readonly number[], wide: number) {
+  const n = pts.length / 2;
+  const left: number[] = [];
+  const right: number[] = [];
   for (let i = 0; i < n; i++) {
-    let a = r() * Math.PI * 2;
-    let x = cx;
-    let y = cy;
-    gr.moveTo(x, y);
-    for (let q = 0; q < 4; q++) {
-      a += (r() - 0.5) * 1.2;
-      x += Math.cos(a) * size * 0.3;
-      y += Math.sin(a) * size * 0.3;
-      gr.lineTo(x, y);
-    }
+    const x = pts[i * 2]!;
+    const y = pts[i * 2 + 1]!;
+    const i0 = Math.max(0, i - 1);
+    const i1 = Math.min(n - 1, i + 1);
+    const dx = pts[i1 * 2]! - pts[i0 * 2]!;
+    const dy = pts[i1 * 2 + 1]! - pts[i0 * 2 + 1]!;
+    const l = Math.hypot(dx, dy) || 1;
+    const along = i / (n - 1);
+    const w = (wide / 2) * Math.min(1, 0.4 + along * 2.4) * (1 - along) ** 0.7;
+    left.push(x - (dy / l) * w, y + (dx / l) * w);
+    right.unshift(x + (dy / l) * w, y - (dx / l) * w);
   }
-  gr.stroke({ color: 0x14100c, width: Math.max(0.05, size * 0.06), alpha: 0.85 });
+  gr.poly([...left, ...right]);
 }
 
-/** A scar on the ground (a blast's, a hard landing's): a dark burn and cracks running out, kept in a decal layer. */
+/** Cracks across a thing's top as it is worn down: one split below half its integrity, three with a fifth left. */
+function cracks(gr: Graphics, t: RtThing, cx: number, cy: number) {
+  if (t.hpMax <= 0 || t.hp > t.hpMax * 0.5 || t.state !== 'whole') return;
+  const n = t.hp <= t.hpMax * 0.2 ? 3 : 1;
+  const r = mulberry32(hashSeed(`crack/${t.id}`));
+  const size = Math.min(t.w, t.d) / 2;
+  const a0 = r() * Math.PI * 2;
+  for (let i = 0; i < n; i++) {
+    // (the first right across the top, the others out from the middle between its arms)
+    for (const arm of i === 0 ? [0, Math.PI] : [Math.PI / 2 + (i - 1) * Math.PI]) {
+      let a = a0 + arm + (r() - 0.5) * 0.6;
+      let x = cx;
+      let y = cy;
+      const pts = [x, y];
+      for (let q = 0; q < 3; q++) {
+        a += (r() - 0.5) * 0.9;
+        x += Math.cos(a) * size * 0.32;
+        y += Math.sin(a) * size * 0.32;
+        pts.push(x, y);
+      }
+      brush(gr, pts, Math.max(0.12, size * 0.16));
+    }
+  }
+  gr.fill({ color: 0x14100c, alpha: 0.8 });
+}
+
+/** A scar on the ground (a blast's, a hard landing's): a dark burn and a few broad cracks running out, kept in a decal layer. */
 export function scarMark(
   gr: Graphics,
   x: number,
@@ -1321,21 +1423,24 @@ export function scarMark(
     [0.4, 0.14],
   ] as const)
     gr.circle(x, cy, r * k).fill({ color: 0x0c0906, alpha: a });
-  for (let i = 0; i < 6; i++) {
-    let a = (i / 6) * Math.PI * 2 + rnd() * 0.8;
-    let px = x + Math.cos(a) * r * 0.5;
-    let py = y + Math.sin(a) * r * 0.5;
-    gr.moveTo(px, lift(px, py));
-    const segs = 2 + Math.floor(rnd() * 3);
+  const arms = 3 + Math.floor(rnd() * 2);
+  const turn = rnd() * Math.PI * 2;
+  for (let i = 0; i < arms; i++) {
+    let a = turn + (i / arms) * Math.PI * 2 + (rnd() - 0.5) * 0.7;
+    let px = x + Math.cos(a) * r * 0.3;
+    let py = y + Math.sin(a) * r * 0.3;
+    const pts = [px, lift(px, py)];
+    const segs = 3;
+    const long = r * (0.7 + rnd() * 0.6);
     for (let q = 0; q < segs; q++) {
-      a += (rnd() - 0.5) * 0.9;
-      const len = r * (0.2 + rnd() * 0.3);
-      px += Math.cos(a) * len;
-      py += Math.sin(a) * len;
-      gr.lineTo(px, lift(px, py));
+      a += (rnd() - 0.5) * 0.8;
+      px += (Math.cos(a) * long) / segs;
+      py += (Math.sin(a) * long) / segs;
+      pts.push(px, lift(px, py));
     }
+    brush(gr, pts, Math.max(0.1, r * 0.13));
   }
-  gr.stroke({ color: 0x120e0a, width: Math.max(0.04, r * 0.035), alpha: 0.55 });
+  gr.fill({ color: 0x120e0a, alpha: 0.5 });
 }
 
 // ── R5: fire, ash and water ──────────────────────────────────────────────────────────────────────────────────────

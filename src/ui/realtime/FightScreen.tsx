@@ -191,6 +191,8 @@ export function FightScreen() {
       crowd: Number(q.get('crowd')) || START.crowd,
       // (&foes=4&allies=2 a skirmish; &kit=random the kits of everyone but you)
       foes: Math.max(1, Number(q.get('foes')) || START.foes),
+      // (&dummy: the foes stand still)
+      foeFights: !q.has('dummy'),
       allies: Math.max(0, Number(q.get('allies')) || START.allies),
       foeKit: (q.get('kit') as RtKit | null) ?? START.foeKit,
       allyKit: (q.get('kit') as RtKit | null) ?? START.allyKit,

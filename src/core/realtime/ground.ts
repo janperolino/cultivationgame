@@ -260,6 +260,16 @@ export function underFall(t: RtThing, x: number, y: number, pad = 0): boolean {
   return along >= -t.w / 2 - pad && along <= t.h + pad && across <= t.w / 2 + pad;
 }
 
+/**
+ * How worn a chunk shows (Jan: "the threshold for cracks should be higher, basically less cracks in total"): whole
+ * to the eye until half its integrity is gone (0), split from there (1), and breaking up with a fifth left (2).
+ */
+export function rtWear(c: RtChunk): 0 | 1 | 2 {
+  if (c.solid || c.broken || !(c.hpMax > 0)) return 0;
+  const left = c.hp / c.hpMax;
+  return left <= 0.2 ? 2 : left <= 0.5 ? 1 : 0;
+}
+
 // ── Breaking rock ────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -271,10 +281,9 @@ export function hitChunk(g: RtGround, c: RtChunk, raw: number, x: number, y: num
   if (c.broken || raw <= 0) return raw;
   if (c.solid) return -1;
   if (raw < c.hp) {
-    // (a third and two thirds gone, it shows new cracks)
-    const before = Math.floor((c.hp / c.hpMax) * 3);
+    const before = rtWear(c);
     c.hp -= raw;
-    if (Math.floor((c.hp / c.hpMax) * 3) < before) g.changed.push(c.id);
+    if (rtWear(c) > before) g.changed.push(c.id);
     g.events.push({ kind: 'rock', chunk: c.id, x, y, dir });
     return -1;
   }
@@ -595,6 +604,7 @@ export function makeGround(
     [-0.35 * R, 0],
     [0.35 * R, 0],
   ],
+  cut: { chunk: number; tough: number } = { chunk: 1, tough: 1 },
 ): RtGround | null {
   if (kind === 'none') return null;
   const rng = new Rng(hashSeed(`realtime/ground/${kind}/${seed >>> 0}`));
@@ -613,7 +623,7 @@ export function makeGround(
     layers: [],
     chunks: [],
     peak: 0,
-    rock: RT_GROUND.rock * size(0),
+    rock: RT_GROUND.rock * size(0) * cut.tough,
     changed: [],
     things: [],
     thingRev: 0,
@@ -862,7 +872,7 @@ export function makeGround(
   // The layers low to high, each cut into chunks: a jittered lattice's nearest point is a cell's chunk, so the
   // shapes are the seed's and the same rock is cut the same way whatever breaks first.
   plans.sort((a, b) => a.top - b.top);
-  const spacing = Math.max(RT_GROUND.chunk, g.cell * 2.6);
+  const spacing = Math.max(RT_GROUND.chunk, g.cell * 2.6) * cut.chunk;
   plans.forEach((plan, li) => {
     const layer: RtLayer = { at: plan.at, chunk: new Int32Array(GRID * GRID).fill(-1), solid: !!plan.solid };
     g.layers.push(layer);

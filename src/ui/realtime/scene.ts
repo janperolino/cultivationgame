@@ -50,6 +50,7 @@ import { FINISH, RIG, Rig, auraRadius, realmIndex, type RigTier } from './rig.ts
 import { NEVER, syncRock } from './depth.ts';
 import { FigurePicture, type FigurePiece } from './figurePicture.ts';
 import type { FigureTiles } from './fig3d/layer.ts';
+import { FloatSwords } from './floatSword.ts';
 import { OUTFITS, outfitOf } from './outfits.ts';
 
 const SIDE_COLOURS = [
@@ -308,7 +309,37 @@ export class RtScene implements LookWorld {
     this.figurePicture.container.scale.set(1 / (w.scale.x || 1), 1 / (w.scale.y || 1));
     this.figurePicture.container.position.set(-w.position.x / (w.scale.x || 1), -w.position.y / (w.scale.y || 1));
     this.figurePicture.show(canvas, !!tiles?.changed, pieces);
+    // the melee swords floating by their wielders (floatSword.ts), in the same px, under and over the figures
+    for (const layer of [this.swords.under, this.swords.over]) {
+      layer.scale.copyFrom(this.figurePicture.container.scale);
+      layer.position.copyFrom(this.figurePicture.container.position);
+    }
+    const dt = Math.min(0.1, Math.max(0, this.realNow - this.swordsAt));
+    this.swordsAt = this.realNow;
+    this.swords.frame(
+      canvas && tiles ? fight : null,
+      (i) => {
+        if (!tiles?.shown[i]) return null;
+        const at = this.figureSpot(i);
+        const f = fight?.fighters[i];
+        if (!at || !f) return null;
+        return {
+          x: at.x,
+          y: at.y,
+          ppm: at.ppm * tiles.size,
+          alpha: at.alpha,
+          facing: this.figureFacing(i) ?? f.facing,
+        };
+      },
+      (i) => this.kits[i]?.iron.swing ?? null,
+      Math.atan(this.lean),
+      (this.figure3d.lean * Math.PI) / 180,
+      this.realNow,
+      dt,
+    );
   }
+  private readonly swords = new FloatSwords();
+  private swordsAt = 0;
   /**
    * The figures in 3D as the layer draws them: degrees they lean back from the eye and their size against a
    * fighter's, so what is drawn at a figure's chest is at the chest drawn (Jan: "you might need to change it to
@@ -388,7 +419,9 @@ export class RtScene implements LookWorld {
       this.avatarLayer,
       this.fxLayerUnder,
       this.figureLayer,
+      this.swords.under,
       this.figurePicture.container,
+      this.swords.over,
       this.crowns,
       this.fog,
       this.fxLayerOver,
@@ -1516,6 +1549,7 @@ export class RtScene implements LookWorld {
       rig.root.alpha = alpha;
       rig.root.zIndex = fy + (z > 0.4 ? 10000 : 0);
       rig.blade = this.kits[f.index]!.iron.bladeAngle;
+      this.kits[f.index]!.iron.floating = this.figures3d;
       rig.lean = k * this.figureLean;
       // (the rig is told where the figure stands on the ground, not how high it is drawn: a leap's rise up the
       // screen is not the figure flying north, and its cloth must not whip as if it were)
