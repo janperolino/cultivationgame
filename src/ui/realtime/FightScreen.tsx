@@ -1227,8 +1227,13 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             URL.revokeObjectURL(a.href);
           });
         }
-        // R5.7: P takes a painted arena's painting off, to compare with the code's ground, and puts it back
-        if (k === 'p' && !keys.has(k)) PAINT.on = !PAINT.on;
+        // R5.7: P steps a painted arena through its painting, the depth study (its depth alone, in flat colour from
+        // the layout) and the code's ground, to compare
+        if (k === 'p' && !keys.has(k)) {
+          if (PAINT.on && !PAINT.study) PAINT.study = true;
+          else if (PAINT.on) PAINT.on = PAINT.study = false;
+          else PAINT.on = true;
+        }
         // N holds the figures to four facings, and lets them go again (rig.ts, DIRS)
         if (k === 'n' && !keys.has(k)) DIRS.four = !DIRS.four;
         // M: the body faces the way it moves and turns to the aim to strike, or always faces the aim (rig.ts, HEADING)
@@ -1328,6 +1333,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       scene.zoom = Number(new URLSearchParams(location.search).get('zoom')) || scene.zoom;
       // R5.7: &paint=grey wears a painted arena's blockout until its paintings are made (the line-up's check)
       PAINT.grey = new URLSearchParams(location.search).get('paint') === 'grey';
+      PAINT.study = new URLSearchParams(location.search).get('paint') === 'study';
       scene.load(fight, me);
       // R5.7: a painted arena opens at the tilt it was painted at, once its painting has loaded (unless &tilt= says)
       let tiltChosen = new URLSearchParams(location.search).has('tilt');

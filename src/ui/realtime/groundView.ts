@@ -22,6 +22,7 @@ import { hashSeed, mulberry32 } from '../../core/rng.ts';
 import { SUN } from './view.ts';
 import { PAINTED_ARENAS, type PaintedArena } from '../../content/paintedArenas.ts';
 import { ROCK_PX, rockDepth } from './depth.ts';
+import { drawStudy, fitStudy, scoreStudy, studyLayers, type StudyFit, type StudyScore } from './depthStudy.ts';
 import { groundDamage } from './groundDamage.ts';
 import { rtWear, type RtChunk } from '../../core/realtime/ground.ts';
 
@@ -144,9 +145,10 @@ const FITTED_SPECS = import.meta.glob<FittedTiles>('/art/terrain/To paint/*/outp
 
 /**
  * R5.7: whether a painted arena wears its painting (P in the dev fight flips it, to compare with the code's ground),
- * and whether one not yet painted wears its grey blockout as a stand-in (`&paint=grey`).
+ * and whether one not yet painted wears its grey blockout as a stand-in (`&paint=grey`); and whether it wears the depth
+ * study in its place (depthStudy.ts: the painting's depth, measured and drawn back in flat colour from the layout).
  */
-export const PAINT = { on: true, grey: false };
+export const PAINT = { on: true, grey: false, study: false };
 
 /**
  * R5.7: a ground's layout as a short print (a hash of its heights), so a painting is only worn by the layout it was
@@ -199,6 +201,9 @@ export class GroundView {
   private paintBroken: Uint8ClampedArray | null = null;
   /** R5.7: whether the texture was last drawn from the painting, and the chunk each pixel showed as first painted. */
   private paintDrawn = false;
+  private studyDrawn = false;
+  /** R5.7: the depth study, made the first time it is asked for: its flat ground, its curves and its score. */
+  private study: { drawn: Uint8ClampedArray; fit: StudyFit; score: StudyScore; ms: number } | null = null;
   private readonly firstChunk = new Int32Array(PX * PX).fill(-2);
   /**
    * R5.7: the close-up tiles over the texture, shown while it wears the painting: the tiles as painted, their broken
@@ -345,6 +350,21 @@ export class GroundView {
     this.overlay = { mask, cracks };
     // (drawn again, so the mask and the cracks are filled in)
     this.k = -1;
+  }
+
+  /** R5.7: the depth study at lean k (about a second, once): the layout's cues, the painting fitted to them, drawn back. */
+  private makeStudy(k: number) {
+    const t = performance.now();
+    const L = studyLayers((x, y) => this.height(x, y), this.g.half, this.g.peak, k, PX);
+    const fit = fitStudy(L, this.paintWhole!);
+    const drawn = drawStudy(L, fit);
+    const score = scoreStudy(L, this.paintWhole!, drawn);
+    this.study = { drawn, fit, score, ms: Math.round(performance.now() - t) };
+  }
+
+  /** R5.7: the depth study's curves and score, once made (the dev fight's `__rtScene.groundView.studyReport`). */
+  get studyReport() {
+    return this.study && { fit: this.study.fit, score: this.study.score, ms: this.study.ms };
   }
 
   /** R5.7: whether the texture is drawn from the painting at lean `k` (only at the tilt it was painted at). */
@@ -594,7 +614,9 @@ export class GroundView {
       lo = Math.min(lo, Math.floor((Math.min(x0, c.x - stressRadius) + g.half) / m) - 1);
       hi = Math.max(hi, Math.ceil((Math.max(x1, c.x + stressRadius) + c.top * SUN.k + g.half) / m) + 1);
     }
-    if (this.painting(k) !== this.paintDrawn) this.k = -1;
+    if (this.painting(k) && PAINT.study && !this.study) this.makeStudy(k);
+    const studying = this.painting(k) && PAINT.study && !!this.study;
+    if (this.painting(k) !== this.paintDrawn || studying !== this.studyDrawn) this.k = -1;
     if (k !== this.k) {
       // The lean changed, a painted material landed, or this is the first picture: the whole texture, which is two
       // seconds and more of work on a wide arena. It was drawn at once and the page stood still for it (Jan:
@@ -602,6 +624,7 @@ export class GroundView {
       // runs while the ground fills in across the screen.
       this.k = k;
       this.paintDrawn = this.painting(k);
+      this.studyDrawn = studying;
       this.dirty.fill(1);
       this.waiting = PX;
       this.whole = true;
@@ -639,7 +662,7 @@ export class GroundView {
   private uploaded() {
     this.sprite.texture.source.update();
     if (this.overlay) for (const o of [this.overlay.mask, this.overlay.cracks]) o.sprite.texture.source.update();
-    this.paint.visible = !!this.overlay && this.paintDrawn;
+    this.paint.visible = !!this.overlay && this.paintDrawn && !this.studyDrawn;
     rockDepth().source.update();
     this.version++;
   }
@@ -731,8 +754,8 @@ export class GroundView {
     const canyon = g.kind === 'canyon' && !this.original;
     const plain = this.plain;
     const paint = this.painting(k);
-    const paintA = this.paintWhole!;
-    const paintB = this.paintBroken ?? paintA;
+    const paintA = this.studyDrawn && this.study ? this.study.drawn : this.paintWhole!;
+    const paintB = this.studyDrawn ? paintA : (this.paintBroken ?? paintA);
     const first = this.firstChunk;
     for (let px = lo; px <= hi; px++) {
       const x = -g.half + (px + 0.5) * m;
