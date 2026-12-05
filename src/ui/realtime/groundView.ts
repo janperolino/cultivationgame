@@ -774,7 +774,8 @@ export class Debris {
       });
     }
     // the oldest pebbles go once there are too many
-    if (this.chunks.length > 700) this.chunks.splice(0, this.chunks.length - 700);
+    // (each is drawn again every frame: a few hundred is what a frame has room for)
+    if (this.chunks.length > 260) this.chunks.splice(0, this.chunks.length - 260);
   }
 
   step(dt: number, ground: (x: number, y: number) => number, scale: number) {

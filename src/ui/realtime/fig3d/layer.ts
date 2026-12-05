@@ -15,12 +15,15 @@ import {
   MeshBasicMaterial,
   NotEqualStencilFunc,
   NoToneMapping,
+  type Object3D,
   OrthographicCamera,
   PlaneGeometry,
+  Quaternion,
   ReplaceStencilOp,
   Scene,
   ShadowMaterial,
   SRGBColorSpace,
+  Vector3,
   WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -30,21 +33,65 @@ import { relight, sunlight } from './lit.ts';
 import { wash } from './wash.ts';
 
 /**
+ * A pose over a clip (Jan, on the first rush: "its just tilting the model and not really positioning it properly"):
+ * `pitch`, how far the whole figure tips forward about its feet (radians, a little); `bend`, how far it folds
+ * forward through the spine and chest with the head held up to look ahead (the lean of a runner, made in the body);
+ * `trail`, how far the arms are swept back behind it (1 whole; under 0 they are held out ahead); `sink`, metres it
+ * drops toward the ground.
+ */
+interface Pose {
+  pitch: number;
+  bend: number;
+  trail: number;
+  sink: number;
+}
+/**
  * The gaits (Jan: "can you make the run lower to the ground? So there are three different animations? walking,
  * running and dash? Maybe we can add something in between"): the clip, the least speed it plays from (m/s, at a
- * reach of 1), the speed it was made at, how far the figure pitches forward in it (radians) and how far it sinks
- * (metres). A walk upright, a jog as a run starts, the run low to the ground, and near a run's built-up top speed
- * (RT_BODY.runTop) the rush, pitched right over. A dash and anything in the air have their own (AIR).
+ * reach of 1), the speed it was made at, and its pose. A walk upright, a jog as a run starts, the run bent low, and
+ * near a run's built-up top speed (RT_BODY.runTop) the rush, folded right over with the arms trailing.
  */
-const GAITS = [
-  { clip: 'Idle_Loop', from: 0, pace: 0, pitch: 0, sink: 0 },
-  { clip: 'Walk_Loop', from: 0.25, pace: 1.5, pitch: 0, sink: 0 },
-  { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.12, sink: 0.03 },
-  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.32, sink: 0.1 },
-  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.58, sink: 0.17 },
-] as const;
-/** Off the ground: a dash dives along its way; a leap, a fall and flight hang, pitched a little by their speed. */
-const AIR = { clip: 'Jump_Loop', dash: 1.05, most: 0.6, perSpeed: 0.06 };
+const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = [
+  { clip: 'Idle_Loop', from: 0, pace: 0, pitch: 0, bend: 0, trail: 0, sink: 0 },
+  { clip: 'Walk_Loop', from: 0.25, pace: 1.5, pitch: 0, bend: 0, trail: 0, sink: 0 },
+  { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.05, bend: 0.1, trail: 0, sink: 0.03 },
+  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.1, bend: 0.3, trail: 0.2, sink: 0.1 },
+  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.18, bend: 0.62, trail: 1, sink: 0.18 },
+];
+/**
+ * Backing away (Jan: "there should be backpedalling on the gruond, slow, and a little faster. We dont need a strafe
+ * cuz if its not backpedalling then its moving forward"): a figure moving against its facing (it faces its aim as it
+ * strikes, rig.ts HEADING) plays the walk backward, and from `fast` m/s the jog backward, leaning a little back.
+ * `from` is how far against its facing the way must be (the cosine).
+ */
+const BACK = {
+  from: -0.25,
+  fast: 4,
+  slow: { clip: 'Walk_Loop', pace: 1.6, pitch: -0.03, bend: -0.04, trail: -0.1, sink: 0.02 },
+  quick: { clip: 'Jog_Fwd_Loop', pace: 3.4, pitch: -0.07, bend: -0.1, trail: -0.25, sink: 0.05 },
+};
+/**
+ * Off the ground, over the library's hang (Jump_Loop). A dash dives along its way. Flight (Jan: "thats a good idle
+ * fly, but there should be backwards fly, and, forwards fly... Arms a little backwards when going forward and vice
+ * versa"): still, it hangs as the clip has it; going forward it tips and folds into its way with the arms swept
+ * back, going backward it tips back with the arms out ahead, each by its speed against `full` m/s.
+ */
+const AIR = {
+  clip: 'Jump_Loop',
+  dash: { pitch: 0.75, bend: 0.4, trail: 1, sink: 0 },
+  full: 7,
+  fore: { pitch: 0.55, bend: 0.3, trail: 0.85, sink: 0 },
+  back: { pitch: -0.38, bend: -0.16, trail: -0.75, sink: 0 },
+};
+const POSED = ['spine', 'chest', 'upperChest', 'neck', 'head', 'leftUpperArm', 'rightUpperArm'] as const;
+const REST: Pose = { pitch: 0, bend: 0, trail: 0, sink: 0 };
+/** The spine's share of a bend each, the head's lift against it, and where a trailing arm points. */
+const BEND = { spine: 0.4, chest: 0.35, upper: 0.25, neck: -0.35, head: -0.3 };
+const ARM = { down: 1.32, back: 1.05, ahead: 0.95 };
+const X_AXIS = new Vector3(1, 0, 0);
+const Z_AXIS = new Vector3(0, 0, 1);
+const qA = new Quaternion();
+const qB = new Quaternion();
 /** The figure's size against its fighter's (Jan: "decrease the size of the character by like 20%"). */
 export const FIG_SIZE = 0.8;
 /**
@@ -117,11 +164,41 @@ interface Fig {
   now: string;
   /** The facing drawn, eased toward the fighter's. */
   turn: number | null;
-  /** How far it pitches forward (radians) and sinks toward the ground (metres) in its gait, eased. */
-  pitch: number;
-  sink: number;
+  /** Its pose over its clip, eased toward the gait's (Pose), and the bones it is made in. */
+  pose: Pose;
+  bones: Partial<Record<(typeof POSED)[number], Object3D>>;
+  /** -1 where the model's bones face the other way round (a VRM 0 model, turned about by rotateVRM0), else 1. */
+  flip: number;
   /** Seconds since its pose last changed (the pose is held between). */
   held: number;
+}
+
+/**
+ * The pose over the clip, in the bones (after the clip has set them, before the VRM takes them up): the bend shared
+ * down the spine with the neck and head lifted against it, and the upper arms swung from where the clip has them
+ * toward hanging swept back (or out ahead), by how far they trail.
+ */
+function bendBody(fig: Fig) {
+  const { bend, trail } = fig.pose;
+  const b = fig.bones;
+  if (Math.abs(bend) > 0.005)
+    for (const name of ['spine', 'chest', 'upperChest', 'neck', 'head'] as const) {
+      const bone = b[name];
+      if (!bone) continue;
+      qA.setFromAxisAngle(X_AXIS, fig.flip * bend * BEND[name === 'upperChest' ? 'upper' : name]);
+      bone.quaternion.premultiply(qA);
+    }
+  const w = Math.min(1, Math.abs(trail));
+  if (w < 0.01) return;
+  // (at rest an arm points straight out to its side: down by a turn about z, then back or ahead by one about x)
+  const swing = trail > 0 ? ARM.back : -ARM.ahead;
+  for (const side of [1, -1] as const) {
+    const bone = side === 1 ? b.leftUpperArm : b.rightUpperArm;
+    if (!bone) continue;
+    qA.setFromAxisAngle(X_AXIS, fig.flip * swing);
+    qB.setFromAxisAngle(Z_AXIS, -side * fig.flip * ARM.down);
+    bone.quaternion.slerp(qA.multiply(qB), w);
+  }
 }
 
 export interface SpotSource {
@@ -302,7 +379,9 @@ export class Fig3dLayer {
         death.clampWhenFinished = true;
       }
       acts.get('Idle_Loop')?.play();
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1, pitch: 0, sink: 0 };
+      const bones: Fig['bones'] = {};
+      for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1, pose: { ...REST }, bones, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
     }
   }
 
@@ -364,19 +443,48 @@ export class Fig3dLayer {
       fig.inner.rotation.y = fig.turn;
       fig.spot.rotation.x = (-this.lean * Math.PI) / 180;
       const speed = Math.hypot(f.vx, f.vy);
-      let gait: (typeof GAITS)[number] = GAITS[0];
       // (feet grow with √reach, and the gaits' speeds with them)
       const stride = Math.sqrt(f.reach);
       const up = !!f.dash || f.air;
-      if (!up) for (const g of GAITS) if (speed >= g.from * stride) gait = g;
-      const pitch = f.dash ? AIR.dash : up ? Math.min(AIR.most, speed * AIR.perSpeed) : gait.pitch;
+      // how far along its facing it goes: 1 straight ahead, -1 straight back
+      const faced = view.figureFacing(f.index) ?? f.facing;
+      const along = speed > 0.3 ? (f.vx * Math.cos(faced) + f.vy * Math.sin(faced)) / speed : 1;
+      let name = 'Idle_Loop';
+      let pace = 0;
+      let to: Pose = REST;
+      let rate = 1;
+      if (!f.alive) name = 'Death01';
+      else if (f.dash) {
+        name = AIR.clip;
+        to = AIR.dash;
+      } else if (up) {
+        name = AIR.clip;
+        const k = Math.min(1, speed / (AIR.full * stride));
+        const way = along >= 0 ? AIR.fore : AIR.back;
+        const by = k * Math.min(1, Math.abs(along) * 1.5);
+        to = { pitch: way.pitch * by, bend: way.bend * by, trail: way.trail * by, sink: 0 };
+      } else if (along < BACK.from && speed > 0.3) {
+        const g = speed >= BACK.fast * stride ? BACK.quick : BACK.slow;
+        name = g.clip;
+        pace = g.pace;
+        to = g;
+        rate = -1;
+      } else {
+        let gait = GAITS[0]!;
+        for (const g of GAITS) if (speed >= g.from * stride) gait = g;
+        name = gait.clip;
+        pace = gait.pace;
+        to = gait;
+      }
       const ease = 1 - Math.exp(-10 * dt);
-      fig.pitch += ((f.alive ? pitch : 0) - fig.pitch) * ease;
-      fig.sink += ((f.alive && !up ? gait.sink : 0) - fig.sink) * ease;
+      const ps = fig.pose;
+      ps.pitch += (to.pitch - ps.pitch) * ease;
+      ps.bend += (to.bend - ps.bend) * ease;
+      ps.trail += (to.trail - ps.trail) * ease;
+      ps.sink += (to.sink - ps.sink) * ease;
       fig.inner.rotation.order = 'YXZ';
-      fig.inner.rotation.x = fig.pitch;
-      fig.inner.position.y = -fig.sink;
-      const name = !f.alive ? 'Death01' : up ? AIR.clip : gait.clip;
+      fig.inner.rotation.x = ps.pitch;
+      fig.inner.position.y = -ps.sink;
       if (name !== fig.now) {
         const next = fig.acts.get(name);
         const was = fig.acts.get(fig.now);
@@ -388,10 +496,10 @@ export class Fig3dLayer {
       }
       const act = fig.acts.get(fig.now);
       if (act && f.alive)
-        act.timeScale =
-          up || gait.pace <= 0 ? 1 : Math.min(1.6, Math.max(0.6, speed / (gait.pace * stride)));
+        act.timeScale = pace <= 0 ? 1 : rate * Math.min(1.6, Math.max(0.6, speed / (pace * stride)));
       if (pose) {
         fig.mixer.update(fig.held);
+        if (f.alive) bendBody(fig);
         fig.vrm.update(fig.held);
         fig.held = 0;
       }

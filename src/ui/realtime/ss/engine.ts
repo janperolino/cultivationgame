@@ -717,6 +717,8 @@ class Particle {
   add = true;
   rot = 0;
   spin = 0;
+  /** How fast it slows (a second): a puff thrown out by a blast flies fast and settles. */
+  drag = 0;
   alpha() {
     const t = this.age / this.dur;
     const r = this.ramp;
@@ -773,6 +775,7 @@ export class Particles {
     add: boolean,
     spin: number,
     rnd: () => number,
+    drag = 0,
   ) {
     // a crowd thins them evenly (DETAIL), a duel keeps every one
     if (DETAIL.k < 1) {
@@ -780,6 +783,7 @@ export class Particles {
       if (this.seq > DETAIL.k) return;
     }
     const p = this.take();
+    p.drag = drag;
     p.kind = kind;
     p.x = loc.x;
     p.y = loc.y;
@@ -820,6 +824,20 @@ export class Particles {
     rnd: () => number,
   ) {
     this.spawn(2, loc, vel, size, size * 2, opacity, 0.1, 0.1, dur, col, false, 40, rnd);
+  }
+  /** A puff of dust thrown out: smoke that grows from `size` to `end`, slowed by `drag` a second. */
+  addDustParticle(
+    loc: Vec,
+    vel: Vec,
+    size: number,
+    end: number,
+    opacity: number,
+    dur: number,
+    col: Color,
+    drag: number,
+    rnd: () => number,
+  ) {
+    this.spawn(2, loc, vel, size, end, opacity, 0.08, 0.2, dur, col, false, 30, rnd, drag);
   }
   addNebulaParticle(
     loc: Vec,
@@ -902,6 +920,11 @@ export class Particles {
       if (p.age >= p.dur) continue;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      if (p.drag) {
+        const keep = Math.exp(-p.drag * dt);
+        p.vx *= keep;
+        p.vy *= keep;
+      }
       if (p.spin) p.rot += p.spin * dt;
       if (w !== i) {
         this.pool[i] = this.pool[w]!;

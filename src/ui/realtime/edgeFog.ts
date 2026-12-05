@@ -67,6 +67,33 @@ function bankTextures(): Promise<Texture[]> {
   return banks;
 }
 
+/**
+ * The banks drift (Jan: "the fog maybe needs to move around a little to look alive"): each wanders round its place,
+ * `reach` of its width out, once in about `seconds`, and thins and thickens by `breath` of its alpha. Only the
+ * sprites' places change; nothing is painted again.
+ */
+const DRIFT = { reach: 0.09, seconds: 26, breath: 0.12 };
+interface Drift {
+  s: Sprite;
+  x: number;
+  y: number;
+  a: number;
+  reach: number;
+  rate: number;
+  at: number;
+}
+const drifting = new WeakMap<Container, Drift[]>();
+/** Each frame: the banks of the fog built into `into`, where they are at `time` seconds. */
+export function driftEdgeFog(into: Container, time: number) {
+  const all = drifting.get(into);
+  if (!all) return;
+  for (const d of all) {
+    const t = time * d.rate + d.at;
+    d.s.position.set(d.x + Math.cos(t) * d.reach, d.y + Math.sin(t * 0.7 + d.at) * d.reach * 0.6);
+    d.s.alpha = d.a * (1 - DRIFT.breath * (0.5 + 0.5 * Math.sin(t * 1.3)));
+  }
+}
+
 /** The mist under the banks: clear to FOG.from, whole from FOG.full, as one soft round picture. */
 function mistTexture(): Texture {
   const N = 512;
@@ -131,5 +158,17 @@ export function buildEdgeFog(into: Container, R: number, seed: string, alive: ()
     // nearer the eye over further
     made.sort((p, q) => p.y - q.y);
     for (const s of made) into.addChild(s);
+    drifting.set(
+      into,
+      made.map((s) => ({
+        s,
+        x: s.x,
+        y: s.y,
+        a: s.alpha,
+        reach: Math.abs(s.width) * DRIFT.reach * (0.6 + rnd() * 0.8),
+        rate: ((Math.PI * 2) / DRIFT.seconds) * (0.6 + rnd() * 0.8),
+        at: rnd() * Math.PI * 2,
+      })),
+    );
   });
 }

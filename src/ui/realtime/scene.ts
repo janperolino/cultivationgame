@@ -30,7 +30,7 @@ import { WaterEscapeLook } from './ss/water.ts';
 import { IronFistLook } from './ss/ironFist.ts';
 import { WaxingMoonLook } from './ss/waxingMoon.ts';
 import { MountainRamLook } from './ss/mountainRam.ts';
-import { buildEdgeFog } from './edgeFog.ts';
+import { buildEdgeFog, driftEdgeFog } from './edgeFog.ts';
 import { VIEW, sunOffset } from './view.ts';
 import { groundAt, type RtGroundEvent } from '../../core/realtime/ground.ts';
 import { RT_GROUND } from '../../content/realtimeGround.ts';
@@ -56,6 +56,8 @@ const SIDE_COLOURS = [
   { robe: 0x6b2730, trim: 0xd9a441, aura: new Color(255, 122, 106), glow: 0xff7a6a },
 ];
 const SMOKE = new Color(42, 38, 34, 200);
+/** Dust off the ground: pale and warm, as the dry ground is. */
+const DUST = new Color(206, 184, 150, 170);
 /** The soft target's mark under a foe's feet, and a rune's tell (R2b). */
 const MARK = new Color(255, 236, 200);
 const TELL = new Color(255, 170, 90);
@@ -744,6 +746,7 @@ export class RtScene implements LookWorld {
       this.unlift();
     }
     this.drawPointer(fight);
+    driftEdgeFog(this.fog, this.realNow);
   }
 
   private frameLifted(fight: RtFight, dt: number, realDt: number) {
@@ -1098,7 +1101,7 @@ export class RtScene implements LookWorld {
         (4 + 5 * hard) * (0.6 + this.rand() * 0.8),
         0.4,
         0.5 + this.rand() * 0.4,
-        SMOKE,
+        DUST,
         this.rand,
       );
     }
@@ -1148,10 +1151,55 @@ export class RtScene implements LookWorld {
         size * (0.6 + this.rand() * 0.8),
         0.45,
         0.9 + this.rand() * 0.6,
-        SMOKE,
+        DUST,
         this.rand,
       );
     }
+  }
+
+  /**
+   * A dust explosion (Jan: "we need actual dust explosions that arent laggy"): where something heavy breaks, comes
+   * down or lands, dust thrown out along the ground in a ring that flies fast and settles, a plume going up out of
+   * its middle, and a burst at the heart. `metres` is how far out it reaches. Two dozen big soft puffs at most,
+   * whatever its size: the size is in the puffs, not in their number.
+   */
+  private blast(x: number, y: number, metres: number) {
+    const m = Math.max(0.6, metres) * U;
+    const at = { x: x * U, y: y * U };
+    const p = this.particles;
+    const ring = Math.max(8, Math.min(14, Math.round(6 + metres * 2)));
+    const turn = this.rand() * tau;
+    for (let i = 0; i < ring; i++) {
+      const a = turn + ((i + this.rand() * 0.7) / ring) * tau;
+      const sp = m * (2.4 + this.rand() * 1.4);
+      p.addDustParticle(
+        at,
+        { x: Math.cos(a) * sp, y: Math.sin(a) * sp * 0.62 },
+        m * 0.3,
+        m * (0.75 + this.rand() * 0.4),
+        0.5,
+        1.1 + this.rand() * 0.8,
+        DUST,
+        3.4,
+        this.rand,
+      );
+    }
+    const up = 0.35 + Math.min(1, this.lean);
+    for (let i = 0; i < 6; i++) {
+      const sp = m * (1.2 + this.rand() * 2.2) * up;
+      p.addDustParticle(
+        at,
+        { x: (this.rand() - 0.5) * m * 0.9, y: -sp },
+        m * 0.35,
+        m * (0.8 + this.rand() * 0.5),
+        0.42,
+        1.5 + this.rand() * 0.9,
+        DUST,
+        2.4,
+        this.rand,
+      );
+    }
+    p.addDustParticle(at, { x: 0, y: 0 }, m * 0.5, m * 1.5, 0.6, 0.55, DUST, 0, this.rand);
   }
 
   /**
@@ -1273,7 +1321,7 @@ export class RtScene implements LookWorld {
           debris.burst(e.x, e.y, t.base + 0.5, Math.min(60, Math.round(14 + big * 5)), big * 0.07, (5 + big * 0.5) * scale ** 0.5, cols);
           debris.burst(e.x, e.y, t.base + 1, Math.min(30, Math.round(6 + big * 2)), big * 0.13, (3 + big * 0.3) * scale ** 0.5, cols);
         } else debris.burst(e.x, e.y, t.base + 0.5, 12, big * 0.05, 4 * scale ** 0.5, cols);
-        this.dust(e.x, this.gy(e.x, e.y), Math.min(40, 10 + big * 2), 10 + big * 6);
+        this.blast(e.x, this.gy(e.x, e.y), Math.min(7, 1 + big * 0.55));
         this.shakes.shake(this.now, Math.min(30, 4 + big), 0.25);
         break;
       }
@@ -1318,11 +1366,7 @@ export class RtScene implements LookWorld {
         const z = groundAt(g, c.x, c.y);
         debris.burst(c.x, c.y, z + e.drop * 0.5, Math.min(46, Math.round(8 + big * 5)), 0.1 + big * 0.07, 3 + big * 1.2, rock, e.dir);
         debris.burst(c.x, c.y, z + e.drop * 0.3, Math.min(60, Math.round(10 + big * 8)), 0.06 + big * 0.025, 2.5 + big * 0.8, rock);
-        for (let i = 0; i < 3; i++) {
-          const a = this.rand() * tau;
-          const d = this.rand() * c.r;
-          this.dust(c.x + Math.cos(a) * d, this.gy(c.x, c.y) + Math.sin(a) * d, Math.min(14, Math.round(4 + big * 2)), 12 + big * 7);
-        }
+        this.blast(c.x, this.gy(c.x, c.y), Math.min(8, 1.2 + c.r * 0.9 + big * 0.4));
         this.shakes.shake(this.now, Math.min(40, 3 + big * 3), 0.2 + Math.min(0.4, big * 0.04));
         break;
       }
@@ -1337,7 +1381,8 @@ export class RtScene implements LookWorld {
       case 'landed': {
         const f = fight.fighters[e.fighter]!;
         const y = this.gy(f.x, this.trueY[e.fighter] ?? f.y);
-        if (e.drop > 1.5 * f.reach) this.dust(f.x, y, e.damage > 0 ? 14 : 6, e.damage > 0 ? 18 : 10);
+        if (e.damage > 0) this.blast(f.x, y, 1.8 * f.reach);
+        else if (e.drop > 1.5 * f.reach) this.dust(f.x, y, 6, 10);
         if (e.damage > 0 && e.fighter === this.focus) this.impact(Math.min(1, e.damage / f.hpMax / 0.3));
         break;
       }
@@ -1361,7 +1406,8 @@ export class RtScene implements LookWorld {
         break;
       case 'slam': {
         const f = fight.fighters[e.fighter]!;
-        this.dust(e.x, this.gy(e.x, e.y), 8, 14);
+        if (e.damage > 0) this.blast(e.x, this.gy(e.x, e.y), 1.5 * f.reach);
+        else this.dust(e.x, this.gy(e.x, e.y), 8, 14);
         if (e.damage > 0) {
           this.shakes.shake(this.now, Math.min(24, 6 + (e.damage / f.hpMax) * 60), 0.2);
           if (e.fighter === this.focus) this.impact(Math.min(1, e.damage / f.hpMax / 0.3));
