@@ -114,6 +114,10 @@ look's material with Codex's textures (C's paint). Hand-made props for the thing
 - R5.9 (rock-block doodads by rule) becomes the stand-in kit's own method for terrains that don't have their pieces
   yet.
 
+**Jan's call (2026-12-05): the kit.** "lets do the kit. im sure theres a way we can have pieces and rules good enough
+that it looks good. ill even step in if i have to." The smear at the duel's zoom waits on the textures and doodads; it is
+not the kit's job.
+
 ## Re-running
 
 1. Serve: `look-study` in `.claude/launch.json`, port 5187. The layout is R5.10's: copy
