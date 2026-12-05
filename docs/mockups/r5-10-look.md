@@ -84,3 +84,32 @@ it is drawn live under the fight's camera by `tools/look-study/`, through the ne
      `shadow`, `brush`, `misttop`, `vig`.
 
 The renders and the layout are git-ignored; the board is kept.
+
+## Built into the fight (2026-12-05)
+
+Jan took the look, and the fight is now drawn in 3D (`plan.md`, Log 2026-12-05).
+
+| Part | Where | How |
+| --- | --- | --- |
+| One canvas | `FightScreen.tsx`, `world3d/world.ts` | three.js makes the canvas. Pixi starts on its WebGL context with `clearBeforeRender: false`. Each frame, the scene draws first under the Pixi world's camera, then Pixi resets its state and draws the effects, marks and UI over it. |
+| The rock | `world3d/world.ts`, `look.ts` | R5.7's sectors from the worker, drawn live through the look's material. The dressing is painted cards standing in the scene. The sun's shadow map follows the view. |
+| The things | `world3d/things.ts` | Boulders, stones, spires and trees as chiselled pieces: a smooth form with a few broad flat cuts, painted from three sides. They lean, fall and lie as rubble, as the rules say. |
+| The figures | `fig3d/layer.ts` (live) | Posed as before, placed in the scene where their fighter is. Rock hides them by the depth buffer, and your own shows through rock faintly (a second pass that draws only where something is nearer). |
+| Breaking | `groundView.ts` | A broken chunk's sectors are rebuilt in the worker (about 70 ms) and swapped into the scene. |
+| The 2D layer's hiding | `depth.ts` | Debris, scars, marks and the fire still hide behind rock by the depth picture, now rendered from the scene, until R5.11 moves them in. |
+
+![The fight in 3D: the duel, broken rock, hiding behind a cliff, 16 fighters](r5-10-look/board-fight.webp)
+
+**Not yet checked:** the frame time in a visible window. In the hidden pane, a 16-fighter frame cost about what R5.7's
+path did there (164 against 156 ms), with everything slowed about fifteen times, so that says nothing about the real
+milliseconds. Read the fight's counter at `?rt&f3d&dummy&ground=canyon&foes=8&allies=7`: `world` is the 3D scene's
+draw on the page's thread, and `3D` is the figures' posing.
+
+**Known flaws:**
+- At the duel's zoom, the ground smears. Its paint is the 16 m stand-in patch, waiting on Codex's ground patches.
+- The cliffs carry R5.7's flaws:
+  - flat shards where a gentle cell meets a steep one, now lit and checkered by the stretched strip;
+  - stacks that read a little hollow;
+  - walls that follow every kink of the layout.
+- The figures are the physically lit ones of R5.6, not yet under the ramp.
+- The floating swords, effects and marks are still 2D over everything (R5.11).

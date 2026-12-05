@@ -27,6 +27,7 @@ import { groundDamage } from './groundDamage.ts';
 import { rtWear, type RtChunk } from '../../core/realtime/ground.ts';
 import { RockBake, PPM, dressSprites } from './rockBake.ts';
 import { SECTOR, sectorsOf } from './rockGround.ts';
+import type { World3d } from './world3d/world.ts';
 import type { RockDone, RockJob } from './rockGround.worker.ts';
 
 /** A ground's colours: the floor and the heights (low to high), a cliff's face, rock freshly bared, grain. */
@@ -254,6 +255,19 @@ export class GroundView {
   /** R5.7: the rock built from the layout and baked (rockGround.ts, rockBake.ts), its tiles over all the rest. */
   readonly rock = new Container();
   private rockState: RockState | null = null;
+  /**
+   * R5.10: the fight's 3D scene (world3d/world.ts), when it has one: the rock is drawn there, live, in place of the
+   * baked tiles and the column walk, and only its depth comes back here, for the 2D layer's hiding (R5.11's to retire).
+   */
+  private live: World3d | null = null;
+  /** R5.10: draws the rock in the fight's 3D scene from now on (before the worker's first sectors come back). */
+  useLive(world: World3d) {
+    this.live = world;
+  }
+  /** R5.10: whether the 3D scene draws this ground (so the fight's own drawing of it is hidden). */
+  get drawnLive() {
+    return !!this.live && !!this.rockState?.shown;
+  }
 
   constructor(
     private readonly g: RtGround,
@@ -663,6 +677,11 @@ export class GroundView {
     const studying = this.painting(k) && PAINT.study && !!this.study;
     if (this.painting(k) !== this.paintDrawn || studying !== this.studyDrawn) this.k = -1;
     this.syncRock(k);
+    // R5.10: drawn live in 3D, the ground's own picture isn't drawn at all (its depth comes from the scene)
+    if (this.live && this.rockState?.shown) {
+      this.paint.visible = this.rock.visible = false;
+      return;
+    }
     if (k !== this.k) {
       // The lean changed, a painted material landed, or this is the first picture: the whole texture, which is two
       // seconds and more of work on a wide arena. It was drawn at once and the page stood still for it (Jan:
@@ -772,6 +791,23 @@ export class GroundView {
   private async rockBuilt(done: RockDone) {
     const r = this.rockState;
     if (!r || this.dead) return;
+    if (this.live) {
+      const live = this.live;
+      if (!live.painted) {
+        const [face, top] = await Promise.all([PAINTINGS[ROCK_PAINT.face]?.(), PAINTINGS[ROCK_PAINT.top]?.()]);
+        if (!face || !top || this.dead) return;
+        await live.paint(this.g.half, face, top, r.sprites);
+        if (this.dead) return;
+      }
+      for (const b of done.built) live.setSector(b.at, b.mesh);
+      if (!r.shown) await live.warm();
+      r.busy = false;
+      r.lastBuildMs = done.ms;
+      r.shown = true;
+      // (the 2D layer's depth again: the rock changed)
+      r.bakedK = -1;
+      return;
+    }
     if (!r.bake) {
       const [face, top] = await Promise.all([PAINTINGS[ROCK_PAINT.face]?.(), PAINTINGS[ROCK_PAINT.top]?.()]);
       if (!face || !top || this.dead) return;
@@ -831,6 +867,31 @@ export class GroundView {
       const next = [...r.pending].map((s) => s.split(',').map(Number) as [number, number]);
       r.pending.clear();
       this.postRock(next);
+    }
+    if (this.live) {
+      // R5.10: the rock is drawn live; its depth for the 2D layer is made again when the lean has held a quarter of
+      // a second, or the rock changed
+      const now = performance.now();
+      if (k !== r.lastK) {
+        r.lastK = k;
+        r.kSince = now;
+      }
+      if (r.shown && !r.depthPending && k !== r.bakedK && now - r.kSince > 250 && k > 0.01) {
+        const at = k;
+        r.depthPending = true;
+        void this.live.depth(at, PX).then((depth) => {
+          r.depthPending = false;
+          if (this.dead || this.rockState !== r) return;
+          r.bakedK = at;
+          r.depth = depth;
+          r.applied = true;
+          this.k = at;
+          this.applyRockDepth(0, PX - 1);
+          rockDepth().source.update();
+          this.version++;
+        });
+      }
+      return;
     }
     const on = PAINT.rock && !!r.bake;
     if (!on) {

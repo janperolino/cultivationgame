@@ -145,6 +145,17 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
           diffuseColor.rgb *= mix(vec3(1.06, 0.95, 0.84), vec3(0.94, 0.98, 1.04), band);
           diffuseColor.rgb *= mix(vec3(1.0), vec3(1.26, 1.16, 0.98), vCue.x);
           diffuseColor.rgb *= mix(vec3(1.0), vec3(0.64, 0.66, 0.76), vCue.y);
+        } else if (vCue.w > 2.5) {
+          // a boulder or a stone on the ground (things.ts): the painted strip from its three sides at its own
+          // scale, the painted ground on what faces up, the strata's relief on what stands
+          vec3 aw = pow(abs(nn) + 0.05, vec3(4.0));
+          aw /= (aw.x + aw.y + aw.z);
+          vec3 sx = texture2D(tFace, vec2(vWP.z, vWP.y) / vec2(9.0, 3.2)).rgb;
+          vec3 sz = texture2D(tFace, vec2(vWP.x, vWP.y) / vec2(9.0, 3.2)).rgb;
+          vec3 st = pow((sx * aw.x + sz * aw.z) / max(aw.x + aw.z, 1e-3) * 2.2, vec3(1.6));
+          vec3 up = texture2D(tTop, vWP.xz / 7.0).rgb * 1.2;
+          diffuseColor.rgb *= mix(mix(vec3(1.0), st, 0.65), up, smoothstep(0.55, 0.85, nn.y));
+          if (abs(nn.y) < 0.6) diffuseColor.rgb *= mix(1.0, relief(vWP * 1.6, nn).w, 0.7);
         }`,
       )
       .replace(

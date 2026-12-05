@@ -64,6 +64,7 @@ import { PAINT } from './groundView.ts';
 import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
+import type { World3d } from './world3d/world.ts';
 import { groundTone } from './groundView.ts';
 import { RigGallery } from './RigGallery.tsx';
 const Fig3dGallery = lazy(() =>
@@ -1122,6 +1123,9 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     // R5.6: the figures in 3D (fig3d/layer.ts), made the first time G asks for them (or ?rt&f3d); three.js loads then
     let fig3d: Fig3dLayer | null = null;
     let fig3dSize = 1;
+    // R5.10: the fight drawn in 3D (world3d/world.ts): a canyon's ground, rock and figures in one three.js scene on
+    // the canvas, Pixi's layer (effects, marks, the UI) over it on the same WebGL context. &no3d draws it as R5.7 did.
+    let world3d: World3d | null = null;
     let want3d = new URLSearchParams(location.search).has('f3d');
     const flip3d = (on = !want3d) => {
       want3d = on;
@@ -1129,7 +1133,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         void import('./fig3d/layer.ts').then((m) => {
           if (disposed || fig3d) return;
           fig3dSize = m.FIG_SIZE;
-          fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined);
+          fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined, world3d?.figures ?? null);
           (window as unknown as { __rtFigs?: unknown }).__rtFigs = fig3d;
           // (you stand as the model is; the rest are their own height and build, and with &kids every third a child)
           const kids = new URLSearchParams(location.search).has('kids');
@@ -1298,6 +1302,24 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       const tiles = scene.figures3d ? fig3d!.frame(dt, fight, scene) : null;
       scene.showFigures3d(tiles ? fig3d!.canvas : null, tiles);
     };
+    /** R5.10: the 3D scene first (under the camera the Pixi world has this frame), then Pixi's layer over it. */
+    const drawAll = (dt: number) => {
+      if (world3d && scene) {
+        world3d.view(scene.worldView());
+        world3d.render(dt);
+        app.renderer.resetState();
+      }
+      app.renderer.render(app.stage);
+      // (the dev fight's still: the canvas read right after it is drawn, while its picture is still there)
+      if (shot) {
+        const take = shot;
+        shot = null;
+        app.canvas.toBlob((blob) => take(blob));
+      }
+    };
+    let shot: ((b: Blob | null) => void) | null = null;
+    (window as unknown as { __rtShot?: () => Promise<Blob | null> }).__rtShot = () =>
+      new Promise((res) => (shot = res));
     const frameT = new Samples();
     let readoutAt = 0;
     let endedShown = false;
@@ -1307,7 +1329,28 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       const h = el.clientHeight;
       const rect = el.getBoundingClientRect();
       const resolution = Math.min(2, (rect.width / w) * (window.devicePixelRatio || 1));
+      const q3 = new URLSearchParams(location.search);
+      if (
+        mode.kind !== 'stress' &&
+        fight.ground?.kind === 'canyon' &&
+        (q3.get('paint') ?? 'rock') === 'rock' &&
+        !q3.has('no3d')
+      ) {
+        const m = await import('./world3d/world.ts');
+        if (disposed) return;
+        world3d = new m.World3d(0x07080b);
+        world3d.setSize(w, h, resolution);
+        // (the figures are the scene's own: drawn live in it)
+        want3d = true;
+      }
       await app.init({
+        ...(world3d
+          ? {
+              canvas: world3d.canvas,
+              context: world3d.renderer.getContext() as WebGL2RenderingContext,
+              clearBeforeRender: false,
+            }
+          : {}),
         width: w,
         height: h,
         background: 0x07080b,
@@ -1327,6 +1370,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       app.canvas.addEventListener('wheel', onWheel, { passive: false });
       app.canvas.addEventListener('contextmenu', noMenu);
       scene = new RtScene(app, mode.kind === 'stress' ? 12000 : 6000);
+      scene.world3d = world3d;
       await scene.init();
       if (disposed) return;
       scene.lookScale = lookScale;
@@ -1431,7 +1475,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         const t2 = performance.now();
         draw3d(stop > 0 ? 0 : frameDt * (worldDt / RT_DT));
         const t3 = performance.now();
-        app.renderer.render(app.stage);
+        drawAll(frameDt);
         // (R5.6: the figures in 3D are timed apart from the fight's own drawing)
         fig3dT.push(scene.figures3d ? t3 - t2 : 0);
         stepT.push(t1 - t0);
@@ -1446,7 +1490,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (perf)
             perf.textContent =
               `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · worst ${f.max.toFixed(1)}\n` +
-              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${scene.figures3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}\n` +
+              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${scene.figures3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
               `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · G 3D figures · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
@@ -1505,7 +1549,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           scene.frame(worldDt, RT_DT);
           draw3d(worldDt);
         }
-        app.renderer.render(app.stage);
+        drawAll(RT_DT);
         return { time: fight.time, me: fight.fighters[0], foe: fight.fighters[1] };
       };
     })();
@@ -1520,6 +1564,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       fig3d?.destroy();
       scene?.destroy();
       if (app.renderer) app.destroy(true, { children: true });
+      world3d?.dispose();
     };
   }, [fight, mode, lookScale, setup.clock, setup.impact, setup.figLean, atStart, hotbar, moves]);
 

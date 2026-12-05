@@ -1,0 +1,354 @@
+// R5.10, the fight drawn in 3D (plan.md; Jan: "lets just build it on actual 3d"): the one three.js scene under the
+// fight's fixed orthographic camera, drawn first on the fight's one canvas, with Pixi's layer (the effects, the marks
+// and the UI, R5.11's to bring in) drawn over it on the same WebGL context, each renderer's state reset between them
+// (Pixi's guide, "Mixing PixiJS and Three.js").
+//
+// What it holds: the canyon's rock, built from the layout (rockGround.ts, in GroundView's worker) and drawn live, a
+// sector a mesh, in the painterly look (look.ts); the dressing as painted cards standing in it; and the 3D figures
+// (fig3d/layer.ts, live), so rock nearer the eye hides them by the depth buffer. The sun casts real shadows over
+// what the view sees. The camera is the Pixi world's own: a point on the ground at height h is drawn y·cos − h·sin
+// down the screen (view.ts), which is what an orthographic camera tilted back from straight down by the view's tilt
+// draws.
+//
+// The 2D layer still hides its own things behind rock (debris, scars, marks: depth.ts) until R5.11 moves them in:
+// `depth()` renders the rock's depth into the same picture R5.2's column walk did, from the mesh.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import type { RockMesh } from '../rockGround.ts';
+import { detail, loadImage } from '../rockBake.ts';
+import { GRADE_SHADER, LOOK, rockMaterial } from './look.ts';
+import { Things3d } from './things.ts';
+import type { RtGround } from '../../../core/realtime/ground.ts';
+
+/** The sun: the painter's (rockBake.ts's), warm and low from the front left; the sky cool; how dark its shadows are. */
+const SUN = {
+  from: new THREE.Vector3(-0.62, 0.74, 0.28).normalize(),
+  color: new THREE.Color(1.0, 0.8, 0.58),
+  power: 1.7,
+  shadow: 0.75,
+  sky: new THREE.Color(0.55, 0.6, 0.95),
+  ground: new THREE.Color(0.38, 0.3, 0.26),
+  skyPower: 0.4,
+  /** Texels of the shadow map, and metres of the view's own size it reaches past each edge. */
+  res: 2048,
+  margin: 12,
+};
+
+/** Layers: the cards (left out of the depth pass), and your own figure seen through rock. */
+export const CARDS = 1;
+export const GHOST = 2;
+
+/** How the Pixi world lies on the screen this frame (CSS px): its place, its x scale, and the view's lean (tan tilt). */
+export interface WorldView {
+  x: number;
+  y: number;
+  scale: number;
+  lean: number;
+  width: number;
+  height: number;
+}
+
+export class World3d {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly canvas: HTMLCanvasElement;
+  readonly scene = new THREE.Scene();
+  /** The 3D figures go in here (fig3d/layer.ts, live). */
+  readonly figures = new THREE.Group();
+  private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
+  private readonly ghostCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
+  private readonly sun: THREE.DirectionalLight;
+  private readonly rocks = new THREE.Group();
+  private readonly sectors = new Map<string, THREE.Group>();
+  private rock: { material: THREE.Material; time: { value: number } } | null = null;
+  private cards: THREE.SpriteMaterial[][] = [];
+  /** The boulders, stones and trees (things.ts), once the rock's paint is in. */
+  private things: Things3d | null = null;
+  private composer: EffectComposer | null = null;
+  private grade: ShaderPass | null = null;
+  private readonly depthMaterial: THREE.ShaderMaterial;
+  private depthTarget: THREE.WebGLRenderTarget | null = null;
+  private w = 0;
+  private h = 0;
+  private res = 1;
+  /** Metres the map is to each side (the depth picture covers it). */
+  private half = 100;
+  /** Whether there is rock to draw (a canyon): without it the scene draws only the figures, over a clear canvas. */
+  hasRock = false;
+  /** Timings (ms) of the last frame's draw on the page's thread. */
+  lastMs = 0;
+
+  constructor(background = 0x07080b) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, stencil: true, alpha: false, powerPreference: 'high-performance' });
+    this.renderer.setClearColor(background, 1);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.canvas = this.renderer.domElement;
+    this.scene.add(this.rocks, this.figures);
+    this.scene.matrixWorldAutoUpdate = true;
+    this.sun = new THREE.DirectionalLight(SUN.color, SUN.power);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(SUN.res, SUN.res);
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.04;
+    this.sun.shadow.intensity = SUN.shadow;
+    this.sun.shadow.camera.near = 1;
+    this.sun.shadow.camera.far = 1200;
+    this.scene.add(this.sun, this.sun.target);
+    this.scene.add(new THREE.HemisphereLight(SUN.sky, SUN.ground, SUN.skyPower));
+    this.cam.layers.enable(CARDS);
+    this.ghostCam.layers.set(GHOST);
+    this.depthMaterial = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: { uHalf: { value: 100 } },
+      vertexShader: /* glsl */ `
+        varying float vY;
+        void main() {
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          vY = w.z;
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uHalf;
+        varying float vY;
+        void main() {
+          // the ground's y in 16 bits over the map, red high and green low (depth.ts)
+          float e = floor(clamp((vY + uHalf) / (2.0 * uHalf), 0.0, 1.0) * 65535.0 + 0.5);
+          float hi = floor(e / 256.0);
+          gl_FragColor = vec4(hi / 255.0, (e - hi * 256.0) / 255.0, 0.0, 1.0);
+        }`,
+    });
+  }
+
+  /** The rock's paint (the stand-ins: the painted face strip and ground, until Codex paints the strata material). */
+  async paint(half: number, faceUrl: string, topUrl: string, cards: HTMLCanvasElement[][]) {
+    this.half = half;
+    this.depthMaterial.uniforms.uHalf!.value = half;
+    const face = await detail(faceUrl, 18);
+    const image = await loadImage(topUrl);
+    const top = new THREE.Texture(image);
+    top.wrapS = top.wrapT = THREE.RepeatWrapping;
+    top.colorSpace = THREE.SRGBColorSpace;
+    top.anisotropy = 8;
+    top.needsUpdate = true;
+    this.rock = rockMaterial(face, top, LOOK);
+    this.cards = cards.map((row) =>
+      row.map((cv) => {
+        const t = new THREE.CanvasTexture(cv);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return new THREE.SpriteMaterial({ map: t, color: 0xd8c8b0, alphaTest: 0.3 });
+      }),
+    );
+    this.things = new Things3d(this.rock.material);
+    this.scene.add(this.things.group);
+    this.hasRock = true;
+  }
+
+  /** Brings the things on the ground up to the rules' (things.ts). */
+  syncThings(g: RtGround) {
+    this.things?.sync(g);
+  }
+
+  get painted() {
+    return !!this.rock;
+  }
+
+  /** Puts a sector's rock in (replacing what it had), with its dressing as cards. */
+  setSector(at: [number, number], m: RockMesh) {
+    const id = `${at[0]},${at[1]}`;
+    const old = this.sectors.get(id);
+    if (old) {
+      this.rocks.remove(old);
+      old.traverse((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.dispose());
+      this.sectors.delete(id);
+    }
+    if (!m.position.length || !this.rock) return;
+    const group = new THREE.Group();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(m.position, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(m.color, 3));
+    g.setAttribute('cue', new THREE.BufferAttribute(m.cue, 4));
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, this.rock.material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+    const d = m.dress;
+    for (let i = 0; i + 4 < d.length; i += 5) {
+      const mats = this.cards[d[i + 3]!] ?? this.cards[0];
+      if (!mats?.length) break;
+      const s = new THREE.Sprite(mats[(i / 5) % mats.length]!);
+      const size = d[i + 4]! * 1.6;
+      s.center.set(0.5, 0.1);
+      s.scale.set(size, size * 0.8, 1);
+      s.position.set(d[i]!, d[i + 2]!, d[i + 1]!);
+      s.layers.set(CARDS);
+      group.add(s);
+    }
+    this.rocks.add(group);
+    this.sectors.set(id, group);
+  }
+
+  /** The canvas's size in CSS px, and its resolution. */
+  setSize(w: number, h: number, res: number) {
+    if (w === this.w && h === this.h && res === this.res) return;
+    this.w = w;
+    this.h = h;
+    this.res = res;
+    this.renderer.setPixelRatio(res);
+    this.renderer.setSize(w, h, false);
+    this.composer?.dispose();
+    this.composer = null;
+  }
+
+  /** Aims the camera as the Pixi world lies, and the sun's shadow over what it sees. */
+  view(v: WorldView) {
+    const s = v.scale || 1;
+    const tilt = Math.atan(v.lean);
+    const cos = Math.cos(tilt);
+    const sin = Math.sin(tilt);
+    // the ground point (height 0) under the screen's middle
+    const x0 = (v.width / 2 - v.x) / s;
+    const y0 = (v.height / 2 - v.y) / (s * cos);
+    for (const cam of [this.cam, this.ghostCam]) {
+      cam.left = -v.width / 2 / s;
+      cam.right = v.width / 2 / s;
+      cam.top = v.height / 2 / s;
+      cam.bottom = -v.height / 2 / s;
+      cam.position.set(x0, cos * 1500, y0 + sin * 1500);
+      cam.up.set(0, sin, -cos);
+      cam.lookAt(x0, 0, y0);
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+    }
+    // the sun's shadow: a box round what the view shows (its ground reaches further north by the rock's height)
+    const reach = Math.max(v.width, v.height / Math.max(0.3, cos)) / s / 2 + SUN.margin;
+    const c = new THREE.Vector3(x0, 0, y0 - reach * 0.25);
+    const sc = this.sun.shadow.camera;
+    // (snapped to whole texels, so the shadow's edges don't crawl as the view moves)
+    const texel = (reach * 2.6) / SUN.res;
+    c.x = Math.round(c.x / texel) * texel;
+    c.z = Math.round(c.z / texel) * texel;
+    sc.left = sc.bottom = -reach * 1.3;
+    sc.right = sc.top = reach * 1.3;
+    sc.updateProjectionMatrix();
+    this.sun.position.copy(c).addScaledVector(SUN.from, 500);
+    this.sun.target.position.copy(c);
+    this.sun.target.updateMatrixWorld();
+  }
+
+  private makeComposer() {
+    const target = new THREE.WebGLRenderTarget(this.w * this.res, this.h * this.res, {
+      samples: 4,
+      type: THREE.HalfFloatType,
+    });
+    const composer = new EffectComposer(this.renderer, target);
+    composer.setPixelRatio(this.res);
+    composer.setSize(this.w, this.h);
+    composer.addPass(new RenderPass(this.scene, this.cam));
+    // your own figure, faint where rock nearer the eye hides it (R5.2's silhouette)
+    const ghost = new RenderPass(this.scene, this.ghostCam, GHOST_MATERIAL);
+    ghost.clear = false;
+    composer.addPass(ghost);
+    composer.addPass(new OutputPass());
+    this.grade = new ShaderPass(GRADE_SHADER);
+    this.grade.uniforms.uAspect!.value = this.w / Math.max(1, this.h);
+    this.grade.uniforms.uVignette!.value = 0.5;
+    composer.addPass(this.grade);
+    this.composer = composer;
+  }
+
+  /** Draws the scene on the canvas (after the renderer's state is reset: Pixi drew last). `dt` moves the mist. */
+  render(dt: number) {
+    const t = performance.now();
+    this.renderer.resetState();
+    if (this.rock) this.rock.time.value += dt;
+    if (!this.composer) this.makeComposer();
+    this.composer!.render(dt);
+    this.lastMs = performance.now() - t;
+  }
+
+  /**
+   * The rock's depth for the 2D layer (depth.ts): for each texel of a `px` square over the whole map in the ground's
+   * frame at lean k (row 0 at the north), the y of the rock drawn there, red high and green low. Read back without
+   * stalling the page.
+   */
+  async depth(k: number, px: number): Promise<Uint8Array> {
+    if (!this.depthTarget || this.depthTarget.width !== px) {
+      this.depthTarget?.dispose();
+      this.depthTarget = new THREE.WebGLRenderTarget(px, px, {
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+        depthBuffer: true,
+      });
+    }
+    const half = this.half;
+    const tilt = Math.atan(k);
+    const cos = Math.cos(tilt);
+    const sin = Math.sin(tilt);
+    const cam = new THREE.OrthographicCamera(-half, half, half * cos, -half * cos, 0.1, 4000);
+    cam.position.set(0, cos * 1500, sin * 1500);
+    cam.up.set(0, sin, -cos);
+    cam.lookAt(0, 0, 0);
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    const r = this.renderer;
+    r.resetState();
+    const shadows = r.shadowMap.enabled;
+    r.shadowMap.enabled = false;
+    const figs = this.figures.visible;
+    this.figures.visible = false;
+    this.scene.overrideMaterial = this.depthMaterial;
+    r.setRenderTarget(this.depthTarget);
+    const clear = r.getClearColor(new THREE.Color());
+    const alpha = r.getClearAlpha();
+    r.setClearColor(0x000000, 0);
+    r.clear();
+    r.render(this.scene, cam);
+    r.setRenderTarget(null);
+    r.setClearColor(clear, alpha);
+    this.scene.overrideMaterial = null;
+    this.figures.visible = figs;
+    r.shadowMap.enabled = shadows;
+    const raw = new Uint8Array(px * px * 4);
+    await r.readRenderTargetPixelsAsync(this.depthTarget, 0, 0, px, px, raw);
+    const out = new Uint8Array(px * px * 4);
+    for (let row = 0; row < px; row++) out.set(raw.subarray((px - 1 - row) * px * 4, (px - row) * px * 4), row * px * 4);
+    return out;
+  }
+
+  /** Compiles the rock's shaders where the browser can off the page's thread, so the first frame doesn't stall. */
+  async warm() {
+    await this.renderer.compileAsync(this.scene, this.cam);
+  }
+
+  dispose() {
+    for (const g of this.sectors.values())
+      g.traverse((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.dispose());
+    this.sectors.clear();
+    this.composer?.dispose();
+    this.depthTarget?.dispose();
+    this.depthMaterial.dispose();
+    this.rock?.material.dispose();
+    this.things?.dispose();
+    this.renderer.dispose();
+  }
+}
+
+/** Your own figure where rock hides it: a cool faint shape, drawn only where something nearer the eye is. */
+const GHOST_MATERIAL = new THREE.MeshBasicMaterial({
+  color: new THREE.Color(0.78, 0.86, 1.0).multiplyScalar(0.26),
+  transparent: true,
+  opacity: 0.3,
+  depthFunc: THREE.GreaterDepth,
+  depthWrite: false,
+  // (pulled toward the eye, so the figure's own surface, at the same depth, never passes)
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -400,
+});
