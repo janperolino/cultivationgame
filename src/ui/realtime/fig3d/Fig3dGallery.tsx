@@ -169,6 +169,14 @@ export function Fig3dGallery(props: { onBack(): void }) {
         if (LOOK === 'lit') relight(vrm);
         else if (LOOK === 'wash') wash(vrm);
         vrm.scene.traverse((o) => (o.frustumCulled = false));
+        // (&bare takes the clothes off and &bald the hair, by their materials' names, to see the body under them)
+        const strip = [Q.has('bare') ? 'CLOTH' : '', Q.has('bald') ? 'HAIR' : ''].filter(Boolean);
+        if (strip.length)
+          vrm.scene.traverse((o) => {
+            const m = (o as Mesh).material;
+            const name = (Array.isArray(m) ? m[0] : m)?.name ?? '';
+            if (strip.some((k) => name.includes(k))) o.visible = false;
+          });
         spot.add(vrm.scene);
         mixer = new AnimationMixer(vrm.scene);
         setNote('');
