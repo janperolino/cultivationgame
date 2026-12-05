@@ -45,12 +45,16 @@ are paintings and carry the detail.
    with `comparison-v3.png` attached: front, left, back and right of the concept's mannequin, A-pose at 45°, a gap
    between the arms and the body and between the thighs, flat light, no shadows. Saved as `turnaround-<body>.png`
    beside its prompt, then each view cut out on its own for the generator.
-2. **3D (Tripo, multi-view image to 3D).** Chosen over Meshy because it can give quads and rigs more than bipeds
-   (for the beasts later). Generated on a paid plan only: the free tiers make a model public, under non-commercial
-   or attribution terms. The model goes in `art/source/3d/base/<body>/` (gitignored) as `.glb`. The Blender MCP
+2. **3D (multi-view image to 3D).** A bake-off first: the same views through Tripo, Meshy and Hunyuan 3D (Hy3D
+   3.6, 20 free generations a day on Tencent's site; it can't run locally on Jan's GTX 1650 with 4 GB), each on its
+   free tier as a private test, judged on the arms and legs coming out clean, the shape against the concept, and the
+   mesh. The winner makes the bodies for real on terms that allow a commercial game: Tripo's and Meshy's free tiers
+   make a model public under non-commercial or attribution terms, so a paid month; Hunyuan's output terms to be
+   read on its site first. The model goes in `art/source/3d/base/<body>/` (gitignored) as `.glb`. The Blender MCP
    can also call Tripo itself with Jan's key, set in the add-on's **Preferences** (Edit > Preferences > Add-ons >
    MCP for Blender), never the sidebar's scene field, which saves the key into the `.blend`.
-3. **Rig (Claude, in Blender, by script).** One skeleton for every body, its main bones named as VRoid names them
+3. **Rig.** Jan may have the generator rig it (Tripo and Meshy both auto-rig); its bones are then mapped onto the
+   game's humanoid in the export. Otherwise by script in Blender: one skeleton for every body, its main bones named as VRoid names them
    (`J_Bip_C_Hips`, `J_Bip_L_UpperArm`, ...) so `src/ui/realtime/fig3d/clips.ts` and the wardrobe take it
    unchanged; fitted to the body, weighted automatically and fixed at the shoulders and hips; checked by playing
    one of `public/fig3d/clips.glb`'s clips in Blender. Tripo's own auto-rig is the fallback.
