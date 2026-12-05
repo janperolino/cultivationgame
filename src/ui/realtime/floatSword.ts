@@ -38,9 +38,9 @@ const SWORD = {
   swing: 46,
   work: 26,
   ease: 9,
-  out: 0.7,
+  out: 1.2,
   /** Metres out from the body the hilt is thrown on a cut, and the most the sword falls further behind flying backward. */
-  reach: 1.4,
+  reach: 2.4,
   trail: 0.7,
   take: 20,
   give: 7,
@@ -187,8 +187,9 @@ export class FloatSwords {
     // back after): the floating sword is that blade, out of the hand
     if (held) {
       const a = (held.a * Math.PI) / 180;
-      // (Jan: "the sword doesnt extend further out enough when it swings": a cut is thrown out to arm's length
-      // and more, the blade's tip past two metres; drawn back to form, it waits nearer)
+      // (Jan: "the sword doesnt extend further out enough when it swings", and at 1.4 m "its still within holding
+      // range... Make the sword even further": a cut is thrown well clear of the body, the hilt 2.4 m out and the
+      // tip near 3.5; drawn back to form, it waits 1.2 m out)
       const far = held.cutting ? SWORD.reach : SWORD.out;
       const high = held.cutting ? SWORD.high : SWORD.high + 0.15;
       return {

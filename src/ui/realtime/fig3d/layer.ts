@@ -42,6 +42,10 @@ import { wash } from './wash.ts';
 interface Pose {
   pitch: number;
   hinge?: number;
+  /** How far the figure is slanted into its way: metres forward for each metre up, the feet where they were (Jan,
+   *  drawing a slash: "i think the trick of the lean is to transform it like this /... Where the body stretches
+   *  towards that direction"). */
+  slant?: number;
   bend: number;
   trail: number;
   sink: number;
@@ -72,6 +76,8 @@ const SWING = {
   soft: 0.2,
   ease: 16,
   redraw: 0.03,
+  /** The pace (m/s) from which a swing takes no step: the legs are the stride's. */
+  still: 1.4,
 };
 /**
  * The gaits (Jan: "can you make the run lower to the ground? So there are three different animations? walking,
@@ -86,9 +92,11 @@ const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = 
   // up and the arms streaming behind. Pitched whole about its feet that far, 0.85 at the rush, "he looks like hes
   // about to tip over": the weight was a metre ahead of the feet. So on the ground the figure tips only a little
   // and the trunk leans from the hips, straight-backed, over legs that stay under it)
-  { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.06, hinge: 0.08, bend: 0.03, trail: 0, sink: 0.03 },
-  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.12, hinge: 0.26, bend: 0.05, trail: 0.35, sink: 0.08 },
-  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.2, hinge: 0.5, bend: 0.08, trail: 1, sink: 0.14 },
+  // (and much of the lean is the slant: the whole figure sheared into its way, which stretches it forward without
+  // lifting the feet or folding the back)
+  { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.05, hinge: 0.04, slant: 0.08, bend: 0.03, trail: 0, sink: 0.03 },
+  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.1, hinge: 0.12, slant: 0.22, bend: 0.05, trail: 0.35, sink: 0.08 },
+  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.16, hinge: 0.22, slant: 0.4, bend: 0.08, trail: 1, sink: 0.14 },
 ];
 /**
  * Backing away (Jan: "there should be backpedalling on the gruond, slow, and a little faster. We dont need a strafe
@@ -99,8 +107,8 @@ const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = 
 const BACK = {
   from: -0.25,
   fast: 4,
-  slow: { clip: 'Walk_Loop', pace: 1.6, pitch: -0.03, bend: -0.04, trail: -0.1, sink: 0.02 },
-  quick: { clip: 'Jog_Fwd_Loop', pace: 3.4, pitch: -0.07, bend: -0.1, trail: -0.25, sink: 0.05 },
+  slow: { clip: 'Walk_Loop', pace: 1.6, pitch: -0.03, slant: -0.04, bend: -0.04, trail: -0.1, sink: 0.02 },
+  quick: { clip: 'Jog_Fwd_Loop', pace: 3.4, pitch: -0.07, slant: -0.12, bend: -0.1, trail: -0.25, sink: 0.05 },
 };
 /**
  * Off the ground, over the library's hang (Jump_Loop). A dash dives along its way. Flight (Jan: "thats a good idle
@@ -110,10 +118,10 @@ const BACK = {
  */
 const AIR = {
   clip: 'Jump_Loop',
-  dash: { pitch: 0.8, bend: 0.08, trail: 1, sink: 0 },
+  dash: { pitch: 0.65, slant: 0.3, bend: 0.08, trail: 1, sink: 0 },
   full: 7,
-  fore: { pitch: 0.7, bend: 0.06, trail: 0.9, sink: 0 },
-  back: { pitch: -0.4, bend: -0.05, trail: -0.75, sink: 0 },
+  fore: { pitch: 0.55, slant: 0.3, bend: 0.06, trail: 0.9, sink: 0 },
+  back: { pitch: -0.32, slant: -0.15, bend: -0.05, trail: -0.75, sink: 0 },
 };
 const POSED = [
   'spine',
@@ -132,11 +140,20 @@ const POSED = [
 const Y_AXIS = new Vector3(0, 1, 0);
 /** The share of a forward lean the neck and the head each turn back by, to keep the eyes ahead. */
 const HEAD_UP = 0.3;
-const REST: Pose = { pitch: 0, hinge: 0, bend: 0, trail: 0, sink: 0 };
+const REST: Pose = { pitch: 0, hinge: 0, slant: 0, bend: 0, trail: 0, sink: 0 };
+const SLANT = new Matrix4();
 /**
- * The hand that commands (Jan: "can you make his hand swing? when casting spells?... Maybe even make him swing his
- * hand per swing? like commanding the sword?"): the right arm is held out level toward the floating sword while it
- * works, so the hand sweeps with the blade; casting anything else it starts `wind` radians out to the right and
+ * The clips of a stride, which share one beat (Jan: casting or swinging on the move "resets the steps which comes
+ * out weird", and "the backpedalling, its not working"): going from one to another, or from forward to backward,
+ * used to start the new clip from its first frame, and a pace near a gait's edge flipped between two many times a
+ * second, each flip a restart. Now a figure keeps one place in its stride (`Fig.phase`) that every stride clip is
+ * shown at, so a change of gait or of direction carries the step on; the clips fade over `fade` seconds, and a gait
+ * once taken is kept until the pace is `keep` of the way back under its edge.
+ */
+const STRIDE = { clips: new Set(['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop']), fade: 0.07, keep: 0.86 };
+/**
+ * The hand that casts (Jan: "can you make his hand swing? when casting spells?"): the sword swings by itself, and
+ * casting anything else the right arm starts `wind` radians out to the right and
  * sweeps onto the aim as the windup runs, then drops. `least` and `most` are how far across the body and round
  * behind it the arm can point; it comes up at `up` a second, falls at `down`, follows at `ease`.
  */
@@ -225,6 +242,12 @@ interface Fig {
   mixer: AnimationMixer;
   acts: Map<string, AnimationAction>;
   now: string;
+  /** Each clip's share of the pose now, its place in the stride (0 to 1), the pace its gait began at, and whether
+   *  it is going backward (STRIDE). */
+  mix: Map<string, number>;
+  phase: number;
+  gait: number;
+  backing: boolean;
   /** The facing drawn, eased toward the fighter's. */
   turn: number | null;
   /** Its pose over its clip, eased toward the gait's (Pose), and the bones it is made in. */
@@ -555,10 +578,10 @@ export class Fig3dLayer {
         death.setLoop(LoopOnce, 1);
         death.clampWhenFinished = true;
       }
-      acts.get('Idle_Loop')?.play();
+      for (const [name, act] of acts) act.play().setEffectiveWeight(name === 'Idle_Loop' ? 1 : 0);
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, bones, clipped: {}, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, bones, clipped: {}, flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
     }
   }
 
@@ -649,24 +672,29 @@ export class Fig3dLayer {
         const k = Math.min(1, speed / (AIR.full * stride));
         const way = along >= 0 ? AIR.fore : AIR.back;
         const by = k * Math.min(1, Math.abs(along) * 1.5);
-        to = { pitch: way.pitch * by, hinge: 0, bend: way.bend * by, trail: way.trail * by, sink: 0 };
-      } else if (along < BACK.from && speed > 0.3) {
-        const g = speed >= BACK.fast * stride ? BACK.quick : BACK.slow;
+        to = { pitch: way.pitch * by, hinge: 0, slant: way.slant * by, bend: way.bend * by, trail: way.trail * by, sink: 0 };
+      } else if (along < (fig.backing ? BACK.from * 0.2 : BACK.from) && speed > 0.3) {
+        const g =
+          speed >= BACK.fast * stride * (fig.now === BACK.quick.clip ? STRIDE.keep : 1) ? BACK.quick : BACK.slow;
         name = g.clip;
         pace = g.pace;
         to = g;
         rate = -1;
       } else {
         let gait = GAITS[0]!;
-        for (const g of GAITS) if (speed >= g.from * stride) gait = g;
+        for (const g of GAITS)
+          if (speed >= g.from * stride * (!fig.backing && fig.gait >= g.from ? STRIDE.keep : 1)) gait = g;
+        fig.gait = gait.from;
         name = gait.clip;
         pace = gait.pace;
         to = gait;
       }
+      fig.backing = rate < 0;
       const ease = 1 - Math.exp(-10 * dt);
       const ps = fig.pose;
       ps.pitch += (to.pitch - ps.pitch) * ease;
       ps.hinge = (ps.hinge ?? 0) + ((to.hinge ?? 0) - (ps.hinge ?? 0)) * ease;
+      ps.slant = (ps.slant ?? 0) + ((to.slant ?? 0) - (ps.slant ?? 0)) * ease;
       ps.bend += (to.bend - ps.bend) * ease;
       ps.trail += (to.trail - ps.trail) * ease;
       ps.sink += (to.sink - ps.sink) * ease;
@@ -675,19 +703,20 @@ export class Fig3dLayer {
       const twistTo = lead
         ? Math.max(-SWING.most, Math.min(SWING.most, lead.off * SWING.turn)) * lead.work
         : 0;
-      const stepTo = lead ? lead.work * Math.max(0, Math.cos(lead.off)) : 0;
+      // (the step is taken standing: on the move the legs are the stride's, which a swing must not cut short. Jan:
+      // "Maybe its fine actually as long as it doesnt cut the stepping motion short and resets it")
+      const still = Math.max(0, 1 - speed / SWING.still);
+      const stepTo = lead ? lead.work * Math.max(0, Math.cos(lead.off)) * still : 0;
       const follow = 1 - Math.exp(-SWING.ease * dt);
       fig.twist += (twistTo - fig.twist) * follow;
       fig.step += (stepTo - fig.step) * follow;
       // (the stepping foot changes only with the weight off it, so a leg never jumps)
       if (lead && fig.step < 0.15) fig.foot = lead.foot;
-      // the commanding hand (HAND): with the sword while it works, on the ground or off it; else through a cast
+      // the commanding hand (HAND): through a cast that is not the sword's own (Jan, on the hand following the
+      // blade: "the sword follows the hand too well. Just remove the hand swinging for the sword")
       const blade = f.alive ? (view.figureSwing?.(f.index) ?? null) : null;
       let handTo = 0;
-      if (blade && blade.work > 0.05) {
-        handTo = blade.work;
-        fig.point += (blade.off - fig.point) * (1 - Math.exp(-HAND.ease * dt));
-      } else if (f.alive && f.cast) {
+      if (f.alive && f.cast && !(blade && blade.work > 0.05)) {
         handTo = 1;
         let aim = Math.atan2(f.cast.aimY - f.y, f.cast.aimX - f.x) - faced;
         aim = Math.atan2(Math.sin(aim), Math.cos(aim));
@@ -697,18 +726,22 @@ export class Fig3dLayer {
         fig.point += (aim + HAND.wind * left - fig.point) * (1 - Math.exp(-HAND.ease * dt));
       }
       fig.hand += (handTo - fig.hand) * (1 - Math.exp(-(handTo > fig.hand ? HAND.up : HAND.down) * dt));
-      if (name !== fig.now) {
-        const next = fig.acts.get(name);
-        const was = fig.acts.get(fig.now);
-        if (next) {
-          next.reset().play();
-          if (was) next.crossFadeFrom(was, 0.18, false);
-          fig.now = name;
-        }
+      if (name !== fig.now && fig.acts.has(name)) {
+        if (name === 'Death01') fig.acts.get(name)!.reset();
+        fig.now = name;
+      }
+      const blend = 1 - Math.exp(-dt / STRIDE.fade);
+      for (const [n, a] of fig.acts) {
+        const was = fig.mix.get(n) ?? 0;
+        const w = was + ((n === fig.now ? 1 : 0) - was) * blend;
+        fig.mix.set(n, w);
+        a.setEffectiveWeight(w < 0.002 ? 0 : w);
       }
       const act = fig.acts.get(fig.now);
-      if (act && f.alive)
-        act.timeScale = pace <= 0 ? 1 : rate * Math.min(1.6, Math.max(0.6, speed / (pace * stride)));
+      if (act && f.alive && pace > 0) {
+        const beat = rate * Math.min(1.6, Math.max(0.6, speed / (pace * stride)));
+        fig.phase = (((fig.phase + (dt * beat) / act.getClip().duration) % 1) + 1) % 1;
+      }
       // (a swing is over in a few poses' time: the figure is drawn again as its body moves with one)
       const due =
         !fig.fresh ||
@@ -724,6 +757,18 @@ export class Fig3dLayer {
         fig.inner.rotation.order = 'YXZ';
         fig.inner.rotation.set(ps.pitch + SWING.pitch * fig.step, fig.turn, 0);
         fig.inner.position.y = -ps.sink - SWING.sink * fig.step;
+        // (the slant: sheared in its own frame, before it is turned to its facing, forward a share of the height)
+        fig.inner.matrixAutoUpdate = false;
+        fig.inner.updateMatrix();
+        if (Math.abs(ps.slant ?? 0) > 0.003)
+          fig.inner.matrix.multiply(SLANT.set(1, 0, 0, 0, 0, 1, 0, 0, 0, ps.slant ?? 0, 1, 0, 0, 0, 0, 1));
+        fig.inner.matrixWorldNeedsUpdate = true;
+        // every clip of the stride is shown at the figure's one place in it
+        for (const [n, a] of fig.acts)
+          if (STRIDE.clips.has(n)) {
+            a.timeScale = 0;
+            a.time = fig.phase * a.getClip().duration;
+          }
         fig.drawnTwist = fig.twist;
         fig.drawnStep = fig.step;
         fig.drawnHand = fig.hand;

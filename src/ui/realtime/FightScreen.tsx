@@ -1126,6 +1126,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (disposed || fig3d) return;
           fig3dSize = m.FIG_SIZE;
           fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined);
+          (window as unknown as { __rtFigs?: unknown }).__rtFigs = fig3d;
           // (you stand as the model is; the rest are their own height and build, and with &kids every third a child)
           const kids = new URLSearchParams(location.search).has('kids');
           void fig3d.load(
