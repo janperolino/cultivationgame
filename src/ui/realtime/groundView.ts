@@ -23,6 +23,7 @@ import { SUN } from './view.ts';
 import { PAINTED_ARENAS, type PaintedArena } from '../../content/paintedArenas.ts';
 import { ROCK_PX, rockDepth } from './depth.ts';
 import { drawStudy, fitStudy, scoreStudy, studyLayers, type StudyFit, type StudyScore } from './depthStudy.ts';
+import { GroundShader } from './groundShader.ts';
 import { groundDamage } from './groundDamage.ts';
 import { rtWear, type RtChunk } from '../../core/realtime/ground.ts';
 
@@ -146,9 +147,10 @@ const FITTED_SPECS = import.meta.glob<FittedTiles>('/art/terrain/To paint/*/outp
 /**
  * R5.7: whether a painted arena wears its painting (P in the dev fight flips it, to compare with the code's ground),
  * and whether one not yet painted wears its grey blockout as a stand-in (`&paint=grey`); and whether it wears the depth
- * study in its place (depthStudy.ts: the painting's depth, measured and drawn back in flat colour from the layout).
+ * study in its place (depthStudy.ts: the painting's depth, measured and drawn back in flat colour from the layout), and
+ * over that the ground drawn by rule on the GPU, its cliff faces cut from the painting (groundShader.ts).
  */
-export const PAINT = { on: true, grey: false, study: false };
+export const PAINT = { on: true, grey: false, study: false, faces: false };
 
 /**
  * R5.7: a ground's layout as a short print (a hash of its heights), so a painting is only worn by the layout it was
@@ -204,6 +206,10 @@ export class GroundView {
   private studyDrawn = false;
   /** R5.7: the depth study, made the first time it is asked for: its flat ground, its curves and its score. */
   private study: { drawn: Uint8ClampedArray; fit: StudyFit; score: StudyScore; ms: number } | null = null;
+  /** R5.7: the ground drawn by rule (groundShader.ts), made with the study, shown over it while PAINT.faces. */
+  readonly ruled = new Container();
+  private shader: GroundShader | null = null;
+  private heightsChanged = false;
   private readonly firstChunk = new Int32Array(PX * PX).fill(-2);
   /**
    * R5.7: the close-up tiles over the texture, shown while it wears the painting: the tiles as painted, their broken
@@ -360,6 +366,11 @@ export class GroundView {
     const drawn = drawStudy(L, fit);
     const score = scoreStudy(L, this.paintWhole!, drawn);
     this.study = { drawn, fit, score, ms: Math.round(performance.now() - t) };
+    const face = this.arena && PAINTINGS[`/art/terrain/To paint/${this.arena.id}/outputs/face-body.png`];
+    if (face) {
+      this.shader = new GroundShader(this.field, FN, this.g.half, this.g.peak, L, fit, face);
+      this.ruled.addChild(this.shader.view);
+    }
   }
 
   /** R5.7: the depth study's curves and score, once made (the dev fight's `__rtScene.groundView.studyReport`). */
@@ -427,6 +438,7 @@ export class GroundView {
 
   /** Fills the view's field over cells i0..i1, j0..j1 from the rules' grid, each softened over its neighbours. */
   private fill(i0: number, i1: number, j0: number, j1: number) {
+    this.heightsChanged = true;
     const g = this.g;
     const fc = (g.half * 2) / FN;
     // Preserve chipped canyon lips instead of rounding them into smooth ribbons.
@@ -617,6 +629,9 @@ export class GroundView {
     if (this.painting(k) && PAINT.study && !this.study) this.makeStudy(k);
     const studying = this.painting(k) && PAINT.study && !!this.study;
     if (this.painting(k) !== this.paintDrawn || studying !== this.studyDrawn) this.k = -1;
+    this.ruled.visible = studying && PAINT.faces;
+    this.shader?.sync(k, this.heightsChanged);
+    this.heightsChanged = false;
     if (k !== this.k) {
       // The lean changed, a painted material landed, or this is the first picture: the whole texture, which is two
       // seconds and more of work on a wide arena. It was drawn at once and the page stood still for it (Jan:
@@ -1001,6 +1016,7 @@ export class GroundView {
     this.dead = true;
     this.sprite.destroy({ texture: true, textureSource: true });
     this.paint.destroy({ children: true, texture: true, textureSource: true });
+    this.shader?.destroy();
   }
 }
 

@@ -516,7 +516,7 @@ export class RtScene implements LookWorld {
       gr.clear();
     if (this.withTerrain && fight.ground) {
       this.groundView = new GroundView(fight.ground);
-      this.groundLayer.addChild(this.groundView.sprite, this.groundView.paint);
+      this.groundLayer.addChild(this.groundView.sprite, this.groundView.paint, this.groundView.ruled);
       this.fireView = new FireView(fight.ground);
       this.fireLayer.addChild(this.fireView.stain);
       this.flameLayer.addChild(this.fireView.flames);

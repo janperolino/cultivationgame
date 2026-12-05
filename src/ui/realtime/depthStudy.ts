@@ -15,7 +15,7 @@
 import { SUN } from './view.ts';
 
 /** Bins of each cue: its range and how many. */
-const BINS = {
+export const BINS = {
   height: { max: 1, n: 16 },
   lip: { max: 16, n: 32 },
   foot: { max: 16, n: 32 },
@@ -23,7 +23,7 @@ const BINS = {
   down: { max: 40, n: 40 },
   facing: { max: 1, n: 8 },
 } as const;
-type Cue = keyof typeof BINS;
+export type Cue = keyof typeof BINS;
 const TOP_CUES: Cue[] = ['height', 'lip', 'foot', 'ao'];
 const FACE_CUES: Cue[] = ['height', 'down', 'facing', 'ao'];
 
@@ -33,6 +33,8 @@ export type StudyLayers = {
   kind: Uint8Array;
   shadow: Uint8Array;
   cue: Record<Cue, Float32Array>;
+  /** The ground's own cues on a grid of G × G over the map (metres to a lip, to a foot, occlusion), for the shader. */
+  grid: { G: number; lip: Float32Array; foot: Float32Array; ao: Float32Array };
 };
 
 /** A cue's bin for a value (facing runs −1 to 1). */
@@ -122,6 +124,7 @@ export function studyLayers(height: (x: number, y: number) => number, half: numb
       down: new Float32Array(n),
       facing: new Float32Array(n),
     },
+    grid: { G, lip: lipD, foot: footD, ao },
   };
   const top = Math.max(peak, 1);
   for (let p = 0; p < px; p++) {
