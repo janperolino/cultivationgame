@@ -1544,7 +1544,14 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     mx /= ml;
     my /= ml;
   }
+  // (backing away from its aim as it strikes, on the ground: RtFeel.backpedal)
+  const backing =
+    !!(f.cast || f.recover > 0) &&
+    !f.air &&
+    ml > 0.1 &&
+    mx * Math.cos(f.facing) + my * Math.sin(f.facing) < -0.25 * Math.min(1, ml);
   const slow =
+    (backing ? (fight.feel.backpedal ?? 1) : 1) *
     (f.cast || f.recover > 0 ? 0.55 : 1) *
     (f.chillT > 0 ? 1 - f.chillSlow : 1) *
     (f.stagger > 0 ? RT_POISE.staggerFeet : 1) *

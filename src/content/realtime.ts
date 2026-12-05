@@ -1115,6 +1115,12 @@ export interface RtFeel {
    * integrity is its rock, so one 1.6 times as wide holds 2.5 times as much. Unset, 1 and 1, in a record made before.
    */
   rock?: { chunk: number; tough: number };
+  /**
+   * Backpedalling (Jan: "make backpedalling even slower. And smaller steps too cuz it just looks like running
+   * backwards"): on the ground, casting or recovering (when a fighter faces its aim) and moving against that
+   * facing, its feet go at this share of the pace a cast already leaves them. Unset, 1, in a record made before.
+   */
+  backpedal?: number;
 }
 
 export const RT_FEEL_R2: RtFeel = {
@@ -1169,6 +1175,9 @@ export const RT_FEEL_NOW: RtFeel = {
   maps: 4,
   // (chunks 1.6 times as wide, each taking half again the blows it did)
   rock: { chunk: 1.6, tough: 0.6 },
+  // (Jan: "just lose the forward motion that happens when a sword is swung. just keep it off for now")
+  lunge: false,
+  backpedal: 0.55,
 };
 
 /**

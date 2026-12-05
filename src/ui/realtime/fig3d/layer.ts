@@ -78,6 +78,8 @@ const SWING = {
   redraw: 0.03,
   /** The pace (m/s) from which a swing takes no step: the legs are the stride's. */
   still: 1.4,
+  /** Whether a swing takes its step at all (Jan: "just keep it off for now"; the trunk still turns with the blade). */
+  steps: false as boolean,
 };
 /**
  * The gaits (Jan: "can you make the run lower to the ground? So there are three different animations? walking,
@@ -106,9 +108,12 @@ const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = 
  */
 const BACK = {
   from: -0.25,
-  fast: 4,
-  slow: { clip: 'Walk_Loop', pace: 1.6, pitch: -0.03, slant: -0.04, bend: -0.04, trail: -0.1, sink: 0.02 },
-  quick: { clip: 'Jog_Fwd_Loop', pace: 3.4, pitch: -0.07, slant: -0.12, bend: -0.1, trail: -0.25, sink: 0.05 },
+  // (Jan: "When backpedalling on the ground, make him lean backwards more", and "smaller steps too cuz it just
+  // looks like running backwards": the walk played backward and quick, for short steps, up to 5 m/s, and both
+  // leaning well back)
+  fast: 5,
+  slow: { clip: 'Walk_Loop', pace: 1.3, pitch: -0.12, slant: -0.16, bend: -0.06, trail: -0.15, sink: 0.03 },
+  quick: { clip: 'Jog_Fwd_Loop', pace: 3.4, pitch: -0.16, slant: -0.24, bend: -0.1, trail: -0.25, sink: 0.05 },
 };
 /**
  * Off the ground, over the library's hang (Jump_Loop). A dash dives along its way. Flight (Jan: "thats a good idle
@@ -706,7 +711,7 @@ export class Fig3dLayer {
       // (the step is taken standing: on the move the legs are the stride's, which a swing must not cut short. Jan:
       // "Maybe its fine actually as long as it doesnt cut the stepping motion short and resets it")
       const still = Math.max(0, 1 - speed / SWING.still);
-      const stepTo = lead ? lead.work * Math.max(0, Math.cos(lead.off)) * still : 0;
+      const stepTo = lead && SWING.steps ? lead.work * Math.max(0, Math.cos(lead.off)) * still : 0;
       const follow = 1 - Math.exp(-SWING.ease * dt);
       fig.twist += (twistTo - fig.twist) * follow;
       fig.step += (stepTo - fig.step) * follow;
@@ -739,7 +744,7 @@ export class Fig3dLayer {
       }
       const act = fig.acts.get(fig.now);
       if (act && f.alive && pace > 0) {
-        const beat = rate * Math.min(1.6, Math.max(0.6, speed / (pace * stride)));
+        const beat = rate * Math.min(rate < 0 ? 2.2 : 1.6, Math.max(0.6, speed / (pace * stride)));
         fig.phase = (((fig.phase + (dt * beat) / act.getClip().duration) % 1) + 1) % 1;
       }
       // (a swing is over in a few poses' time: the figure is drawn again as its body moves with one)
