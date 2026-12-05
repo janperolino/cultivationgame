@@ -37,6 +37,56 @@ tall at this scale.
 (the game draws shadows), and is lit the way the target's cliffs are: walls turned toward the lower left lit warm,
 walls turned right cool and dark, a warm lit lip along every top edge.
 
+## First: the rock's material (2026-12-05, the most wanted)
+
+The way on changed (Jan, 2026-12-05: "WE ARE ABSOLUTELY GOING PROCEDURAL"). The canyon's cliffs are now real 3D rock
+built from the layout and lit by the game (`docs/mockups/r5-7-cliff-study.md`, `src/ui/realtime/rockGround.ts` and
+`rockBake.ts`). The code makes the cliffs' shape and light, so what it needs painted is their **surface**: a material
+the game lays over the rock by world height. Until these come, it wears stand-ins cut from the arena
+(`../canyon-190m/outputs/face-body.png`, `top-ground.png`).
+
+**This material is lit by the game, not painted lit.** So, unlike every other piece here, paint it **flat-lit**:
+- no sun, no cast shadows, no light falling from any side;
+- only the rock's own colour and its small-scale form: cracks darkened inside, edges a touch lighter;
+- seen **straight on** (a wall face-on, or a top straight down), not at 40°.
+
+Paste the style block with its light sentence left out ("a warm low sun ... falling down and to the right"), and add:
+"Flat, even, shadowless light, as an albedo texture for a 3D game. Seamless: it tiles left to right and top to bottom."
+
+### A. Cliff strata: `strata.png` and `strata-height.png` (each 2048 × 1024, tiling both ways)
+
+The face of a layered sandstone cliff, seen straight on, as one seamless tile covering 32 m across by 16 m up:
+- horizontal strata of uneven thickness, 0.5 to 1.5 m (about 32 to 96 px), some thin bands between them;
+- weathered ochre, rust and pale sand layers, with a few cooler umber and grey-violet bands;
+- vertical fractures every 1 to 3 m, breaking the layers into blocks, each block's layers stepped a little up or down;
+- chipped edges and small hollows where softer layers wore back.
+
+It tiles both ways, so the top row meets the bottom and the left edge meets the right. The ones in
+`../canyon-190m/outputs/tiles/` show what these cliffs look like, but with their light in.
+
+`strata-height.png` is the same tile as a **height map**: greyscale, white where the rock stands out (a stratum's
+jutting lip, a block's face) and black where it is cut in (the undercut beneath a layer, a fracture, a hollow). It
+must match `strata.png` pixel for pixel. The game lights each ledge and groove from it, the job the procedural relief
+does today.
+
+### B. Ground tops: `top-1.png`, `top-2.png`, `top-3.png` (each 1024 × 1024, tiling, 16 m across)
+
+The canyon's flat ground seen straight down, flat-lit, three variants the game blends by noise so no repeat shows:
+1. cracked pale sandstone;
+2. dusty earth with scattered pebbles;
+3. dry gold grass in patches over earth.
+
+Each tiles on its own, and all three share one palette so they blend without seams.
+
+### What else in this kit still applies
+
+- **1, the cliff chunks: no longer needed.** The rock is built in 3D now.
+- **2, rubble, and 5, scrub and grass: still wanted, the next priority after A and B.** The game scatters them by rule
+  at cliff feet, rims and tops; they stand in today as brushed stand-ins in code (`dressSprites` in `rockBake.ts`).
+  Paint them **lit** (style block as written), since they are worn as pictures.
+- **3, 4 and 6: on hold.** Rim dressing, rocks for the flats and the tiling ground are on hold until Jan has seen the
+  built rock with A and B.
+
 ## The pieces
 
 Save each sheet in `outputs/` under the name given. A sheet is a grid of equal cells, one piece per cell, the piece

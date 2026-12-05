@@ -1227,13 +1227,15 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             URL.revokeObjectURL(a.href);
           });
         }
-        // R5.7: P steps a painted arena through its painting, the depth study (its depth alone, in flat colour from
-        // the layout), the study with its cliff faces built by rule on the GPU, and the code's ground, to compare
+        // R5.7: P steps the ground through the rock built from the layout (rockBake.ts), a painted arena's painting,
+        // the depth study (its depth alone, in flat colour from the layout), the study with its cliff faces built by
+        // rule on the GPU, and the code's ground, to compare
         if (k === 'p' && !keys.has(k)) {
-          if (PAINT.on && !PAINT.study) PAINT.study = true;
+          if (PAINT.rock) PAINT.rock = false;
+          else if (!PAINT.on) PAINT.on = PAINT.rock = true;
+          else if (!PAINT.study) PAINT.study = true;
           else if (PAINT.on && !PAINT.faces) PAINT.faces = true;
-          else if (PAINT.on) PAINT.on = PAINT.study = PAINT.faces = false;
-          else PAINT.on = true;
+          else PAINT.on = PAINT.study = PAINT.faces = false;
         }
         // N holds the figures to four facings, and lets them go again (rig.ts, DIRS)
         if (k === 'n' && !keys.has(k)) DIRS.four = !DIRS.four;
@@ -1336,6 +1338,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       PAINT.grey = new URLSearchParams(location.search).get('paint') === 'grey';
       PAINT.study = ['study', 'faces'].includes(new URLSearchParams(location.search).get('paint') ?? '');
       PAINT.faces = new URLSearchParams(location.search).get('paint') === 'faces';
+      // R5.7: the rock built from the layout is the canyon's ground; any other &paint= opens on that view instead
+      PAINT.rock = (new URLSearchParams(location.search).get('paint') ?? 'rock') === 'rock';
       scene.load(fight, me);
       // R5.7: a painted arena opens at the tilt it was painted at, once its painting has loaded (unless &tilt= says)
       let tiltChosen = new URLSearchParams(location.search).has('tilt');
