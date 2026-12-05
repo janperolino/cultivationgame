@@ -23,7 +23,7 @@ export interface Look {
   /** R5.8, the wardrobe (wardrobe.ts): the body, and the pieces worn on it (none: the cultivator as he is). */
   body?: 'male' | 'female';
   wear?: readonly string[];
-  /** The body's build: its shape keys by name (tools/fig3d-builds.py), each 0 to 1 (weight below 0 is lean). */
+  /** The body's build: its shape keys by name (tools/blender/bases.json), each 0 to 1 (weight below 0 is lean). */
   build?: Readonly<Record<string, number>>;
 }
 

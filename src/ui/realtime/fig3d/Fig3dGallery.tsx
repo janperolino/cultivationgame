@@ -158,8 +158,10 @@ export function Fig3dGallery(props: { onBack(): void }) {
     let dead = false;
     const loader = new GLTFLoader();
     loader.register((parser) => new VRMLoaderPlugin(parser));
+    // (&vrm=male.vrm another model in public/fig3d/, the bases)
+    const file = Q.get('vrm') ?? 'cultivator.vrm';
     void Promise.all([
-      loader.loadAsync(`${import.meta.env.BASE_URL}fig3d/cultivator.vrm`),
+      loader.loadAsync(`${import.meta.env.BASE_URL}fig3d/${file}`),
       loadClips(),
     ]).then(
       ([gltf]) => {
@@ -199,7 +201,7 @@ export function Fig3dGallery(props: { onBack(): void }) {
         setNote('');
         (window as unknown as { fig3dReady?: boolean }).fig3dReady = true;
       },
-      (e: unknown) => setNote(`could not load public/fig3d/cultivator.vrm (${String(e)})`),
+      (e: unknown) => setNote(`could not load public/fig3d/${file} (${String(e)})`),
     );
 
     const play = async (name: string) => {

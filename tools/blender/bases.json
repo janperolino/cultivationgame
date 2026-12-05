@@ -1,0 +1,38 @@
+{
+  "_": "R5.8, the figure's base bodies, made in MPFB (MakeHuman for Blender) by tools/blender/mpfb-base.py. Each body is MPFB's macros (0..1, MakeHuman's sliders) and targets (its named shape sliders, 0..1) pushed toward a manhua figure from Jan's concept sheet (2026-12-05): a smaller head, a longer neck and legs, a lean V for the male, an hourglass for the female. Each build is a shape key: the body with these values changed, less the body (1 at full strength; the game's weight runs below 0 for lean). under: the bands painted as underclothes, in metres above and below bones (see the script).",
+  "male": {
+    "macro": { "gender": 1.0, "age": 0.5, "muscle": 0.72, "weight": 0.3, "proportions": 1.0, "height": 0.5, "race": { "asian": 0.6, "caucasian": 0.3, "african": 0.1 } },
+    "targets": {
+      "head-scale-vert-decr": 0.18, "head-scale-horiz-decr": 0.18, "head-scale-depth-decr": 0.18,
+      "measure-neck-height-incr": 0.4, "measure-upperleg-height-incr": 0.7, "measure-lowerleg-height-incr": 0.6,
+      "measure-upperarm-length-incr": 0.3, "measure-lowerarm-length-incr": 0.3, "torso-scale-vert-decr": 0.1,
+      "*-hand-scale-decr": 0.15, "*-foot-scale-decr": 0.2,
+      "torso-vshape-incr": 0.35, "measure-shoulder-dist-incr": 0.2, "measure-waist-circ-decr": 0.5, "measure-hips-circ-decr": 0.35,
+      "torso-muscle-pectoral-incr": 0.3, "torso-muscle-dorsi-incr": 0.3, "stomach-tone-incr": 0.6, "measure-upperarm-circ-incr": 0.3
+    },
+    "builds": {
+      "muscle": { "macro": { "muscle": 1.0 } },
+      "weight": { "macro": { "weight": 0.85 } }
+    },
+    "under": { "shorts": true, "bodice": false }
+  },
+  "female": {
+    "macro": { "gender": 0.0, "age": 0.5, "muscle": 0.45, "weight": 0.45, "proportions": 1.0, "height": 0.45, "cupsize": 0.75, "firmness": 1.0, "race": { "asian": 0.6, "caucasian": 0.3, "african": 0.1 } },
+    "targets": {
+      "head-scale-vert-decr": 0.18, "head-scale-horiz-decr": 0.18, "head-scale-depth-decr": 0.18,
+      "measure-neck-height-incr": 0.4, "measure-upperleg-height-incr": 0.7, "measure-lowerleg-height-incr": 0.6,
+      "measure-upperarm-length-incr": 0.3, "measure-lowerarm-length-incr": 0.3, "torso-scale-vert-decr": 0.1,
+      "*-hand-scale-decr": 0.15, "*-foot-scale-decr": 0.2,
+      "measure-waist-circ-decr": 0.6, "measure-hips-circ-incr": 0.3, "measure-shoulder-dist-decr": 0.05,
+      "measure-thigh-circ-incr": 0.15, "hip-scale-horiz-incr": 0.1, "stomach-tone-incr": 0.5, "buttocks-volume-incr": 0.3,
+      "breast-point-decr": 1.0
+    },
+    "builds": {
+      "muscle": { "macro": { "muscle": 0.95 } },
+      "weight": { "macro": { "weight": 0.9 } },
+      "bust": { "macro": { "cupsize": 1.0 } },
+      "hips": { "targets": { "measure-hips-circ-incr": 0.8, "hip-scale-horiz-incr": 0.45 } }
+    },
+    "under": { "shorts": true, "bodice": true }
+  }
+}

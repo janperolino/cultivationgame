@@ -48,25 +48,22 @@ export const PIECES: readonly Piece[] = [
 export const pieceById = (id: string) => PIECES.find((p) => p.id === id) ?? null;
 
 /**
- * A body: its file, and what it comes in by slot (VRoid's plain underclothes and back hair, by fragments of their
- * materials' names), each taken off when a piece is worn in its slot. Jan's two bases, made in VRoid Studio
- * (2026-12-05) with the body kept whole under the clothes, so anything may be worn over them.
+ * A body: its file, and what it comes in by slot (by fragments of its materials' names), each taken off when a piece
+ * is worn in its slot. Jan's two bases, made in MPFB at manhua proportions (tools/blender/mpfb-base.py, 2026-12-05;
+ * they replace his VRoid bases, which read blocky and anime beside his garment sheets) and made VRMs with VRoid's
+ * skeleton (tools/fig3d-vrm.py). Each is whole, its underclothes painted on the skin, so it keeps them under anything;
+ * its own is only the back hair carried over from the VRoid base.
  */
 export interface Body {
   file: string;
   own: Partial<Record<Piece['slot'], readonly string[]>>;
 }
 
-const VROID_OWN: Body['own'] = {
-  top: ['N00_004_01_Tops_01_CLOTH'],
-  bottom: ['N00_001_01_Bottoms_01_CLOTH'],
-  shoes: ['N00_004_01_Shoes_01_CLOTH'],
-  hair: ['HairBack_00_HAIR'],
-};
+const BASE_OWN: Body['own'] = { hair: ['HairBack_00_HAIR'] };
 
 export const BODIES: Record<'male' | 'female', Body> = {
-  male: { file: 'male.vrm', own: VROID_OWN },
-  female: { file: 'female.vrm', own: VROID_OWN },
+  male: { file: 'male.vrm', own: BASE_OWN },
+  female: { file: 'female.vrm', own: BASE_OWN },
 };
 
 /** What a body takes off to wear `wear`: its own pieces in the slots worn. */
