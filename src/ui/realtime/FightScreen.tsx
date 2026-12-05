@@ -20,6 +20,7 @@ import {
   RT_BAR,
   RT_BAR_SLOTS,
   RT_FEEL_R2B,
+  RT_FEEL_NOW,
   RT_FEEL_R2C,
   RT_MOVES,
   type RtArtId,
@@ -117,7 +118,7 @@ const START: Setup = {
   tilt: 20,
   figLean: 1,
   clock: 'mine',
-  feel: RT_FEEL_R2C,
+  feel: RT_FEEL_NOW,
   impact: true,
   hotbar: RT_BAR.map((slot) => (slot ? (slot.art as RtArtId) : null)),
   moves: [...RT_MOVES],
@@ -986,16 +987,18 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     const app = new Application();
     // R5.6: the figures in 3D (fig3d/layer.ts), made the first time G asks for them (or ?rt&f3d); three.js loads then
     let fig3d: Fig3dLayer | null = null;
+    let fig3dSize = 1;
     let want3d = new URLSearchParams(location.search).has('f3d');
     const flip3d = (on = !want3d) => {
       want3d = on;
       if (on && !fig3d)
         void import('./fig3d/layer.ts').then((m) => {
           if (disposed || fig3d) return;
+          fig3dSize = m.FIG_SIZE;
           fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined);
           void fig3d.load(fight.fighters.length);
         });
-      if (fig3d) fig3d.canvas.style.display = on ? '' : 'none';
+
     };
     const controls = controlsFor(fight);
     const me = mode.kind === 'stress' ? -1 : 0;
@@ -1129,6 +1132,13 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     const stepT = new Samples();
     const drawT = new Samples();
     const fig3dT = new Samples();
+    const draw3d = (dt: number) => {
+      if (!scene) return;
+      scene.figures3d = want3d && !!fig3d;
+      if (fig3d) scene.figure3d = { lean: fig3d.lean, size: fig3dSize };
+      const any = scene.figures3d && fig3d!.frame(dt, fight, scene);
+      scene.showFigures3d(any ? fig3d!.canvas : null, fig3d?.width, fig3d?.height);
+    };
     const frameT = new Samples();
     let readoutAt = 0;
     let endedShown = false;
@@ -1243,14 +1253,15 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         const t1 = performance.now();
         scene.mark = me >= 0 ? controls[me]! : null;
         scene.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), frameDt);
-        app.renderer.render(app.stage);
+        // R5.6: the figures in 3D are drawn on their own canvas first, then shown in the scene from it
         const t2 = performance.now();
-        scene.figures3d = want3d && !!fig3d;
-        if (scene.figures3d) fig3d!.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), fight, scene);
+        draw3d(stop > 0 ? 0 : frameDt * (worldDt / RT_DT));
+        const t3 = performance.now();
+        app.renderer.render(app.stage);
         // (R5.6: the figures in 3D are timed apart from the fight's own drawing)
-        fig3dT.push(scene.figures3d ? performance.now() - t2 : 0);
+        fig3dT.push(scene.figures3d ? t3 - t2 : 0);
         stepT.push(t1 - t0);
-        drawT.push(t2 - t1);
+        drawT.push(t2 - t1 + (performance.now() - t3));
         updateHud(hudEl, fight, me);
         if (now - readoutAt > 250) {
           readoutAt = now;
@@ -1317,6 +1328,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
               slow: false,
             });
           scene.frame(worldDt, RT_DT);
+          draw3d(worldDt);
         }
         app.renderer.render(app.stage);
         return { time: fight.time, me: fight.fighters[0], foe: fight.fighters[1] };

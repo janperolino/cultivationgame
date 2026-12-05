@@ -206,6 +206,7 @@ export function RigGallery(props: { onBack(): void }) {
             struck: [],
             z0: 0,
             lift: 0,
+            climb: 0,
           };
         }
         if (c.action === 'Punch') {

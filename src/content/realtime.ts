@@ -912,6 +912,17 @@ export const RT_BODY = {
   /** Seconds to reach full speed from a stand. */
   accel: 0.12,
   /**
+   * With momentum (RtFeel.momentum; Jan: "add momentum into a max speed and acceleration as well, make the switching
+   * directions snappier"): a run starts at `runBase` of the feet's speed and builds to `runTop` over `runBuild`
+   * seconds of keeping on; the feet take `runTurn` seconds to swing to a new heading (a turn sharper than a right
+   * angle starts the build again), and `runStop` to stop.
+   */
+  runBase: 0.8,
+  runTop: 1.25,
+  runBuild: 0.9,
+  runTurn: 0.05,
+  runStop: 0.14,
+  /**
    * Vitality and Shield, each this many times the sheet's size (R0's white kit was ×10). R2b raised them so an
    * even AI duel between peers lasts about 45 s (Jan, 2026-11-30: 30 s to a minute). Placeholders for ST4.
    */
@@ -1059,6 +1070,15 @@ export interface RtFeel {
   dodgeByDistance: boolean;
   /** How fast feet grow with realm: walking × reach ^ this (R2's 0.5; Jan: "maybe make it grow a little faster"). */
   walkReach: number;
+  /**
+   * R5.6's round on how moving feels (Jan's calls, 2026-12-04), off in the feels above so their records replay:
+   * `steep`, a slope too steep to walk is a wall (RT_GROUND.steep); `momentum`, running builds to a top speed and a
+   * turn snaps (RT_BODY.run*), and a dash carries its speed out; `reachHeights`, a movement art aimed at ground
+   * higher or lower goes there in an arc, from further off (RT_GROUND.dash*).
+   */
+  steep?: boolean;
+  momentum?: boolean;
+  reachHeights?: boolean;
   // R2c's switches (the feel pass's second round), all on by default (Jan's call):
   /** Commitment (RT_POISE): poise and the stagger, the aim lock, a dodge breaking only a windup's first half, a
    * dash untouchable only in its middle. */
@@ -1131,6 +1151,16 @@ export const RT_FEEL_R2C: RtFeel = {
   aimSnap: true,
   aimBend: true,
   maps: 2,
+};
+
+/** The dev screen's feel now: R2c's, and R5.6's round on moving (RtFeel.steep, momentum, reachHeights). */
+export const RT_FEEL_NOW: RtFeel = {
+  ...RT_FEEL_R2C,
+  steep: true,
+  momentum: true,
+  reachHeights: true,
+  // (Jan, a second time: "double the size of the arena at every realm again")
+  maps: 4,
 };
 
 /**

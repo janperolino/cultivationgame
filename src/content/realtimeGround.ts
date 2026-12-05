@@ -109,6 +109,19 @@ export const RT_GROUND = {
   flyClimb: 14,
   flyEase: 5,
   flyLook: 0.45,
+  /**
+   * A movement art aimed at ground higher or lower (RtFeel.reachHeights; Jan: "They should get extended range when
+   * the cursor is on a different height/elevation for going up or down. And it should look cool, like an arc"): it
+   * reaches `dashFar` of its range, climbs or drops up to `dashClimb` metres (× reach), and flies an arc that clears
+   * what is under it by `dashClear` metres (× reach) at least.
+   */
+  dashFar: 1.7,
+  dashClimb: 16,
+  dashClear: 0.9,
+  /** A slope steeper than this (rise over run, about 42°) is a wall to feet, judged over `steepRun` metres ahead
+   *  (× reach): the ground's picture draws a face from 0.8. */
+  steep: 0.9,
+  steepRun: 1.1,
   /** Steering in the air: a share of the feet's top speed you can add to a fall's drift (a leap flies as sent). */
   airSteer: 0.25,
   /** A drop of more than this many leaps' height hurts; each leap's height past it costs this share of Vitality. */

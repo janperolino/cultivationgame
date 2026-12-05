@@ -198,6 +198,8 @@ export interface RtDash {
   /** R5a: the height it left from, and how high its arc rises over that (a leap's; 0 skims the ground). */
   z0: number;
   lift: number;
+  /** How much higher it ends than it began (a movement art aimed at other ground, RtFeel.reachHeights), else 0. */
+  climb: number;
 }
 
 export interface RtFighter {
@@ -327,6 +329,8 @@ export interface RtFighter {
    */
   flying: boolean;
   landing: boolean;
+  /** How far a run has built toward its top speed, 0 to 1 (RtFeel.momentum). */
+  run: number;
   /** Who last knocked it, for what it breaks when hurled into a thing (−1 none). */
   kBy: number;
   /** Leaps and falls that hurt, for the sims. */
@@ -657,6 +661,7 @@ export function createFight(
       leaping: false,
       flying: false,
       landing: false,
+      run: 0,
       kBy: -1,
       leaps: 0,
       falls: 0,
@@ -1063,13 +1068,24 @@ function startDash(
   const dy = along ? c.moveY : c.aimY - f.y;
   const len = Math.hypot(dx, dy) || 1;
   // (a charge runs its whole length toward the aim: it means to meet what is there, not stop short of it)
-  const reach = along || part.charge ? part.range * f.reach : Math.min(len, part.range * f.reach);
+  let reach = along || part.charge ? part.range * f.reach : Math.min(len, part.range * f.reach);
   const ux = dx / len;
   const uy = dy / len;
+  // Aimed at ground higher or lower, within its longer reach and what it can climb: it goes there, in an arc.
+  const g = fight.ground;
+  let climb = 0;
+  if (g && fight.feel.reachHeights && !along && !part.charge && !f.air) {
+    const far = Math.min(len, part.range * f.reach * RT_GROUND.dashFar);
+    const dz = groundAt(g, f.x + ux * far, f.y + uy * far) - f.z;
+    if (Math.abs(dz) > RT_GROUND.step * f.reach && Math.abs(dz) <= RT_GROUND.dashClimb * f.reach) {
+      reach = far;
+      climb = dz;
+    }
+  }
   // Bend toward the side the fighter was moving, or a seeded side from a stand.
   const side = ux * c.moveY - uy * c.moveX;
   const sign = Math.abs(side) > 0.2 ? Math.sign(side) : f.rng.next() < 0.5 ? -1 : 1;
-  const bend = sign * reach * (part.bend ?? 0.3 + f.rng.next() * 0.15);
+  const bend = climb !== 0 ? 0 : sign * reach * (part.bend ?? 0.3 + f.rng.next() * 0.15);
   let x1 = f.x + ux * reach;
   let y1 = f.y + uy * reach;
   const r = fight.radius + 3;
@@ -1092,7 +1108,19 @@ function startDash(
     struck: [],
     z0: f.z,
     lift: (part.height ?? 0) * f.reach,
+    climb,
   };
+  if (g && climb !== 0) {
+    // the arc: over the line from where it leaves to where it lands, high enough to clear the ground between
+    const d = f.dash;
+    let lift = Math.max(d.lift, RT_GROUND.dashClear * f.reach + Math.abs(climb) * 0.25);
+    for (let e = 0.05; e < 0.96; e += 0.05) {
+      const a = 1 - e;
+      const h = groundAt(g, a * a * d.x0 + 2 * a * e * d.cx + e * e * d.x1, a * a * d.y0 + 2 * a * e * d.cy + e * e * d.y1);
+      lift = Math.max(lift, (h + RT_GROUND.dashClear * f.reach - d.z0 - climb * e) / (4 * e * a));
+    }
+    d.lift = lift;
+  }
   f.lunge = null;
   fight.events.push({ kind: 'dash', fighter: f.index });
   // A dodge breaks the lock of every seeker hunting the dodger that is homing or showing its tell (R2b, fair
@@ -1533,6 +1561,23 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
       f.vx += mx * (want - Math.max(0, along)) * k * 4;
       f.vy += my * (want - Math.max(0, along)) * k * 4;
     }
+  } else if (fight.feel.momentum) {
+    const ml2 = Math.hypot(mx, my);
+    if (ml2 > 0.1) {
+      // a run builds while it keeps its heading; a turn sharper than a right angle starts it again
+      const sp = Math.hypot(f.vx, f.vy);
+      const with_ = sp > 0.5 ? (f.vx * mx + f.vy * my) / (sp * ml2) : 1;
+      f.run = with_ < 0 ? 0 : Math.min(1, f.run + dt / RT_BODY.runBuild);
+      const want = top * (RT_BODY.runBase + (RT_BODY.runTop - RT_BODY.runBase) * f.run);
+      const turn = Math.min(1, dt / RT_BODY.runTurn);
+      f.vx += (mx * want - f.vx) * turn;
+      f.vy += (my * want - f.vy) * turn;
+    } else {
+      f.run = Math.max(0, f.run - dt / RT_BODY.runStop);
+      const stop = Math.min(1, dt / RT_BODY.runStop);
+      f.vx -= f.vx * stop;
+      f.vy -= f.vy * stop;
+    }
   } else {
     f.vx += (mx * top - f.vx) * k;
     f.vy += (my * top - f.vy) * k;
@@ -1733,6 +1778,15 @@ function endDash(fight: RtFight, f: RtFighter, rebound: boolean) {
     const len = Math.hypot(d.x1 - d.x0, d.y1 - d.y0) || 1;
     f.vx = (-(d.x1 - d.x0) / len) * RAM_REBOUND * f.reach;
     f.vy = (-(d.y1 - d.y0) / len) * RAM_REBOUND * f.reach;
+  } else if (fight.feel.momentum) {
+    // (Jan: "let dashes retain momentum"): it comes out running the way it was going, at a run's top speed
+    const ex = d.x1 - d.cx;
+    const ey = d.y1 - d.cy;
+    const el = Math.hypot(ex, ey) || 1;
+    const top = RT_BODY.walk * f.reach ** fight.feel.walkReach * RT_BODY.runTop;
+    f.vx = (ex / el) * top;
+    f.vy = (ey / el) * top;
+    f.run = 1;
   } else {
     f.vx *= 0.35;
     f.vy *= 0.35;
@@ -2444,7 +2498,7 @@ function dashOverGround(
   }
   const h = groundAt(g, nx, ny);
   if (d.lift > 0) {
-    const arc = d.z0 + 4 * d.lift * e * (1 - e);
+    const arc = d.z0 + d.climb * e + 4 * d.lift * e * (1 - e);
     if (h > arc + step) return true;
     f.z = Math.max(h, arc);
     return false;
@@ -2510,8 +2564,22 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
   }
   const step = RT_GROUND.step * f.reach;
   let h = groundAt(g, f.x, f.y);
-  if (h > f.z + step) {
-    f.rise = h - f.z;
+  // A slope too steep to walk (Jan: "its walking into the cliff"): the grid's cells are small, so a face that leans
+  // back a little is a stair of steps each low enough to take, and feet went up it. What rises faster than
+  // RT_GROUND.steep over the next stretch of the way is a wall, as it is drawn.
+  let steep = false;
+  if (fight.feel.steep && h > f.z + 0.02) {
+    const mx = f.x - ox;
+    const my = f.y - oy;
+    const ml = Math.hypot(mx, my);
+    if (ml > 1e-6) {
+      const run = RT_GROUND.steepRun * f.reach;
+      const ahead = groundAt(g, ox + (mx / ml) * run, oy + (my / ml) * run);
+      steep = ahead - f.z > run * RT_GROUND.steep;
+    }
+  }
+  if (h > f.z + step || steep) {
+    f.rise = Math.max(h - f.z, step);
     // hurled along the ground into a rise: the rock takes the blow, and so does the one hurled
     const sp = Math.hypot(f.kx, f.ky);
     const c = sp > 2 ? chunkAt(g, f.x, f.y) : null;
@@ -2519,10 +2587,12 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
       slamRock(fight, g, f, fight.fighters[f.kBy] ?? f, c, sp);
     }
     f.kx = f.ky = 0;
-    if (groundAt(g, f.x, oy) <= f.z + step) {
+    // (along a face it slides; up a steep one's stair it doesn't)
+    const most = f.z + (steep ? 0.02 : step);
+    if (groundAt(g, f.x, oy) <= most) {
       f.y = oy;
       f.vy = 0;
-    } else if (groundAt(g, ox, f.y) <= f.z + step) {
+    } else if (groundAt(g, ox, f.y) <= most) {
       f.x = ox;
       f.vx = 0;
     } else {

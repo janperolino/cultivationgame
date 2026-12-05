@@ -33,12 +33,12 @@ import {
   type RtThing,
 } from './ground.ts';
 import { runHeadless } from './run.ts';
-import { RT_FEEL_R2C } from '../../content/realtime.ts';
+import { RT_FEEL_NOW, RT_FEEL_R2C, type RtFeel } from '../../content/realtime.ts';
 import { RT_GROUND, RT_GROUNDS, RT_THINGS, type RtGroundKind } from '../../content/realtimeGround.ts';
 import type { RealmId } from '../../content/realms.ts';
 
 /** Two fighters on a ground, hand-driven: me (index 0) and a foe (index 1) who stands still. */
-function duel(kind: RtGroundKind, realm: RealmId = 'qi-condensation', seed = 1): RtFight {
+function duel(kind: RtGroundKind, realm: RealmId = 'qi-condensation', seed = 1, feel: RtFeel = RT_FEEL_R2C): RtFight {
   return createFight(
     seed,
     lineUp([
@@ -46,10 +46,17 @@ function duel(kind: RtGroundKind, realm: RealmId = 'qi-condensation', seed = 1):
       { realm, stage: 5, count: 1, ai: false, mastery: 0.5 },
     ]),
     'ground',
-    RT_FEEL_R2C,
+    feel,
     undefined,
     kind,
   );
+}
+
+/** Clears a ground to flat and empty, then slopes it up from x = 0 eastward by `slope` metres a metre. */
+function ramp(g: RtGround, slope: number) {
+  cliff(g, 1e9, 0);
+  for (let j = 0; j < g.n; j++)
+    for (let i = 0; i < g.n; i++) g.heights[j * g.n + i] = Math.max(0, (-g.half + (i + 0.5) * g.cell) * slope);
 }
 
 /** Clears a ground to flat and empty, then raises every cell with x ≥ x0 to height h (a cliff along x = x0). */
@@ -267,6 +274,74 @@ describe('height', () => {
     expect(f.air).toBe(false);
     expect(f.z).toBeCloseTo(12);
     expect(f.shield + f.hp).toBeCloseTo(before);
+  });
+
+  it('R5.6: a slope too steep is a wall to feet, and a gentle one is walked', () => {
+    const steep = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
+    ramp(steep.ground!, 1.4);
+    put(steep, 0, -2, 0);
+    put(steep, 1, -8, 8);
+    run(steep, 120, () => [{ moveX: 1 }, {}]);
+    expect(steep.fighters[0]!.z).toBeLessThan(0.8);
+    const gentle = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
+    ramp(gentle.ground!, 0.4);
+    put(gentle, 0, -2, 0);
+    put(gentle, 1, -8, 8);
+    run(gentle, 120, () => [{ moveX: 1 }, {}]);
+    expect(gentle.fighters[0]!.z).toBeGreaterThan(1.5);
+  });
+
+  it('R5.6: a movement art aimed up onto a ledge lands on it, in an arc over the lip', () => {
+    const fight = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
+    cliff(fight.ground!, 0, 3);
+    put(fight, 0, -1, 0);
+    put(fight, 1, -8, 8);
+    const f = fight.fighters[0]!;
+    let top = 0;
+    for (let i = 0; i < 90; i++) {
+      stepFight(fight, [
+        { ...noControls(), aimX: 1.6, aimY: 0, dash: i === 0, dashAlong: false, move: 'wind-step' },
+        noControls(),
+      ]);
+      top = Math.max(top, f.z);
+    }
+    expect(f.dash).toBeNull();
+    expect(f.x).toBeGreaterThan(0.5);
+    expect(f.z).toBeCloseTo(3);
+    expect(top).toBeGreaterThan(3.3);
+    // and it comes out of it still moving
+    const still = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
+    cliff(still.ground!, 1e9, 0);
+    put(still, 0, -3, 0);
+    put(still, 1, -8, 8);
+    const s = still.fighters[0]!;
+    let out = 0;
+    for (let i = 0; i < 90 && out === 0; i++) {
+      stepFight(still, [
+        { ...noControls(), aimX: 3, aimY: 0, dash: i === 0, dashAlong: false, move: 'wind-step' },
+        noControls(),
+      ]);
+      if (i > 0 && !s.dash) out = Math.hypot(s.vx, s.vy);
+    }
+    expect(out).toBeGreaterThan(3);
+  });
+
+  it('R5.6: a run builds to its top speed, and a turn about starts it again', () => {
+    const fight = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
+    cliff(fight.ground!, 1e9, 0);
+    put(fight, 0, -6, 0);
+    put(fight, 1, -8, 8);
+    const f = fight.fighters[0]!;
+    run(fight, 12, () => [{ moveX: 1 }, {}]);
+    const early = Math.hypot(f.vx, f.vy);
+    run(fight, 90, () => [{ moveX: 1 }, {}]);
+    const full = Math.hypot(f.vx, f.vy);
+    expect(early).toBeGreaterThan(2);
+    expect(full).toBeGreaterThan(early * 1.2);
+    expect(f.run).toBe(1);
+    run(fight, 8, () => [{ moveX: -1 }, {}]);
+    expect(f.vx).toBeLessThan(0);
+    expect(f.run).toBeLessThan(0.5);
   });
 
   it('walks off a ledge into a fall, and a fall hurts by its drop against the body', () => {

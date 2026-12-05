@@ -9,13 +9,11 @@
 //     the ink dragon: a soft band of glow, body, sheen and foam, a foam head and a crest rolling over and over;
 //   - where it lands, a soft splash of light, and the body drains into it.
 // The flow's curve and timing are the rules' (src/core/realtime: the dash); this draws along where the fighter went.
-import { Color, GL11, U, stacked } from './engine.ts';
+import { Color, GL11, U } from './engine.ts';
 import { M, clamp } from './motion.ts';
 import { Look, type LookWorld } from './look.ts';
 
 // JlaxWaterFx (fam_spell.js), the water half: drops, clumps, mist, rings, crowns, flashes and the running body.
-/** Metres the running water stands under a tilted view: a little over a body's height. */
-const BODY_TALL = 2;
 const W_DROP = 0;
 const W_CLUMP = 1;
 const W_MIST = 2;
@@ -557,21 +555,10 @@ export class WaterEscapeLook extends Look {
           xs.push(x - uy * sw);
           ys.push(y + ux * sw);
         }
-        // (Jan: "the wave from water escape doesnt cover the body entirely yet": under a tilted view the water stands
-        // a body's height, in layers, so the cultivator is inside it)
+        // (it runs along the ground, flat, as it was first drawn; Jan, of a take that stood it a body's height:
+        // "it looks better from above")
         if (xs.length > 2)
-          stacked(BODY_TALL, 7, (share) =>
-            W.fx.tideBody(
-              xs,
-              ys,
-              xs.length,
-              wid * grow * (1 - 0.5 * drained),
-              shown / 2.4,
-              tide * a * share,
-              now,
-              W.seed,
-            ),
-          );
+          W.fx.tideBody(xs, ys, xs.length, wid * grow * (1 - 0.5 * drained), shown / 2.4, tide * a, now, W.seed);
       }
     }
     W.fx.render(a);

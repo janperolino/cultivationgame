@@ -10,10 +10,14 @@ import {
   AnimationMixer,
   Group,
   LoopOnce,
+  Matrix4,
   Mesh,
+  MeshBasicMaterial,
+  NotEqualStencilFunc,
   NoToneMapping,
   OrthographicCamera,
   PlaneGeometry,
+  ReplaceStencilOp,
   Scene,
   ShadowMaterial,
   SRGBColorSpace,
@@ -25,13 +29,29 @@ import { loadClips, retarget } from './clips.ts';
 import { relight, sunlight } from './lit.ts';
 import { wash } from './wash.ts';
 
-/** The gaits: the clip, the least speed it plays from (m/s), and the speed it was made at. */
+/**
+ * The gaits (Jan: "can you make the run lower to the ground? So there are three different animations? walking,
+ * running and dash? Maybe we can add something in between"): the clip, the least speed it plays from (m/s, at a
+ * reach of 1), the speed it was made at, how far the figure pitches forward in it (radians) and how far it sinks
+ * (metres). A walk upright, a jog as a run starts, the run low to the ground, and near a run's built-up top speed
+ * (RT_BODY.runTop) the rush, pitched right over. A dash and anything in the air have their own (AIR).
+ */
 const GAITS = [
-  { clip: 'Idle_Loop', from: 0, pace: 0 },
-  { clip: 'Walk_Loop', from: 0.25, pace: 1.5 },
-  { clip: 'Jog_Fwd_Loop', from: 2.4, pace: 3.6 },
-  { clip: 'Sprint_Loop', from: 6, pace: 7 },
+  { clip: 'Idle_Loop', from: 0, pace: 0, pitch: 0, sink: 0 },
+  { clip: 'Walk_Loop', from: 0.25, pace: 1.5, pitch: 0, sink: 0 },
+  { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.12, sink: 0.03 },
+  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.32, sink: 0.1 },
+  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.58, sink: 0.17 },
 ] as const;
+/** Off the ground: a dash dives along its way; a leap, a fall and flight hang, pitched a little by their speed. */
+const AIR = { clip: 'Jump_Loop', dash: 1.05, most: 0.6, perSpeed: 0.06 };
+/** The figure's size against its fighter's (Jan: "decrease the size of the character by like 20%"). */
+export const FIG_SIZE = 0.8;
+/**
+ * The shadow a figure throws (Jan: "the shadow should be an actual shadow"): its own shape laid on the ground, a
+ * metre of its height falling `x` east and `z` south (the scene's SUN), in one tone.
+ */
+const SHADOW = { x: 0.4, z: 0.55, opacity: 0.34 };
 
 /**
  * A figure's light in a fight, matched to how the scene draws everything else (Jan, on the first lit take in a duel:
@@ -97,15 +117,16 @@ interface Fig {
   now: string;
   /** The facing drawn, eased toward the fighter's. */
   turn: number | null;
-  /** How far it pitches forward in flight (radians), eased. */
+  /** How far it pitches forward (radians) and sinks toward the ground (metres) in its gait, eased. */
   pitch: number;
+  sink: number;
   /** Seconds since its pose last changed (the pose is held between). */
   held: number;
 }
 
 export interface SpotSource {
   tiltDeg: number;
-  figureSpot(i: number): { x: number; y: number; ppm: number; alpha: number } | null;
+  figureSpot(i: number): { x: number; y: number; ppm: number; alpha: number; drop: number } | null;
   figureFacing(i: number): number | null;
 }
 
@@ -120,12 +141,29 @@ export class Fig3dLayer {
   /**
    * The cheat (Jan: "can we cheat by having the tilt of the character different from the world?"; A Link Between
    * Worlds leans every upright thing back from its top-down camera): degrees a figure leans back from the eye, so
-   * it is seen more from the side than the ground is. &lean=20 sets it.
+   * it is seen more from the side than the ground is. 35 as it starts (Jan's), &lean=20 sets it.
    */
-  lean = Number(new URLSearchParams(location.search).get('lean')) || 0;
+  lean = Q3.has('lean') ? Number(Q3.get('lean')) || 0 : 35;
 
   private light: ReturnType<typeof sunlight>;
   private control: HTMLElement | null = null;
+  private readonly host: HTMLElement;
+  /** The picture's size in CSS px, the host's. */
+  width = 0;
+  height = 0;
+  /** The shadow's pass: everything laid on the ground (its height squashed away, slid along the sun), in one tone. */
+  private readonly flat = new Matrix4().set(1, SHADOW.x, 0, 0, 0, 0.001, 0, 0, 0, SHADOW.z, 1, 0, 0, 0, 0, 1);
+  private readonly shade = new MeshBasicMaterial({
+    color: 0x000000,
+    transparent: true,
+    opacity: SHADOW.opacity,
+    depthTest: false,
+    depthWrite: false,
+    stencilWrite: true,
+    stencilRef: 1,
+    stencilFunc: NotEqualStencilFunc,
+    stencilZPass: ReplaceStencilOp,
+  });
   /** The pixel ratio the picture is drawn at now (FIG_RES). */
   private ratio = 1 / GRAIN;
 
@@ -134,20 +172,19 @@ export class Fig3dLayer {
     this.renderer = new WebGLRenderer({
       antialias: GRAIN === 1,
       alpha: true,
+      stencil: true,
       premultipliedAlpha: true,
+      // (the scene reads this canvas as a texture after it is drawn: figurePicture.ts)
+      preserveDrawingBuffer: true,
     });
     // (one texel a CSS px: the fight's ground is soft, and a figure drawn finer than it stands out from it)
     this.renderer.setPixelRatio(1 / GRAIN);
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.setClearColor(0x000000, 0);
     this.canvas = this.renderer.domElement;
-    Object.assign(this.canvas.style, {
-      position: 'absolute',
-      inset: '0',
-      pointerEvents: 'none',
-      imageRendering: GRAIN > 1 ? 'pixelated' : 'auto',
-    });
-    host.appendChild(this.canvas);
+    // (the canvas is not on the page: the scene draws the figures from it, in its own order, under its fog and
+    // behind its rock)
+    this.host = host;
     if (DRAWN) {
       // the figure's sliders, in the fight's corner: its resolution, and how far it leans back from the eye
       const box = document.createElement('div');
@@ -211,6 +248,12 @@ export class Fig3dLayer {
       bounce: tone,
     });
     if (DRAWN) this.renderer.toneMapping = NoToneMapping;
+    this.scene.matrixAutoUpdate = false;
+    if (DRAWN) {
+      // (the drawn figure's shadow is its own shape laid on the ground, in frame())
+      this.renderer.shadowMap.enabled = false;
+      return;
+    }
     // the ground here is the fight's own picture under this canvas: a see-through floor that shows only the shadows
     const floor = new Mesh(
       new PlaneGeometry(8000, 8000),
@@ -249,7 +292,7 @@ export class Fig3dLayer {
       this.scene.add(spot);
       const mixer = new AnimationMixer(vrm.scene);
       const acts = new Map<string, AnimationAction>();
-      for (const name of [...GAITS.map((g) => g.clip), 'Death01']) {
+      for (const name of new Set([...GAITS.map((g) => g.clip), AIR.clip, 'Death01'])) {
         const clip = retarget(src, name, vrm);
         if (clip) acts.set(name, mixer.clipAction(clip));
       }
@@ -259,17 +302,19 @@ export class Fig3dLayer {
         death.clampWhenFinished = true;
       }
       acts.get('Idle_Loop')?.play();
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1, pitch: 0 };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', turn: null, held: 1, pitch: 0, sink: 0 };
     }
   }
 
-  /** Each frame, after the scene's own: the figures where the scene draws its fighters. */
+  /** Each frame, after the scene's own step: the figures where the scene draws its fighters; false with none. */
   frame(dt: number, fight: RtFight, view: SpotSource) {
-    const host = this.canvas.parentElement;
-    const W = host?.clientWidth ?? this.canvas.clientWidth;
-    const H = host?.clientHeight ?? this.canvas.clientHeight;
-    if (this.canvas.clientWidth !== W || this.canvas.clientHeight !== H)
-      this.renderer.setSize(W, H);
+    const W = this.host.clientWidth;
+    const H = this.host.clientHeight;
+    if (this.width !== W || this.height !== H) {
+      this.width = W;
+      this.height = H;
+      this.renderer.setSize(W, H, false);
+    }
     const t = (Math.max(0, view.tiltDeg) * Math.PI) / 180;
     const cam = this.cam;
     // (the scene's units here are CSS px: a figure is scaled by its own px a metre)
@@ -291,10 +336,12 @@ export class Fig3dLayer {
       const fig = this.figs[f.index];
       if (!fig) continue;
       const at = view.figureSpot(f.index);
-      fig.spot.visible = !!at && at.alpha > 0.02 && !f.fled;
+      fig.spot.visible = !!at && at.alpha > 0.02;
       if (!at) continue;
-      fig.spot.position.set(at.x - W / 2, 0, (at.y - H / 2) / Math.max(0.2, Math.cos(t)));
-      fig.spot.scale.setScalar(at.ppm);
+      // (off the ground it is drawn that far up, over the place on the ground its shadow falls from)
+      const high = t > 0.05 ? at.drop / Math.sin(t) : 0;
+      fig.spot.position.set(at.x - W / 2, high, (at.y + at.drop - H / 2) / Math.max(0.2, Math.cos(t)));
+      fig.spot.scale.setScalar(at.ppm * FIG_SIZE);
       if (fig.spot.visible) {
         x0 = Math.min(x0, fig.spot.position.x);
         x1 = Math.max(x1, fig.spot.position.x);
@@ -318,13 +365,18 @@ export class Fig3dLayer {
       fig.spot.rotation.x = (-this.lean * Math.PI) / 180;
       const speed = Math.hypot(f.vx, f.vy);
       let gait: (typeof GAITS)[number] = GAITS[0];
-      // (in flight the legs are still: it hangs in the air, pitched the way it goes)
-      if (!f.flying && !f.landing) for (const g of GAITS) if (speed >= g.from) gait = g;
-      const pitch = f.flying || f.landing ? Math.min(0.55, speed * 0.06) : 0;
-      fig.pitch += (pitch - fig.pitch) * (1 - Math.exp(-8 * dt));
-      fig.inner.rotation.x = fig.pitch;
+      // (feet grow with √reach, and the gaits' speeds with them)
+      const stride = Math.sqrt(f.reach);
+      const up = !!f.dash || f.air;
+      if (!up) for (const g of GAITS) if (speed >= g.from * stride) gait = g;
+      const pitch = f.dash ? AIR.dash : up ? Math.min(AIR.most, speed * AIR.perSpeed) : gait.pitch;
+      const ease = 1 - Math.exp(-10 * dt);
+      fig.pitch += ((f.alive ? pitch : 0) - fig.pitch) * ease;
+      fig.sink += ((f.alive && !up ? gait.sink : 0) - fig.sink) * ease;
       fig.inner.rotation.order = 'YXZ';
-      const name = f.alive ? gait.clip : 'Death01';
+      fig.inner.rotation.x = fig.pitch;
+      fig.inner.position.y = -fig.sink;
+      const name = !f.alive ? 'Death01' : up ? AIR.clip : gait.clip;
       if (name !== fig.now) {
         const next = fig.acts.get(name);
         const was = fig.acts.get(fig.now);
@@ -335,8 +387,9 @@ export class Fig3dLayer {
         }
       }
       const act = fig.acts.get(fig.now);
-      if (act && gait.pace > 0 && f.alive)
-        act.timeScale = Math.min(1.6, Math.max(0.6, speed / gait.pace));
+      if (act && f.alive)
+        act.timeScale =
+          up || gait.pace <= 0 ? 1 : Math.min(1.6, Math.max(0.6, speed / (gait.pace * stride)));
       if (pose) {
         fig.mixer.update(fig.held);
         fig.vrm.update(fig.held);
@@ -347,7 +400,7 @@ export class Fig3dLayer {
       // (nothing loaded or showing yet: nothing to draw)
       if (this.drawn) this.renderer.clear();
       this.drawn = false;
-      return;
+      return false;
     }
     // the shadow covers the figures and a figure's height round them (far apart, it is coarser)
     // FIG_RES: the picture's texels to a CSS px, so the biggest figure on screen is `px` texels tall; changed only
@@ -358,18 +411,34 @@ export class Fig3dLayer {
       if (Math.abs(want - this.ratio) > this.ratio * 0.04) {
         this.ratio = want;
         this.renderer.setPixelRatio(want);
-        this.canvas.style.imageRendering = want < 0.99 ? 'pixelated' : 'auto';
       }
     }
     this.light.aim((x0 + x1) / 2, 0, (z0 + z1) / 2, Math.max(x1 - x0, z1 - z0) / 2 + tall);
-    this.renderer.render(this.scene, cam);
+    const sc = this.scene;
+    if (DRAWN) {
+      // the shadows first: the figures laid flat on the ground along the sun's way, in one dark tone (the stencil
+      // keeps a shape's overlapping parts from doubling up), then the figures themselves over them
+      sc.matrix.copy(this.flat);
+      sc.overrideMaterial = this.shade;
+      sc.updateMatrixWorld(true);
+      this.renderer.render(sc, cam);
+      sc.matrix.identity();
+      sc.overrideMaterial = null;
+      sc.updateMatrixWorld(true);
+      this.renderer.autoClear = false;
+      this.renderer.render(sc, cam);
+      this.renderer.autoClear = true;
+    } else {
+      sc.updateMatrixWorld(true);
+      this.renderer.render(sc, cam);
+    }
     this.drawn = true;
+    return true;
   }
 
   destroy() {
     this.dead = true;
     this.control?.remove();
     this.renderer.dispose();
-    this.canvas.remove();
   }
 }
