@@ -1,17 +1,26 @@
 // Settings live in localStorage; saves never do (design § Saves). These are the player's, not the
-// life's: text size, motion, colors and the glass, the sound's volumes (S1), and for going in the OpenRouter key and what the
-// calls have cost (src/ai, the cost meter). The clock speed belongs to the life and saves
+// life's: text size, motion, colors and the glass, the sound's volumes (S1), and for going in the
+// keys, one per provider, the provider and model chosen, and what the calls have cost (src/ai, the
+// cost meter). They carry a version, and `migrateSettings` brings an older shape up to it. The clock speed belongs to the life and saves
 // with the slot instead. Only this file and the save layer touch browser storage.
 import { create } from 'zustand';
 import { emptyTotals, type MeterTotals } from '../ai/openrouter.ts';
+import { isProviderId, PROVIDER_IDS, type ProviderId } from '../ai/providers.ts';
 import { RARITY_IDS, type RarityId } from '../content/rarity.ts';
 import { DEFAULT_ACCENT, DEFAULT_CRACK, DEFAULT_RARITY, parseHex } from './colors.ts';
 
 const KEY = 'severed-heaven.settings';
 
+/**
+ * The settings' shape, bumped with a migration whenever it changes. 1 is the unversioned shape
+ * before 2026-12-05, with the one OpenRouter key; 2 has a key per provider and the AI choice.
+ */
+export const SETTINGS_VERSION = 2;
+
 export type MotionSetting = 'system' | 'reduced' | 'full';
 
 export interface Settings {
+  version: number;
   activeSlot: number | null;
   /** Text size as a multiple of the default. */
   textScale: number;
@@ -27,8 +36,12 @@ export interface Settings {
   weather: number;
   /** How bright the panels' rims are, as a multiple of the default. */
   rim: number;
-  /** The player's OpenRouter key, typed in Settings; empty when none. Never in a save or a commit. */
-  openRouterKey: string;
+  /** The player's keys, typed in Settings; empty when none. Never in a save or a commit. */
+  aiKeys: Record<ProviderId, string>;
+  /** Who going in calls. */
+  aiProvider: ProviderId;
+  /** The model picked for each provider; empty for its default (ai/providers.ts). */
+  aiModels: Record<ProviderId, string>;
   /** What going in's calls have cost, since the meter was last reset. */
   aiMeter: MeterTotals;
   /** The sound's volumes, 0 to 100 (S1): master over music, ambience and effects. */
@@ -60,7 +73,10 @@ export const TEXT_SCALES = [
 
 export const WEB_LEVELS = ['None', 'Light', 'Heavy', 'Shattered'] as const;
 
+const noKeys = (): Record<ProviderId, string> => ({ openrouter: '', anthropic: '', openai: '' });
+
 export const DEFAULT_SETTINGS: Settings = {
+  version: SETTINGS_VERSION,
   activeSlot: null,
   textScale: 1,
   motion: 'system',
@@ -70,7 +86,9 @@ export const DEFAULT_SETTINGS: Settings = {
   web: 1,
   weather: 1,
   rim: 1,
-  openRouterKey: '',
+  aiKeys: noKeys(),
+  aiProvider: 'openrouter',
+  aiModels: noKeys(),
   aiMeter: emptyTotals(),
   master: 80,
   music: 60,
@@ -108,8 +126,42 @@ function cleanMeter(raw: unknown): MeterTotals {
   };
 }
 
-/** Whatever was stored, made safe: unknown keys dropped, bad values back to the defaults. */
-export function cleanSettings(raw: Partial<Record<keyof Settings, unknown>>): Settings {
+type Raw = Record<string, unknown>;
+
+/**
+ * An older shape brought up to SETTINGS_VERSION, one step at a time; a current one is left alone.
+ * 1 → 2: the one OpenRouter key becomes OpenRouter's in the keys, and OpenRouter stays the choice,
+ * so a player who had a key goes in exactly as before.
+ */
+export function migrateSettings(raw: Raw): Raw {
+  let s = { ...raw };
+  const version = typeof s.version === 'number' ? s.version : 1;
+  if (version < 2) {
+    const { openRouterKey, ...rest } = s;
+    s = {
+      ...rest,
+      aiKeys: { openrouter: typeof openRouterKey === 'string' ? openRouterKey : '' },
+      aiProvider: 'openrouter',
+      aiModels: {},
+    };
+  }
+  return { ...s, version: SETTINGS_VERSION };
+}
+
+/** A string per provider, trimmed, the rest empty. */
+function perProvider(raw: unknown): Record<ProviderId, string> {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const out = noKeys();
+  for (const p of PROVIDER_IDS) if (typeof r[p] === 'string') out[p] = r[p].trim();
+  return out;
+}
+
+/** Whether going in has a key for the provider chosen. */
+export const hasAiKey = (s: Settings): boolean => !!s.aiKeys[s.aiProvider];
+
+/** Whatever was stored, made safe and current: unknown keys dropped, bad values to the defaults. */
+export function cleanSettings(stored: Partial<Record<keyof Settings, unknown>> | Raw): Settings {
+  const raw = migrateSettings(stored as Raw) as Partial<Record<keyof Settings, unknown>>;
   const d = DEFAULT_SETTINGS;
   const rarity: Partial<Record<RarityId, string>> = {};
   const rawRarity = (raw.rarity ?? {}) as Record<string, unknown>;
@@ -117,6 +169,7 @@ export function cleanSettings(raw: Partial<Record<keyof Settings, unknown>>): Se
     if (typeof rawRarity[id] === 'string' && parseHex(rawRarity[id])) rarity[id] = rawRarity[id];
   }
   return {
+    version: SETTINGS_VERSION,
     activeSlot: typeof raw.activeSlot === 'number' ? raw.activeSlot : null,
     textScale: clamp(raw.textScale, 0.8, 1.5, d.textScale),
     motion: raw.motion === 'reduced' || raw.motion === 'full' ? raw.motion : 'system',
@@ -126,7 +179,9 @@ export function cleanSettings(raw: Partial<Record<keyof Settings, unknown>>): Se
     web: Math.round(clamp(raw.web, 0, 3, d.web)),
     weather: clamp(raw.weather, 0, 1, d.weather),
     rim: clamp(raw.rim, 0.3, 1.6, d.rim),
-    openRouterKey: typeof raw.openRouterKey === 'string' ? raw.openRouterKey.trim() : '',
+    aiKeys: perProvider(raw.aiKeys),
+    aiProvider: isProviderId(raw.aiProvider) ? raw.aiProvider : 'openrouter',
+    aiModels: perProvider(raw.aiModels),
     aiMeter: cleanMeter(raw.aiMeter),
     master: Math.round(clamp(raw.master, 0, 100, d.master)),
     music: Math.round(clamp(raw.music, 0, 100, d.music)),
@@ -195,9 +250,9 @@ export function clearNotMeant(): void {
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? cleanSettings(JSON.parse(raw) as Partial<Settings>) : { ...DEFAULT_SETTINGS };
+    return raw ? cleanSettings(JSON.parse(raw) as Raw) : cleanSettings({});
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return cleanSettings({});
   }
 }
 
