@@ -297,3 +297,19 @@ helmet of the scalp layer), so it takes hair1's scale, its top just over the hea
 into the scalp (part 0), the back layers (1 to 4) on the chain; the search fit holds. Its side locks hang to the
 thighs, rigid, and the push-out presses bits of them on her chest: they want to come off the scalp as parts of their
 own. A tail's chain now starts at the top of its own parts, a ponytail's tie or the back of the head.
+
+### A new body under finished hair (2026-12-06)
+
+The body-modelling session swapped basebody-f for a new Tripo body (same 55 bones, 1.62 m; the head the same width
+and top, the face 6 mm further forward, the head bone 1.3 cm higher; the old body and the hair made on it are in
+`art/source/3d/base/female/v1/`). Refitting from the Tripo parts would lose the hand edits (hair1p's trimmed patch), so
+`hair-move.py` carries the finished `Hair` mesh, as it is, and its J_Sec_Hair chains (bend and all) onto a copy of the
+new body; `hair-clear.py` then pushes it off the new skin. Run again after any reshaping of the body:
+
+```
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-move.py -- <abs path>/v1/basebody-f-hair2.blend <abs path>/basebody-f-hair2.blend
+blender -b art/source/3d/base/female/basebody-f-hair2.blend -P tools/blender/hair-clear.py
+```
+
+(the paths absolute: Blender reads a relative one against its own folder), then `hair-export.py` and `fig3d-vrm.py`,
+with and without `body`, as above.
