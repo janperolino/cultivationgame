@@ -30,10 +30,17 @@ for pb in arm.pose.bones:
 skin = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
 g = body.vertex_groups['J_Bip_C_Head'].index
 crown = max((body.matrix_world @ v.co).z for v in body.data.vertices if any(e.group == g and e.weight > 0.5 for e in v.groups))
-top = max(p.z for p in ws)
+marked0 = hair.data.attributes.get('hair_tail')
+if marked0 and any(marked0.data[i].value for i in range(len(ws))):
+    # (a tail of its own parts hangs from its top, a ponytail's tie or the back of the head)
+    tws = [p for i, p in enumerate(ws) if marked0.data[i].value]
+    top = max(p.z for p in tws)
+    crown = top - 1  # (always "over the head")
+else:
+    top = max(p.z for p in ws)
 tie = None
 if top - crown > 0.04:
-    knot = [p for p in ws if p.z > top - 0.04]
+    knot = [p for i, p in enumerate(tws if marked0 and any(marked0.data[i].value for i in range(len(ws))) else ws) if p.z > top - 0.04]
     tie = sum(knot, Vector()) / len(knot)
     tie.z = top - 0.035
     # how much each vertex is the tail's, smoothly (a hard line tore the mesh, Tripo's hair being one piece): off
@@ -42,9 +49,9 @@ if top - crown > 0.04:
         t = max(0.0, min(1.0, (x - a) / (b - a)))
         return t * t * (3 - 2 * t)
     marked = hair.data.attributes.get('hair_tail')
-    if marked:  # the generator's own parts (hair-fit.py --tail): the tail is those, wholly, from the tie down
+    if marked:  # the generator's own parts (hair-fit.py --tail): the tail is those, wholly, from its top down
         tail = [float(marked.data[i].value) for i in range(len(ws))]
-        print(f'ponytail: {int(sum(tail))} vertices of its own parts')
+        print(f'tail: {int(sum(tail))} vertices of its own parts')
     else:
         tail = [ss(0.008, 0.04, skin.find_nearest(p)[3] or 1) * ss(head.y - 0.03, head.y + 0.05, p.y) for p in ws]
     print(f'ponytail: tied at {tuple(round(x, 3) for x in tie)}')

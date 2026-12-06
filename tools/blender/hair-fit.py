@@ -8,7 +8,7 @@
 # With Tripo's parts, `--tail 0,2,3` names the parts (tripo_part_<n>) that are a ponytail: their vertices are marked
 # (the `hair_tail` attribute) for hair-chunks.py to hang on a chain of their own.
 #   blender -b <body.blend> -P tools/blender/hair-fit.py -- <hair.glb|fbx> <name> <out.blend> [triangles, 12000]
-#       [--fit s,x,y,z[,across]] [--tail n,n,...]
+#       [--fit s,x,y,z[,across]] [--tail n,n,...] [--drop n,n,...]
 import bpy, bmesh, sys, math
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
@@ -22,6 +22,7 @@ src, name, out = argv[0], argv[1], argv[2]
 tris = int(argv[3]) if len(argv) > 3 else 12000
 FIT = [float(x) for x in flags['fit'].split(',')] if 'fit' in flags else None
 TAIL = {int(x) for x in flags['tail'].split(',')} if 'tail' in flags else set()
+DROP = {int(x) for x in flags['drop'].split(',')} if 'drop' in flags else set()  # parts that aren't hair (a face plate)
 GAP = 0.004  # the hair's inner surface this far off the skin
 
 arm, body = bpy.data.objects['Armature'], bpy.data.objects['Body']
@@ -40,6 +41,14 @@ ratio = min(1.0, tris / n0)
 dg = bpy.context.evaluated_depsgraph_get()
 bm = bmesh.new()
 tail_of = []
+def part_number(o):
+    try:
+        return int(o.name.split('_')[-1].split('.')[0])
+    except ValueError:
+        return -1
+
+
+parts = [o for o in parts if part_number(o) not in DROP]
 for o in parts:
     # --- a game's size, each part on its own (so a part's edge stays where it was)
     dec = o.modifiers.new('Decimate', 'DECIMATE')
@@ -47,10 +56,7 @@ for o in parts:
     dg = bpy.context.evaluated_depsgraph_get()
     m = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
     m.transform(o.matrix_world)
-    try:
-        num = int(o.name.split('_')[-1].split('.')[0])
-    except ValueError:
-        num = -1
+    num = part_number(o)
     k0 = len(bm.verts)
     bm.from_mesh(m)
     tail_of += [num in TAIL] * (len(bm.verts) - k0)

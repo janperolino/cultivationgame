@@ -282,3 +282,18 @@ pose: lifted back from its rest (already bent back) with the figure's speed, all
 to 46 degrees and never below rest; swung against a turn, at most 20 degrees either way; never twisted. Numbers in
 `HAIR`. Why VRM and not a plain glb: a VRM is a glb with a humanoid bone map (the clips play through it), MToon and
 springs on top; only the map is needed now, and the game's loader reads VRM.
+
+### hair2 and hair3 (2026-12-06, Jan's Tripo parts: `art/source/3d/base/hair/hair2-parts.fbx`, `hair3-parts.fbx`)
+
+```
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-fit.py -- art/source/3d/base/hair/hair2-parts.fbx Hair2 art/source/3d/base/female/basebody-f-hair2.blend 16000 --tail 0 --drop 3 --fit 0.678,0,0.03,0.965
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-fit.py -- art/source/3d/base/hair/hair3-parts.fbx Hair3 art/source/3d/base/female/basebody-f-hair3.blend 16000 --tail 1,2,3,4
+```
+
+then `hair-chunks.py`, `hair-bend.py -- 25 20`, `hair-clear.py` on each. hair2: a scalp with a side-swept fringe and two
+side buns (rigid), the long back hair (part 0) on its chain from its top behind the head; part 3 was a flat plate in
+front of the face (`--drop`). Its search fit landed at the edge of its range (0.42, the hair sitting small under a
+helmet of the scalp layer), so it takes hair1's scale, its top just over the head. hair3: wide wavy side locks fused
+into the scalp (part 0), the back layers (1 to 4) on the chain; the search fit holds. Its side locks hang to the
+thighs, rigid, and the push-out presses bits of them on her chest: they want to come off the scalp as parts of their
+own. A tail's chain now starts at the top of its own parts, a ponytail's tie or the back of the head.
