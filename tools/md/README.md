@@ -25,3 +25,8 @@ the pieces and seams, numbered: `art/source/3d/garments/md/inner-robe/inner-robe
 
 If the avatar doesn't import by script: File > Import > OBJ, the avatar file, unit **mm**, tick automatic
 arrangement points; then run the script with `STEPS` without `'avatar'`.
+
+**Dropped 2026-12-06** (Jan: "i think its not for us. I think we should jsut stick to blender and do rigging instead
+of cloth sims ... the only thing that needs to flutter properly are the sleeves and the robes"). Garments are made
+in Blender and rigged; what flutters (sleeves, robe tails and hems) gets its own bone chains as VRM spring bones,
+which the game already runs (`vrm.update(dt)`). MD's script and avatars stay here in case.
