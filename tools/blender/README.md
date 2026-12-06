@@ -273,3 +273,12 @@ the scalp piece's lowest strands, hanging behind her neck and pressed flat on he
 off (the scalp part's vertices below 1.46 m and behind the head's middle, and what joins them below 1.48 m; never
 the locks at the face, which reach back over the shoulders). `basebody-f-hair1p-before-cut.blend` is before.
 Re-running the steps above brings the strands back.
+
+**The hair's motion is the fight's own (2026-12-06).** Jan: "the hair shouldnt be able to flop down. it should only be
+able to flop up. and even only to a certain limit", "add an x range of motion as a cone. maybe like 20 degrees left
+and 20 degrees right", "it also shouldnt be able to turn". VRM 0 spring bones have no limits, so `hair-export.py` no
+longer writes them (`springs` brings them back) and `src/ui/realtime/fig3d/hair.ts` turns any `J_Sec_Hair` chain each
+pose: lifted back from its rest (already bent back) with the figure's speed, all of it at a sprint or in the air, up
+to 46 degrees and never below rest; swung against a turn, at most 20 degrees either way; never twisted. Numbers in
+`HAIR`. Why VRM and not a plain glb: a VRM is a glb with a humanoid bone map (the clips play through it), MToon and
+springs on top; only the map is needed now, and the game's loader reads VRM.

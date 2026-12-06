@@ -4,14 +4,17 @@
 # game). Beside the glb, <out>.springs.json: the hair's chains as spring bones and the colliders they keep off
 # (spheres on the head, the back, the hips, the arms and the thighs, fitted to this body), in glTF's terms, which
 # fig3d-vrm.py writes into the VRM.
-#   blender -b <body-hair.blend> -P tools/blender/hair-export.py -- <out.glb> [body]
+#   blender -b <body-hair.blend> -P tools/blender/hair-export.py -- <out.glb> [body] [springs]
+# (springs: only with `springs`; the fight turns hair chains itself, src/ui/realtime/fig3d/hair.ts)
 import bpy, sys, json, math
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 out = argv[0]
-with_body = len(argv) > 1 and argv[1] == 'body'
+with_body = 'body' in argv[1:]
+# (spring bones only if asked: the fight turns the hair's chains itself, within limits springs can't keep: hair.ts)
+with_springs = 'springs' in argv[1:]
 
 arm, body, hair = bpy.data.objects['Armature'], bpy.data.objects['Body'], bpy.data.objects['Hair']
 if arm.animation_data:
@@ -88,6 +91,13 @@ for n, c, r in spheres:
     h = W @ arm.data.bones[n].head_local  # the node's place; fig3d-vrm.py leaves every bone unturned at rest
     cols.append({'bone': n, 'offset': [round(x, 5) for x in gl(c - h)], 'radius': round(r, 4)})
 roots = sorted(b.name for b in arm.data.bones if b.name.startswith('J_Sec_Hair') and not b.parent.name.startswith('J_Sec'))
-with open(out.rsplit('.', 1)[0] + '.springs.json', 'w') as f:
+import os
+sp_path = out.rsplit('.', 1)[0] + '.springs.json'
+if not with_springs:
+    if os.path.exists(sp_path):
+        os.remove(sp_path)
+    print(f'exported {out} ({"body and " if with_body else ""}hair): {len(roots)} chains, no spring bones')
+    raise SystemExit
+with open(sp_path, 'w') as f:
     json.dump({'springs': [{'comment': hair.get('hair_style', 'Hair'), 'roots': roots}], 'colliders': cols}, f, indent=1)
 print(f'exported {out} ({"body and " if with_body else ""}hair): {len(roots)} chains, {len(cols)} colliders')

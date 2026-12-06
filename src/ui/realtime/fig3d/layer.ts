@@ -27,6 +27,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { RtFight } from '../../../core/realtime/fight.ts';
 import { loadClips, retarget } from './clips.ts';
+import { findHair, type Hair, moveHair } from './hair.ts';
 import { relight, sunlight } from './lit.ts';
 import { applyShape, type Shape } from './shape.ts';
 import { wash } from './wash.ts';
@@ -291,6 +292,8 @@ interface Fig {
   hipClip: number | null;
   /** -1 where the model's bones face the other way round (a VRM 0 model, turned about by rotateVRM0), else 1. */
   flip: number;
+  /** Its long hair's chains and how they are turned (hair.ts). */
+  hair: Hair;
   /** Seconds since its pose last changed (the pose is held between). */
   held: number;
   /** Whether its tiles show it as the view is now, and the turn they were drawn at. */
@@ -625,7 +628,7 @@ export class Fig3dLayer {
       for (const [name, act] of acts) act.play().setEffectiveWeight(name === 'Idle_Loop' ? 1 : 0);
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1 };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1, hair: findHair(vrm) };
     }
   }
 
@@ -838,6 +841,7 @@ export class Fig3dLayer {
           steady(fig);
           bendBody(fig);
         }
+        moveHair(fig.hair, speed, stride, up, fig.turn ?? 0, fig.held);
         fig.vrm.update(fig.held);
         fig.held = 0;
         fig.turned = fig.turn;
