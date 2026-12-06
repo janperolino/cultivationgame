@@ -100,8 +100,8 @@ painted canyon's tile r3c3. In order of how much each costs the picture:
    and the plateaus are the same value. R5.7 still reads better mostly because it cooled and darkened the floor hard.
 2. **The pieces are the wrong shape.** The stand-ins are slabs stacked and chipped by random planes (`&clay`): many
    small facets at random angles, flat tops and fronts, square ends. The painting's cliffs are *jointed columns*:
-   rounded vertical columns a metre or two wide running the full height, shallow strata ledges across them, and a crown
-   worn round. Our pieces read as masonry because they are built like masonry.
+   angular vertical columns a metre or two wide running the full height, flat-faced with deep dark joints, shallow
+   strata ledges across them, and a chipped crown that catches the sun. Our pieces read as masonry because they are built like masonry.
 3. **The paint follows the pieces, not the cliff.** Each facet takes the strata along its own tangent, so neighbouring
    facets show different slices and every module edge shows. The foot shading is per piece, so a two-tier drop gets a
    dark band halfway up, at every 4 m, which reads as courses of blocks.
