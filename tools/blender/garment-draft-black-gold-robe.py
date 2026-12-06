@@ -49,7 +49,14 @@ HEM = dict(rx=0.39, ry_front=0.265, ry_back=0.285, z=0.008)
 FLARE_P = 0.85                         # 1 a straight line from the gather to the hem; less flares at once
 GATHER = 0.020
 FOLDS = 26
-SLIT = dict(x=-0.065, top=1.00, gap=0.03, lap=0.012)   # where it is (front view), from where it opens, how wide
+# the front slit, from the blueprint's own mask of the opening (blueprint/front-open.png): (z, centre x, width), the
+# edges lapped 1.2 cm above it, parting over the last 6 cm
+SLIT = dict(rows=((0.81, -0.079, 0.0), (0.73, -0.080, 0.011), (0.65, -0.082, 0.020), (0.58, -0.083, 0.028),
+                  (0.50, -0.087, 0.032), (0.42, -0.088, 0.037), (0.35, -0.091, 0.036), (0.27, -0.093, 0.033),
+                  (0.20, -0.099, 0.030), (0.12, -0.101, 0.023), (0.0, -0.104, 0.018)), lap=0.012, part=0.06)
+_sz = [r[0] for r in SLIT['rows']][::-1]
+slit_x = lambda z: float(np.interp(z, _sz, [r[1] for r in SLIT['rows']][::-1]))
+slit_g = lambda z: float(np.interp(z, _sz + [_sz[-1] + SLIT['part']], [r[2] for r in SLIT['rows']][::-1] + [-SLIT['lap']]))
 T0 = 0.035                             # the sleeve starts this far down the arm from the shoulder joint, under the band
 RIM = dict(z0=0.675, zc=0.045, zs=0.025, ax=0.085, ay=0.150, c=(-0.012, 0.022))   # rim height z0 + zc cos + zs sin
 BELL_P = 1.5                           # how the bell opens along its length (1 a straight cone)
@@ -169,12 +176,14 @@ for j in range(NT):
     u = np.clip((z_c - z) / (z_c - HZ[j]), 0, 1)
     env = np.where(low, RTOP[j] + (ellr(TH[j]) - RTOP[j]) * u ** FLARE_P, np.interp(z, zs, HR[:, j]) + 0.012)
     RB[:, j] = np.maximum(prof, env)
-th_s = math.atan2(-0.24, SLIT['x']) % (2 * math.pi)                  # the slit's direction about the skirt's axis
 per = lambda a, row: np.interp(a % (2 * math.pi), np.r_[TH, 2 * math.pi], np.r_[row, row[:1]])
 S = np.zeros((NRS, NCS, 3)); UVS = np.zeros((NRS, NCS, 2))
 for i in range(NRS):
-    zrow = float(per(th_s, ZS[i])); r_s = float(per(th_s, RB[i]))
-    g = -SLIT['lap'] if zrow >= SLIT['top'] else -SLIT['lap'] + (SLIT['gap'] + SLIT['lap']) * (SLIT['top'] - zrow) / (SLIT['top'] - HEM['z'])
+    th_s = 1.5 * math.pi                                            # the slit's direction about the skirt's axis
+    for _ in range(3):                                              # at this row's height, where the front is at its x
+        zrow = float(per(th_s, ZS[i])); r_s = float(per(th_s, RB[i]))
+        th_s = 2 * math.pi - math.acos(min(max((slit_x(zrow) - AX[0]) / r_s, -1), 1))
+    g = slit_g(zrow)
     dth = g / r_s
     a = th_s + dth / 2 + np.linspace(0, 2 * math.pi - dth, NCS)
     z = per(a, ZS[i]); r = per(a, RB[i])

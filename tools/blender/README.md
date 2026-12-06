@@ -229,8 +229,8 @@ off-shoulder neckline show.
 
 Jan's second garment, the first on a blueprint drawn on her own underlays: a black robe with an off-shoulder neckline
 under a wide gold band (straight across the back, over the upper arms, two crossed lapels in front), a gold-embroidered
-waistband, wide bell sleeves with gold cuffs, a full gathered floor-length skirt open in a slit down the front from the
-knee (her legs show through it: no underskirt, Jan's call), peonies and gold borders. Geometry: band, lapels, waistband,
+waistband, wide bell sleeves with gold cuffs, a full gathered floor-length skirt open in a real slit down the front from
+the thigh (z 0.81, her right of centre; her legs show and step through it: no underskirt, Jan's call), peonies and gold borders. Geometry: band, lapels, waistband,
 slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panels and gold lines.
 
     blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-draft-black-gold-robe.py -- \
@@ -256,14 +256,16 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
   out), then weighted from the posed skin and carried back to the T-pose rest; posing the arms down again gives the
   built shape exactly. Bodice: her trunk's hulls (her waist kept), taking the upper arms in above the armpits
   (off the shoulder); waistband a straight band; skirt gathered, falling straight over the hips, flaring to an
-  elliptic hem, open at the slit and lapped above it; bells as rings round the posed arm line, fitted at the top,
+  elliptic hem, split down the front where the blueprint's `front-open.png` marks the opening (its centre and width
+  row by row; the two front panels lapped 1.2 cm above it, parting over 6 cm); bells as rings round the posed arm line, fitted at the top,
   opening to an elliptic rim slanting down toward the body and back, pushed (smoothly) off the skirt; band and lapels
   laid over everything last, the band first, the lapels over its ends, the surface under them smoothed so they never
   step where parts end. Pictures through the blueprint's camera in `checks/` (red skin, look, flat outline and parts).
 - **`garment-compare.py`**: the blueprint and our flat renders pixel for pixel (no scaling): outline and solid-gold
   IoU, widths every 40 px in cm with each edge, `compare-{outline,gold,blend}.png`; also writes the blueprint's dress
-  masks (small holes filled) for the texture.
-  Fit: outline IoU front 0.961, left 0.944, back 0.962, right 0.905 (the GPT views disagree among themselves a little).
+  masks (small holes filled) for the texture. A `<view>-open.png` beside the blueprint marks openings it paints over
+  (the slit's inside, ghost-mannequin style): not dress, and the outline is scored outside them.
+  Fit: outline IoU front 0.960, left 0.944, back 0.962, right 0.905 (the GPT views disagree among themselves a little).
 - **`garment-texture.py`**: the four views projected onto the posed robe and baked into each part's UVs (one PNG per
   part, ~1 mm a texel on the hem), each texel from the view facing it squarest (facing^8), never where something else
   is in front, never outside the blueprint's mask; the skirt takes gold only from the front view (gold seen from the
@@ -275,7 +277,8 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
   `fig3d-vrm.py` turns into `secondaryAnimation` (the hair branch's reader, with per-group colliders and hit radius).
   Skirt: stiffness 2.0, gravity 0.05, drag 0.4, hit 0.04; bells: 1.0, 0.2, 0.5, 0.03.
 - **`garment-spring-check.py`**: VRM 0's spring update run over a clip (three loops to settle), keyed, then the leg
-  and hip skin outside the skirt counted (the slit's direction apart) and red-skin pictures. Walk_Loop: 0 / 0 / 9 / 0
-  vertices through at frames 0, 8, 16, 24 (a heel at the back hem); Stand 0.
+  and hip skin outside the skirt counted (the slit's direction apart) and red-skin pictures. Walk_Loop: 0 vertices through
+  at frames 0, 8, 16, 24 (the leg steps out through the slit; the giant foot sphere flings the slit's edge panel out
+  in front on the stride); Stand 0.
 - Checked in three-vrm 3.6.1 (the game's): `basebody-f-black-gold-robe.vrm` loads, 120 spring joints, textures and
   MToon right, the skirt swings with the legs. The VRMs are 5.4 MB (piece) and 6 MB (her wearing it), mostly the PNGs.

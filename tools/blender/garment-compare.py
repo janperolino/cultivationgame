@@ -7,11 +7,11 @@
 #   compare-outline.png  red = ours only, blue = the blueprint only
 #   compare-gold.png     magenta = gold on ours only, green = solid gold on the blueprint only, yellow = our gold's edges
 #   compare-blend.png    our shaded render half see-through over the blueprint
-# and blueprint/mask-<view>.png, the dress's mask with small holes filled (light peonies are near the backdrop's
+# and blueprint/mask-<view>.png, the dress's mask with small holes filled and <view>-open.png's openings taken out (light peonies are near the backdrop's
 # grey), which garment-texture.py samples within.
 # Needs Pillow, numpy, scipy (system Python):
 #   py -3 -I tools/blender/garment-compare.py art/source/3d/garments/black-gold-robe
-import sys
+import sys, os
 import numpy as np
 from PIL import Image
 import scipy.ndimage as nd
@@ -36,6 +36,9 @@ for v in VIEWS:
     bm = nd.binary_opening(np.abs(b - b[8, 8]).sum(2) > 30, iterations=2)
     holes, n = nd.label(nd.binary_fill_holes(bm) & ~bm); sz = nd.sum(holes > 0, holes, range(1, n + 1))
     bm |= np.isin(holes, 1 + np.nonzero(sz < 1500)[0])
+    op = f'{D}/blueprint/{v}-open.png'                         # openings the picture paints over (the robe's slit:
+    opn = np.asarray(Image.open(op).convert('L')) > 128 if os.path.exists(op) else np.zeros(bm.shape, bool)
+    bm &= ~opn                                                 # its inside, ghost-mannequin style), not dress
     Image.fromarray((bm * 255).astype(np.uint8)).save(f'{D}/blueprint/mask-{v}.png')   # for garment-texture.py
     r, g, bb = b[..., 0], b[..., 1], b[..., 2]
     gold = bm & (r > 120) & (r - bb > 50)
@@ -45,9 +48,10 @@ for v in VIEWS:
     ref = np.array([(0, 255, 0), (255, 255, 255), (255, 0, 0), (0, 0, 255)], float)
     oc = np.argmin(((pa[:, :, None, :] - ref[None, None]) ** 2).sum(3), 2)
     ogold = oc == 2
-    iou = (om & bm).sum() / (om | bm).sum()
+    # (scored outside the openings: through a real slit ours shows the leg and the skirt's inside behind it)
+    iou = (om & bm & ~opn).sum() / ((om | bm) & ~opn).sum()
     giou = (ogold & bgold).sum() / max(1, (ogold | bgold).sum())
-    print(f'\n{v}: outline IoU {iou:.3f} (ours only {100 * (om & ~bm).sum() / bm.sum():.1f}%, missing '
+    print(f'\n{v}: outline IoU {iou:.3f} (ours only {100 * (om & ~bm & ~opn).sum() / bm.sum():.1f}%, missing '
           f'{100 * (bm & ~om).sum() / bm.sum():.1f}%)   solid-gold IoU {giou:.2f}')
     ys = np.nonzero(bm.any(1))[0]; yo = np.nonzero(om.any(1))[0]
     print(f'  top z {Z(ys.min()):.3f} / ours {Z(yo.min()):.3f}   hem z {Z(ys.max()):.3f} / ours {Z(yo.max()):.3f}')

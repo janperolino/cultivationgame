@@ -142,6 +142,9 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
   Lay the band first and the lapels over its ends, not the other way round (the band's end crumpled over them).
 - Pushing a bell off the skirt per vertex zigzags the rim: work out each push, smooth it (never less), then apply.
 
+- Openings a blueprint paints over (a slit's inside drawn ghost-mannequin style) get a `<view>-open.png` mask from the
+  hub: build them as real openings where it says, and score outlines outside them (ours sees through to the leg).
+
 **Texture from the blueprint**
 - Mask the blueprint with small holes filled (scipy, `garment-compare.py` writes `mask-<view>.png`). Light prints on
   dark cloth (grey peonies) are close to the grey backdrop and fell out of a plain colour-difference mask.
