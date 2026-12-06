@@ -28,6 +28,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { loadClips, retarget } from './clips.ts';
 import { relight, sunlight } from './lit.ts';
+import { lookOf, rampable, setRamps } from './look.ts';
 import { KID, PLAIN, applyShape } from './shape.ts';
 import { wash } from './wash.ts';
 
@@ -170,8 +171,13 @@ export function Fig3dGallery(props: { onBack(): void }) {
         if (LOOK === 'lit') relight(vrm);
         else if (LOOK === 'wash') wash(vrm);
         vrm.scene.traverse((o) => (o.frustumCulled = false));
-        // (&bare takes the clothes off and &bald the hair, by their materials' names, to see the body under them)
-        const strip = [Q.has('bare') ? 'CLOTH' : '', Q.has('bald') ? 'HAIR' : ''].filter(Boolean);
+        // (&bare takes the clothes off and &bald the hair, by their materials' names, to see the body under them;
+        // &off=Tops_02,Shoes any pieces by a fragment of their names)
+        const strip = [
+          Q.has('bare') ? 'CLOTH' : '',
+          Q.has('bald') ? 'HAIR' : '',
+          ...(Q.get('off') ?? '').split(','),
+        ].filter(Boolean);
         if (strip.length)
           vrm.scene.traverse((o) => {
             const m = (o as Mesh).material;
@@ -186,6 +192,8 @@ export function Fig3dGallery(props: { onBack(): void }) {
           build: num('build', base.build),
           head: num('head', base.head),
         });
+        // (&look=<anyone> that person's colours, as a fight rolls them: look.ts)
+        if (Q.has('look')) setRamps(rampable(vrm.scene), lookOf(Q.get('look') ?? ''));
         spot.add(vrm.scene);
         mixer = new AnimationMixer(vrm.scene);
         setNote('');

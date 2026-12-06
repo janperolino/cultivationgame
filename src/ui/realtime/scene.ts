@@ -308,7 +308,7 @@ export class RtScene implements LookWorld {
     const w = this.world;
     this.figurePicture.container.scale.set(1 / (w.scale.x || 1), 1 / (w.scale.y || 1));
     this.figurePicture.container.position.set(-w.position.x / (w.scale.x || 1), -w.position.y / (w.scale.y || 1));
-    this.figurePicture.show(canvas, !!tiles?.changed, pieces);
+    this.figurePicture.show(canvas, !!tiles?.changed, pieces, !!tiles?.smooth);
     // the melee swords floating by their wielders (floatSword.ts), in the same px, under and over the figures
     for (const layer of [this.swords.under, this.swords.over]) {
       layer.scale.copyFrom(this.figurePicture.container.scale);

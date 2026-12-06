@@ -9,7 +9,8 @@
 // wielder's own space, so it travels with a dash. A look only: the rules' sweeps are what cut. Flying swords are
 // techniques' own bodies and are drawn by their looks.
 import { Graphics } from 'pixi.js';
-import type { RtBody, RtFight, RtFighter } from '../../core/realtime/fight.ts';
+import type { RtSweepPart } from '../../content/realtime.ts';
+import { rtCooldownKey, type RtBody, type RtFight, type RtFighter } from '../../core/realtime/fight.ts';
 
 /**
  * The sword and its poses, in the wielder's metres: the blade's length and width, the handle's length; behind the
@@ -44,6 +45,9 @@ const SWORD = {
   trail: 0.7,
   take: 20,
   give: 7,
+  /** R5.8, a chop (RtSweepPart.stroke): the hilt's height over the head and down by the knees, and how far the point
+   *  leads it down (or up). */
+  chop: [2.3, 0.55, 0.45] as const,
 };
 
 interface Sword {
@@ -60,6 +64,7 @@ interface Sword {
   cut: boolean;
   foot: number;
   facing: number;
+  stroke: Stroke | null;
 }
 
 /**
@@ -71,6 +76,29 @@ export interface SwordLead {
   off: number;
   work: number;
   foot: number;
+  /** The cut it is forming or cutting (null between cuts), for the hand that commands it. */
+  stroke: Stroke | null;
+}
+
+/**
+ * R5.8: a cut as it is drawn (RtSweepPart.stroke): across from the left (`side` 1: the figure's left to its right) or
+ * the right (-1), a chop down or up, or a thrust; its aim (radians, the world's), and whether it is cutting yet or
+ * still forming.
+ */
+export interface Stroke {
+  kind: 'across' | 'down' | 'up' | 'thrust';
+  side: number;
+  aim: number;
+  cutting: boolean;
+}
+
+/** How a sword part is drawn when its tilt is `tilt` (a chop turns over with its tilt), across from `side` if not. */
+function strokeOf(part: RtSweepPart, tilt: number, side: number, aim: number, cutting: boolean): Stroke {
+  if (part.delivery === 'thrust') return { kind: 'thrust', side, aim, cutting };
+  if (!part.stroke) return { kind: 'across', side, aim, cutting };
+  const turned = (part.tilt ?? 1) * tilt < 0;
+  const kind = turned ? (part.stroke === 'down' ? 'up' : 'down') : part.stroke;
+  return { kind, side, aim, cutting };
 }
 
 export interface SwordSpot {
@@ -90,6 +118,9 @@ export interface SwordSpot {
 export interface HeldBlade {
   a: number;
   cutting: boolean;
+  /** A cut forming, and the way its cut runs (1 the figure's left to its right), the next cut's while one forms. */
+  forming?: boolean;
+  sign?: number;
   out?: number;
   head?: { x: number; y: number; cx: number; cy: number };
 }
@@ -158,7 +189,18 @@ export class FloatSwords {
       }
       let s = this.swords[f.index];
       if (!s) {
-        s = { h: [...want.h], t: [...want.t], end: null, at: -9, side: 1, work: 0, cut: false, foot: 1, facing: at.facing };
+        s = {
+          h: [...want.h],
+          t: [...want.t],
+          end: null,
+          at: -9,
+          side: 1,
+          work: 0,
+          cut: false,
+          foot: 1,
+          facing: at.facing,
+          stroke: null,
+        };
         this.swords[f.index] = s;
       }
       const k = edge ? 1 : 1 - Math.exp(-(want.swing ? SWORD.swing : want.work ? SWORD.work : SWORD.ease) * dt);
@@ -181,6 +223,7 @@ export class FloatSwords {
         s.foot = off >= 0 ? 1 : -1;
       }
       s.cut = want.swing;
+      s.stroke = want.stroke ?? null;
       // onto the screen: east is right, south is down by the tilt's squash, up is up by the figure's own rise
       const u = at.ppm;
       const hx = at.x + s.h[0] * u;
@@ -200,6 +243,7 @@ export class FloatSwords {
       off: wrap(Math.atan2(s.h[1] + s.t[1], s.h[0] + s.t[0]) - s.facing),
       work: s.work,
       foot: s.foot,
+      stroke: s.stroke,
     };
   }
 
@@ -210,7 +254,14 @@ export class FloatSwords {
     facing: number,
     now: number,
     held: HeldBlade | null,
-  ): { h: [number, number, number]; t: [number, number, number]; swing: boolean; side: number; work?: boolean } {
+  ): {
+    h: [number, number, number];
+    t: [number, number, number];
+    swing: boolean;
+    side: number;
+    work?: boolean;
+    stroke?: Stroke;
+  } {
     const s = this.swords[f.index];
     // Iron Edge's own blade (ss/ironEdge.ts: drawn back as a cut forms, with the cut's head as it sweeps, eased
     // back after): the floating sword is that blade, out of the hand
@@ -227,20 +278,27 @@ export class FloatSwords {
           ? Math.max(SWORD.out * 0.5, held.out - SWORD.blade)
           : SWORD.reach;
       const high = held.cutting ? SWORD.high : SWORD.high + 0.15;
+      const side = held.sign ?? s?.side ?? 1;
       return {
         h: [Math.cos(a) * far, Math.sin(a) * far, high],
         t: [Math.cos(a) * (far + SWORD.blade), Math.sin(a) * (far + SWORD.blade), high - 0.12],
         swing: held.cutting,
         work: true,
-        side: s?.side ?? 1,
+        side,
+        // (settling back after a cut, it draws nothing: the hand holds where the stroke ended)
+        stroke: held.cutting || held.forming ? { kind: 'across', side, aim: facing, cutting: held.cutting } : undefined,
       };
     }
     // a sweep of its own in flight: the blade rides it
     let body: RtBody | null = null;
+    let cut: RtSweepPart | null = null;
     for (const b of fight.bodies) {
       if (!b.active || b.owner !== f.index) continue;
       const d = b.parts[b.part]?.delivery;
-      if ((d === 'cut' || d === 'thrust') && isSword(fight, b.art)) body = b;
+      if ((d === 'cut' || d === 'thrust') && isSword(fight, b.art)) {
+        body = b;
+        cut = b.parts[b.part] as RtSweepPart;
+      }
     }
     const along = (a: number, far: number, high: number): [number, number, number] => [
       Math.cos(a) * far,
@@ -251,18 +309,27 @@ export class FloatSwords {
       h: along(a, Math.max(0.25, far - SWORD.blade), high),
       t: along(a, Math.max(0.25, far - SWORD.blade) + SWORD.blade, high - 0.12),
     });
-    if (body) {
+    if (body && cut) {
       const aim = Math.atan2(body.vy, body.vx);
       const u = Math.min(1, body.t / Math.max(0.01, body.life));
       const reach = Math.max(1.4, body.reach || 2.4);
-      if (body.parts[body.part]!.delivery === 'thrust') {
-        const far = SWORD.blade + 0.3 + (reach - SWORD.blade - 0.3) * smooth(u);
-        return { ...blade(aim, far, SWORD.high), swing: true, side: s?.side ?? 1 };
-      }
       const side = body.tilt < 0 ? -1 : 1;
-      const a = aim + side * SWORD.arc * (2 * smooth(u) - 1);
+      const stroke = strokeOf(cut, body.tilt, side, aim, true);
+      if (stroke.kind === 'thrust') {
+        const far = SWORD.blade + 0.3 + (reach - SWORD.blade - 0.3) * smooth(u);
+        return { ...blade(aim, far, SWORD.high), swing: true, side: s?.side ?? 1, stroke };
+      }
       const far = reach * SWORD.ride * (0.82 + 0.18 * Math.sin(Math.PI * u));
-      return { ...blade(a, far, SWORD.high + 0.25 * (1 - u)), swing: true, side };
+      if (stroke.kind !== 'across') {
+        // a chop: along the aim, from over the head down to the knees (or up from them), the point leading
+        const k = stroke.kind === 'down' ? smooth(u) : 1 - smooth(u);
+        const high = SWORD.chop[0] + (SWORD.chop[1] - SWORD.chop[0]) * k;
+        const lead = stroke.kind === 'down' ? -SWORD.chop[2] : SWORD.chop[2];
+        const near = Math.max(0.25, far - SWORD.blade);
+        return { h: along(aim, near, high), t: along(aim, near + SWORD.blade, high + lead), swing: true, side, stroke };
+      }
+      const a = aim + side * SWORD.arc * (2 * smooth(u) - 1);
+      return { ...blade(a, far, SWORD.high + 0.25 * (1 - u)), swing: true, side, stroke };
     }
     // a cut winding up: round to where its arc starts (the other side from where the last one ended)
     const cast = f.cast;
@@ -273,14 +340,29 @@ export class FloatSwords {
       if (part && (part.delivery === 'cut' || part.delivery === 'thrust')) {
         const aim = Math.atan2(cast.aimY - f.y, cast.aimX - f.x);
         if (part.delivery === 'thrust')
-          return { ...blade(aim, SWORD.blade + 0.1, SWORD.high + 0.1), swing: false, side: s?.side ?? 1 };
+          return {
+            ...blade(aim, SWORD.blade + 0.1, SWORD.high + 0.1),
+            swing: false,
+            side: s?.side ?? 1,
+            stroke: strokeOf(part, 0, s?.side ?? 1, aim, false),
+          };
         const tilt = 'tilt' in part ? part.tilt : undefined;
-        const side = tilt !== undefined && tilt !== 0 ? Math.sign(tilt) : -(s?.side ?? -1);
+        // (an alternating cut turns its tilt with each press, as the rules will turn the one forming)
+        const turn = part.alternate ? turnOf(f, cast.art) : 1;
+        const side = tilt !== undefined && tilt !== 0 ? Math.sign(tilt) * turn : -(s?.side ?? -1);
         const reach = Math.max(1.4, part.range * f.reach);
+        const stroke = strokeOf(part, (tilt ?? 1) * turn, side, aim, false);
+        if (stroke.kind === 'down' || stroke.kind === 'up') {
+          const high = stroke.kind === 'down' ? SWORD.chop[0] : SWORD.chop[1];
+          const lead = stroke.kind === 'down' ? SWORD.chop[2] : -SWORD.chop[2];
+          const near = Math.max(0.25, reach * SWORD.ride * 0.7 - SWORD.blade);
+          return { h: along(aim, near, high), t: along(aim, near + SWORD.blade, high + lead), swing: false, side, stroke };
+        }
         return {
           ...blade(aim - side * SWORD.arc, reach * SWORD.ride * 0.82, SWORD.high + 0.25),
           swing: false,
           side,
+          stroke,
         };
       }
     }
@@ -311,6 +393,12 @@ export class FloatSwords {
   }
 }
 
+/** How the rules will turn an alternating cut's tilt on this press (fight.ts: its presses counted by form). */
+function turnOf(f: RtFighter, art: string): number {
+  const cast = f.cast!;
+  const key = cast.basic !== undefined ? `${art}/basic${cast.basic}` : rtCooldownKey(art, cast.form);
+  return (f.turns[key] ?? 0) % 2 ? -1 : 1;
+}
 const isSword = (fight: RtFight, art: string) => !!fight.arts[art]?.tags.includes('sword');
 /** A fighter carries a sword while a sword art is on its bar. */
 const carries = (fight: RtFight, f: RtFighter) => f.bar.some((slot) => !!slot && isSword(fight, slot.art));
