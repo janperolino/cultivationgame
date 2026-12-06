@@ -178,3 +178,12 @@ python tools/fig3d-vrm.py art/source/3d/base/female/hair-half-up-bun-f-export.gl
 
 `public/fig3d/hair-half-up-bun-f.vrm` (the piece, 223 KB) and `basebody-f-half-up-bun.vrm` (the body wearing it,
 1.3 MB), gitignored like every VRM there.
+
+**Then Tripo (2026-12-05, Jan's call).** Jan, of the scripted bun in the game: "it looks bad". He started a hand-made
+one (`art/source/3d/base/female/hair-hand.blend`: curve locks with a lens profile and a taper, his reference beside
+her) and then settled it: "for the hair i think ill just get tripo to do it. With how small the characters are on the
+screen theres no point trying too hard making it. Its fine if its rigid tbh. Especially for short hair. and for the
+long ones, we can add like one or two bones to big chunks and make it move with movement". So: hair is generated in
+Tripo, fitted to the head and weighted to `J_Bip_C_Head`, rigid; a long style gets one or two bones on each big
+chunk. `hair-check.py`, `hair-hang.py` and `hair-export.py` take any mesh named `Hair` on a base body's skeleton, so
+they serve Tripo's hair too; `hair-build.py` and its half-up bun stay as a fallback.
