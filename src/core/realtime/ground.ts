@@ -23,6 +23,7 @@ import {
   type RtThingKind,
 } from '../../content/realtimeGround.ts';
 import { kitCell, kitSize, snapKit, type KitMesa, type RtKit } from './kit.ts';
+import { RT_KIT_SETS } from '../../content/realtimeSets.ts';
 
 /** One layer of rock: its height at a point (NaN where it isn't), and the chunk each grid cell of it belongs to. */
 export interface RtLayer {
@@ -687,6 +688,11 @@ export const CANYON_SHAPE = {
    * built from the kit's pieces; off, R5.7's layout and computed rock (the dev fight's `&kit=0`).
    */
   kit: true,
+  /**
+   * Authored set pieces to stand in a kit canyon, by name (content/realtimeSets.ts) and the point they go nearest to
+   * (model sheets: Jan's Tripo buttes and terraces); none by default. The dev fight's `&tripo` sets them.
+   */
+  sets: [] as { name: string; near: readonly [number, number] }[],
 };
 
 export function makeGround(
@@ -988,7 +994,7 @@ export function makeGround(
     }
   }
 
-  if (kitted) layKit(g, plans, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`));
+  if (kitted) layKit(g, plans, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`), starts);
   else {
     // The layers low to high, each cut into chunks: a jittered lattice's nearest point is a cell's chunk, so the
     // shapes are the seed's and the same rock is cut the same way whatever breaks first.
@@ -1089,7 +1095,7 @@ function lay(
  * one layer of whole tiers, and the breakable blocks a layer a level, a block's level
  * one chunk.
  */
-function layKit(g: RtGround, plans: readonly Plan[], salt: number) {
+function layKit(g: RtGround, plans: readonly Plan[], salt: number, starts: readonly (readonly [number, number])[]) {
   // the rock that never breaks, the local plans in buckets so a sample asks only those near it
   const BUCKET = 16;
   const wide: Plan[] = [];
@@ -1132,6 +1138,11 @@ function layKit(g: RtGround, plans: readonly Plan[], salt: number) {
       return h;
     },
     mesas,
+    CANYON_SHAPE.sets.flatMap((w) => {
+      const def = RT_KIT_SETS.find((d) => d.name === w.name);
+      return def ? [{ def, near: w.near }] : [];
+    }),
+    starts,
   );
   g.kit = kit;
   const rock = newChunk(g, 0, true);

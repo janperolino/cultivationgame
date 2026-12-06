@@ -372,6 +372,8 @@ export class Kit3d {
           if (q < 0 || q >= n) return 0;
           const [i, j] = cellOf(q);
           if (!inGrid(i + di, j + dj)) return 0;
+          // (a set piece's cells are its own rock: no kit walls on them)
+          if (k.setOf[j * n + i]! >= 0) return 0;
           return tierAt(i, j) - tierAt(i + di, j + dj);
         };
         let s = 0;
@@ -497,7 +499,7 @@ export class Kit3d {
     for (let j = 0; j < n; j++)
       for (let i = 0; i < n; i++) {
         const c = j * n + i;
-        if (k.blockOf[c]! >= 0) continue;
+        if (k.blockOf[c]! >= 0 || k.setOf[c]! >= 0) continue;
         const h = k.tiers[c]! * T;
         const cx = X0 + (i + 0.5) * C;
         const cy = X0 + (j + 0.5) * C;
@@ -519,7 +521,8 @@ export class Kit3d {
     // near its walls and blocks so the pieces meet it clean; and a floor under all of it, a little low, so a gap
     // between pieces shows ground, never sky
     for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++) this.top(i, j);
+      for (let i = 0; i < n; i++) if (k.setOf[j * n + i]! < 0) this.top(i, j);
+    this.drawSets(this.buf(0, 0));
     this.quad(this.buf(0, 0), X0, X0, -X0, -X0, -0.3);
 
     for (const b of this.bufs.values()) {
@@ -533,50 +536,16 @@ export class Kit3d {
   }
 
   /**
-   * The look study's Tripo set pieces (`&tripo`, docs/mockups/r5-10-1-kit-look.md): each stood on the nearest clear
-   * square of canyon floor to a point, at its true size, for the eye only (the rules don't know them; a body walks
-   * through).
+   * The set pieces where the rules stood them (core/realtime/kit.ts standSets; Jan's Tripo buttes and terraces):
+   * each drawn at its true size centred on its square, its foot sunk a little into the floor. Their cells take no
+   * walls or tops of the kit's own (build()), and the rules' rock there is the piece's stamped footprint.
    */
-  addSets(sets: readonly { name: string; near: [number, number] }[]) {
+  private drawSets(b: Buf) {
     const k = this.kit;
-    const { n, cell: C } = k;
-    let floor = Infinity;
-    for (let c = 0; c < n * n; c++) floor = Math.min(floor, k.tiers[c]!);
-    const taken = new Set<number>();
-    const clear = (i0: number, j0: number, s: number) => {
-      for (let j = j0; j < j0 + s; j++)
-        for (let i = i0; i < i0 + s; i++) {
-          if (i < 0 || j < 0 || i >= n || j >= n) return false;
-          const c = j * n + i;
-          if (k.tiers[c] !== floor || k.blockOf[c]! >= 0 || taken.has(c)) return false;
-        }
-      return true;
-    };
-    const b = new Buf();
-    for (const set of sets) {
-      const p = this.pieces.get(set.name);
-      if (!p) continue;
-      const s = Math.ceil(Math.max(p.w, p.d) / C);
-      const ci = Math.floor((set.near[0] + k.half) / C);
-      const cj = Math.floor((set.near[1] + k.half) / C);
-      let best: [number, number] | null = null;
-      for (let r = 0; r < n && !best; r++)
-        for (let dj = -r; dj <= r && !best; dj++)
-          for (let di = -r; di <= r && !best; di++) {
-            if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
-            if (clear(ci + di - (s >> 1), cj + dj - (s >> 1), s)) best = [ci + di - (s >> 1), cj + dj - (s >> 1)];
-          }
-      if (!best) continue;
-      for (let j = best[1]; j < best[1] + s; j++) for (let i = best[0]; i < best[0] + s; i++) taken.add(j * n + i);
-      const x = -k.half + (best[0] + s / 2) * C;
-      const y = -k.half + (best[1] + s / 2) * C;
-      // (the piece's footprint centred on its square; it stands a touch into the floor so no gap shows)
-      this.put(b, set.name, x, y, floor * k.tier - 0.15, 0, [1, 1, 1], true);
-    }
-    const m = b.mesh(this.material);
-    if (m) {
-      this.statics.add(m);
-      this.tris += b.p.length / 9;
+    for (const set of k.sets) {
+      const x = -k.half + (set.i + set.cells / 2) * k.cell;
+      const y = -k.half + (set.j + set.cells / 2) * k.cell;
+      this.put(b, set.name, x, y, -0.15, 0, [1, 1, 1], true);
     }
   }
 

@@ -10,6 +10,7 @@
 // height grid is filled from this (its cells nest exactly in the kit's), and the view sets its pieces from it.
 // No React, no network.
 import { RT_KIT } from '../../content/realtimeGround.ts';
+import type { RtKitSetDef } from '../../content/realtimeSets.ts';
 
 /** A breakable block of a mesa or stack: RT_KIT.block cells square, a tier a level. */
 export interface RtKitBlock {
@@ -36,6 +37,24 @@ export interface RtKit {
   blocks: RtKitBlock[];
   /** A seed for the view's own rolls (which piece, its jitter), keyed by the layout. */
   salt: number;
+  /** Authored set pieces stood on the floor (a square of cells from (i, j)), their footprints stamped into `tiers`. */
+  sets: RtKitSet[];
+  /** n × n: the set piece a cell's rock belongs to (−1 none): the view draws the piece there, not walls and tops. */
+  setOf: Int32Array;
+}
+
+/** A set piece where the kit stood it: its name (content/realtimeSets.ts), first cell and square's side in cells. */
+export interface RtKitSet {
+  name: string;
+  i: number;
+  j: number;
+  cells: number;
+}
+
+/** A set piece to stand: its footprint and the point (metres) it goes nearest to. */
+export interface KitSetWish {
+  def: RtKitSetDef;
+  near: readonly [number, number];
 }
 
 /** A breakable mesa or stack as the layout lays it out. */
@@ -76,6 +95,8 @@ export function snapKit(
   salt: number,
   solidAt: (x: number, y: number) => number,
   mesas: readonly KitMesa[],
+  sets: readonly KitSetWish[] = [],
+  avoid: readonly (readonly [number, number])[] = [],
 ): RtKit {
   const { n, per, half: h } = kitSize(half);
   const C = RT_KIT.cell;
@@ -157,6 +178,8 @@ export function snapKit(
     blockOf: new Int32Array(n * n).fill(-1),
     blocks: [],
     salt,
+    sets: [],
+    setOf: new Int32Array(n * n).fill(-1),
   };
   const at = (i: number, j: number) => (i < 0 || j < 0 || i >= n || j >= n ? -1 : j * n + i);
 
@@ -187,5 +210,54 @@ export function snapKit(
       kit.blocks.push({ i, j, levels, chunks: [] });
       for (let b = 0; b < B; b++) for (let a = 0; a < B; a++) kit.blockOf[at(i + a, j + b)] = index;
     }
+  standSets(kit, sets, avoid);
   return kit;
+}
+
+/**
+ * Stands authored set pieces on the floor: each on the nearest square of floor cells to its point (a cell of open
+ * floor round it, clear of blocks, other pieces and the fighters' starts), its footprint stamped into the tiers, so
+ * the rules' rock is the piece as drawn (Jan's Tripo buttes and terraces, docs/mockups/model-sheets.md). Rolls
+ * nothing: the same wishes on the same layout stand the same way.
+ */
+function standSets(kit: RtKit, sets: readonly KitSetWish[], avoid: readonly (readonly [number, number])[]) {
+  const { n, cell: C, half } = kit;
+  const used = new Uint8Array(n * n);
+  const clear = (i0: number, j0: number, s: number) => {
+    for (let j = j0 - 1; j < j0 + s + 1; j++)
+      for (let i = i0 - 1; i < i0 + s + 1; i++) {
+        if (i < 0 || j < 0 || i >= n || j >= n) return false;
+        const c = j * n + i;
+        if (kit.tiers[c] !== 0 || kit.blockOf[c]! >= 0 || used[c]) return false;
+      }
+    for (const [x, y] of avoid) {
+      const dx = Math.max(-half + i0 * C - x, 0, x - (-half + (i0 + s) * C));
+      const dy = Math.max(-half + j0 * C - y, 0, y - (-half + (j0 + s) * C));
+      if (Math.hypot(dx, dy) < 6) return false;
+    }
+    return true;
+  };
+  for (const { def, near } of sets) {
+    const s = def.cells;
+    const ci = Math.floor((near[0] + half) / C) - (s >> 1);
+    const cj = Math.floor((near[1] + half) / C) - (s >> 1);
+    let at: [number, number] | null = null;
+    for (let r = 0; r < n && !at; r++)
+      for (let dj = -r; dj <= r && !at; dj++)
+        for (let di = -r; di <= r && !at; di++)
+          if (Math.max(Math.abs(di), Math.abs(dj)) === r && clear(ci + di, cj + dj, s)) at = [ci + di, cj + dj];
+    if (!at) continue;
+    const index = kit.sets.length;
+    kit.sets.push({ name: def.name, i: at[0], j: at[1], cells: s });
+    for (let b = 0; b < s; b++)
+      for (let a = 0; a < s; a++) {
+        const c = (at[1] + b) * n + at[0] + a;
+        used[c] = 1;
+        const t = def.tiers[b * s + a] ?? 0;
+        if (t > 0) {
+          kit.tiers[c] = t;
+          kit.setOf[c] = index;
+        }
+      }
+  }
 }

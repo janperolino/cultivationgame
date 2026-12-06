@@ -111,3 +111,26 @@ Jan's first five terrain models, judged from the fight's camera (`&kitlook=ab&tr
 - **They are for the eye only so far.** A body walks through them. To count in the rules, a set piece should *stamp*
   its footprint into the tier grid (its cells raised to its tiers), so collision still comes from the one grid. The
   arena editor (R5.10.6) is where a stamp would be placed.
+
+## Solid set pieces, and what the painting still has (2026-12-06)
+
+- **Feet.** The fit now drops crumbs the remesh leaves and cuts the rubble apron off flat at 0.35 m, the piece set
+  down onto the cut. A few thin fins remain on the buttes' sides.
+- **Solid.** Each piece's footprint is measured on the kit's grid (nine rays down a 2 m cell, the median, rounded to
+  tiers) into `src/content/realtimeSets.ts`. The rules stand each on open floor near its wished point and stamp the
+  footprint into the tiers (`core/realtime/kit.ts` `standSets`), so a body stops at the rock as drawn: in the fight it
+  stops 0.45 m, its radius, from the stamped line at the butte's foot (`r5-10-1-kit-look/tripo-solid-stop.jpg`, red
+  lines from `&kitgrid`). The kit draws no walls or tops of its own on a piece's cells. `&tripo` stands them;
+  nothing changes without it.
+
+**Against the painted arena** (`r5-10-1-kit-look/board-tripo-vs-painting.webp`), what is missing, biggest first:
+
+1. **The layout.** The painting is a few long terrace bands, three to five thin tiers stacked roughly parallel, running
+   the width of the arena in long wandering curves, each ledge a few metres deep. Below them is a broad open floor with
+   a handful of small stumps, and in front a rolling grassy upland with no cliffs. Ours is scattered: blobs of plateau,
+   short stubs, lone pillars and square mesas all over. No piece fixes this; it is terrain generation.
+2. **Slopes.** The painting's upland rolls. Every top of ours is flat.
+3. **The light.** Golden and high-key in the painting; dim and murky in ours.
+4. **The surfaces.** Flagstones, tufts and stones on the floor, grass and stones on the tops. Ours are blotchy texture
+   with a few cards.
+5. **One style.** The Tripo pieces and the scripted kit walls beside them read as two different rocks.

@@ -6,6 +6,7 @@ import { CANYON_SHAPE, bodyOut, hitChunk, makeGround, tierAt, type RtGround } fr
 import { kitCell } from './kit.ts';
 import { RT_BODY, RT_FEEL_R2C } from '../../content/realtime.ts';
 import { RT_KIT } from '../../content/realtimeGround.ts';
+import { RT_KIT_SETS } from '../../content/realtimeSets.ts';
 
 function duel(seed = 1): RtFight {
   return createFight(
@@ -147,5 +148,40 @@ describe('the canyon kit', () => {
     CANYON_SHAPE.kit = true;
     expect(g.kit).toBeUndefined();
     expect(g.n).toBe(256);
+  });
+
+  it('stands an authored set piece on the floor, its footprint stamped into the rules heights', () => {
+    const was = CANYON_SHAPE.sets;
+    try {
+      CANYON_SHAPE.sets = [{ name: 'butte_step', near: [0, -18] }];
+      const g = canyon(3);
+      const k = g.kit!;
+      expect(k.sets.length).toBe(1);
+      const set = k.sets[0]!;
+      const def = RT_KIT_SETS.find((d) => d.name === 'butte_step')!;
+      expect(set.cells).toBe(def.cells);
+      let stamped = 0;
+      for (let b = 0; b < set.cells; b++)
+        for (let a = 0; a < set.cells; a++) {
+          const c = (set.j + b) * k.n + set.i + a;
+          const t = def.tiers[b * set.cells + a]!;
+          // the footprint's tiers stand in the kit, and the rules' heights read them (so a body stops at the rock)
+          expect(k.tiers[c]).toBe(t);
+          expect(k.setOf[c]).toBe(t > 0 ? 0 : -1);
+          const x = -k.half + (set.i + a + 0.5) * k.cell;
+          const y = -k.half + (set.j + b + 0.5) * k.cell;
+          expect(tierAt(g, x, y)).toBe(t * k.tier);
+          if (t > 0) stamped++;
+        }
+      expect(stamped).toBeGreaterThan(10);
+      // the same wishes stand the same way
+      expect(canyon(3).kit!.sets).toEqual(k.sets);
+    } finally {
+      CANYON_SHAPE.sets = was;
+    }
+  });
+
+  it('stands no set piece unless asked', () => {
+    expect(canyon(3).kit!.sets).toEqual([]);
   });
 });

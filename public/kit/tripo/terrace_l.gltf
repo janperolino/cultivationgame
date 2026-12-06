@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":11061,
+			"count":10470,
 			"max":[
-				8.292450904846191,
+				8.74875545501709,
 				8,
-				8.354715347290039
+				8.822864532470703
 			],
 			"min":[
-				-8.292450904846191,
-				0,
-				-8.354715347290039
+				-8.757110595703125,
+				-9.536743306171047e-08,
+				-8.81834888458252
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":11061,
+			"count":10470,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":35757,
+			"count":35058,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":132732,
+			"byteLength":125640,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":132732,
-			"byteOffset":132732,
+			"byteLength":125640,
+			"byteOffset":125640,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":71514,
-			"byteOffset":265464,
+			"byteLength":70116,
+			"byteOffset":251280,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":336980,
+			"byteLength":321396,
 			"uri":"terrace_l.bin"
 		}
 	]

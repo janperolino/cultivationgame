@@ -195,7 +195,15 @@ export function FightScreen() {
     KIT_VIEW.grid = q.has('kitgrid');
     KIT_VIEW.clay = q.has('clay');
     // R5.10.1 look study (docs/mockups/r5-10-1-kit-look.md): &kitlook=a paints by the kit's tiers, b adds the column pieces
-    KIT_VIEW.look = (q.get('kitlook') ?? '') + (q.has('tripo') ? 't' : '');
+    KIT_VIEW.look = q.get('kitlook') ?? '';
+    // (model sheets: &tripo stands Jan's Tripo set pieces in the canyon, solid in the rules)
+    CANYON_SHAPE.sets = q.has('tripo')
+      ? [
+          { name: 'butte_step', near: [-2, -18] },
+          { name: 'terrace_l', near: [-30, 4] },
+          { name: 'butte_peak', near: [8, 4] },
+        ]
+      : [];
     return {
       ...START,
       tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,
