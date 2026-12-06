@@ -62,6 +62,7 @@ import {
   rtPower,
   rtSweeps,
 } from './parts.ts';
+import { arenaRadius, type RtArena } from './arena.ts';
 import { RT_GROUND, type RtGroundKind } from '../../content/realtimeGround.ts';
 import {
   blastChunks,
@@ -581,6 +582,8 @@ export function createFight(
   feel: RtFeel = RT_FEEL_R2,
   arts: Readonly<Record<string, RtArt>> = RT_ARTS,
   groundKind: RtGroundKind = 'none',
+  /** R5.10.6: an arena made by hand (arena.ts), laid in place of the seeded ground; its grid sets the map's size. */
+  arena?: RtArena,
 ): RtFight {
   const fighters = specs.map((s, index): RtFighter => {
     const size = rtSize(s.realm, s.stage);
@@ -676,10 +679,12 @@ export function createFight(
     const foe = nearestFoe(fighters, f);
     if (foe) f.facing = Math.atan2(foe.y - f.y, foe.x - f.x);
   }
-  const radius = rtArenaRadius(
-    fighters.map((f) => f.size),
-    feel.maps ?? 1,
-  );
+  const radius = arena
+    ? arenaRadius(arena)
+    : rtArenaRadius(
+        fighters.map((f) => f.size),
+        feel.maps ?? 1,
+      );
   const top = fighters.reduce((a, f) => (f.size > a.size ? f : a), fighters[0]!);
   const ground = top
     ? makeGround(
@@ -690,6 +695,7 @@ export function createFight(
         classSize,
         fighters.map((f) => [f.x, f.y] as const),
         feel.rock,
+        arena,
       )
     : null;
   if (ground) for (const f of fighters) f.z = groundAt(ground, f.x, f.y);
@@ -709,6 +715,33 @@ export function createFight(
     arts,
     ground,
   };
+}
+
+/**
+ * R5.10.6, the arena editor: lays a fight's ground again from an arena made by hand, in place (the same object, so
+ * whatever holds it sees the new rock), its grid the same size. The fighters are stood on the new ground. Returns
+ * false when there is no ground to lay or the arena's size isn't the ground's.
+ */
+export function rtRelayArena(fight: RtFight, arena: RtArena): boolean {
+  const g = fight.ground;
+  const top = fight.fighters.reduce((a, f) => (f.size > a.size ? f : a), fight.fighters[0]!);
+  if (!g || !top || !g.kit || arena.n !== g.kit.n) return false;
+  const fresh = makeGround(
+    arena.kind,
+    arena.seed,
+    fight.radius,
+    realmIndex(top.realm),
+    classSize,
+    fight.fighters.map((f) => [f.x, f.y] as const),
+    fight.feel.rock,
+    arena,
+  );
+  if (!fresh) return false;
+  const rev = g.thingRev;
+  Object.assign(g, fresh);
+  g.thingRev = rev + 1;
+  for (const f of fight.fighters) f.z = groundAt(g, f.x, f.y);
+  return true;
 }
 
 /** The size a thing's class stands for (design § Scale of destruction): its realm at the fifth stage; mortal a tenth. */

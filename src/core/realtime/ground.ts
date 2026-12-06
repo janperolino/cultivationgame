@@ -23,6 +23,7 @@ import {
   type RtThingKind,
 } from '../../content/realtimeGround.ts';
 import { kitCell, kitSize, snapKit, type KitMesa, type RtKit } from './kit.ts';
+import { arenaKit, type RtArena } from './arena.ts';
 
 /** One layer of rock: its height at a point (NaN where it isn't), and the chunk each grid cell of it belongs to. */
 export interface RtLayer {
@@ -700,14 +701,24 @@ export function makeGround(
     [0.35 * R, 0],
   ],
   cut: { chunk: number; tough: number } = { chunk: 1, tough: 1 },
+  /**
+   * R5.10.6: an arena made by hand (arena.ts): its tier grid and blocks are laid in place of the seeded layout, its
+   * kind and seed stand in for the fight's, and its grid is the whole map. Collision comes from the same grid.
+   */
+  arena?: RtArena,
 ): RtGround | null {
+  if (arena) {
+    kind = arena.kind;
+    seed = arena.seed;
+  }
   if (kind === 'none') return null;
   const rng = new Rng(hashSeed(`realtime/ground/${kind}/${seed >>> 0}`));
   const salt = hashSeed(`realtime/chunks/${kind}/${seed >>> 0}`) | 0;
   const half = R * 1.15;
   // (a kit's grid: the rules' cells nest in the kit's, and the map is a whole number of kit cells)
-  const kitted = kind === 'canyon' && CANYON_SHAPE.kit;
-  const ks = kitted ? kitSize(half) : null;
+  const kitted = !!arena || (kind === 'canyon' && CANYON_SHAPE.kit);
+  const made = arena ? arenaKit(arena) : null;
+  const ks = made ? { n: made.n, per: made.per, half: made.half } : kitted ? kitSize(half) : null;
   const N = ks ? ks.n * ks.per : GRID;
   const gh = ks ? ks.half : half;
   const g: RtGround = {
@@ -758,7 +769,7 @@ export function makeGround(
   };
   const u = () => rng.next();
 
-  switch (kind) {
+  switch (made ? 'none' : kind) {
     case 'field': {
       // rolling ground: a few low rises you walk onto
       for (let i = 0; i < Math.round((E * E) / 1500) + 2; i++) {
@@ -988,7 +999,8 @@ export function makeGround(
     }
   }
 
-  if (kitted) layKit(g, plans, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`));
+  if (made) layKitGrid(g, made);
+  else if (kitted) layKit(g, plans, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`));
   else {
     // The layers low to high, each cut into chunks: a jittered lattice's nearest point is a cell's chunk, so the
     // shapes are the seed's and the same rock is cut the same way whatever breaks first.
@@ -1133,6 +1145,11 @@ function layKit(g: RtGround, plans: readonly Plan[], salt: number) {
     },
     mesas,
   );
+  layKitGrid(g, kit);
+}
+
+/** Lays a kit grid as the rules' rock (a seeded layout snapped to it, or an arena made by hand). */
+function layKitGrid(g: RtGround, kit: RtKit) {
   g.kit = kit;
   const rock = newChunk(g, 0, true);
   lay(g, (x, y) => {
