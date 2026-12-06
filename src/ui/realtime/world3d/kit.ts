@@ -56,6 +56,12 @@ export function loadKit(kit: RtKitPieces = CANYON_KIT): Promise<Map<string, Piec
   return got;
 }
 
+/** Loads named pieces from a folder under the site's base (the look study's Tripo set pieces, `&tripo`). */
+export async function loadPieces(dir: string, names: readonly string[]): Promise<Map<string, Piece>> {
+  const list = await Promise.all(names.map(async (n) => [n, await loadPiece(`${import.meta.env.BASE_URL}${dir}${n}.gltf`)] as const));
+  return new Map(list);
+}
+
 async function loadPiece(url: string): Promise<Piece> {
   type Gltf = {
     buffers: { uri: string }[];
@@ -524,6 +530,54 @@ export class Kit3d {
       }
     }
     this.bufs.clear();
+  }
+
+  /**
+   * The look study's Tripo set pieces (`&tripo`, docs/mockups/r5-10-1-kit-look.md): each stood on the nearest clear
+   * square of canyon floor to a point, at its true size, for the eye only (the rules don't know them; a body walks
+   * through).
+   */
+  addSets(sets: readonly { name: string; near: [number, number] }[]) {
+    const k = this.kit;
+    const { n, cell: C } = k;
+    let floor = Infinity;
+    for (let c = 0; c < n * n; c++) floor = Math.min(floor, k.tiers[c]!);
+    const taken = new Set<number>();
+    const clear = (i0: number, j0: number, s: number) => {
+      for (let j = j0; j < j0 + s; j++)
+        for (let i = i0; i < i0 + s; i++) {
+          if (i < 0 || j < 0 || i >= n || j >= n) return false;
+          const c = j * n + i;
+          if (k.tiers[c] !== floor || k.blockOf[c]! >= 0 || taken.has(c)) return false;
+        }
+      return true;
+    };
+    const b = new Buf();
+    for (const set of sets) {
+      const p = this.pieces.get(set.name);
+      if (!p) continue;
+      const s = Math.ceil(Math.max(p.w, p.d) / C);
+      const ci = Math.floor((set.near[0] + k.half) / C);
+      const cj = Math.floor((set.near[1] + k.half) / C);
+      let best: [number, number] | null = null;
+      for (let r = 0; r < n && !best; r++)
+        for (let dj = -r; dj <= r && !best; dj++)
+          for (let di = -r; di <= r && !best; di++) {
+            if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+            if (clear(ci + di - (s >> 1), cj + dj - (s >> 1), s)) best = [ci + di - (s >> 1), cj + dj - (s >> 1)];
+          }
+      if (!best) continue;
+      for (let j = best[1]; j < best[1] + s; j++) for (let i = best[0]; i < best[0] + s; i++) taken.add(j * n + i);
+      const x = -k.half + (best[0] + s / 2) * C;
+      const y = -k.half + (best[1] + s / 2) * C;
+      // (the piece's footprint centred on its square; it stands a touch into the floor so no gap shows)
+      this.put(b, set.name, x, y, floor * k.tier - 0.15, 0, [1, 1, 1], true);
+    }
+    const m = b.mesh(this.material);
+    if (m) {
+      this.statics.add(m);
+      this.tris += b.p.length / 9;
+    }
   }
 
   /** Brings the mesas' blocks up to the rules': whole, cracked once worn, rubble once broken. */

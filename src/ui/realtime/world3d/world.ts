@@ -199,7 +199,16 @@ export class World3d {
         );
       }
     }
-    this.kit = new m.Kit3d(g, material, pieces, look.includes('b') ? (await import('../../../content/realtimeKit.ts')).CANYON_KIT_COLUMNS : undefined, grid);
+    // (the look study's `&tripo`: Jan's Tripo set pieces stood on the canyon floor near the duel, for the eye only)
+    const sets = look.includes('t') ? ['terrace_l', 'butte_step', 'butte_peak'] : [];
+    const all = sets.length ? new Map([...pieces, ...(await m.loadPieces('kit/tripo/', sets))]) : pieces;
+    this.kit = new m.Kit3d(g, material, all, look.includes('b') ? (await import('../../../content/realtimeKit.ts')).CANYON_KIT_COLUMNS : undefined, grid);
+    if (sets.length)
+      this.kit.addSets([
+        { name: 'butte_step', near: [-2, -18] },
+        { name: 'terrace_l', near: [-30, 4] },
+        { name: 'butte_peak', near: [8, 4] },
+      ]);
     this.addCards(this.kit.group, this.kit.dress);
     this.rocks.add(this.kit.group);
   }

@@ -92,3 +92,22 @@ from another kit. Breakable things need their states.
 
 Canyon first, since it is live: sheets 1 and 3 (the walls and the mesas, the most seen), then 2 and 4. The rest wait for
 their phases' talks; making a sheet early is fine, as long as each phase's talk can still change its list.
+
+## The first Tripo pieces (2026-12-06)
+
+Jan's first five terrain models, judged from the fight's camera (`&kitlook=ab&tripo`):
+
+- **Each came out as one connected piece** of about 4.9 million triangles, about 1 m across. They were single-object
+  pictures, so there was nothing to split.
+- **What the picture shows isn't what the model keeps.** The long wall (#19) lost its columns and came out a sloping
+  loaf. The stacked block (#18) is masonry. The L terrace (#16), the stepped butte (#17) and the peaked butte (#20)
+  kept their columns, ledges and terraces. Judge the model from the game's camera, not the picture.
+- **The cut-down needs a voxel remesh first.** A straight collapse of the generator's dense mesh tears into fans. A
+  remesh at about 1/140 of the height, then a collapse to 12,000 triangles, keeps the shapes
+  (`tools/look-study/fit-tripo.py`).
+- **In the fight they read better than the scripted kit:** irregular stepped outlines and grassy ledges, the
+  painting's terraced forms (`r5-10-1-kit-look/tripo-*.jpg`). The rubble aprons at their feet break into thin
+  floating shards, so the next fit trims or remeshes the foot finer.
+- **They are for the eye only so far.** A body walks through them. To count in the rules, a set piece should *stamp*
+  its footprint into the tier grid (its cells raised to its tiers), so collision still comes from the one grid. The
+  arena editor (R5.10.6) is where a stamp would be placed.
