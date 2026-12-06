@@ -90,8 +90,12 @@ the wardrobe's bone matching takes it as it is. Exported as GLB (skeleton, no an
   art/source/3d/base/female/basebody-f-walk.blend`. Walk_Loop walks clean: knees, hips and shoulders bend without
   collapsing (`basebody-f-walk.png` beside it). A fourth argument lays a posture over the clip: `elegant` (Jan:
   "make it stand more straighter? chest out more") stands her upright, the chest lifted, the shoulders back, the head
-  level: `basebody-f-walk-elegant.blend`, on Walk_Formal_Loop. The clip `Stand` is her standing still (Jan, on
-  Tripo's view of her: "make it stand"): the posture, the arms hanging down at her sides, a little out, the elbows
+  level: `basebody-f-walk-elegant.blend`, on Walk_Formal_Loop. **`straight`** is the posture the
+  bodies use (Jan, of elegant: "they are puffing their chests too much ... like literally straighten the posture.
+  Not leaning back"): Tripo's rigs lean back (hips to neck 5.5 degrees on the female, 6.3 on the male), so the
+  lean is measured on each body and turned forward over the spine, the neck turned back as much so the head is
+  held as Tripo made it. `basebody-<f|m>-stand.blend` and `-walk.blend` are made with it. The clip `Stand` is
+  standing still (Jan, on Tripo's view of her: "make it stand"): the posture, the arms hanging down at her sides, a little out, the elbows
   soft. Not Tripo's own arms (an A-pose, ~28 degrees out; `base-import.py` keeps their directions on the armature,
   `stand`): Jan, "i dont want their idle pose to be like an A pose". Lower than Tripo's, the shoulders square off
   a little with Tripo's weights; Jan saw it beside the collarbones dropped 6 and 12 degrees and kept it as it is

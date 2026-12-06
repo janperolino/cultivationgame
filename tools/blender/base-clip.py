@@ -35,7 +35,21 @@ POSTURES = {
     'elegant': {'J_Bip_C_Spine': ('X', -4), 'J_Bip_C_Chest': ('X', -5), 'J_Bip_C_UpperChest': ('X', -4),
                 'J_Bip_C_Neck': ('X', 9), 'J_Bip_C_Head': ('X', 4)},  # the head ends level
     # (the shoulders drawn back were tried: they pinch the back with the generator's weights)
+    # Straight and easy, the chest barely lifted (Jan, of elegant: "they are puffing their chests too much").
+    'natural': {'J_Bip_C_Spine': ('X', -1), 'J_Bip_C_Chest': ('X', -1.5), 'J_Bip_C_UpperChest': ('X', -1),
+                'J_Bip_C_Neck': ('X', 2.5), 'J_Bip_C_Head': ('X', 1)},
 }
+tgt0 = bpy.data.objects['Armature']
+if posture == 'straight':
+    # The spine stood up straight (Jan: "like literally straighten the posture. Not leaning back"): Tripo's rigs lean
+    # back (hips to neck ~6 degrees on both bodies), so the lean is measured on this body and turned forward over
+    # the spine, and the neck turned back as much, so the head is held as it was.
+    h = lambda n: tgt0.matrix_world @ tgt0.data.bones[n].head_local
+    d = h('J_Bip_C_Neck') - h('J_Bip_C_Hips')
+    lean = -math.degrees(math.atan2(-d.y, d.z))  # degrees back
+    POSTURES['straight'] = {'J_Bip_C_Spine': ('X', lean * 0.35), 'J_Bip_C_Chest': ('X', lean * 0.35),
+                            'J_Bip_C_UpperChest': ('X', lean * 0.3), 'J_Bip_C_Neck': ('X', -lean)}
+    print(f'straight: the spine leaned {lean:.1f} degrees back, turned upright')
 own = {n: Quaternion({'X': (1, 0, 0), 'Y': (0, 1, 0), 'Z': (0, 0, 1)}[a], math.radians(d))
        for n, (a, d) in (POSTURES[posture] if posture else {}).items()}
 
