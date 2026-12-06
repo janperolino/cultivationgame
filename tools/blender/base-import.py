@@ -1,6 +1,7 @@
 # A generated base body (Tripo, VRM 1.0 Humanoid rig: VRoid's J_Bip_* bone names) made ready for the game:
 # the stray empties and the importer's bone-shape sphere dropped, the mesh welded (its normals kept), the body scaled to a height with
-# its feet on the floor, and the rest pose turned into a T-pose (VRM's rest; the game's clips are played from it).
+# its feet on the floor, and the rest pose turned into a T-pose (VRM's rest; the game's clips are played from it),
+# made so that the arms put back down give the generated body exactly, its weights untouched.
 #   blender -b --factory-startup -P tools/blender/base-import.py -- <in.glb> <out.blend> [height in m, 1.62]
 import bpy, sys, math
 from mathutils import Vector, Matrix
@@ -69,11 +70,21 @@ for s, x in (('L', 1), ('R', -1)):
     aim(f'J_Bip_{s}_Hand', f'J_Bip_{s}_Hand', f'J_Bip_{s}_Middle1', side)
 bpy.context.view_layer.update()
 
-# Bake the posed body into the mesh, make the pose the rest, and bind again.
+# The pose made the rest, with the mesh put where posing the arms back down lands every vertex exactly where the
+# generator had it: each vertex moved by the inverse of its blend of the bones' turns back to the old rest (baking
+# the T-pose forward instead squashes the shoulders, and they don't come back down the same).
+import numpy as np
+mats = {b.name: np.array(b.matrix_local) @ np.linalg.inv(np.array(pb[b.name].matrix)) for b in arm.data.bones}
+names = {g.index: g.name for g in body.vertex_groups}
+for v in body.data.vertices:
+    ws = [(names[g.group], g.weight) for g in v.groups if g.weight > 0 and names[g.group] in mats]
+    t = sum(x for _, x in ws)
+    if not t:
+        continue
+    blend = sum(mats[n] * (x / t) for n, x in ws)
+    v.co = (np.linalg.inv(blend) @ np.array([*v.co, 1.0]))[:3].tolist()
 mod = next(m for m in body.modifiers if m.type == 'ARMATURE')
-select(body)
-with bpy.context.temp_override(**ctx, object=body, active_object=body):
-    bpy.ops.object.modifier_apply(modifier=mod.name)
+body.modifiers.remove(mod)
 select(arm)
 with bpy.context.temp_override(**ctx, object=arm, active_object=arm):
     bpy.ops.object.mode_set(mode='POSE'); bpy.ops.pose.select_all(action='SELECT')

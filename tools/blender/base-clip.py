@@ -3,7 +3,7 @@
 # rest in a T-pose facing -Y, so each bone takes the library bone's turn from rest, in world space, as
 # src/ui/realtime/fig3d/clips.ts does it in the game (the same bone map, by VRoid's J_Bip_* names).
 #   blender -b <body.blend> -P tools/blender/base-clip.py -- <clips.glb> <clip, Walk_Loop> [out.blend] [posture]
-# The clip `Stand` is no clip: the body standing, its arms down as it was generated (base-import.py keeps them).
+# The clip `Stand` is no clip: the body standing, its arms as it was generated (base-import.py keeps them).
 # A posture (one of POSTURES) is laid over the clip: each bone turned a little in world space, the turn carried to the
 # bones under it, so the body stands as the posture says whatever the clip does.
 import bpy, sys
@@ -31,10 +31,10 @@ MAP = {k: 'J_Bip_' + v for k, v in MAP.items()}
 # Postures: degrees about the world's axes (the body faces -Y; about X, less than 0 leans back; about Z, a shoulder
 # drawn back is + on the left and - on the right).
 POSTURES = {
-    # Upright, the chest lifted and out, the shoulders drawn back and down, the head level and high.
+    # Upright, the chest lifted and out, the head level and high.
     'elegant': {'J_Bip_C_Spine': ('X', -4), 'J_Bip_C_Chest': ('X', -5), 'J_Bip_C_UpperChest': ('X', -4),
-                'J_Bip_C_Neck': ('X', 9), 'J_Bip_C_Head': ('X', 4),  # the head ends level
-                'J_Bip_L_Shoulder': ('Z', 6), 'J_Bip_R_Shoulder': ('Z', -6)},
+                'J_Bip_C_Neck': ('X', 9), 'J_Bip_C_Head': ('X', 4)},  # the head ends level
+    # (the shoulders drawn back were tried: they pinch the back with the generator's weights)
 }
 own = {n: Quaternion({'X': (1, 0, 0), 'Y': (0, 1, 0), 'Z': (0, 0, 1)}[a], math.radians(d))
        for n, (a, d) in (POSTURES[posture] if posture else {}).items()}
@@ -64,16 +64,10 @@ if clip == 'Stand':
             m = pb.matrix
             p = m.translation.copy()
             pb.matrix = Matrix.Translation(p) @ own[b.name].to_matrix().to_4x4() @ Matrix.Translation(-p) @ m
-    # Arms hanging close at the sides (as in Tripo's own view of the body), a little out and the elbows soft:
-    # degrees out from straight down, and forward.
-    import math as _m
-    def down(out_deg, fwd_deg, x):
-        o, f = _m.radians(out_deg), _m.radians(fwd_deg)
-        return Vector((x * _m.sin(o), -_m.sin(f), -_m.cos(o) * _m.cos(f))).normalized()
-    for s_, x in (('L', 1), ('R', -1)):
-        aim(f'J_Bip_{s_}_UpperArm', down(9, 3, x))
-        aim(f'J_Bip_{s_}_LowerArm', down(7, 12, x))
-        aim(f'J_Bip_{s_}_Hand', down(4, 10, x))
+    # The arms as the generator made them (base-import.py keeps their directions): the body's own shape, exactly.
+    # Hanging them closer (tried) bulges the shoulders, the generator's weights being made for this pose.
+    for n, d in tgt['stand'].items():
+        aim(n, d)
     bpy.context.view_layer.update()
     for pb in pbs:
         pb.keyframe_insert('rotation_quaternion', frame=0)

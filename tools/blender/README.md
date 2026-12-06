@@ -81,16 +81,22 @@ the wardrobe's bone matching takes it as it is. Exported as GLB (skeleton, no an
   art/source/3d/base/female/basebody-f.glb art/source/3d/base/female/basebody-f.blend 1.62`. The mesh welded by
   the importer with the export's normals kept (welding by hand drops them and shows the bumps; smoothing the bumps
   out of the shape was tried and doesn't take them away), 1.62 m with the feet on the floor, and the rest pose made
-  a T-pose (the arms raised and the mesh bound again), as VRM rests and the game's clips assume. 9,135 vertices.
+  a T-pose, as VRM rests and the game's clips assume. The T-pose is made **exactly reversible**: each vertex is put
+  where the inverse of its blend of bone turns sends it, so the arms put back down give Tripo's body to a thousandth
+  of a millimetre, its weights untouched. (Baking the T-pose forward squashed the shoulders, and smoothing the
+  weights to hide it rounded them: Jan, "her shoulders are too rounded now", both dropped.) 9,135 vertices.
 - `base-clip.py` plays a game clip on it, the way `clips.ts` retargets: `blender -b
   art/source/3d/base/female/basebody-f.blend -P tools/blender/base-clip.py -- public/fig3d/clips.glb Walk_Loop
   art/source/3d/base/female/basebody-f-walk.blend`. Walk_Loop walks clean: knees, hips and shoulders bend without
   collapsing (`basebody-f-walk.png` beside it). A fourth argument lays a posture over the clip: `elegant` (Jan:
   "make it stand more straighter? chest out more") stands her upright, the chest lifted, the shoulders back, the head
   level: `basebody-f-walk-elegant.blend`, on Walk_Formal_Loop. The clip `Stand` is her standing still (Jan, on
-  Tripo's view of her: "make it stand"): the posture, then the arms hanging close at her sides, the elbows soft
-  (`basebody-f-stand.blend`, `.png`). `base-import.py` keeps the arms' generated directions on the armature
-  (`stand`), unused by `Stand` now that the arms hang closer than they came. A posture is Blender's only; the game would need the
+  Tripo's view of her: "make it stand"): the posture, with the arms as Tripo made them (`base-import.py` keeps
+  their directions on the armature, `stand`), so the shape is Tripo's (`basebody-f-stand.blend`, `.png`;
+  `basebody-f-shoulders.png` against Tripo's own). Tripo's weights are made for that pose: hanging the arms closer,
+  or drawing the shoulders back, bulges the shoulders and pinches the back, so the walk's arms (lower than
+  Tripo's) show some of it. The fix, when it matters: weights painted round the shoulders, or a corrective shape
+  key for the arms down. A posture is Blender's only; the game would need the
   same turns in `clips.ts` (R5.10's).
 
 Next: the builds as shape keys, the export to VRM for the game, the male the same way.
