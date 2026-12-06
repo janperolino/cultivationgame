@@ -110,4 +110,22 @@ Humanoid rig (the same 55 VRoid-named bones), `art/source/3d/base/male/basebody-
 **1.75 m** (8,806 vertices), then `Stand` and `Walk_Loop` (`basebody-m-stand.blend`, `basebody-m-walk.blend`,
 `.png`). Both standing side by side: `art/source/3d/base/basebodies-stand.blend`, `.png`.
 
-Next: the builds as shape keys, the export to VRM for the game.
+## Into the game: the VRMs (2026-12-05)
+
+`base-export.py` writes a body as a plain glb at rest, turned to face as VRM 0 and VRoid's models face (glTF -Z: the
+game turns a VRM 0 round, so a body exported facing Blender's front stood with its back to the eye, its left and right
+swapped, and its arms up on the idle); `tools/fig3d-vrm.py` (from `experimental/r5-8-base-figure`) makes it a VRM 0,
+the humanoid map and MToon from one of Jan's VRoid models as the donor:
+
+```
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/base-export.py -- art/source/3d/base/female/basebody-f-export.glb
+python tools/fig3d-vrm.py art/source/3d/base/female/basebody-f-export.glb art/source/3d/vroid/female.vrm public/fig3d/basebody-f.vrm basebody-f
+```
+
+(the male the same, `-m`, donor `vroid/male.vrm`). 54 humanoid bones each, about 1.2 MB (VRoid's cultivator, slimmed,
+was 4.2), gitignored like every `public/fig3d/*.vrm`. Checked in the game with no code changed, by copying one over
+this worktree's `public/fig3d/cultivator.vrm` (the one model every fighter loads): R5.6's stage (`?rt&fig3d`) plays
+the idle and the walk on it facing the eye, and the duel (`?rt&f3d`) stands her with her floating sword. The game
+taking the two bodies by name, and the builds, are R5.10's (`src/ui/realtime/` is theirs).
+
+Next: the builds as shape keys.
