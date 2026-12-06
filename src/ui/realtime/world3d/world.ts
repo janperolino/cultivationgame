@@ -167,10 +167,10 @@ export class World3d {
   }
 
   /** R5.10.1: builds the ground from the kit's pieces on the rules' snapped grid (after paint()). */
-  async setKit(g: RtGround, grid = false, clay = false) {
+  async setKit(g: RtGround, grid = false, clay = false, look = '') {
     if (!this.rock || this.kit) return;
     const m = await import('./kit.ts');
-    const pieces = await m.loadKit();
+    const pieces = await m.loadKit(look.includes('b') ? (await import('../../../content/realtimeKit.ts')).CANYON_KIT_COLUMNS : undefined);
     if (this.kit || !this.rock) return;
     // (clay: plain lit colour, the strata's tints and no painted textures or mist, to judge the shapes alone; painted:
     // the kit's own textures and doodads once they are painted, the rock's stand-ins until then)
@@ -180,9 +180,14 @@ export class World3d {
       const art = await (await import('./kitArt.ts')).loadKitArt();
       if (this.kit || !this.rock) return;
       if (art && this.paintTex) {
-        const look = rockMaterial(this.paintTex.face, this.paintTex.top, LOOK, art.paint);
-        material = look.material;
-        this.kitTime = look.time;
+        // (the look study's take A: the paint reads the kit's tiers, docs/mockups/r5-10-1-kit-look.md)
+        const k = g.kit!;
+        const tierTex = new THREE.DataTexture(Float32Array.from(k.tiers, (t) => t * k.tier), k.n, k.n, THREE.RedFormat, THREE.FloatType);
+        tierTex.needsUpdate = true;
+        const paint = look.includes('a') ? { ...art.paint, tiers: { tex: tierTex, half: k.half, cell: k.cell, n: k.n, tier: k.tier } } : art.paint;
+        const lookMat = rockMaterial(this.paintTex.face, this.paintTex.top, look.includes('a') ? { ...LOOK, mistTop: 4 } : LOOK, paint);
+        material = lookMat.material;
+        this.kitTime = lookMat.time;
         this.cards = art.cards.map((row) =>
           row.map((c) => {
             const t = new THREE.CanvasTexture(c.canvas);
@@ -194,7 +199,7 @@ export class World3d {
         );
       }
     }
-    this.kit = new m.Kit3d(g, material, pieces, undefined, grid);
+    this.kit = new m.Kit3d(g, material, pieces, look.includes('b') ? (await import('../../../content/realtimeKit.ts')).CANYON_KIT_COLUMNS : undefined, grid);
     this.addCards(this.kit.group, this.kit.dress);
     this.rocks.add(this.kit.group);
   }

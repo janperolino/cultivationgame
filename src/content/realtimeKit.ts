@@ -25,6 +25,8 @@ export interface RtKitPieces {
   mesa: readonly string[];
   cracked: readonly string[];
   rubble: readonly string[];
+  /** Metres a top stops short of a drop, so the pieces' own crowns make the edge (the look study's take B). */
+  topInset?: number;
 }
 
 export const CANYON_KIT: RtKitPieces = {
@@ -42,3 +44,8 @@ export const CANYON_KIT: RtKitPieces = {
   cracked: ['mesa_cracked'],
   rubble: ['mesa_rubble'],
 };
+
+/** The look study's take B (docs/mockups/r5-10-1-kit-look.md): the same rules on jointed-column stand-ins
+ *  (tools/look-study/kit-columns.py), the painting's cliffs' shape: broad rounded columns, a worn crown. */
+// (no lips: the columns' bevelled crowns are the rim, and rounded plates on top read as sandbags)
+export const CANYON_KIT_COLUMNS: RtKitPieces = { ...CANYON_KIT, dir: 'kit/canyon-columns/', lip: [], topInset: 0.7 };

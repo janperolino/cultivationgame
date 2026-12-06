@@ -194,6 +194,8 @@ export function FightScreen() {
     CANYON_SHAPE.kit = q.get('cliffs') !== 'r57';
     KIT_VIEW.grid = q.has('kitgrid');
     KIT_VIEW.clay = q.has('clay');
+    // R5.10.1 look study (docs/mockups/r5-10-1-kit-look.md): &kitlook=a paints by the kit's tiers, b adds the column pieces
+    KIT_VIEW.look = q.get('kitlook') ?? '';
     return {
       ...START,
       tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,

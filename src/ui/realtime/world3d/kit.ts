@@ -61,7 +61,7 @@ async function loadPiece(url: string): Promise<Piece> {
     buffers: { uri: string }[];
     bufferViews: { byteOffset?: number }[];
     accessors: { bufferView: number; byteOffset?: number; count: number; componentType: number }[];
-    meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[];
+    meshes: { primitives: { attributes: { POSITION: number; NORMAL?: number }; indices: number }[] }[];
   };
   const g = (await (await fetch(url)).json()) as Gltf;
   const bin = await (await fetch(new URL(g.buffers[0]!.uri, new URL(url, location.href)))).arrayBuffer();
@@ -78,9 +78,14 @@ async function loadPiece(url: string): Promise<Piece> {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(src), 1));
+  // (a piece that brings its own normals keeps them: the look study's rounded columns, smooth with sharp crowns)
+  if (prim.attributes.NORMAL !== undefined) {
+    const nv = view(prim.attributes.NORMAL);
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(bin, nv.at, nv.a.count * 3).slice(), 3));
+  }
   // one vertex per corner and flat normals: the chiselled facets are the point
   const flat = geo.toNonIndexed();
-  flat.computeVertexNormals();
+  if (prim.attributes.NORMAL === undefined) flat.computeVertexNormals();
   const box = new THREE.Box3().setFromArray(pos);
   const size = box.getSize(new THREE.Vector3());
   return {
@@ -280,7 +285,17 @@ export class Kit3d {
     const y0 = -k.half + j * C;
     const b = this.buf(x0, y0);
     const N = RELIEF.sub;
-    const step = C / N;
+    // (take B: a top stops short of each drop by the set's inset, so the pieces' crowns make the edge)
+    const inset = this.set.topInset ?? 0;
+    const lowAt = (a: number, b: number) => {
+      const ii = i + a;
+      const jj = j + b;
+      return inset > 0 && ii >= 0 && jj >= 0 && ii < n && jj < n && k.tiers[jj * n + ii]! < k.tiers[c]! && k.blockOf[c]! < 0;
+    };
+    const xa = x0 + (lowAt(-1, 0) ? inset : 0);
+    const xb = x0 + C - (lowAt(1, 0) ? inset : 0);
+    const ya = y0 + (lowAt(0, -1) ? inset : 0);
+    const yb = y0 + C - (lowAt(0, 1) ? inset : 0);
     const tone = topTone(h);
     const e = 0.2;
     const at = (x: number, y: number) => h + this.relief(x, y, tier);
@@ -294,16 +309,18 @@ export class Kit3d {
       b.c.push(...tone);
       b.q.push(0, 0, 0, 0);
     };
+    const sx = (xb - xa) / N;
+    const sy = (yb - ya) / N;
     for (let v = 0; v < N; v++)
       for (let u = 0; u < N; u++) {
-        const ax = x0 + u * step;
-        const ay = y0 + v * step;
+        const ax = xa + u * sx;
+        const ay = ya + v * sy;
         corner(ax, ay);
-        corner(ax, ay + step);
-        corner(ax + step, ay);
-        corner(ax + step, ay);
-        corner(ax, ay + step);
-        corner(ax + step, ay + step);
+        corner(ax, ay + sy);
+        corner(ax + sx, ay);
+        corner(ax + sx, ay);
+        corner(ax, ay + sy);
+        corner(ax + sx, ay + sy);
       }
   }
 
