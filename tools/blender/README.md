@@ -87,7 +87,10 @@ the wardrobe's bone matching takes it as it is. Exported as GLB (skeleton, no an
   art/source/3d/base/female/basebody-f-walk.blend`. Walk_Loop walks clean: knees, hips and shoulders bend without
   collapsing (`basebody-f-walk.png` beside it). A fourth argument lays a posture over the clip: `elegant` (Jan:
   "make it stand more straighter? chest out more") stands her upright, the chest lifted, the shoulders back, the head
-  level: `basebody-f-walk-elegant.blend`, on Walk_Formal_Loop. A posture is Blender's only; the game would need the
+  level: `basebody-f-walk-elegant.blend`, on Walk_Formal_Loop. The clip `Stand` is her standing still (Jan, on
+  Tripo's view of her: "make it stand"): the posture, then the arms hanging close at her sides, the elbows soft
+  (`basebody-f-stand.blend`, `.png`). `base-import.py` keeps the arms' generated directions on the armature
+  (`stand`), unused by `Stand` now that the arms hang closer than they came. A posture is Blender's only; the game would need the
   same turns in `clips.ts` (R5.10's).
 
 Next: the builds as shape keys, the export to VRM for the game, the male the same way.

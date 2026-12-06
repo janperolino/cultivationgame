@@ -55,6 +55,13 @@ def aim(name, a, b, to):
     pivot = m.translation.copy()
     r = q.to_matrix().to_4x4()
     pb[name].matrix = Matrix.Translation(pivot) @ r @ Matrix.Translation(-pivot) @ m
+# The arms as they came (down at the sides, as generated): kept on the armature, so a standing pose can put them back.
+bpy.context.view_layer.update()
+stand = {}
+for s in 'LR':
+    for a, b in (('UpperArm', 'LowerArm'), ('LowerArm', 'Hand'), ('Hand', 'Middle1')):
+        stand[f'J_Bip_{s}_{a}'] = list((head(f'J_Bip_{s}_{b}') - head(f'J_Bip_{s}_{a}')).normalized())
+arm['stand'] = stand
 for s, x in (('L', 1), ('R', -1)):
     side = Vector((x, 0, 0))
     aim(f'J_Bip_{s}_UpperArm', f'J_Bip_{s}_UpperArm', f'J_Bip_{s}_LowerArm', side)

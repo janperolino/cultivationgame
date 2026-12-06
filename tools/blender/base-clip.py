@@ -3,6 +3,7 @@
 # rest in a T-pose facing -Y, so each bone takes the library bone's turn from rest, in world space, as
 # src/ui/realtime/fig3d/clips.ts does it in the game (the same bone map, by VRoid's J_Bip_* names).
 #   blender -b <body.blend> -P tools/blender/base-clip.py -- <clips.glb> <clip, Walk_Loop> [out.blend] [posture]
+# The clip `Stand` is no clip: the body standing, its arms down as it was generated (base-import.py keeps them).
 # A posture (one of POSTURES) is laid over the clip: each bone turned a little in world space, the turn carried to the
 # bones under it, so the body stands as the posture says whatever the clip does.
 import bpy, sys
@@ -32,13 +33,54 @@ MAP = {k: 'J_Bip_' + v for k, v in MAP.items()}
 POSTURES = {
     # Upright, the chest lifted and out, the shoulders drawn back and down, the head level and high.
     'elegant': {'J_Bip_C_Spine': ('X', -4), 'J_Bip_C_Chest': ('X', -5), 'J_Bip_C_UpperChest': ('X', -4),
-                'J_Bip_C_Neck': ('X', 7), 'J_Bip_C_Head': ('X', 4),
+                'J_Bip_C_Neck': ('X', 9), 'J_Bip_C_Head': ('X', 4),  # the head ends level
                 'J_Bip_L_Shoulder': ('Z', 6), 'J_Bip_R_Shoulder': ('Z', -6)},
 }
 own = {n: Quaternion({'X': (1, 0, 0), 'Y': (0, 1, 0), 'Z': (0, 0, 1)}[a], math.radians(d))
        for n, (a, d) in (POSTURES[posture] if posture else {}).items()}
 
 tgt = bpy.data.objects['Armature']
+if clip == 'Stand':
+    from mathutils import Vector
+    for pb in tgt.pose.bones: pb.rotation_mode = 'QUATERNION'
+    tgt.animation_data_create()
+    act = bpy.data.actions.new(f'Stand{" (" + posture + ")" if posture else ""}')
+    tgt.animation_data.action = act
+    pbs, w = tgt.pose.bones, tgt.matrix_world
+    def aim(name, to):
+        bpy.context.view_layer.update()
+        b = pbs[name]
+        child = {'UpperArm': 'LowerArm', 'LowerArm': 'Hand', 'Hand': 'Middle1'}[name.split('_')[-1]]
+        a, c = w @ b.head, w @ pbs[name.rsplit('_', 1)[0] + '_' + child].head
+        q = (c - a).normalized().rotation_difference(Vector(to))
+        m = b.matrix
+        p = m.translation.copy()
+        b.matrix = Matrix.Translation(p) @ q.to_matrix().to_4x4() @ Matrix.Translation(-p) @ m
+    # the posture first, as world turns carried down the chain; the arms are aimed after it, in the world
+    for b in tgt.data.bones:
+        if b.name in own:
+            bpy.context.view_layer.update()
+            pb = pbs[b.name]
+            m = pb.matrix
+            p = m.translation.copy()
+            pb.matrix = Matrix.Translation(p) @ own[b.name].to_matrix().to_4x4() @ Matrix.Translation(-p) @ m
+    # Arms hanging close at the sides (as in Tripo's own view of the body), a little out and the elbows soft:
+    # degrees out from straight down, and forward.
+    import math as _m
+    def down(out_deg, fwd_deg, x):
+        o, f = _m.radians(out_deg), _m.radians(fwd_deg)
+        return Vector((x * _m.sin(o), -_m.sin(f), -_m.cos(o) * _m.cos(f))).normalized()
+    for s_, x in (('L', 1), ('R', -1)):
+        aim(f'J_Bip_{s_}_UpperArm', down(9, 3, x))
+        aim(f'J_Bip_{s_}_LowerArm', down(7, 12, x))
+        aim(f'J_Bip_{s_}_Hand', down(4, 10, x))
+    bpy.context.view_layer.update()
+    for pb in pbs:
+        pb.keyframe_insert('rotation_quaternion', frame=0)
+    bpy.context.scene.frame_start = bpy.context.scene.frame_end = 0
+    bpy.ops.wm.save_as_mainfile(filepath=out)
+    print(f'Stand{" " + posture if posture else ""}: saved {out}')
+    raise SystemExit
 before = set(bpy.data.objects)
 bpy.ops.import_scene.gltf(filepath=clips)
 new = [o for o in bpy.data.objects if o not in before]
