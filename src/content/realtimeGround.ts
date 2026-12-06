@@ -218,3 +218,27 @@ export const RT_KIT = {
   block: 2,
   blockLevels: 2,
 };
+
+/**
+ * The canyon as terrace bands (a study, docs/mockups/r5-10-terraces.md; Jan: "just stay with the bands then. and yeah
+ * slopes"): the shape of core/realtime/terraces.ts's layout, read against the painted arena (three to five thin
+ * bands stacked roughly parallel north of a broad floor, a handful of stumps on it, a rolling upland south of it).
+ */
+export const RT_TERRACES = {
+  bands: 5,
+  ledge: [4, 10] as const,
+  wall: [5, 10] as const,
+  wobble: 4,
+  wobbleLength: 13,
+  floor: 0.3,
+  wander: 9,
+  warp: 12,
+  warpLength: 50,
+  upland: 8,
+  rise: 16,
+  scallop: 8,
+  roll: 0.45,
+  stumps: [4, 6] as const,
+  stumpRadius: [2, 3.5] as const,
+  stumpTiers: [1, 2] as const,
+};
