@@ -313,3 +313,21 @@ blender -b art/source/3d/base/female/basebody-f-hair2.blend -P tools/blender/hai
 
 (the paths absolute: Blender reads a relative one against its own folder), then `hair-export.py` and `fig3d-vrm.py`,
 with and without `body`, as above.
+
+### hair3 again (2026-12-06, Jan's re-split: `art/source/3d/base/hair/hair3-parts.glb`)
+
+Four parts now: the long back hair (0), the side locks (1, 3) and the scalp (2). Fitted to the new body (search fit
+0.843). The side locks hang free of the scalp but still straight down through her chest (Tripo made them for a flatter
+one), and the push-out flattened them onto it. So `hair-swing.py` turns each long rigid lock whole about its top,
+forward and out, by the least angle that clears the body (15 and 18 degrees forward, a few out), before
+`hair-clear.py`; the locks keep their shape. They stay rigid on the head.
+
+```
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-fit.py -- art/source/3d/base/hair/hair3-parts.glb Hair3 art/source/3d/base/female/basebody-f-hair3.blend 16000 --tail 0
+blender -b art/source/3d/base/female/basebody-f-hair3.blend -P tools/blender/hair-chunks.py
+blender -b art/source/3d/base/female/basebody-f-hair3.blend -P tools/blender/hair-bend.py -- 25 20
+blender -b art/source/3d/base/female/basebody-f-hair3.blend -P tools/blender/hair-swing.py
+blender -b art/source/3d/base/female/basebody-f-hair3.blend -P tools/blender/hair-clear.py
+```
+
+(the first split, side locks fused into the scalp, is `basebody-f-hair3-split1.blend` and `v1/`)
