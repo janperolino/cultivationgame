@@ -164,3 +164,17 @@ python tools/fig3d-vrm.py art/source/3d/garments/white-dress/white-dress-export.
   cover the legs with weights alone at this walk's stride: leaning each panel hard to its leg keeps the front
   covered but the back leg comes through at the heel kick; leaning softly lets the front thigh through. The shipped
   answer (VRoid's) is skirt bone chains with spring bones and colliders on the legs; the game runs `vrm.update(dt)`.
+
+## The bell-sleeve dress draft (2026-12-06)
+
+From Jan's blueprint (four views: gathered floor-length skirt, dark corset band, square-necked bodice, open over-layer
+with a stand collar and keyhole trim, bell sleeves hanging to the knee). `garment-draft-bell-dress.py` builds it on
+basebody-f at rest (T-pose, as VRoid models garments) from her own shape, as rings of quads in separate meshes
+(Overlay with collar and trim, Bodice, Corset, Skirt, SleeveL/R), for Jan to tidy by hand; then rigging with
+spring-bone chains for the bells and skirt. Draft and pictures (T-pose, and arms down on quick carried weights):
+`art/source/3d/garments/bell-dress/`.
+
+    blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-draft-bell-dress.py -- \
+      art/source/3d/garments/bell-dress/bell-dress-draft.blend art/source/3d/garments/bell-dress
+
+Measures are named at the top of the script (neckline, corset, keyhole widths, hem, folds, bell length).
