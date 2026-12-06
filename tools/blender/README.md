@@ -256,10 +256,14 @@ part 1 the scalp, bangs and tie, 8 and 9 the locks at the face, the rest the pon
 
 ```
 blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-fit.py -- art/source/3d/base/hair/hair1-parts.fbx Hair1 art/source/3d/base/female/basebody-f-hair1p.blend 16000 --fit 0.678,-0.01,0.042,1.02,1.33 --tail 0,2,3,4,5,6,7,10,11,12,13,14,15,16
-blender -b art/source/3d/base/female/basebody-f-hair1p.blend -P tools/blender/hair-clear.py
 blender -b art/source/3d/base/female/basebody-f-hair1p.blend -P tools/blender/hair-chunks.py
 blender -b art/source/3d/base/female/basebody-f-hair1p.blend -P tools/blender/hair-bend.py -- 25 20
+blender -b art/source/3d/base/female/basebody-f-hair1p.blend -P tools/blender/hair-clear.py
 ```
+
+The push-outs leave a ponytail of its own alone, and the body's clear runs after the bend: run before it, they
+flattened the tail's strands that sat inside her back, and the bend carried the flattened bit out as a slab (Jan:
+"why is it doing that weird stuff? isnt it a separate mass now?").
 
 The fit is hair1's (the search's, then Jan's widening by hand), the parts being in the same space. The tail swings
 whole from the tie, no web. Exported over `public/fig3d/hair1-f.vrm` and `basebody-f-hair1.vrm`.

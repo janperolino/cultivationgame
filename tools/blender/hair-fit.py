@@ -151,8 +151,8 @@ bm.from_mesh(me)
 bm.verts.ensure_lookup_table()
 need = {}
 for v in bm.verts:
-    if v.co.z < c.z - 0.13:
-        continue
+    if v.co.z < c.z - 0.13 or (v.index < len(tail_of) and tail_of[v.index]):
+        continue  # (below the head, or a ponytail of its own, which hangs clear by its bend)
     loc, n, i, d = skin.find_nearest(v.co, 0.05)
     if loc is None:
         continue

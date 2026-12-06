@@ -44,7 +44,11 @@ bm = bmesh.new()
 bm.from_mesh(me)
 bm.verts.ensure_lookup_table()
 need = {}
+tail = me.attributes.get('hair_tail')  # a ponytail on its own chain hangs clear by its bend, and is left alone
+tailv = {i for i in range(len(me.vertices)) if tail and tail.data[i].value}
 for v in bm.verts:
+    if v.index in tailv:
+        continue
     p = M @ v.co
     loc, n, i, d = bvh.find_nearest(p, 0.08)
     if loc is None:
@@ -60,6 +64,8 @@ for _ in range(10):
     nxt = {}
     for i, d in disp.items():
         for e in bm.verts[i].link_edges:
+            if e.other_vert(bm.verts[i]).index in tailv:
+                continue
             nxt.setdefault(e.other_vert(bm.verts[i]).index, []).append(d)
     disp = {j: sum(ds, Vector()) / max(len(ds), 2) for j, ds in nxt.items()}
     for i, d in need.items():
