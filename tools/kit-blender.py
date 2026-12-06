@@ -203,7 +203,7 @@ def mesa(bm, rnd, split=False):
             c = rnd.uniform(-0.6, 0.6)
             parts = [(-2.0 + i, c - 0.08), (c + 0.08, 2.0 - i)]
         for a, b in parts:
-            lean = rnd.uniform(-0.12, 0.12) if split else 0.0
+            lean = rnd.uniform(-0.03, 0.03) if split else 0.0
             sub = bmesh.new()
             block(sub, rnd, a, b, -2.0 + i, 2.0 - i, z, z + h, 3)
             # the back and sides chipped too: the block is seen from round about

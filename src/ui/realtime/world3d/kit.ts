@@ -16,13 +16,19 @@ import { CANYON_KIT, type RtKitPieces } from '../../../content/realtimeKit.ts';
 import { RT_KIT } from '../../../content/realtimeGround.ts';
 import { CARDS } from './world.ts';
 
-/** A piece of the kit: its corners (flat, three a triangle), their normals, and its size (x across, y up, z deep). */
+/**
+ * A piece of the kit: its corners (flat, three a triangle), their normals, its size (x across, y up, z deep), how far
+ * its face comes forward of its pivot (+z, toward the low side), and how far it reaches to each side (x).
+ */
 interface Piece {
   pos: Float32Array;
   nor: Float32Array;
   w: number;
   h: number;
   d: number;
+  front: number;
+  left: number;
+  right: number;
 }
 
 /** Loads a kit's pieces (glTF geometry, the look paints them), once. */
@@ -75,8 +81,12 @@ async function loadPiece(url: string): Promise<Piece> {
   // one vertex per corner and flat normals: the chiselled facets are the point
   const flat = geo.toNonIndexed();
   flat.computeVertexNormals();
-  const size = new THREE.Box3().setFromArray(pos).getSize(new THREE.Vector3());
+  const box = new THREE.Box3().setFromArray(pos);
+  const size = box.getSize(new THREE.Vector3());
   return {
+    front: box.max.z,
+    left: -box.min.x,
+    right: box.max.x,
     pos: flat.getAttribute('position').array as Float32Array,
     nor: flat.getAttribute('normal').array as Float32Array,
     w: size.x,
@@ -109,10 +119,18 @@ const topTone = (h: number): [number, number, number] => {
   return [0.6 + 0.4 * t, 0.63 + 0.37 * t, 0.74 + 0.26 * t];
 };
 
-/** How far a wall's face stands proud of its line, toward the low side (metres): the body's radius covers it. */
-const PROUD = 0.2;
+/**
+ * How far the most forward rock of a piece may stand past its wall line, toward the low side (metres). The rules stop a
+ * body's edge on the line, so no rock comes forward of it (Jan: "also clipping"): a piece is set back by its own
+ * `front`, and its random jut only ever goes back. The body's radius keeps the figure clear of the face.
+ */
+const FACE = 0;
+/** The most a wall module is set back at random (metres). */
+const SETBACK = 0.25;
 /** Cells a wall module covers. */
 const MODULE = 2;
+/** How far a piece reaches from its pivot on any side (a block turned any quarter stays inside its square). */
+const reach = (p: Piece | undefined) => (p ? Math.max(p.left, p.right, p.front, p.d - p.front, 0.5) : 2);
 /** Metres a sector of merged geometry is on a side (culled whole). */
 const SECTOR = 32;
 
@@ -275,7 +293,9 @@ export class Kit3d {
           const [ia, ja] = cellOf(s);
           const lx = X0 + (ia + 0.5 + di * 0.5) * C - ax * C * 0.5;
           const ly = X0 + (ja + 0.5 + dj * 0.5) * C - ay * C * 0.5;
-          const at = (u: number): [number, number] => [lx + ax * u * C + di * PROUD, ly + ay * u * C + dj * PROUD];
+          const at = (u: number): [number, number] => [lx + ax * u * C, ly + ay * u * C];
+          /** How far back of the line a piece's pivot goes, so its face stands at FACE. */
+          const fit = (p: Piece | undefined, depth = 1) => FACE - (p?.front ?? 0) * depth;
           const b = this.buf(lx, ly);
           // what each end of the run is: an outer corner where the high ground ends, an inner one where it turns
           const end = (q: number, beyond: number) => {
@@ -289,11 +309,14 @@ export class Kit3d {
             const [ci, cj] = cellOf(s);
             const lo = tierAt(ci + di, cj + dj) * T;
             const d = drop(s);
-            const [px, py] = at(0.5);
             const name = pick(S.cap, hash(salt, dir, L * n + s, 3));
             const cap = this.pieces.get(name);
+            // (as wide as its cell, never past it onto the open ground either side)
+            const across = Math.min(1, C / Math.max(0.1, 2 * Math.max(cap?.left ?? 1, cap?.right ?? 1)));
+            const back = fit(cap);
+            const [px, py] = at(0.5);
             for (let t = 0; t < d; t++)
-              this.put(b, name, px, py, lo + t * T, yaw + (hash(salt, L, s, t + 7) - 0.5) * 0.2, [1, (T - 0.04) / (cap?.h ?? T), 1], t === d - 1);
+              this.put(b, name, px + di * back, py + dj * back, lo + t * T, yaw, [across, (T - 0.04) / (cap?.h ?? T), 1], t === d - 1);
             corners.add(`${dir}:${L}:${s}`);
             s = e;
             continue;
@@ -315,34 +338,36 @@ export class Kit3d {
             const d = hiT - loT;
             const [px, py] = at(mid);
             const key = (L * n + q) * 16 + dir;
-            const sx = ((Math.min(MODULE, e - s) * C) / 4) * (1 + 0.15 * hash(salt, key, 30));
+            // (a module at a run's end ends with it; one inside may run a little wider over its neighbours)
+            const slot = Math.min(MODULE, e - s) * C;
+            const inner = u > 0 && u + MODULE < e - s;
+            const sxOf = (p: Piece | undefined) => (slot / (p?.w ?? slot)) * (inner ? 1 + 0.12 * hash(salt, key, 30) : 1);
             for (let t = 0; t < d; ) {
               const twoTiers = d - t >= 2 && S.tall.length > 0 && hash(salt, key, t + 50) < S.tallOdds;
               const name = twoTiers ? pick(S.tall, hash(salt, key, t + 51)) : pick(S.wall, hash(salt, key, t * 7 + 1));
               const piece = this.pieces.get(name);
               const high = (twoTiers ? 2 : 1) * T;
-              const jut = (hash(salt, key, t + 20) - 0.5) * 0.3;
+              const jut = fit(piece) - hash(salt, key, t + 20) * SETBACK;
               const flip = hash(salt, key, t + 35) < 0.5 ? 1 : -1;
-              const tw = (hash(salt, key, t + 25) - 0.5) * 0.08;
               const sy = (high - 0.06 - 0.1 * hash(salt, key, t + 45)) / (piece?.h ?? high);
               const last = t + (twoTiers ? 2 : 1) >= d;
-              this.put(b, name, px + di * jut, py + dj * jut, lo + t * T, yaw + tw, [sx * flip, sy, 1], last);
+              this.put(b, name, px + di * jut, py + dj * jut, lo + t * T, yaw, [sxOf(piece) * flip, sy, 1], last);
               t += twoTiers ? 2 : 1;
             }
-            // stones at its foot
+            // stones at its foot, small and close in, so a body standing at the wall stands among them, not in them
             for (let r = 0; r < 2; r++) {
               if (hash(salt, key, 60 + r) > S.rubbleOdds) continue;
-              const sz = 0.6 + 0.9 * hash(salt, key, 61 + r);
-              const off = 0.5 + 1.4 * hash(salt, key, 62 + r);
+              const sz = 0.35 + 0.35 * hash(salt, key, 61 + r);
+              const off = 0.1 + 0.15 * hash(salt, key, 62 + r);
               const slide = (hash(salt, key, 63 + r) - 0.5) * MODULE * C;
               this.put(b, pick(S.boulder, hash(salt, key, 64 + r)), px + di * off + ax * slide, py + dj * off + ay * slide, lo - 0.1, hash(salt, key, 65 + r) * 6.28, [sz, sz, sz], false);
             }
           }
           // a corner piece at each end, once for each corner point (two runs meet at it)
           ([
-            [0, s, ends[0]],
-            [e - s, e - 1, ends[1]],
-          ] as const).forEach(([u, q, kind]) => {
+            [0, s, ends[0], 1],
+            [e - s, e - 1, ends[1], -1],
+          ] as const).forEach(([u, q, kind, inward]) => {
             const [ci, cj] = cellOf(q);
             const lo = tierAt(ci + di, cj + dj) * T;
             const [px, py] = at(u);
@@ -354,9 +379,11 @@ export class Kit3d {
             for (let t = 0; t < d; t++) {
               const name = pick(names, hash(salt, L * n + q, dir, 99 + t));
               const piece = this.pieces.get(name);
-              const tw = (hash(salt, L * n + q, dir, t + 98) - 0.5) * (kind === 'outer' ? 0.5 : 0.2);
-              const back = kind === 'outer' ? 0.6 : 0.1;
-              this.put(b, name, px - di * back, py - dj * back, lo + t * T, yaw + tw, [1, (T - 0.03) / (piece?.h ?? T), 1], t === d - 1);
+              const back = fit(piece);
+              // an outer corner's chunk sits inside the corner: its side ends on the other wall's line, which runs
+              // through the corner point (an inner one's other half stands in the high ground, so it stays centred)
+              const side = kind === 'outer' ? inward * Math.max(piece?.left ?? 0, piece?.right ?? 0) : 0;
+              this.put(b, name, px + di * back + ax * side, py + dj * back + ay * side, lo + t * T, yaw, [1, (T - 0.03) / (piece?.h ?? T), 1], t === d - 1);
             }
           });
           s = e;
@@ -441,14 +468,14 @@ export class Kit3d {
         const name = worn ? pick(S.cracked, hash(k.salt, block.i, block.j, l + 3)) : pick(S.mesa, hash(k.salt, block.i, block.j, l));
         const p = this.pieces.get(name);
         const turn = Math.floor(hash(k.salt, block.i, block.j, l + 9) * 4) * (Math.PI / 2);
-        const across = (RT_KIT.block * k.cell) / (p?.w ?? 4);
+        const across = (RT_KIT.block * k.cell) / 2 / reach(p);
         this.put(b, name, x, y, l * T, turn + (hash(k.salt, block.i, l, 13) - 0.5) * 0.1, [across, (T - 0.02) / (p?.h ?? T), across], l === standing - 1);
       }
       if (block.chunks.some((id) => g.chunks[id]!.broken)) {
         const name = pick(S.rubble, hash(k.salt, block.i, block.j, 17));
         const p = this.pieces.get(name);
-        const across = (RT_KIT.block * k.cell) / Math.max(1, p?.w ?? 4);
-        this.put(b, name, x, y, standing * T, hash(k.salt, block.i, block.j, 19) * 6.28, [across * 1.1, 1, across * 1.1], false);
+        const across = (RT_KIT.block * k.cell) / 2 / reach(p);
+        this.put(b, name, x, y, standing * T, hash(k.salt, block.i, block.j, 19) * 6.28, [across, 1, across], false);
       }
     }
     const m = b.mesh(this.material);

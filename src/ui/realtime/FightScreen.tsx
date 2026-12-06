@@ -193,6 +193,7 @@ export function FightScreen() {
     // draws it as R5.7 did, for the two side by side; &kitgrid draws where the rules stop a body
     CANYON_SHAPE.kit = q.get('cliffs') !== 'r57';
     KIT_VIEW.grid = q.has('kitgrid');
+    KIT_VIEW.clay = !q.has('painted');
     return {
       ...START,
       tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,

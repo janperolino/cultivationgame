@@ -161,12 +161,14 @@ export class World3d {
   }
 
   /** R5.10.1: builds the ground from the kit's pieces on the rules' snapped grid (after paint()). */
-  async setKit(g: RtGround, grid = false) {
+  async setKit(g: RtGround, grid = false, clay = false) {
     if (!this.rock || this.kit) return;
     const m = await import('./kit.ts');
     const pieces = await m.loadKit();
     if (this.kit || !this.rock) return;
-    this.kit = new m.Kit3d(g, this.rock.material, pieces, undefined, grid);
+    // (clay: plain lit colour, the strata's tints and no painted textures or mist, to judge the shapes alone)
+    const material = clay ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }) : this.rock.material;
+    this.kit = new m.Kit3d(g, material, pieces, undefined, grid);
     this.addCards(this.kit.group, this.kit.dress);
     this.rocks.add(this.kit.group);
   }

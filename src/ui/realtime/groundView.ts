@@ -153,8 +153,12 @@ const FITTED_SPECS = import.meta.glob<FittedTiles>('/art/terrain/To paint/*/outp
  * study in its place (depthStudy.ts: the painting's depth, measured and drawn back in flat colour from the layout).
  */
 export const PAINT = { on: true, grey: false, study: false, rock: true };
-/** R5.10.1: the dev fight's `&kitgrid`: the kit's ground drawn with a red band where the rules stop a body. */
-export const KIT_VIEW = { grid: false };
+/**
+ * R5.10.1: the dev fight's `&kitgrid`: the kit's ground drawn with a red band where the rules stop a body. The kit is
+ * drawn in clay (plain lit colour) until its pieces and textures are in (Jan: "can we just do it without textures for
+ * now? i cant see how it looks like relly"); `&painted` draws it in the look's paint.
+ */
+export const KIT_VIEW = { grid: false, clay: true };
 
 /** R5.7: the painted stand-ins the baked rock wears until Codex paints its strata material (rockBake.ts). */
 const ROCK_PAINT = {
@@ -285,7 +289,7 @@ export class GroundView {
     if (!face || !top || this.dead) return;
     if (!live.painted) await live.paint(this.g.half, face, top, r.sprites);
     if (this.dead) return;
-    await live.setKit(this.g, KIT_VIEW.grid);
+    await live.setKit(this.g, KIT_VIEW.grid, KIT_VIEW.clay);
     if (this.dead) return;
     await live.warm();
     r.busy = false;
