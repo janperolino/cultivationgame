@@ -211,3 +211,10 @@ a straight band; the neckline bar lowered to 16 cm (NECKLINE 1.285); the collar 
 Dark-parts IoU front 0.35 to 0.48, back 0.41 to 0.51. Not fixed: the blueprint shows backdrop between each sleeve and
 the body from armpit to hip; ours hangs against her side. A smaller rim on the bell's long side changed nothing, and
 the upper arm angled out further (27 degrees) dropped the front outline to 0.74, so both were reverted.
+
+Base-body silhouettes for blueprints (2026-12-06): the bell dress's blueprint was drawn on a slimmer mannequin
+(narrower hips, broader shoulders), so part of its fit was impossible on her; Jan regenerates blueprints on her
+figure. `base-silhouettes.py` renders the underlays: her flat silhouette, arms posed like the mannequin, front,
+side and back at 1024x1536 on grey.
+  blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/base-silhouettes.py -- art/source/3d/garments/silhouettes-f
+The lessons from the dress are in the project skill `.claude/skills/garment-modelling/SKILL.md`.

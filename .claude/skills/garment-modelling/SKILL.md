@@ -1,0 +1,125 @@
+---
+name: garment-modelling
+description: Making, fitting, checking or rigging clothes for the base bodies (basebody-f, basebody-m) from Jan's blueprint pictures. Use when drafting a garment in Blender by script, laying it over its blueprint views to measure the fit, chasing skin that pokes through, or rigging it with spring bones and exporting a VRM for the wardrobe.
+---
+
+# Garment modelling
+
+Garments are separate meshes on the base body's own skeleton, made in Blender by script, rigged by script, and
+exported as VRMs the game's wardrobe can put on. No cloth sims, no Marvelous Designer (dropped 2026-12-06): what
+should flutter (sleeves, skirts) gets VRM spring-bone chains with colliders.
+
+Worked example: `tools/blender/garment-draft-bell-dress.py` (the bell-sleeve dress), and the README sections
+"Garments on the base bodies" and "The bell-sleeve dress draft" in `tools/blender/README.md`. Read those first;
+the next garment is mostly the same parts with new measures.
+
+## The workflow
+
+1. **Blueprint.** Jan gives four ghost-mannequin views (front, back, left, right), with no body inside. Copy them
+   into the garment's folder as `art/source/3d/garments/<name>/blueprint/{front,back,left,right}.webp`.
+   Our renders face -Y with her left at +X. **Our "left" view (camera at +X) goes with the blueprint's
+   `right.webp`**, the picture that faces the same way. Check this by eye before trusting any score: a side view
+   compared against the mirror picture is meaningless.
+   **Then lay her body over the blueprint before any cloth** (her flat silhouette, arms posed like the mannequin,
+   scaled and centred like the overlay). The blueprint's mannequin is not her: on the bell dress her hips filled the
+   backdrop the blueprint shows between sleeve and waist, and her shoulders were narrower, so that part of the fit
+   was impossible and two tries were wasted on it. Where body and blueprint disagree, the blueprint changes, not
+   the body (Jan, 2026-12-06): Jan regenerates it with the image model on her silhouette (`base-silhouettes.py`
+   renders the underlays). Don't fit cloth to a shape her body can't wear.
+2. **Talk with Jan first**: what each layer is, what flutters, what sits over what. Then draft.
+3. **Scripted draft on the body**, at rest (the T-pose, like VRoid) for trunk parts, from the body's own shape:
+   cross-sections of the trunk's skin per height, convex hulls, margins per layer, clean rings of quads for Jan to
+   tidy by hand. Content is measures at the top of the script (heights, widths, hem, flare), not new code each time.
+   ```
+   blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-draft-<name>.py -- \
+     art/source/3d/garments/<name>/<name>-draft.blend art/source/3d/garments/<name>
+   python -I tools/blender/garment-overlay.py art/source/3d/garments/<name>
+   ```
+4. **Check** (below) and iterate until the numbers and pictures say it fits. Send Jan before/after pictures.
+5. **Jan tidies** the draft by hand when Jan wants to.
+6. **Rig**: weights carried from the body's nearest skin (`garment-rig.py`'s approach: trunk parts from the trunk's
+   skin only, sleeves from the same arm's skin, loose flare mostly on the upper arm). Spring-bone chains for the
+   sleeves and skirt, colliders on the arms and legs. Check on `Stand` and `Walk_Loop` (`base-clip.py`).
+7. **Export**: `garment-export.py` then `tools/fig3d-vrm.py` (fill `secondaryAnimation` for the spring bones).
+   Materials named `<Name>_<Part>_CLOTH` so the wardrobe picks them by fragments. Game code in `src/ui/realtime/`
+   belongs to R5.10: hand over the VRM and a note, don't edit it.
+
+## The checks, and what each catches
+
+Run them all after every change. Read the numbers to decide which measure to move; don't nudge by eye.
+
+| Check | Where | What it catches |
+|---|---|---|
+| Red-skin renders | `checks/` (7 views per pose, plus collar and shoulder close-ups), body painted red | Skin poking through anywhere, in the T-pose and arms down |
+| `EXPOSED` count | printed by the draft | Body vertices that should be covered whose normal ray meets no cloth within 0.6 m. Known false positives: under the skirt (crotch, back of the ankles) |
+| Outline IoU | `overlay.png` (red = ours only, blue = blueprint only) | The silhouette: skirt flare, hem, bell length, shoulder width |
+| Part edges and dark-part IoU | `overlay-parts.png` (cyan/yellow lines = our part edges; magenta = dark only on ours, green = dark only on the blueprint) | What sits inside the outline: corset height, collar colour, trim bars, keyhole lines |
+| Dark bands down the middle | printed, cm below the collar top, blueprint vs ours | A band too high, too low, too thin. E.g. "corset 25-35, blueprint 28-40" means lower it 3 cm and make it taller |
+| Widths every 5% of height | printed, cm, blueprint / ours / difference, plus the three widest misses | Exactly which height is too wide or narrow, so you know which parameter |
+| See-through blend | `overlay-blend.png` (ours half transparent over the blueprint) | Everything at a glance, for you and Jan |
+
+How the overlay aligns: our flat render is scaled collar-top-to-hem to the blueprint and centred on the waist row's
+torso run. Heights in cm are in our body's metres (render: ortho 1.8 m over 1000 px).
+
+What remains in a good fit and isn't a bug: her body is deeper front to back than the mannequin (the side view
+can't get thinner than her), and the blueprint looks slightly down at the hem (a thin strip along the bottom).
+
+## Lessons (each cost us time once)
+
+**Tooling**
+- Headless Blender resolves relative output paths against its own folder: renders landed in `C:\art\...`. Always
+  `os.path.abspath` the pictures folder.
+- Never name a scratch script like a stdlib module (`inspect.py` shadowed Python's own). Keep helper scripts in a
+  separate folder and run Python with `-I`.
+- Flat renders for measuring: Workbench, `FLAT` light, `SINGLE` or `MATERIAL` colour, no cavity, `Standard` view
+  transform, body hidden. Shaded renders give holes and gradients that break the masks. PIL's `floodfill` did
+  nothing useful; use scipy (`binary_fill_holes`, `label`).
+- **Fill only small holes in the blueprint's mask** (< ~1500 px). Filling all of them counted the backdrop between
+  sleeve and body as dress: the outline looked 0.96 when it was really 0.90-0.92.
+
+- Check that an edit actually landed before reading a run. In Git Bash `python` can resolve to the Windows Store
+  stub and fail ("File too large") while the Blender run after it still goes: two "experiments" were really the
+  unchanged script. Grep the file for the change, or use the Edit tool.
+- The base body can change under you (other sessions rebuild `basebody-f.blend`). Note its date before a series of
+  runs; if it changed, earlier numbers aren't comparable and the garment needs refitting.
+
+**Measuring**
+- One overall IoU hides drift inside the outline: two shapes can cast the same shadow. Always check parts, bands
+  and widths too.
+- Pose the arms-down preview like the blueprint's mannequin (the bell dress: ~18 degrees out from straight down),
+  not the body's default pose (~28): wrong arms make the bells look like wings and fool the outline.
+
+**Shaping**
+- Skirts: the body's profile replaced by its outer hull (cloth falls straight over the hips instead of hugging
+  them), then a late flare (`FLARE_P` > 1) to an elliptic hem. A straight A-line from the waist sticks out behind.
+- Cross-sections for the overlay layer take the arm roots' skin too (`|x| < 0.18`), so the armhole wall covers
+  the armpits.
+- On the shoulders, put the margin along the profile's normal, not just outward: where the body is nearly level
+  the cloth otherwise skims the skin and it pokes through.
+- Smoothing must never pull cloth inward over a corner: `R = max(R, smooth(R))`.
+- Stand collars lean in toward the neck and taper over the last ~7 cm into the trim; otherwise they flare out
+  behind the neck and the tips are ragged.
+- Sleeve head: tuck it under the over-layer with an evenly smoothed tuck, then past the head push the over-layer
+  under the sleeve (a shingled seam), except at the armpit. Two surfaces cutting each other make a zigzag.
+- Bands like a corset are straight: per column, the line from bottom to top, pushed out by how far the body
+  bulges past it. Following the ribcage makes a trapezoid.
+
+**Loose sleeves: build them with the arms down**
+- Loose sleeves are the one case where modelling in the T-pose fails. Built in the T-pose, the bell's long drape
+  hangs under a level arm; when the arms come down that underside swings round against the body and fills the gap
+  the blueprint shows between sleeve and waist. No parameter tuning fixes it (two tries failed, 2026-12-06; on the
+  bell dress her hips also sat in that gap, see step 1).
+- The rule (how shipped games and modders do it): build or fit loose sleeves with the arms lowered (an A-pose
+  matching the blueprint's mannequin), keep them snug at the armpit, let the drape hang toward the ground, then
+  rig with sleeve bones and spring bones (colliders on the arms). The trunk parts can stay built at rest.
+
+## Working rules from Jan
+
+- Measure against the reference with a picture overlay before claiming a fit. "Looks close" isn't a fit.
+- Send pictures often, and before/after pictures when a round of fixes is done.
+- After two failed tries at one problem, stop tuning: search how others solve it, and tell Jan that you did.
+- Don't touch Jan's live Blender (switch files, change scenes) without asking; use headless runs.
+- `.blend` files and pictures stay under `art/source/3d/` (gitignored). Scripts go in `tools/blender/` and get a
+  README section.
+- Never commit API keys.
+- Jan works on Windows: commands must also run in PowerShell.
