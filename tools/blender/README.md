@@ -50,7 +50,8 @@ are paintings and carry the detail.
    free tier as a private test, judged on the arms and legs coming out clean, the shape against the concept, and the
    mesh. The winner makes the bodies for real on terms that allow a commercial game: Tripo's and Meshy's free tiers
    make a model public under non-commercial or attribution terms, so a paid month; Hunyuan's output terms to be
-   read on its site first. The model goes in `art/source/3d/base/<body>/` (gitignored) as `.glb`. The Blender MCP
+   read on its site first. The model goes in `art/source/3d/base/<body>/` (gitignored) as `basebody-f.glb` (or `-m`), with an FBX beside it
+   as a backup; the turnaround it was made from is kept in `art/body-concepts/manhua-proportions/`. The Blender MCP
    can also call Tripo itself with Jan's key, set in the add-on's **Preferences** (Edit > Preferences > Add-ons >
    MCP for Blender), never the sidebar's scene field, which saves the key into the `.blend`.
 3. **Rig.** Jan may have the generator rig it (Tripo and Meshy both auto-rig); its bones are then mapped onto the

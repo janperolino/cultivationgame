@@ -27,4 +27,8 @@ What that means for a body (both sets stand in heels, worth about a quarter of a
 These are the female's. The male gets his from the same kind of study against his sheets; until then, the same head
 count and leg length with broader shoulders and a straighter waist.
 
-Still to add here: the unwarped sheets, and the turnaround Jan fed Tripo for the female body.
+`basebody-f-front.png`, `-back`, `-left`, `-right`: the turnaround Jan fed Tripo for the female base body
+(`basebody-f`), 1024 × 1024 each, arms down at her sides. Named by the side of the body the view shows: in `left` she
+faces the picture's right, so her left side is towards us. The male's comes as `basebody-m-*`.
+
+Still to add here: the unwarped sheets.
