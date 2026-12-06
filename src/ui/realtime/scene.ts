@@ -373,7 +373,8 @@ export class RtScene implements LookWorld {
       },
       (i) => this.kits[i]?.iron.swing ?? null,
       Math.atan(this.lean),
-      (this.figure3d.lean * Math.PI) / 180,
+      // (upright in the world, not leaning with the figure: Jan, "Keep them straight and perpendicular to the ground")
+      0,
       this.realNow,
       dt,
     );
@@ -880,13 +881,11 @@ export class RtScene implements LookWorld {
     syncRock(ground?.sprite ?? null, fight.ground?.half ?? 1, this.lean);
     FIGS.scale = this.figureScale();
     FIGS.stand = this.figures3d;
-    // a metre up a standing figure against a metre of the ground's height: it leans back from the eye by its own
-    // angle on top of the view's, and is its own size
-    const tilt = Math.atan(this.lean);
-    FIGS.up =
-      this.figures3d && this.lean > 0.05
-        ? (this.figure3d.size * Math.sin(tilt + (this.figure3d.lean * Math.PI) / 180)) / Math.sin(tilt)
-        : 1;
+    // a metre up a standing figure against a metre of the ground's height: the figure's own size. What leaves a figure
+    // (its sword, its arts) stands straight up from the ground, not leaning back with the figure (Jan: "Keep them
+    // straight and perpendicular to the ground. The character is tilted separately from the camera/world on
+    // purpose so it is more obvious how they look")
+    FIGS.up = this.figures3d && this.lean > 0.05 ? this.figure3d.size : 1;
     this.markDepths(fight);
     if (!this.over.ready) return;
     // the looks, under the figures and over them

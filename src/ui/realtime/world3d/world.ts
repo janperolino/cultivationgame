@@ -22,6 +22,7 @@ import { detail, loadImage } from '../rockBake.ts';
 import { GRADE_SHADER, LOOK, rockMaterial } from './look.ts';
 import { Things3d } from './things.ts';
 import type { Kit3d } from './kit.ts';
+import { uprightDepth } from './upright.ts';
 import type { RtGround } from '../../../core/realtime/ground.ts';
 
 /** The sun: the painter's (rockBake.ts's), warm and low from the front left; the sky cool; how dark its shadows are. */
@@ -383,3 +384,5 @@ const GHOST_MATERIAL = new THREE.MeshBasicMaterial({
   polygonOffsetFactor: -2,
   polygonOffsetUnits: -400,
 });
+// (seen through rock as it stands, not as it leans: world3d/upright.ts)
+uprightDepth(GHOST_MATERIAL);

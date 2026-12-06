@@ -30,6 +30,7 @@ import { loadClips, retarget } from './clips.ts';
 import { relight, sunlight } from './lit.ts';
 import { applyShape, type Shape } from './shape.ts';
 import { wash } from './wash.ts';
+import { UPRIGHT, uprightDepth } from '../world3d/upright.ts';
 
 /**
  * A pose over a clip (Jan, on the first rush: "its just tilting the model and not really positioning it properly"):
@@ -595,6 +596,11 @@ export class Fig3dLayer {
       VRMUtils.rotateVRM0(vrm);
       if (DRAWN) wash(vrm, CEL);
       else relight(vrm);
+      // (its depth as if it stood upright: the lean is how it is shown, not where it is; world3d/upright.ts)
+      vrm.scene.traverse((o) => {
+        const mesh = o as Mesh;
+        if (mesh.isMesh) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) uprightDepth(m);
+      });
       // Every figure is the same model, so they share the first one's meshes and materials (Jan, on ten a side:
       // "its very laggy too": each copy sent its own textures and vertices to the card, a second's stall apiece);
       // a figure keeps only its own bones.
@@ -660,6 +666,7 @@ export class Fig3dLayer {
     const px = FIG_RES.px > 0 ? FIG_RES.px : 96;
     const T = Math.max(24, Math.min(Math.round((px * TILES.across) / FIG_RES.tall), Math.floor(4096 / cols)));
     const lean = (-this.lean * Math.PI) / 180;
+    UPRIGHT.value = lean;
     if (this.live) {
       // (nothing to size: the figures are drawn in the scene)
     } else if (cols !== this.cols || rows !== this.rows || T !== this.tile) {
