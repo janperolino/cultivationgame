@@ -267,3 +267,9 @@ flattened the tail's strands that sat inside her back, and the bend carried the 
 
 The fit is hair1's (the search's, then Jan's widening by hand), the parts being in the same space. The tail swings
 whole from the tie, no web. Exported over `public/fig3d/hair1-f.vrm` and `basebody-f-hair1.vrm`.
+
+Trimmed by hand in the live Blender (Jan: "can you completely tear this part off? its not even connected anymore"):
+the scalp piece's lowest strands, hanging behind her neck and pressed flat on her upper back by the push-out, cut
+off (the scalp part's vertices below 1.46 m and behind the head's middle, and what joins them below 1.48 m; never
+the locks at the face, which reach back over the shoulders). `basebody-f-hair1p-before-cut.blend` is before.
+Re-running the steps above brings the strands back.
