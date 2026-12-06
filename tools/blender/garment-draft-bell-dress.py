@@ -32,10 +32,10 @@ OUT = argv[0]
 PICS = os.path.abspath(argv[1]) if len(argv) > 1 else None
 
 # --- the blueprint's measures, on basebody-f
-NECKLINE = 1.30            # the bodice's square top
+NECKLINE = 1.285           # the bodice's square top (its trim bar 16 cm below the collar top, as the blueprint)
 ZLOW = 1.14                # overlay and bodice go down under the corset to here
-CORSET = (1.09, 1.195)
-SKIRT_TOP = 1.15
+CORSET = (1.05, 1.168)     # 28-40 cm below the collar top, as the blueprint's
+SKIRT_TOP = 1.13
 W = ((1.14, .080), (1.19, .085), (1.24, .095), (1.30, .105), (1.34, .102), (1.37, .090), (1.40, .068), (1.43, .055))  # keyhole half-width by height
 COLLAR = 0.035
 HEM = dict(rx=0.295, ry_front=0.25, ry_back=0.28, z=0.02)
@@ -285,7 +285,7 @@ for k in (1, 2, 3):
 O = np.concatenate([O] + col)
 spacing = [np.linalg.norm(np.diff(O[i], axis=0), axis=1).sum() / (NCO - 1) for i in range(len(O))]
 OVER = grid('Overlay', O, False, ('Cloth', 'Trim'),
-     lambda i, j: 1 if i >= NRO - 1 or j * spacing[i] < TRIM or (NCO - 2 - j) * spacing[i] < TRIM else 0, spine)
+     lambda i, j: 1 if i == len(O) - 2 or j * spacing[i] < TRIM or (NCO - 2 - j) * spacing[i] < TRIM else 0, spine)
 
 # --- Bodice
 zs, R = rings(ZLOW, NECKLINE, 0.007)
@@ -300,6 +300,9 @@ grid('Bodice', np.array(rows), False, ('Cloth', 'Trim'), lambda i, j: 1 if i == 
 # --- Corset
 zs, R = rings(*CORSET, 0.024)
 R = np.maximum(R, smooth_wrap(R, 3, 1))
+f = ((zs - zs[0]) / (zs[-1] - zs[0]))[:, None]                 # a straight band like the blueprint's: each column's
+lin = R[0] + (R[-1] - R[0]) * f                                # line from bottom to top, pushed out by how far the
+R = lin + np.max(R - lin, axis=0)                              # body bulges past it (the ribs), never inside
 idx = np.linspace(0, len(zs) - 1, 14).round().astype(int)
 grid('Corset', np.stack([ring_pts(zs[k], R[k])[::2] for k in idx]), True, ('Corset',), None, spine)
 

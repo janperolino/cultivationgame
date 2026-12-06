@@ -206,3 +206,8 @@ only), `overlay-blend.png` (ours half see-through over the blueprint) and prints
 straight down the middle and the widths every 5% of the height, in cm. Only small holes in the blueprint's mask are
 filled now: filling all of them had counted the backdrop between sleeve and body as dress, which flattered the
 outline scores (they are front 0.92, side 0.90, back 0.90 with that fixed).
+Fixed from those checks: the corset lowered to 1.05-1.168 (28-40 cm below the collar top, as the blueprint) and made
+a straight band; the neckline bar lowered to 16 cm (NECKLINE 1.285); the collar white with trim only along its top.
+Dark-parts IoU front 0.35 to 0.48, back 0.41 to 0.51. Not fixed: the blueprint shows backdrop between each sleeve and
+the body from armpit to hip; ours hangs against her side. A smaller rim on the bell's long side changed nothing, and
+the upper arm angled out further (27 degrees) dropped the front outline to 0.74, so both were reverted.
