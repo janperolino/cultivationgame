@@ -6,6 +6,7 @@
 #   blender -b <garment-clip.blend> -P tools/blender/garment-spring-check.py -- <pictures dir> <tag> [frames]
 #   blender -b art/source/3d/garments/black-gold-robe/black-gold-robe-Walk_Loop.blend \
 #     -P tools/blender/garment-spring-check.py -- art/source/3d/garments/black-gold-robe walk 0,8,16,24
+#   (on the Stand file, `<dir> bend 0,20,40 bend`: forearms raised forward, out through the sleeves' slit)
 # Writes <dir>/checks/spring-<tag>-f<frame>-<view>.png and saves the file with the chains keyed (<blend>-sprung.blend).
 # "Through" counts leg and hip skin outside the skirt (further from the hips' vertical line than the skirt is in that
 # direction, at that height); a direction with no skirt in it is the slit, and skipped.
@@ -19,13 +20,25 @@ import garment_lib as gl
 argv = sys.argv[sys.argv.index('--') + 1:]
 GD, TAG = os.path.abspath(argv[0]), argv[1]
 FRAMES = [int(x) for x in argv[2].split(',')] if len(argv) > 2 else None
-LOOPS, SUB = 3, 3
+BEND = 'bend' in argv[3:]          # on Stand: both forearms raised forward to level over 20 frames, held 20 (the sleeves' slit)
+LOOPS, SUB = (1 if BEND else 3), 3
 sc = bpy.context.scene
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']
 robe = next(o for o in bpy.data.objects if o.type == 'MESH' and o is not body)
 spec = json.loads(arm['springs'])
 W = arm.matrix_world
 pb = arm.pose.bones; bones = arm.data.bones
+if BEND:
+    from mathutils import Quaternion
+    sc.frame_set(sc.frame_start)
+    base = {s: pb[f'J_Bip_{s}_LowerArm'].rotation_quaternion.copy() for s in 'LR'}
+    sc.frame_start, sc.frame_end = 0, 40
+    for f in range(0, 41):
+        for s in 'LR':
+            n = f'J_Bip_{s}_LowerArm'; pb[n].rotation_mode = 'QUATERNION'; pb[n].rotation_quaternion = base[s]
+            bpy.context.view_layer.update()
+            gl.turn(arm, n, Quaternion((1, 0, 0), -math.radians(85) * min(f / 20, 1)))
+            pb[n].keyframe_insert('rotation_quaternion', frame=f)
 f0, f1 = sc.frame_start, sc.frame_end
 fps = sc.render.fps / sc.render.fps_base
 dt = 1 / fps / SUB
@@ -69,6 +82,9 @@ def step(world):
 
 
 keyed = {}
+sc.frame_set(f0)                   # settle at the first frame before the clip runs
+w0 = {b.name: b.matrix.copy() for b in pb if not b.name.startswith('J_Sec_')}
+for _ in range(60): step(dict(w0))
 for loop in range(LOOPS):
     for f in range(f0, f1 + 1):
         sc.frame_set(f)

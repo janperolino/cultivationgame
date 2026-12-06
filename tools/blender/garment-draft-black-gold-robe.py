@@ -24,7 +24,8 @@
 #   Skirt    gathered under the waistband, falling straight over the hips and flaring to an elliptic hem, folds
 #            deepening toward the hem, open at the slit (closed and lapped above SLIT top), gold along the hem;
 #   SleeveL/R  rings about the posed arm line: fitted to the arm's skin at the top, opening into an elliptic bell
-#            whose rim slants down toward the body and the back; gold cuff; never inside the skirt.
+#            whose rim slants down toward the body and the back; gold cuff; never inside the skirt; split at the front
+#            from the elbow down (closed at rest) for the forearm to come out.
 import bpy, sys, os, math
 import numpy as np
 from mathutils import Vector
@@ -207,7 +208,12 @@ SKT = gl.grid('Skirt', S, False, (MATS['Cloth'], MATS['Gold']),
 SKT_T = BVHTree.FromPolygons([v.co.copy() for v in SKT.data.vertices], [tuple(p.vertices) for p in SKT.data.polygons])
 BOD_T = BVHTree.FromPolygons([v.co.copy() for v in BOD.data.vertices], [tuple(p.vertices) for p in BOD.data.polygons])
 NPH = 56
-PH = np.linspace(0, 2 * math.pi, NPH, endpoint=False)           # 0 out from the body, 90 front, 180 in, 270 back
+# directions round the arm: 0 out from the body, 90 front, 180 in, 270 back. The grid's seam is at the front (SLIT_PHI)
+# and left open: its two edges meet, the same weights keep them together above the elbow, and below it they hang on
+# different spring chains, so a forearm bent forward comes out between them (Jan: "the sleeves elbow down are open")
+SLIT_PHI = math.pi / 2
+NPC = NPH + 1                                                   # the seam's column twice, once at each edge
+PH = SLIT_PHI + np.linspace(0, 2 * math.pi, NPC)
 PH96 = np.linspace(0, 2 * math.pi, 96, endpoint=False)
 SLV = {}
 for s, sg in (('L', 1), ('R', -1)):
@@ -248,8 +254,8 @@ for s, sg in (('L', 1), ('R', -1)):
         qc = (cx / ax) ** 2 + (cyy / ay) ** 2 - 1
         return (-qb + math.sqrt(qb * qb - 4 * qa * qc)) / (2 * qa)
 
-    L = np.zeros(NPH)
-    for j in range(NPH):              # the rim's length down the axis, so the rim point itself is at zrim
+    L = np.zeros(NPC)
+    for j in range(NPC):              # the rim's length down the axis, so the rim point itself is at zrim
         Lj = tz(zrim[j])
         for _ in range(3):
             a, eo, ef = frame(Lj); d = np.cos(PH[j]) * eo + np.sin(PH[j]) * ef
@@ -259,7 +265,7 @@ for s, sg in (('L', 1), ('R', -1)):
     rows = []
     for i in range(NRL):
         v = i / (NRL - 1); row = []
-        for j in range(NPH):
+        for j in range(NPC):
             t = T0 + (L[j] - T0) * v
             a, eo, ef = frame(t); d = np.cos(PH[j]) * eo + np.sin(PH[j]) * ef
             r = max(bt(t, j), ell(v, j)) + 0.018 * v ** 2 * np.cos(7 * PH[j] + 0.5)
@@ -274,7 +280,7 @@ for s, sg in (('L', 1), ('R', -1)):
     # (the push smoothed over the sleeve, never less than needed, so the rim stays a clean curve)
     push = np.zeros(Q.shape[:2])
     for i in range(len(Q)):
-        for j in range(NPH):
+        for j in range(NPC):
             p = Q[i, j]
             if p[2] > SKIRT_TOP: continue
             o = Vector((AX[0], AX[1], p[2])); d = Vector((p[0] - AX[0], p[1] - AX[1], 0))
@@ -284,12 +290,12 @@ for s, sg in (('L', 1), ('R', -1)):
             if rs: push[i, j] = max(rs + 0.015 - rho, 0)
     for _ in range(6): push = np.maximum(push, gl.smooth_edge(gl.smooth_wrap(push, 1, 1), 1, 0))
     for i in range(len(Q)):
-        for j in range(NPH):
+        for j in range(NPC):
             if push[i, j] > 0:
                 d = Q[i, j, :2] - np.array(AX); rho = np.linalg.norm(d)
                 Q[i, j, :2] = np.array(AX) + d / rho * (rho + push[i, j])
     # (the head isn't tucked under the bodice: the band hides that seam, and the bodice goes under the sleeve)
-    UVQ = np.stack(np.meshgrid(np.linspace(0, 1, NPH, endpoint=False), np.linspace(1, 0, len(Q))), 2)
+    UVQ = np.stack(np.meshgrid(np.linspace(0, 1, NPC), np.linspace(1, 0, len(Q))), 2)
     Av = Vector(A); poly_v = [Vector(x) for x in poly]
 
     def inside(c, poly_v=poly_v):
@@ -298,9 +304,9 @@ for s, sg in (('L', 1), ('R', -1)):
             q, t = intersect_point_line(c, p0, p1); t = min(max(t, 0), 1); q = p0.lerp(p1, t)
             if best is None or (c - q).length < (c - best).length: best = q
         return best
-    tlen = np.array([[np.linalg.norm(Q[i + 1, j] - Q[i, j]) for j in range(NPH)] for i in range(len(Q) - 1)])
+    tlen = np.array([[np.linalg.norm(Q[i + 1, j] - Q[i, j]) for j in range(NPC)] for i in range(len(Q) - 1)])
     from_rim = np.cumsum(tlen[::-1], 0)[::-1]                        # length along the sleeve to the rim, per face row
-    SLV[s] = gl.grid(f'Sleeve{s}', Q, True, (MATS['Cloth'], MATS['Gold']),
+    SLV[s] = gl.grid(f'Sleeve{s}', Q, False, (MATS['Cloth'], MATS['Gold']),
                      lambda i, j: 1 if i >= len(Q) - 2 or from_rim[i + 1, j] < TRIM else 0, inside, uv=UVQ)
     # past the head the bodice goes under the sleeve (shingled), never at the armpit
     for v in BOD.data.vertices:
@@ -310,7 +316,7 @@ for s, sg in (('L', 1), ('R', -1)):
         if rho < 1e-6: continue
         _, eo, ef = frame(t)
         if rad @ eo < -0.5 * rho: continue                            # the armpit side
-        phi = math.atan2(rad @ ef, rad @ eo) % (2 * math.pi); j = int(round(phi / (2 * math.pi) * NPH)) % NPH
+        phi = math.atan2(rad @ ef, rad @ eo); j = int(round((phi - SLIT_PHI) % (2 * math.pi) / (2 * math.pi) * NPH)) % NPH
         rs = bt(t, j)
         if rho < rs + 0.012:
             f = min((t - T0) / 0.02, 1.0)

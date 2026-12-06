@@ -162,6 +162,9 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
   (12 to 16) and more joints (4 to 6) helped but didn't fix it. VRM skirt tools' **giant colliders** did: leg spheres
   much bigger than the legs (thigh 0.085, calf and foot 0.09), as big as the skirt's clearance at rest allows.
 - Put a chain at the back centre; a stepping leg goes right through a gap there.
+- A slit that a limb comes out through (the robe's bells, Jan): leave the grid's seam open there (edges meeting at
+  rest), put it between two chains and never blend weights across it, take the cloth past the joint off the moving
+  bone (the bell below the elbow on the upper arm and its chains, not the forearm), and give the limb big spheres.
 - Check springs outside the game too: `garment-spring-check.py` runs UniVRM's update over Walk_Loop and counts leg
   skin outside the skirt. In a quick three-vrm page, run fixed steps before rendering (a background tab barely runs
   requestAnimationFrame) and lower the arms with +z on leftUpperArm after `rotateVRM0`.

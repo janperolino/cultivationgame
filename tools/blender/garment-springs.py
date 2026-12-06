@@ -6,9 +6,10 @@
 #   - the skirt: NSK chains round it under the waistband, each NB bones from the hips to the hem, the slit between the
 #     first and the last chain (a chain never spans it); from just under the waistband down the skirt is the chains'
 #     alone, each vertex between the two chains either side of it and the two bones above and below it;
-#   - each bell: NSL chains round the sleeve (out, front, in, back), hung from the upper arm (so the bell keeps hanging
-#     when the forearm lifts), from below the elbow to the rim; the cloth as loose as garment-draft made it (its
-#     distance off the arm's line) goes onto them, the fitted part stays on the arm.
+#   - each bell: NSL chains round the sleeve, hung from the upper arm, from the elbow to the rim, the bell's front slit
+#     (garment-draft's seam, open from the elbow down) between the first and the last chain; from the elbow down the
+#     sleeve is theirs and the upper arm's alone, never the forearm's, so a forearm bent forward leaves it hanging and
+#     comes out through the slit, its big spheres parting the slit's edges (a chain never spans the slit).
 # The colliders: spheres fitted to the body at rest (her hips and seat, thighs, knees and calves; chest and spine for
 # the bells; the arms). The chains and colliders are stored on the armature as `springs` (json, Blender's terms);
 # garment-export.py writes them beside the glb in glTF's terms, for fig3d-vrm.py.
@@ -78,18 +79,18 @@ for k in range(NSK):
 SLV = {}
 for s in 'LR':
     o = parts[f'Sleeve{s}']; P = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices])
-    us, vs = grid_of(o); ncol = ncols(us, True); nrow = len(P) // ncol
+    us, vs = grid_of(o); ncol = ncols(us, False); nrow = len(P) // ncol
     G = P.reshape(nrow, ncol, 3); SLV[s] = (G, ncol, nrow)
     a0, a1 = np.array(H(f'J_Bip_{s}_UpperArm')[:]), np.array(H(f'J_Bip_{s}_Hand')[:])
     ad = (a1 - a0) / np.linalg.norm(a1 - a0)
     rim = nrow - 2                                                  # the last row is the cuff rolled inside
     for c in range(NSL):
-        j = int(round(c / NSL * ncol)) % ncol
+        j = int(round((c + 0.5) / NSL * (ncol - 1)))                  # between the slit's edges (columns 0 and last)
         rows = [int(round(r)) for r in np.linspace(SL_V * rim, rim, NBS + 1)]
         pts = []
         for i in rows:
             p = G[i, j]; q = a0 + ad * ((p - a0) @ ad)                 # toward the arm's line, 30 %
-            pts.append(Vector(p + (q - p) * 0.3))
+            pts.append(Vector(p + (q - p) * 0.1))                       # on the cloth: the forearm's spheres stay clear at rest
         chains.append(('sleeves', f'J_Bip_{s}_UpperArm', pts, f'J_Sec_{NAME}_Sleeve{s}{c + 1}', ('sleeve', s, c)))
 
 bpy.context.view_layer.objects.active = arm
@@ -158,12 +159,16 @@ for s in 'LR':
         d = min((c - intersect_point_line(c, a0, h1)[0]).length if 0 <= intersect_point_line(c, a0, h1)[1] <= 1 else 9,
                 (c - intersect_point_line(c, h1, a1)[0]).length if 0 <= intersect_point_line(c, h1, a1)[1] <= 1 else 9,
                 (c - a1).length)
-        loose = float(gl.smoothstep((d - 0.05) / 0.05)) * float(gl.smoothstep((vv - (SL_V - 0.08)) / 0.08))
+        down = float(gl.smoothstep((vv - (SL_V - 0.08)) / 0.08))      # from the elbow down: never on the forearm
+        loose = max(float(gl.smoothstep((d - 0.05) / 0.05)), down) * down
         if loose <= 0: continue
-        cp = j / ncol * NSL; k0 = int(math.floor(cp)) % NSL; fk = cp - math.floor(cp)
+        fw = sum(x_ for g, x_ in ws[idx].items() if any(k in g for k in ('LowerArm', 'Hand')))
+        ws[idx] = {g: x_ for g, x_ in ws[idx].items() if not any(k in g for k in ('LowerArm', 'Hand'))}
+        if fw: ws[idx][f'J_Bip_{s}_UpperArm'] = ws[idx].get(f'J_Bip_{s}_UpperArm', 0) + fw
+        cp = min(max(j / (ncol - 1) * NSL - 0.5, 0), NSL - 1); k0 = int(math.floor(cp)); fk = cp - k0
         acc = {}
         x = (vv - SL_V) / (1 - SL_V) * NBS
-        for k, wk in ((k0, 1 - fk), ((k0 + 1) % NSL, fk)):
+        for k, wk in ((k0, 1 - fk), (min(k0 + 1, NSL - 1), fk)):
             for b, wb in tent(max(x, 0), NBS).items():
                 nm = f'{sch[k][3]}_{b + 1:02d}'; acc[nm] = acc.get(nm, 0) + wk * wb
         ws[idx] = {**{g: x_ * (1 - loose) for g, x_ in ws[idx].items()}, **{g: x_ * loose for g, x_ in acc.items()}}
@@ -189,7 +194,7 @@ for sx in (0.07, -0.07):
 for s in 'LR':
     for n, ts in ((f'J_Bip_{s}_UpperLeg', (0.15, 0.4, 0.65, 0.9)), (f'J_Bip_{s}_LowerLeg', (0.1, 0.35, 0.6, 0.85)),
                   (f'J_Bip_{s}_Foot', (0.0, 0.5)), (f'J_Bip_{s}_ToeBase', (0.3,)),
-                  (f'J_Bip_{s}_UpperArm', (0.5,)), (f'J_Bip_{s}_LowerArm', (0.5,))):
+                  (f'J_Bip_{s}_UpperArm', (0.5,)), (f'J_Bip_{s}_LowerArm', (0.3, 0.7))):
         for t in ts:
             c = H(n).lerp(T(n), t); cols.append((n, c, inside_r(c, 0.09)))
     c = H(f'J_Bip_{s}_Hand').lerp(H(f'J_Bip_{s}_Middle1'), 0.5); cols.append((f'J_Bip_{s}_Hand', c, inside_r(c, 0.04)))
@@ -197,7 +202,7 @@ for s in 'LR':
 # Group): a spring tests only its joints, so with spheres the size of the leg a stepping leg slips between two chains
 # and out through the back (16 chains of 6 bones still did); a big sphere pushes every chain near it out of the way
 # first. As big as the skirt's clearance at rest allows (no chain touched standing).
-BIG = {'UpperLeg': 0.085, 'LowerLeg': 0.09, 'Foot': 0.09, 'ToeBase': 0.08}
+BIG = {'UpperLeg': 0.085, 'LowerLeg': 0.09, 'Foot': 0.09, 'ToeBase': 0.08, 'LowerArm': 0.045, 'Hand': 0.05}   # (the forearm's and hand's part the sleeve's slit)
 cols = [(n, c, round(next((v for k, v in BIG.items() if k in n), max(r, 0.02)), 4)) for n, c, r in cols]
 for n, c, r in cols: print(f'  collider {n}: r {r:.3f} at {tuple(round(x, 3) for x in c)}')
 spec = {'springs': [], 'colliders': [{'bone': n, 'center': list(c), 'radius': r} for n, c, r in cols]}

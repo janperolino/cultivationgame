@@ -260,7 +260,8 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
   row by row; the two front panels lapped 1.2 cm above it, parting over 6 cm); bells as rings round the posed arm line, fitted at the top,
   opening to an elliptic rim slanting down toward the body and back, pushed (smoothly) off the skirt; band and lapels
   laid over everything last, the band first, the lapels over its ends, the surface under them smoothed so they never
-  step where parts end. Pictures through the blueprint's camera in `checks/` (red skin, look, flat outline and parts).
+  step where parts end. Each bell is split at the front from the elbow down (its grid's seam left open, the edges
+  meeting at rest) for the forearm to come out (Jan). Pictures through the blueprint's camera in `checks/` (red skin, look, flat outline and parts).
 - **`garment-compare.py`**: the blueprint and our flat renders pixel for pixel (no scaling): outline and solid-gold
   IoU, widths every 40 px in cm with each edge, `compare-{outline,gold,blend}.png`; also writes the blueprint's dress
   masks (small holes filled) for the texture. A `<view>-open.png` beside the blueprint marks openings it paints over
@@ -272,13 +273,16 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
   sides is the blueprint's wider sleeves); a clean border tile (one period of the hem's motif, found by autocorrelation)
   laid along the hem and the cuffs, the strip above each cuff kept plain.
 - **`garment-springs.py`**: 16 skirt chains of 6 bones from the hips (the slit between the first and the last) and 4
-  chains of 3 in each bell hung from the upper arm (`J_Sec_<Name>_*`); the loose cloth weighted onto them; 35 collider
+  chains of 3 in each bell hung from the upper arm (`J_Sec_<Name>_*`), the bell's slit between its first and last
+  chain, the bell below the elbow on them and the upper arm only (never the forearm); the loose cloth weighted onto
+  them; 35 collider
   spheres; stored on the armature as `springs`, written by `garment-export.py` as `<glb>.springs.json`, which
   `fig3d-vrm.py` turns into `secondaryAnimation` (the hair branch's reader, with per-group colliders and hit radius).
   Skirt: stiffness 2.0, gravity 0.05, drag 0.4, hit 0.04; bells: 1.0, 0.2, 0.5, 0.03.
 - **`garment-spring-check.py`**: VRM 0's spring update run over a clip (three loops to settle), keyed, then the leg
   and hip skin outside the skirt counted (the slit's direction apart) and red-skin pictures. Walk_Loop: 0 vertices through
   at frames 0, 8, 16, 24 (the leg steps out through the slit; the giant foot sphere flings the slit's edge panel out
-  in front on the stride); Stand 0.
+  in front on the stride); Stand 0. `bend` (on the Stand file): both forearms
+  raised forward to level come out through the bells' slits, the bells hanging on.
 - Checked in three-vrm 3.6.1 (the game's): `basebody-f-black-gold-robe.vrm` loads, 120 spring joints, textures and
   MToon right, the skirt swings with the legs. The VRMs are 5.4 MB (piece) and 6 MB (her wearing it), mostly the PNGs.
