@@ -178,3 +178,16 @@ spring-bone chains for the bells and skirt. Draft and pictures (T-pose, and arms
       art/source/3d/garments/bell-dress/bell-dress-draft.blend art/source/3d/garments/bell-dress
 
 Measures are named at the top of the script (neckline, corset, keyhole widths, hem, folds, bell length).
+
+Iterated against the blueprint (2026-12-06): the script now also writes `checks/` (body painted red, seven views per
+pose, collar and shoulder close-ups) and prints `EXPOSED <pose>`: body vertices that should be covered whose
+outward normal meets no cloth. What it took: the skirt falls in a straight line from a gather under the corset (the
+outer hull of its profile, so it doesn't hug the hips); the corset is shorter (1.09-1.195); the overlay's margin is
+offset along the surface where the body narrows going up, so it rides over the shoulder tops instead of skimming
+them; the overlay's cross-sections take the arm roots (the armhole wall); the sleeve head takes the clavicle's
+skin, tucks under the overlay, and past the head the overlay goes under the sleeve (shingled seam); the collar
+tapers into the trim over its last 7 cm; the keyhole edge is tested at each point's own height. The arms-down
+pictures ride on quick preview weights (overlay from the skin incl. arm roots near the shoulders, trunk-only below
+1.20 and further than 15 cm from the shoulder joint); the real rig gets its own.
+Left: four body vertices count as exposed, all under the skirt (crotch, back of the ankles), seen only from below;
+the corset's top flares with her ribcage, a little more than the blueprint's.

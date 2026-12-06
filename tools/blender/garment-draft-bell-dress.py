@@ -34,15 +34,16 @@ PICS = os.path.abspath(argv[1]) if len(argv) > 1 else None
 # --- the blueprint's measures, on basebody-f
 NECKLINE = 1.30            # the bodice's square top
 ZLOW = 1.14                # overlay and bodice go down under the corset to here
-CORSET = (1.075, 1.205)
+CORSET = (1.09, 1.195)
 SKIRT_TOP = 1.15
-W = ((1.14, .080), (1.19, .085), (1.24, .095), (1.30, .105), (1.34, .100), (1.38, .070), (1.42, .050))  # keyhole half-width by height
+W = ((1.14, .080), (1.19, .085), (1.24, .095), (1.30, .105), (1.34, .102), (1.37, .090), (1.40, .068), (1.43, .055))  # keyhole half-width by height
 COLLAR = 0.035
-HEM = dict(rx=0.31, ry_front=0.30, ry_back=0.36, z=0.02)
+HEM = dict(rx=0.33, ry_front=0.31, ry_back=0.38, z=0.02)
+GATHER = 0.03             # the skirt puffs out this far under the corset's edge, then falls in a straight line
 FOLDS = 20
 T_FLARE = 0.16             # along the arm from the shoulder joint, where the bell starts opening (elbow at ~0.21)
 LP = 0.40                  # the bell's underside hangs this far past the wrist
-R_END = (0.12, 0.04)       # the rim's radius on top, and how much more underneath
+R_END = (0.15, 0.05)       # the rim's radius on top, and how much more underneath
 TRIM = 0.016
 NT = 240
 
@@ -70,8 +71,10 @@ def skin(keep):
 
 TRUNK = skin(lambda i: not isarm[i])
 # the cross-sections also take the arms' roots (the back and front of the armpit), so the armhole wall covers them
-WALL = skin(lambda i: not isarm[i] or abs(BV[i].x) < 0.15)
+WALL = skin(lambda i: not isarm[i] or abs(BV[i].x) < 0.18)
 ARMS = {s: skin(lambda i, s=s: isarm[i] and dom[i][6] == s) for s in 'LR'}
+# the sleeves' shape also takes the top of the shoulder (the clavicle bone's skin), so the sleeve head covers it
+SHAPE = {s: skin(lambda i, s=s: (isarm[i] and dom[i][6] == s) or dom[i] == f'J_Bip_{s}_Shoulder') for s in 'LR'}
 H = lambda n: arm.matrix_world @ arm.pose.bones[n].head
 
 
@@ -188,21 +191,23 @@ wz = lambda z: float(np.interp(z, [a for a, _ in W], [b for _, b in W]))
 JF = NT * 3 // 4  # front centre
 
 
-def crossings(Q, w):
+def crossings(Q, wf):
+    """Where a ring crosses the keyhole's edge on each side of the front: the first point out from the front centre
+    whose |x| passes wf at that point's own height (rows climbing the shoulder aren't level)."""
     x = Q[:, 0] - CX
     half = NT // 2
     mx = max(x[(JF + k) % NT] for k in range(half)); mn = min(x[(JF - k) % NT] for k in range(half))
-    wl, wr = min(w, 0.85 * mx), min(w, -0.85 * mn)
 
-    def scan(step, test, ww):
+    def scan(step, lim):
         for k in range(1, half):
             a, b = (JF + (k - 1) * step) % NT, (JF + k * step) % NT
-            if test(x[b], ww):
-                xa, xb = x[a], x[b]; f = (ww - abs(xa)) / max(abs(xb) - abs(xa), 1e-9)
-                return b, Q[a] + (Q[b] - Q[a]) * f
+            ww = min(wf(Q[b][2]), lim)
+            if abs(x[b]) >= ww and x[b] * step > 0:
+                xa, xb = abs(x[a]), abs(x[b]); f = (ww - xa) / max(xb - xa, 1e-9) if x[a] * step > 0 else 0.0
+                return b, Q[a] + (Q[b] - Q[a]) * min(max(f, 0), 1)
         raise RuntimeError('no crossing')
-    kL, pL = scan(1, lambda v, ww: v >= ww, wl)
-    kR, pR = scan(-1, lambda v, ww: v <= -ww, wr)
+    kL, pL = scan(1, 0.85 * mx)
+    kR, pR = scan(-1, -0.85 * mn)
     return kL, pL, kR, pR
 
 
@@ -245,14 +250,21 @@ def grid(name, P, wrap, mats, fmat=None, outward=None):
 spine = lambda c: Vector((CX, CY(c.z), c.z))
 
 # --- Overlay
-zs, R = rings(ZLOW, 1.40, 0.011)
-R = smooth_edge(smooth_wrap(R, 2, 1), 2, 0)
-P = np.stack([ring_pts(z, r) for z, r in zip(zs, R)])          # rows by height, columns by TH
+zs, R = rings(ZLOW, 1.40, 0.0)
+R = np.maximum(R, smooth_edge(smooth_wrap(R, 2, 1), 2, 0))   # smoothing never pulls cloth in over a corner
+# the margin along each column's normal in the (r, z) plane, not just outward: on top of the shoulder, where the
+# body is nearly level, the cloth then rides above the skin instead of skimming it
+dR = np.gradient(R, zs, axis=0); nl = np.sqrt(1 + dR ** 2)
+up = dR < 0                                                     # only where the body narrows going up (shoulders)
+RO = R + np.where(up, np.maximum(0.011 / nl, 0.004), 0.011); ZO = zs[:, None] + np.where(up, 0.011 * (-dR) / nl, 0)
+ZO = np.maximum.accumulate(np.maximum(ZO, zs[:, None] - 0.002), axis=0)
+P = np.stack([np.stack([CX + RO[i] * D2[:, 0], np.array([CY(z) for z in ZO[i]]) + RO[i] * D2[:, 1], ZO[i]], 1)
+              for i in range(len(zs))])                           # rows by height, columns by TH
 NRO, NCO = 34, 64
 P = np.stack([resample(P[:, j], NRO) for j in range(NT)], 1)    # each column even along its length
 rows = []
 for i in range(NRO):
-    Q = P[i]; kL, pL, kR, pR = crossings(Q, wz(Q[JF][2]))
+    Q = P[i]; kL, pL, kR, pR = crossings(Q, wz)
     rows.append(resample([pL] + arc(Q, kL, kR) + [pR], NCO))
 O = np.array(rows)
 top = O[-1]; nc = (CX, CY(1.40))                              # the collar stands from the top row in to the neck
@@ -260,28 +272,29 @@ ang = np.arctan2(top[:, 1] - nc[1], top[:, 0] - nc[0]); dirs = np.stack([np.cos(
 r0 = np.linalg.norm(top[:, :2] - np.array(nc), axis=1)
 rn = hull_r(SECT[int(round(1.42 / 0.005))], nc, dirs) + 0.010
 col = []
+cum = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(top, axis=0), axis=1))])
+e = np.clip(np.minimum(cum, cum[-1] - cum) / 0.07, 0, 1); taper = 0.2 + 0.8 * e * e * (3 - 2 * e)  # rounds into the trim
 for k in (1, 2, 3):
-    f = (k / 3) ** 0.7; r = r0 + (np.minimum(rn, r0) - r0) * f
-    col.append(np.stack([nc[0] + r * dirs[:, 0], nc[1] + r * dirs[:, 1], top[:, 2] + COLLAR * k / 3], 1)[None])
+    f = (k / 3) ** 0.7 * taper; r = r0 + (np.minimum(rn, r0) - r0) * f
+    col.append(np.stack([nc[0] + r * dirs[:, 0], nc[1] + r * dirs[:, 1], top[:, 2] + COLLAR * taper * k / 3], 1)[None])
 O = np.concatenate([O] + col)
 spacing = [np.linalg.norm(np.diff(O[i], axis=0), axis=1).sum() / (NCO - 1) for i in range(len(O))]
-grid('Overlay', O, False, ('Cloth', 'Trim'),
+OVER = grid('Overlay', O, False, ('Cloth', 'Trim'),
      lambda i, j: 1 if i >= NRO - 1 or j * spacing[i] < TRIM or (NCO - 2 - j) * spacing[i] < TRIM else 0, spine)
 
 # --- Bodice
-zs, R = rings(ZLOW, NECKLINE, 0.005)
-R = smooth_edge(smooth_wrap(R, 2, 1), 1, 0)
+zs, R = rings(ZLOW, NECKLINE, 0.007)
+R = np.maximum(R, smooth_edge(smooth_wrap(R, 2, 1), 1, 0))
 rows = []
 idx = np.linspace(0, len(zs) - 1, 14).round().astype(int)
 for k in idx:
-    Q = ring_pts(zs[k], R[k]); kL, pL, kR, pR = crossings(Q, wz(zs[k]) + 0.035)
+    Q = ring_pts(zs[k], R[k]); kL, pL, kR, pR = crossings(Q, lambda z: wz(z) + 0.035)
     rows.append(resample([pR] + arc(Q, kR + 1, kL - 1) + [pL], 32))
 grid('Bodice', np.array(rows), False, ('Cloth', 'Trim'), lambda i, j: 1 if i == 12 else 0, spine)
 
 # --- Corset
 zs, R = rings(*CORSET, 0.024)
-R = smooth_wrap(R, 3, 1)
-R = np.stack([outer_profile(zs, R[:, j]) for j in range(NT)], 1)
+R = np.maximum(R, smooth_wrap(R, 3, 1))
 idx = np.linspace(0, len(zs) - 1, 14).round().astype(int)
 grid('Corset', np.stack([ring_pts(zs[k], R[k])[::2] for k in idx]), True, ('Corset',), None, spine)
 
@@ -300,7 +313,7 @@ ph = rng.uniform(0, 2 * math.pi, 3)
 fold = lambda u: 0.62 * np.cos(FOLDS * TS + ph[0]) + 0.38 * np.cos(13 * TS + ph[1] + 3 * u)
 hem = np.maximum(HEM['z'] - 0.012 * np.maximum(0, np.sin(TS)) + 0.006 * fold(1.0), 0.006)
 z_c = CORSET[0]
-RTOP = hr(z_c)[::2] + 0.013
+RTOP = hr(z_c)[::2] + GATHER
 ZS = np.stack([SKIRT_TOP + (hem - SKIRT_TOP) * i / (NRS - 1) for i in range(NRS)])
 RB = np.zeros((NRS, NCS))
 for i in range(NRS):
@@ -326,6 +339,7 @@ grid('Skirt', S, True, ('Cloth',), None, lambda c: Vector((AX[0], AX[1], c.z)))
 
 # --- Sleeves
 UP, FR = np.array([0, 0, 1.0]), np.array([0, -1.0, 0])
+OVT = BVHTree.FromPolygons([v.co.copy() for v in OVER.data.vertices], [tuple(p.vertices) for p in OVER.data.polygons])
 NPH = 48
 PH = np.linspace(0, 2 * math.pi, NPH, endpoint=False)          # 0 on top, 90 in front, 180 underneath
 PH96 = np.linspace(0, 2 * math.pi, 96, endpoint=False)
@@ -335,14 +349,14 @@ for s, sg in (('L', 1), ('R', -1)):
     a = (hand - A) / np.linalg.norm(hand - A); TW = float(np.linalg.norm(hand - A))
     zband = (np.abs(O[:NRO, :, 2] - A[2]) < 0.04)
     wx = (wall * sg)[zband].max() if zband.any() else abs(A[0]) + 0.02
-    t0 = wx - 0.05 - abs(A[0])                                  # well inside the overlay's armhole wall
+    t0 = wx - 0.07 - abs(A[0])                                  # well inside the overlay's armhole wall
     T1 = np.linspace(t0, TW, 40)
     base = []
     for t in T1:
         o = A + a * t; pts = []
         for p in PH96:
             d = np.cos(p) * UP + np.sin(p) * FR
-            r = far(ARMS[s][0], Vector(o), Vector(d), 0.3)
+            r = far(SHAPE[s][0], Vector(o), Vector(d), 0.3)
             if r: pts.append((np.cos(p) * r, np.sin(p) * r))
         base.append(hull_r(pts, (0, 0), np.stack([np.cos(PH), np.sin(PH)], 1)))
     base = smooth_edge(smooth_wrap(fill_nan(np.array(base), 0), 2, 1), 3, 0) + 0.012
@@ -351,9 +365,18 @@ for s, sg in (('L', 1), ('R', -1)):
     wph = ((1 + np.cos(PH - PHP)) / 2) ** 1.3
     NR1, NR2 = 8, 24
     rows = []
+    tuck = np.zeros((NR1, NPH)); RR = np.zeros((NR1, NPH))
+    for i in range(NR1):     # the sleeve head tucks under the overlay wherever the overlay is over it
+        t = t0 + (T_FLARE - t0) * i / (NR1 - 1)
+        for j, p in enumerate(PH):
+            d = np.cos(p) * UP + np.sin(p) * FR; RR[i, j] = r = bt(t, j)
+            hit = OVT.ray_cast(Vector(A + a * t), Vector(d), r + 0.03)
+            if hit[0] is not None and abs(hit[1].dot(Vector(a))) < 0.5:   # over it, not the armhole's wall
+                tuck[i, j] = min(max(r - (hit[3] - 0.006), 0), 0.008)
+    tuck = smooth_edge(smooth_wrap(tuck, 3, 1), 1, 0)            # an even tuck, no saw-tooth
     for i in range(NR1):
         t = t0 + (T_FLARE - t0) * i / (NR1 - 1)
-        rows.append([A + a * t + bt(t, j) * (np.cos(p) * UP + np.sin(p) * FR) for j, p in enumerate(PH)])
+        rows.append([A + a * t + (RR[i, j] - tuck[i, j]) * (np.cos(p) * UP + np.sin(p) * FR) for j, p in enumerate(PH)])
     for i in range(1, NR2 + 1):
         v = i / NR2; row = []
         for j, p in enumerate(PH):
@@ -366,6 +389,18 @@ for s, sg in (('L', 1), ('R', -1)):
     Av, av = Vector(A), Vector(a)
     grid(f'Sleeve{s}', np.array(rows), True, ('Cloth',), None,
          lambda c, Av=Av, av=av: Av + av * (c - Av).dot(av))
+    # past the sleeve head the overlay goes under the sleeve (shingled: head under the overlay, then the overlay
+    # under the sleeve), so the seam reads as the sleeve's clean top edge, not two surfaces cutting each other
+    for v in OVER.data.vertices:
+        q = np.array(v.co[:]) - A; t = q @ a
+        if t < t0 + 0.02 or t > T_FLARE: continue
+        rad = q - t * a; rho = np.linalg.norm(rad)
+        if rho < 1e-6 or (rad @ UP) < -0.5 * rho: continue        # never the armpit
+        ph = math.atan2(rad @ FR, rad @ UP) % (2 * math.pi); j = int(round(ph / (2 * math.pi) * NPH)) % NPH
+        rs = bt(t, j); f = min((t - t0 - 0.02) / 0.015, 1.0)
+        if rho < rs + 0.012:
+            new = rho + (max(min(rho, rs - 0.005), rho - 0.015) - rho) * f
+            v.co = Vector(A + t * a + rad / rho * new)
 
 bpy.ops.wm.save_as_mainfile(filepath=OUT)
 print('saved', OUT)
@@ -389,27 +424,72 @@ if PICS:
     VIEWS = {'front': ((0.003, -5, 0.84), (90, 0, 0)), 'left': ((5, 0, 0.84), (90, 0, 90)),
              'back': ((0.003, 5, 0.84), (90, 0, 180))}
 
-    def shots(tag, scale):
+    def shots(tag, scale, where=None):
         cam.data.ortho_scale = scale
         for v, (loc, rot) in VIEWS.items():
             cam.location = loc; cam.rotation_euler = [math.radians(x) for x in rot]
-            sc.render.filepath = os.path.join(PICS, f'draft-{tag}-{v}.png')
+            sc.render.filepath = os.path.join(where or PICS, f'draft-{tag}-{v}.png')
             bpy.ops.render.render(write_still=True)
 
+    CHK = os.path.join(PICS, 'checks'); os.makedirs(CHK, exist_ok=True)
+    RED = (0.9, 0.05, 0.05, 1); SKIN = (0.80, 0.66, 0.58, 1)
+
+    def exposed(tag):
+        """Body vertices that should be covered whose outward normal reaches no cloth within 0.6 m; and red renders."""
+        bpy.context.view_layer.update(); d = bpy.context.evaluated_depsgraph_get()
+        V, T = [], []
+        for o in bpy.data.objects:
+            if o.type != 'MESH' or o is body: continue
+            m = o.evaluated_get(d).to_mesh(); b = len(V)
+            V += [o.matrix_world @ v.co for v in m.vertices]
+            for p in m.polygons:
+                vs = [b + i for i in p.vertices]; T += [(vs[0], vs[k], vs[k + 1]) for k in range(1, len(vs) - 1)]
+        cloth = BVHTree.FromPolygons(V, T)
+        bm_ = body.evaluated_get(d).to_mesh(); out = {}; where = []
+        for i, v in enumerate(bm_.vertices):
+            n = dom[i]
+            if any(k in n for k in ('Head', 'Neck', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little', 'Foot', 'Toe', 'Eye')):
+                continue
+            c = body.matrix_world @ v.co
+            if 'LowerArm' in n: continue                               # forearms show in the bell's opening
+            if c.z > 1.27 and c.y < 0.03 and abs(c.x - CX) < wz(min(c.z, 1.42)) + 0.01: continue  # the keyhole and neckline
+            nrm = (body.matrix_world.to_3x3() @ v.normal).normalized()
+            if cloth.ray_cast(c + nrm * 1e-4, nrm, 0.6)[0] is None:
+                out[n] = out.get(n, 0) + 1; where.append((n[6:], tuple(round(x, 3) for x in c)))
+        print(f'EXPOSED {tag}:', sum(out.values()), dict(sorted(out.items(), key=lambda kv: -kv[1])))
+        print('  at', where[:12])
+        for m in body.data.materials:
+            if m: m.diffuse_color = RED
+        keep = dict(VIEWS)
+        VIEWS.update({'right': ((-5, 0, 0.84), (90, 0, -90)), 'front34': ((3.5, -3.5, 0.84), (90, 0, 45)),
+                      'back34': ((-3.5, 3.5, 0.84), (90, 0, 225))})
+        shots(tag, 2.0 if tag == 'tpose' else 1.8, CHK)
+        VIEWS.clear(); VIEWS.update({'collar': ((1.8, -4.3, 1.33), (90, 0, 22)), 'shoulder': ((-1.8, 4.3, 1.30), (90, 0, 203))})
+        shots(tag, 0.55, CHK)
+        VIEWS.clear(); VIEWS.update(keep)
+        for m in body.data.materials:
+            if m: m.diffuse_color = SKIN
+
     shots('tpose', 2.0)
+    exposed('tpose')
     deform = {b.name for b in arm.data.bones if b.use_deform}
     WB = [{gn[x.group]: x.weight for x in v.groups if gn[x.group] in deform} for v in body.data.vertices]
     for o in [o for o in bpy.data.objects if o.type == 'MESH' and o is not body]:
-        tree, tris = ARMS[o.name[-1]] if o.name.startswith('Sleeve') else TRUNK
         ws = []
         for k, vtx in enumerate(o.data.vertices):
+            if o.name.startswith('Sleeve'): tree, tris = ARMS[o.name[-1]]
+            else:   # the arm's root only for cloth right round the shoulder joint; the rest from the trunk
+                tree, tris = WALL if o.name == 'Overlay' else TRUNK   # the overlay follows the skin, arm roots too
             p, _, fi, _ = tree.find_nearest(vtx.co); tri = tris[fi]; acc = {}
             for vi, bw in zip(tri, poly_3d_calc([BV[x] for x in tri], p)):
                 for g, w in WB[vi].items(): acc[g] = acc.get(g, 0) + w * bw
+            if not o.name.startswith('Sleeve') and (vtx.co.z < (1.20 if o.name == 'Overlay' else 1.24) or
+                    min((vtx.co - H(f'J_Bip_{x}_UpperArm')).length for x in 'LR') > 0.15):   # below the armpits the cloth keeps to the trunk
+                acc = {g: w for g, w in acc.items() if not any(k in g for k in ARMB)} or {'J_Bip_C_Chest': 1.0}
             ws.append(acc)
         nb = [[] for _ in o.data.vertices]
         for e in o.data.edges: x, y = e.vertices; nb[x].append(y); nb[y].append(x)
-        for _ in range(4):
+        for _ in range(8):
             new = []
             for k, w in enumerate(ws):
                 acc = {g: x * 0.5 for g, x in w.items()}
@@ -435,4 +515,5 @@ if PICS:
             turn(f'J_Bip_{s}_{x}', d.rotation_difference(Vector(arm['stand'][f'J_Bip_{s}_{x}'])))
     bpy.context.view_layer.update()
     shots('down', 1.8)
+    exposed('down')
     print('pictures in', PICS)
