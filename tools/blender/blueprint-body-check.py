@@ -12,7 +12,8 @@ Z = lambda y: 0.84 + (768 - y) * 1.95 / 1536
 tiles = []
 for v in ('front', 'back', 'left', 'right'):
     b = np.asarray(Image.open(f'{BP}/{v}.png').convert('RGB')).astype(float)
-    dm = np.abs(b - b[8, 8]).sum(2) > 30
+    neutral = (b.max(2) - b.min(2)) <= 8                   # the backdrop is colourless grey; grey-teal trim isn't
+    dm = ~((np.abs(b - b[8, 8]).sum(2) <= 30) & neutral)
     dm = nd.binary_opening(dm, iterations=2)
     holes, n = nd.label(nd.binary_fill_holes(dm) & ~dm); sz = nd.sum(holes > 0, holes, range(1, n + 1))
     dm |= np.isin(holes, 1 + np.nonzero(sz < 1500)[0])
