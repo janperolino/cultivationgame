@@ -11,7 +11,7 @@
 # grey), which garment-texture.py samples within.
 # Needs Pillow, numpy, scipy (system Python):
 #   py -3 -I tools/blender/garment-compare.py art/source/3d/garments/black-gold-robe
-import sys, os
+import sys, os, json
 import numpy as np
 from PIL import Image
 import scipy.ndimage as nd
@@ -31,6 +31,12 @@ def tint(img, mask, rgb, a=0.6):
 
 
 tiles = {'outline': [], 'gold': [], 'blend': []}
+# optional blueprint/palette.json: {"class": [[r, g, b] flat, [r, g, b] shade, ...], ...} in the order of the draft's flat
+# part colours, and "columns": x pixels to read down besides the middle. Then colour classes replace gold: per-class
+# IoU, the colours met down each column, and compare-colours.png (the blueprint classified | ours)
+PP = f'{D}/blueprint/palette.json'
+PAL = json.load(open(PP)) if os.path.exists(PP) else None
+COLS = PAL.pop('columns', []) if PAL else []
 for v in VIEWS:
     b = np.asarray(Image.open(f'{D}/blueprint/{v}.png').convert('RGB')).astype(float)
     bm = nd.binary_opening(np.abs(b - b[8, 8]).sum(2) > 30, iterations=2)
@@ -67,6 +73,21 @@ for v in VIEWS:
     print('  z: width blueprint/ours (cm), left edge b/o, right edge b/o')
     print('   ' + '\n   '.join(f'{z:.2f}: {wb:5.1f}/{wo:5.1f} {wo - wb:+5.1f}   L {lb[0]:+6.1f}/{lo[0]:+6.1f}  R {lb[1]:+6.1f}/{lo[1]:+6.1f}'
                               for z, wb, wo, lb, lo in rows))
+    if PAL:   # colour classes: each pixel to its nearest palette colour (shade variants included), ours from flat renders
+        names = list(PAL); protos = [(k, c) for k, (c, *shades) in enumerate(PAL.values()) for c in [c] + shades]
+        pidx = np.array([k for k, _ in protos]); pcol = np.array([c for _, c in protos], float)
+        bcls = np.where(bm, pidx[np.argmin(((b[:, :, None, :] - pcol[None, None]) ** 2).sum(3), 2)], -1)
+        bcls = np.where(bm, nd.median_filter(bcls, 5), -1)
+        flat = np.array([c for c, *_ in PAL.values()], float)
+        ocls = np.where(om, np.argmin(((pa[:, :, None, :] - flat[None, None]) ** 2).sum(3), 2), -1)
+        print('  colour IoU: ' + '  '.join(f'{n} {((bcls == k) & (ocls == k)).sum() / max(1, ((bcls == k) | (ocls == k)).sum()):.2f}'
+                                          for k, n in enumerate(names)))
+        for xc in (512, *COLS):   # the colours met going down a column: name, top z, bottom z
+            seq = lambda cl: [(names[k], Z(a), Z(e)) for k in range(len(names)) for a, e in runs(cl[:, xc] == k) if e - a > 6]
+            f = lambda cl: ' '.join(f'{n} {zt:.2f}-{zb:.2f}' for n, zt, zb in sorted(seq(cl), key=lambda t: -t[1]))
+            print(f'  down x {(xc - 512) * CM / 100:+.3f}:  blueprint {f(bcls)}\n                  ours      {f(ocls)}')
+        paint = lambda cl: np.where(cl[..., None] >= 0, flat[np.maximum(cl, 0)], b * 0.5)
+        tiles.setdefault('colours', []).append(np.concatenate([paint(bcls), paint(ocls)], 1))
     out = b.copy(); tint(out, om & ~bm, (230, 40, 40)); tint(out, bm & ~om, (40, 120, 230)); tiles['outline'].append(out)
     out = b.copy(); tint(out, ogold & ~bgold, (230, 40, 230), 0.7); tint(out, bgold & ~ogold, (40, 210, 60), 0.6)
     edge = ogold ^ nd.binary_erosion(ogold, iterations=2); out[edge] = (255, 230, 0); tiles['gold'].append(out)

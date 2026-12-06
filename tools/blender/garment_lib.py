@@ -226,7 +226,9 @@ def smooth_weights(ob, ws, n=3, pinned=None):
     out = []
     for w in ws:
         top = sorted(w.items(), key=lambda kv: -kv[1])[:4]; t = sum(x for _, x in top) or 1
-        out.append({k: x / t for k, x in top if x / t > 0.01})
+        keep = {k: x / t for k, x in top if x / t > 0.01}
+        t = sum(keep.values()) or 1                       # summing to 1 again after the drop (unpose relies on it)
+        out.append({k: x / t for k, x in keep.items()})
     return out
 
 
@@ -238,7 +240,9 @@ def unpose(arm, ob, ws):
                           @ arm.matrix_world.inverted()) for b in arm.data.bones}
     mw = ob.matrix_world; mi = mw.inverted()
     for v, w in zip(ob.data.vertices, ws):
-        blend = sum(M[k] * x for k, x in w.items())
+        # normalised as Blender's Armature modifier does: weights summing to 0.98 would scale the vertex about the
+        # origin by 2 % (2 cm at the waist) and posing again would not give back the built shape
+        blend = sum(M[k] * x for k, x in w.items()) / sum(w.values())
         v.co = mi @ Vector((np.linalg.inv(blend) @ np.array([*(mw @ v.co), 1.0]))[:3])
     ob.vertex_groups.clear()
     for k in sorted({k for w in ws for k in w}): ob.vertex_groups.new(name=k)
