@@ -29,8 +29,9 @@ act = arm.animation_data.action
 
 
 def push_out(bvh, p, back):
-    """Pushes p back, away from the body's back, until it is R behind whatever is in front of it (the back, the
-    hips, an arm swung behind): hair drapes backwards over the body, never sideways off a shoulder."""
+    """Pushes p along `back` (away from the body's back, or for a chain in front, away from its chest) until it is
+    R clear of whatever is nearer the body (the back, the hips, an arm swung behind): hair drapes over the body,
+    never sideways off a shoulder."""
     o = p + back * 0.6
     hit = bvh.ray_cast(o, -back, 0.9)[0]
     if hit is None:
@@ -40,6 +41,8 @@ def push_out(bvh, p, back):
 
 
 hips = arm.data.bones['J_Bip_C_Hips']
+ref = (W @ arm.data.bones['J_Bip_C_UpperChest'].head_local).y
+behind = {c[0]: (W @ arm.data.bones[c[0]].head_local).y > ref for c in chains.values()}  # the body faces -Y
 
 
 for f in range(sc.frame_start, sc.frame_end + 1):
@@ -58,10 +61,12 @@ for f in range(sc.frame_start, sc.frame_end + 1):
     back = turn @ Vector((0, 1, 0))
     for c in chains.values():
         j = W @ pbs[c[0]].head
+        # a chain hanging in front (locks at the face) is pushed forward, off the chest, not back
+        way = back if behind[c[0]] else -back
         for n in c:
-            want = push_out(bvh, j + rest[n], back)
+            want = push_out(bvh, j + rest[n], way)
             want = j + (want - j).normalized() * rest[n].length
-            want = push_out(bvh, want, back)
+            want = push_out(bvh, want, way)
             want = j + (want - j).normalized() * rest[n].length
             # turn the bone, in the world, about its head, to point at `want`
             bpy.context.view_layer.update()

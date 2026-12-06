@@ -187,3 +187,30 @@ long ones, we can add like one or two bones to big chunks and make it move with 
 Tripo, fitted to the head and weighted to `J_Bip_C_Head`, rigid; a long style gets one or two bones on each big
 chunk. `hair-check.py`, `hair-hang.py` and `hair-export.py` take any mesh named `Hair` on a base body's skeleton, so
 they serve Tripo's hair too; `hair-build.py` and its half-up bun stay as a fallback.
+
+### hair1, Tripo's high ponytail (2026-12-06)
+
+Jan's first Tripo hair (`art/source/3d/base/hair/hair1.glb`, from his Downloads: a high ponytail with long locks at
+the face, ~1M triangles, untextured, 1 m tall, facing -Y as the bodies do). On basebody-f:
+
+1. `hair-fit.py`: Decimate to 16k triangles; a search over scale and height for the cap's inside sitting just off
+   the scalp; every vertex inside the head pushed out, the push spread so strands bend; a dark scalp layer under it
+   (the head's skin above the hairline, 2 mm off) so gaps between Tripo's locks show hair. Rigid on the head.
+2. Jan adjusted it by hand in Blender (wider, 1.33 across; his version kept as `basebody-f-hair1-jan.blend`).
+3. `hair-clear.py`: the same push-out over the whole body (his wider locks went through the collarbones and the
+   shoulders), run twice: ~1,400 vertices inside the body at rest down to a handful.
+4. `hair-chunks.py`: two bones on each big hanging chunk (Jan's call): the ponytail and long back hair
+   (`J_Sec_Hair1`), the long locks either side of the face (`2` her left, `3` her right). The rest on the head.
+5. `hair-hang.py` (chains in front now pushed forward off the chest), `hair-check.py`: Stand clear; Walk_Loop clean
+   to look at, the check still counting hidden inner faces of the back hair inside the back on a few frames.
+6. `hair-export.py` + `fig3d-vrm.py`: `public/fig3d/hair1-f.vrm` (the piece, 469 KB, material `Hair1_HAIR`) and
+   `basebody-f-hair1.vrm` (the body wearing it, 1.6 MB).
+
+```
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-fit.py -- art/source/3d/base/hair/hair1.glb Hair1 art/source/3d/base/female/basebody-f-hair1.blend 16000
+blender -b art/source/3d/base/female/basebody-f-hair1.blend -P tools/blender/hair-clear.py
+blender -b art/source/3d/base/female/basebody-f-hair1.blend -P tools/blender/hair-chunks.py
+```
+
+Left: the locks at the face pressed flat on the base of the neck read as a thin dark collar; the thinnest strands
+broke into bits in the Decimate.
