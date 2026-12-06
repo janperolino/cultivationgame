@@ -235,11 +235,12 @@ const POSES = DRAWN ? Math.max(1, Number(Q3.get('poses')) || 12) : 240;
  * figure's height.
  */
 export const FIG_RES = {
-  // (Jan, 2026-12-05, on his own base bodies: "increase the resolution", from 56)
-  px: Q3.has('figpx') ? Number(Q3.get('figpx')) : 112,
+  // (Jan, 2026-12-05, on his own base bodies: "increase the resolution", from 56 to 112; 2026-12-06, with hair on
+  // them: "increase the res even more", to 224)
+  px: Q3.has('figpx') ? Number(Q3.get('figpx')) : 224,
   tall: 1.8,
   min: 16,
-  max: 240,
+  max: 1024, // (Jan: "increase the slider way more")
 };
 
 /** How fast a figure comes round to its facing (a second). */

@@ -4,12 +4,15 @@
 # the head; its chain runs down the middle of it, from where it leaves the head to its end. Its vertices blend from
 # the head into the chain's first bone just below the root, and from bone to bone at the joint. Everything else stays
 # on J_Bip_C_Head. Chains are J_Sec_Hair<n>_0<k>, under the head, as VRoid names its hair's.
-#   blender -b <body-hair.blend> -P tools/blender/hair-chunks.py -- [bones a chunk, 2]
+#   blender -b <body-hair.blend> -P tools/blender/hair-chunks.py -- [bones a chunk, 2] [chunks, 1]
+# Only the back chunk by default: the locks at the face don't show moving at the fight's size (Jan: "the bones for
+# the two lockes in front dont even show so its irrelevant"); `1,2,3` gives them bones too.
 import bpy, sys
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 NB = int(argv[0]) if argv else 2
+WHICH = {int(x) for x in (argv[1] if len(argv) > 1 else '1').split(',')}
 BLEND = 0.05  # metres below a chunk's root over which it goes from the head to its own bone
 
 arm, hair, body = bpy.data.objects['Armature'], bpy.data.objects['Hair'], bpy.data.objects['Body']
@@ -32,6 +35,8 @@ def centre(pts):
 
 chains = []
 for num, side, z0 in CHUNKS:
+    if num not in WHICH:
+        continue
     idx = [i for i, p in enumerate(ws) if side(p) and p.z < z0]
     if len(idx) < 30:
         print(f'chunk {num}: none hanging, skipped')

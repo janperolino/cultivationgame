@@ -227,3 +227,9 @@ went from 56 to 112 at Jan's word ("increase the resolution"). Making her bigger
 and left at 0.8: Jan would rather change the arena.
 
 Next: the other builds as shape keys (muscle, weight, bust, hips).
+
+Jan in the duel (2026-12-06): "the hair should stream back by A LOT more. especially the back chunks. also, the bones
+for the two lockes in front dont even show so its irrelevant". So `hair-chunks.py` gives bones to the back chunk only
+(`1,2,3` as its second argument brings the face locks back), and `fig3d-vrm.py`'s springs are soft: stiffness 0.12,
+gravity 0.08, drag 0.12 (from 0.6, 0.4, 0.4), so the hair trails a figure that moves. The fight's figures went to
+224 px tall and the slider to 1024 ("increase the res even more", "increase the slider way more").

@@ -165,9 +165,12 @@ if os.path.exists(sp_path):
     secondary['colliderGroups'] = [{'node': byname[b], 'colliders': cs} for b, cs in groups.items() if b in byname]
     every = list(range(len(secondary['colliderGroups'])))
     for s_ in sp['springs']:
-        # hair as VRoid springs it, a little softer and heavier so the long hair hangs down the back
-        secondary['boneGroups'].append({'comment': s_['comment'], 'stiffiness': 0.6, 'gravityPower': 0.4,
-                                        'gravityDir': {'x': 0, 'y': -1, 'z': 0}, 'dragForce': 0.4, 'center': -1,
+        # soft, so the long hair streams behind a figure that moves (Jan: "the hair should stream back by A LOT
+        # more"); the json may set its own
+        secondary['boneGroups'].append({'comment': s_['comment'], 'stiffiness': s_.get('stiffness', 0.12),
+                                        'gravityPower': s_.get('gravity', 0.08),
+                                        'gravityDir': {'x': 0, 'y': -1, 'z': 0}, 'dragForce': s_.get('drag', 0.12),
+                                        'center': -1,
                                         'hitRadius': 0.02, 'bones': [byname[r] for r in s_['roots']],
                                         'colliderGroups': every})
 g.setdefault('extensions', {})['VRM'] = {
