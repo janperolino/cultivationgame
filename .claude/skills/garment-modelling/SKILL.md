@@ -79,7 +79,8 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
 
 - Check that an edit actually landed before reading a run. In Git Bash `python` can resolve to the Windows Store
   stub and fail ("File too large") while the Blender run after it still goes: two "experiments" were really the
-  unchanged script. Grep the file for the change, or use the Edit tool.
+  unchanged script. Multi-line `perl -0pi` regex edits failed silently too. Use the Edit/Write tools for scripts,
+  and grep the file for the change before a run.
 - The base body can change under you (other sessions rebuild `basebody-f.blend`). Note its date before a series of
   runs; if it changed, earlier numbers aren't comparable and the garment needs refitting.
 
@@ -90,6 +91,11 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
   not the body's default pose (~28): wrong arms make the bells look like wings and fool the outline.
 
 **Shaping**
+- **Keep her figure.** Jan gave her an hourglass on purpose. Fitted parts (bodice, corset, the over-layer's
+  waist) follow her waist; only loose cloth (a skirt below the hips, bells) falls straight. Take heights and
+  widths from `landmarks.json` (`base-silhouettes.py`: neck, shoulder, bust, underbust, waist, hips, knee, ankle),
+  not typed numbers, so garments follow her and survive a re-sculpt. The first bell dress bridged bust to hips
+  (the skirt's outer hull from the corset up, a straight corset) and read as a box.
 - Skirts: the body's profile replaced by its outer hull (cloth falls straight over the hips instead of hugging
   them), then a late flare (`FLARE_P` > 1) to an elliptic hem. A straight A-line from the waist sticks out behind.
 - Cross-sections for the overlay layer take the arm roots' skin too (`|x| < 0.18`), so the armhole wall covers
@@ -101,8 +107,8 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
   behind the neck and the tips are ragged.
 - Sleeve head: tuck it under the over-layer with an evenly smoothed tuck, then past the head push the over-layer
   under the sleeve (a shingled seam), except at the armpit. Two surfaces cutting each other make a zigzag.
-- Bands like a corset are straight: per column, the line from bottom to top, pushed out by how far the body
-  bulges past it. Following the ribcage makes a trapezoid.
+- A corset sits at her waist line (`landmarks.json`) and cinches to it, centred on the narrowest point; it doesn't
+  flare out over the ribcage (a trapezoid) nor become a straight tube that hides the waist.
 
 **Loose sleeves: build them with the arms down**
 - Loose sleeves are the one case where modelling in the T-pose fails. Built in the T-pose, the bell's long drape

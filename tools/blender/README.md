@@ -214,7 +214,9 @@ the upper arm angled out further (27 degrees) dropped the front outline to 0.74,
 
 Base-body silhouettes for blueprints (2026-12-06): the bell dress's blueprint was drawn on a slimmer mannequin
 (narrower hips, broader shoulders), so part of its fit was impossible on her; Jan regenerates blueprints on her
-figure. `base-silhouettes.py` renders the underlays: her flat silhouette, arms posed like the mannequin, front,
-side and back at 1024x1536 on grey.
+figure. `base-silhouettes.py` renders the underlays (flat, flat with labelled landmark lines, and shaded like a
+dress form with the lines), arms posed like the mannequin, front,
+side and back at 1024x1536 on grey, and writes landmarks.json: her neck, shoulder, bust, underbust, waist, hips,
+knee and ankle heights, with widths and depths, measured where the trunk's edges cross each height.
   blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/base-silhouettes.py -- art/source/3d/garments/silhouettes-f
 The lessons from the dress are in the project skill `.claude/skills/garment-modelling/SKILL.md`.
