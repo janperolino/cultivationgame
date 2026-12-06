@@ -13,13 +13,36 @@ from mathutils import Vector
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 NB = int(argv[0]) if argv else 2
 WHICH = {int(x) for x in (argv[1] if len(argv) > 1 else '1').split(',')}
-BLEND = 0.05  # metres below a chunk's root over which it goes from the head to its own bone
+BLEND = 0.06  # metres below a chunk's root over which it goes from the head to its own bone
 
 arm, hair, body = bpy.data.objects['Armature'], bpy.data.objects['Hair'], bpy.data.objects['Body']
 W = arm.matrix_world
 head = W @ arm.data.bones['J_Bip_C_Head'].head_local
 chin = head.z + 0.01  # about the jaw: below it, hair hangs free of the head
 ws = [hair.matrix_world @ v.co for v in hair.data.vertices]
+
+# A ponytail's chain starts at its tie, on top of the head (Jan: "The bones should start from the pony tail"), so a
+# bend or a swing moves the whole tail from there: the tie is the hair's topmost knot, when it stands well over the
+# head's top, and the tail is the hair behind the head and clear of the skin below it.
+from mathutils.bvhtree import BVHTree
+for pb in arm.pose.bones:
+    pb.matrix_basis.identity()
+skin = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+g = body.vertex_groups['J_Bip_C_Head'].index
+crown = max((body.matrix_world @ v.co).z for v in body.data.vertices if any(e.group == g and e.weight > 0.5 for e in v.groups))
+top = max(p.z for p in ws)
+tie = None
+if top - crown > 0.04:
+    knot = [p for p in ws if p.z > top - 0.04]
+    tie = sum(knot, Vector()) / len(knot)
+    tie.z = top - 0.035
+    # how much each vertex is the tail's, smoothly (a hard line tore the mesh, Tripo's hair being one piece): off
+    # the scalp, behind the head, below the tie
+    def ss(a, b, x):
+        t = max(0.0, min(1.0, (x - a) / (b - a)))
+        return t * t * (3 - 2 * t)
+    tail = [ss(0.008, 0.04, skin.find_nearest(p)[3] or 1) * ss(head.y - 0.03, head.y + 0.05, p.y) for p in ws]
+    print(f'ponytail: tied at {tuple(round(x, 3) for x in tie)}')
 
 # the chunks, by where their hair hangs: (number, which side, root height)
 CHUNKS = [
@@ -37,7 +60,11 @@ chains = []
 for num, side, z0 in CHUNKS:
     if num not in WHICH:
         continue
-    idx = [i for i, p in enumerate(ws) if side(p) and p.z < z0]
+    if num == 1 and tie is not None:
+        z0 = tie.z
+        idx = [i for i, p in enumerate(ws) if tail[i] > 0.01 and p.z < z0]
+    else:
+        idx = [i for i, p in enumerate(ws) if side(p) and p.z < z0]
     if len(idx) < 30:
         print(f'chunk {num}: none hanging, skipped')
         continue
@@ -52,6 +79,8 @@ for num, side, z0 in CHUNKS:
         band = [ws[i] for i in idx if abs(ws[i].z - z) < 0.03] or [ws[i] for i in idx]
         p = centre(band)
         joints.append(Vector((p.x, p.y, z)))
+    if num == 1 and tie is not None:
+        joints[0] = tie.copy()
     chains.append((num, idx, joints))
 
 # bones
@@ -108,6 +137,9 @@ for num, idx, joints in chains:
             for n_ in w:
                 w[n_] *= 1 - wn
             w[names[k + 1]] = w.get(names[k + 1], 0) + wn
+        if num == 1 and tie is not None:  # only the tail's share of it moves with the tail
+            w = {n_: x * tail[i] for n_, x in w.items()}
+            w['J_Bip_C_Head'] = w.get('J_Bip_C_Head', 0) + 1 - tail[i]
         weights[i] = w
 for i, w in weights.items():
     for n, x in w.items():

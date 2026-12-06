@@ -241,3 +241,12 @@ hair's rest, so the springs hold it streamed back (`basebody-f-hair1-unbent.blen
 now ours (no glow, an ink line). The pixels were the fight's own: R5.6 draws a figure hard-edged (no anti-aliasing)
 and scales it unsmoothed, a Dead Cells look for a small figure; at 224 px and up the figure is drawn anti-aliased and
 scaled down smoothly with mipmaps (`figurePicture.ts`, `layer.ts`). How big she stands is `FIG_SIZE` (0.8).
+
+**Hair in two pieces (2026-12-06, Jan's call).** A ponytail's chain starting at its tie (Jan: "The bones should start
+from the pony tail") can't be weighted cleanly on Tripo's hair: it comes as one welded mesh, so a hard split of the
+tail tore it, and weights faded by distance from the scalp stretched a web between the tail and the head when it bent
+(two tries; `hair-chunks.py` keeps the tie root and the faded weights). Games build hair in parts for this reason.
+So Jan generates two pieces in Tripo: the scalp and bangs (with the tie) as one, rigid on the head, and the back
+part (the ponytail) as another, wholly on its own chain from the tie. The push-out (`hair-clear.py`) is what laid
+locks flat on the skin ("why is it doing that sticky shit to the body"); a separate tail hangs off the back on its
+own and needs far less of it.
