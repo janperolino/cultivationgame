@@ -7,6 +7,8 @@
 #   compare-outline.png  red = ours only, blue = the blueprint only
 #   compare-gold.png     magenta = gold on ours only, green = solid gold on the blueprint only, yellow = our gold's edges
 #   compare-blend.png    our shaded render half see-through over the blueprint
+# and blueprint/mask-<view>.png, the dress's mask with small holes filled (light peonies are near the backdrop's
+# grey), which garment-texture.py samples within.
 # Needs Pillow, numpy, scipy (system Python):
 #   py -3 -I tools/blender/garment-compare.py art/source/3d/garments/black-gold-robe
 import sys
@@ -34,6 +36,7 @@ for v in VIEWS:
     bm = nd.binary_opening(np.abs(b - b[8, 8]).sum(2) > 30, iterations=2)
     holes, n = nd.label(nd.binary_fill_holes(bm) & ~bm); sz = nd.sum(holes > 0, holes, range(1, n + 1))
     bm |= np.isin(holes, 1 + np.nonzero(sz < 1500)[0])
+    Image.fromarray((bm * 255).astype(np.uint8)).save(f'{D}/blueprint/mask-{v}.png')   # for garment-texture.py
     r, g, bb = b[..., 0], b[..., 1], b[..., 2]
     gold = bm & (r > 120) & (r - bb > 50)
     bgold = nd.binary_opening(gold, iterations=2)                # solid gold (bands, trims), not fine embroidery
