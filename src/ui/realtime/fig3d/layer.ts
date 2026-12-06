@@ -477,7 +477,8 @@ export class Fig3dLayer {
   /** `tone` is the ground's colour (the light that bounces up off it). */
   constructor(host: HTMLElement, tone?: number) {
     this.renderer = new WebGLRenderer({
-      antialias: GRAIN === 1,
+      // (edges smoothed unless the figure is drawn small and stepped, as Dead Cells does: FIG_RES.px 0)
+      antialias: GRAIN === 1 || FIG_RES.px > 0,
       alpha: true,
       stencil: true,
       premultipliedAlpha: true,

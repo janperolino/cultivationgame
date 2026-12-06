@@ -17,6 +17,9 @@ import {
 } from 'pixi.js';
 import { ROCK_FRAG, ROCK_VERT, rockDepth } from './depth.ts';
 
+/** A figure tile this many texels tall or more is drawn smoothly (about a 100 px figure: figurePicture's show). */
+const SMOOTH_TILE = 256;
+
 const FLOATS = 8; // x, y, u, v, depth (y, floor), alpha, ghost
 /** The most pieces in a frame (a body and a shadow a figure). */
 const MOST = 512;
@@ -122,10 +125,16 @@ export class FigurePicture {
       this.source?.destroy();
       this.w = canvas.width;
       this.h = canvas.height;
+      // (drawn small, a figure is scaled up unsmoothed, its edge stepping like the terrain's; drawn large, as Jan
+      // wants his own bodies, "why does it still look so small and pixelly", it is scaled down smoothly, its mipmaps
+      // made each time it is sent, so it neither steps nor shimmers)
+      const smooth = canvas.height / 2 >= SMOOTH_TILE;
       this.source = new CanvasSource({
         resource: canvas,
         alphaMode: 'premultiplied-alpha',
-        scaleMode: 'nearest',
+        scaleMode: smooth ? 'linear' : 'nearest',
+        mipmapFilter: smooth ? 'linear' : 'nearest',
+        autoGenerateMipmaps: smooth,
       });
       if (this.mesh) this.mesh.shader!.resources.uTexture = this.source;
       changed = true;

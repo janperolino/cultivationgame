@@ -136,6 +136,9 @@ for m in g['materials']:
     col = pbr.get('baseColorFactor', [1, 1, 1, 1])
     p['vectorProperties']['_Color'] = col
     p['vectorProperties']['_ShadeColor'] = [col[0] * 0.8, col[1] * 0.72, col[2] * 0.75, 1]
+    # the donor's own glow and line colours are its, not ours (VRoid's hair glowed pink in the duel, its line teal)
+    p['vectorProperties']['_EmissionColor'] = [0, 0, 0, 1]
+    p['vectorProperties']['_OutlineColor'] = [0.165, 0.133, 0.11, 1]
     tex = pbr.get('baseColorTexture', {}).get('index')
     p['textureProperties'] = {'_MainTex': tex, '_ShadeTexture': tex} if tex is not None else {}
     p['keywordMap'] = {k: v for k, v in p['keywordMap'].items() if k != '_NORMALMAP'}

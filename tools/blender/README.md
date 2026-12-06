@@ -233,3 +233,11 @@ for the two lockes in front dont even show so its irrelevant". So `hair-chunks.p
 (`1,2,3` as its second argument brings the face locks back), and `fig3d-vrm.py`'s springs are soft: stiffness 0.12,
 gravity 0.08, drag 0.12 (from 0.6, 0.4, 0.4), so the hair trails a figure that moves. The fight's figures went to
 224 px tall and the slider to 1024 ("increase the res even more", "increase the slider way more").
+
+Then (same day): "maybe give it an inherent bend backwards?", "why does it still look so small and pixelly", "the hair
+is pink in the duel". `hair-bend.py` turns the back chunk's bones back (25 then 20 degrees) and bakes that as the
+hair's rest, so the springs hold it streamed back (`basebody-f-hair1-unbent.blend` is before). The pink was VRoid's:
+`fig3d-vrm.py` copied the donor hair's MToon whole, its pink glow (`_EmissionColor`) and teal line with it; both are
+now ours (no glow, an ink line). The pixels were the fight's own: R5.6 draws a figure hard-edged (no anti-aliasing)
+and scales it unsmoothed, a Dead Cells look for a small figure; at 224 px and up the figure is drawn anti-aliased and
+scaled down smoothly with mipmaps (`figurePicture.ts`, `layer.ts`). How big she stands is `FIG_SIZE` (0.8).
