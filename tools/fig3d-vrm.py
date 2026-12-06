@@ -8,9 +8,10 @@
 #     binds a garment cut from a VRoid model to the body's bones with the garment's own inverse binds, which assume
 #     it, and reads the skin's normals as its rest normals. The inverse binds are worked out again to match;
 #   - materials as MToon, from the donor's of the same kind (its skin for the skin and the underclothes, its hair
-#     for the hair), with the glb's colours and pictures;
+#     for the hair, its cloth for a garment's ..._CLOTH), with the glb's colours and pictures;
 #   - the meta (the donor's), the first-person bone (the head), and no expressions or spring bones.
 #   python tools/fig3d-vrm.py <body.glb> <donor VRoid .vrm> <out.vrm> [title]
+# A garment alone on the skeleton (tools/blender/garment-export.py) goes the same way.
 #   python tools/fig3d-vrm.py art/source/3d/base/female/basebody-f-export.glb art/source/3d/vroid/female.vrm public/fig3d/basebody-f.vrm basebody-f
 # Needs numpy.
 import copy, json, struct, sys
@@ -109,13 +110,18 @@ for s in g['skins']:
     new = np.stack([np.linalg.inv(new_world[j]) @ world[j] @ ibm[k] for k, j in enumerate(s['joints'])])
     blob[start:start + 64 * len(new)] = new.transpose(0, 2, 1).astype(np.float32).tobytes()
 
-# --- names: the body's mesh is Body (tools/fig3d-builds.py and the wardrobe find it so), the hair's Hair
-for m in g['meshes']:
-    mats = {g['materials'][p['material']]['name'] for p in m['primitives'] if 'material' in p}
-    m['name'] = 'Hair' if any('_HAIR' in x for x in mats) else 'Body'
+# --- names: the body's mesh is Body (tools/fig3d-builds.py and the wardrobe find it so), the hair's Hair; a garment's
+# (every material of it named ..._CLOTH, as tools/blender/garment-rig.py names them) keeps its node's name
 for n in nodes:
-    if 'mesh' in n:
-        n['name'] = g['meshes'][n['mesh']]['name']
+    if 'mesh' not in n:
+        continue
+    m = g['meshes'][n['mesh']]
+    mats = {g['materials'][p['material']]['name'] for p in m['primitives'] if 'material' in p}
+    if mats and all('_CLOTH' in x for x in mats):
+        m['name'] = n.get('name') or m.get('name') or 'Cloth'
+    else:
+        m['name'] = 'Hair' if any('_HAIR' in x for x in mats) else 'Body'
+    n['name'] = m['name']
 
 # --- materials as MToon
 dmat = {m['name']: m for m in dv['materialProperties']}
@@ -128,7 +134,7 @@ def like(fragment):
 props = []
 for m in g['materials']:
     name = m['name']
-    p = like('_HAIR' if '_HAIR' in name else 'Body_00_SKIN')
+    p = like('_HAIR' if '_HAIR' in name else '_CLOTH' if '_CLOTH' in name else 'Body_00_SKIN')
     p['name'] = name
     pbr = m.get('pbrMetallicRoughness', {})
     col = pbr.get('baseColorFactor', [1, 1, 1, 1])

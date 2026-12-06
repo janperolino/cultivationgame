@@ -129,3 +129,38 @@ the idle and the walk on it facing the eye, and the duel (`?rt&f3d`) stands her 
 taking the two bodies by name, and the builds, are R5.10's (`src/ui/realtime/` is theirs).
 
 Next: the builds as shape keys.
+
+## Garments on the base bodies: the white dress (2026-12-05)
+
+Garments are separate meshes on the body's own skeleton, rigged here by script; no generator's auto-rig. The first
+is Jan's: a white dress with flared sleeves and a grey sash, made in Tripo from four ghost-mannequin views (no body
+inside), in `art/source/3d/garments/white-dress/` (gitignored, with the views as `view-1..4.png`). Tripo split it
+into seven parts, each a closed shell about 1 cm thick (an outer and an inner face): skirt, two sleeves, bodice, two
+sash layers and a neckline strip. Its mannequin was slimmer than basebody-f (hips, seat, bust).
+
+```
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-fit.py -- "art/source/3d/garments/white-dress/white dress 3d model.glb" art/source/3d/garments/white-dress/white-dress-fit.blend Skirt,SleeveR,SleeveL,Bodice,SashA,SashB,Trim
+blender -b art/source/3d/garments/white-dress/white-dress-fit.blend -P tools/blender/garment-rig.py -- art/source/3d/garments/white-dress/white-dress.blend WhiteDress "Sash=0.30,0.31,0.36"
+blender -b art/source/3d/garments/white-dress/white-dress.blend -P tools/blender/base-clip.py -- public/fig3d/clips.glb Walk_Loop art/source/3d/garments/white-dress/white-dress-walk.blend straight
+blender -b art/source/3d/garments/white-dress/white-dress.blend -P tools/blender/garment-export.py -- art/source/3d/garments/white-dress/white-dress-export.glb
+python tools/fig3d-vrm.py art/source/3d/garments/white-dress/white-dress-export.glb art/source/3d/vroid/female.vrm public/fig3d/white-dress.vrm white-dress
+```
+
+- **Fit** (`garment-fit.py`): the body posed into the garment (the `straight` posture, each arm aimed down its
+  sleeve), the garment scaled to the body's shoulders, then pushed off the skin by cylinders about the spine and the
+  arms (each height and angle: skin's outermost against cloth's innermost, grown and smoothed, so the cloth bridges
+  the cleavage and the seat and keeps its folds), then the last millimetres along a smoothed body's normals. Tried
+  and dropped: pushing along the nearest skin's normal (pulls cloth into the clefts), along the cloth's normals
+  (Tripo's shells face both ways), a cloth sim with the body growing from a slim shape key (pulled the parts apart).
+- **Rig** (`garment-rig.py`): the body's weights from the nearest skin, the trunk's for the trunk's parts and the
+  arm's for each sleeve; the flare of a sleeve hangs from the upper arm (85 %), so it keeps hanging when the walk
+  raises the forearm (on the forearm it swung up flat and crushed); a skirt blends from the hips into both thighs,
+  each vertex leaning to its nearer leg, a little calf below the knee. Brought back to the T-pose rest by the
+  inverse of each vertex's blend, as base-import.py made the body's rest.
+- **Export** (`garment-export.py` + `fig3d-vrm.py`): the skeleton and the garment, no body, as a VRM 0 whose mesh
+  keeps its name and whose materials are `<Name>_<Part>_CLOTH` (MToon from the donor's cloth), for R5.8's wardrobe
+  to pick by fragments and bind to the wearer's bones of the same names. 826 KB.
+- **Checked**: `Stand` (straight) clean. `Walk_Loop`: sleeves and bodice clean; the skirt can't both stay whole and
+  cover the legs with weights alone at this walk's stride: leaning each panel hard to its leg keeps the front
+  covered but the back leg comes through at the heel kick; leaning softly lets the front thigh through. The shipped
+  answer (VRoid's) is skirt bone chains with spring bones and colliders on the legs; the game runs `vrm.update(dt)`.
