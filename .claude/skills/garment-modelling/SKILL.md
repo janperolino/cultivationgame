@@ -26,6 +26,10 @@ the next garment is mostly the same parts with new measures.
    was impossible and two tries were wasted on it. Where body and blueprint disagree, the blueprint changes, not
    the body (Jan, 2026-12-06): Jan regenerates it with the image model on her silhouette (`base-silhouettes.py`
    renders the underlays). Don't fit cloth to a shape her body can't wear.
+   A blueprint drawn on those underlays shares their camera (ortho 1.95 m, 1024x1536, centred at z 0.84, arms as
+   posed there), and its `left.png` faces the same way as our left view. Render the draft's checks through that
+   same camera and compare pixel for pixel: no collar-to-hem scaling, no waist centring. The first bell dress's
+   blueprint (`blueprint-v1/`, drawn on a stranger mannequin) needed both, and its right.webp went with our left.
 2. **Talk with Jan first**: what each layer is, what flutters, what sits over what. Then draft.
 3. **Scripted draft on the body**, at rest (the T-pose, like VRoid) for trunk parts, from the body's own shape:
    cross-sections of the trunk's skin per height, convex hulls, margins per layer, clean rings of quads for Jan to
