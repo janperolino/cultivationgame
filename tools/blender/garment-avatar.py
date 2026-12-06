@@ -3,7 +3,9 @@
 # falls clean and MD's automatic arrangement points take the pose), exported as an OBJ in millimetres (MD's unit)
 # with Y up, and the posed body saved beside it for the way back (garment-import.py binds MD's garment in this pose).
 # Prints the body's measurements (mm) as JSON for the patterns (tools/md/).
-#   blender -b <body.blend> -P tools/blender/garment-avatar.py -- <out.obj> <posed.blend>
+#   blender -b <body.blend> -P tools/blender/garment-avatar.py -- <out.obj> <posed.blend> [tpose]
+# With `tpose` the body stays at its rest, the T-pose (Jan's pick for sewing in MD, 2026-12-06): no posture, arms
+# straight out; a garment sewn on it binds at rest with nothing to undo.
 #   blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-avatar.py -- \
 #     art/source/3d/garments/md/basebody-f-avatar.obj art/source/3d/garments/md/basebody-f-avatar.blend
 import bpy, sys, math, json
@@ -12,6 +14,7 @@ from mathutils import Vector, Matrix, Quaternion
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 out_obj, out_blend = argv[0], argv[1]
+TPOSE = len(argv) > 2 and argv[2] == 'tpose'
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']
 pb = arm.pose.bones
 if arm.animation_data:
@@ -35,12 +38,13 @@ def aim(name, a, b, to):
 
 
 bpy.context.view_layer.update()
-d = head('J_Bip_C_Neck') - head('J_Bip_C_Hips'); lean = -math.degrees(math.atan2(-d.y, d.z))
-for n, f in (('J_Bip_C_Spine', .35), ('J_Bip_C_Chest', .35), ('J_Bip_C_UpperChest', .3), ('J_Bip_C_Neck', -1)):
-    turn(n, Quaternion((1, 0, 0), math.radians(lean * f)))
-for s in 'LR':
-    for a, b in (('UpperArm', 'LowerArm'), ('LowerArm', 'Hand'), ('Hand', 'Middle1')):
-        aim(f'J_Bip_{s}_{a}', f'J_Bip_{s}_{a}', f'J_Bip_{s}_{b}', arm['stand'][f'J_Bip_{s}_{a}'])
+if not TPOSE:
+    d = head('J_Bip_C_Neck') - head('J_Bip_C_Hips'); lean = -math.degrees(math.atan2(-d.y, d.z))
+    for n, f in (('J_Bip_C_Spine', .35), ('J_Bip_C_Chest', .35), ('J_Bip_C_UpperChest', .3), ('J_Bip_C_Neck', -1)):
+        turn(n, Quaternion((1, 0, 0), math.radians(lean * f)))
+    for s in 'LR':
+        for a, b in (('UpperArm', 'LowerArm'), ('LowerArm', 'Hand'), ('Hand', 'Middle1')):
+            aim(f'J_Bip_{s}_{a}', f'J_Bip_{s}_{a}', f'J_Bip_{s}_{b}', arm['stand'][f'J_Bip_{s}_{a}'])
 bpy.context.view_layer.update()
 # the pose kept as an action, so the posed file holds it
 for b in pb: b.rotation_mode = 'QUATERNION'
@@ -96,7 +100,7 @@ m = {
     'arm_length': float(np.linalg.norm(H(L + 'LowerArm') - sh_l) + np.linalg.norm(H(L + 'Hand') - H(L + 'LowerArm'))) * 1000,
     'upper_arm_girth': float(2 * math.pi * np.percentile(rad, 90)) * 1000,
     'armpit_z': float(sh_l[2] - 0.08) * 1000,
-    'arm_angle_deg': float(math.degrees(math.acos(-ax[2]))),
+    'arm_angle_deg': float(math.degrees(math.acos(max(-1.0, min(1.0, -ax[2]))))),
 }
 print('MEASURE ' + json.dumps({k: round(v, 1) for k, v in m.items()}))
 
