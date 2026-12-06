@@ -484,7 +484,9 @@ export class Kit3d {
           const r = hash(salt, c, di * 3 + dj, 70);
           const along = (hash(salt, c, di * 3 + dj, 71) - 0.5) * C * 0.8;
           if (o < h && r < 0.3) dress.push(cx + di * C * 0.38 + dj * along, cy + dj * C * 0.38 + di * along, h, 0, 0.6 + 0.5 * hash(salt, c, 72));
-          else if (o > h && r < 0.16) dress.push(cx + di * C * 0.1 + dj * along, cy + dj * C * 0.1 + di * along, h, 1, 0.7 + 0.6 * hash(salt, c, 73));
+          // (at a wall's foot: in the strip between the line a body stops at and the face, so none stands where a
+          // fighter does)
+          else if (o > h && r < 0.16) dress.push(cx + di * (C / 2 - FACE / 2) + dj * along, cy + dj * (C / 2 - FACE / 2) + di * along, h, 1, 0.7 + 0.6 * hash(salt, c, 73));
         }
         if (hash(salt, c, 74) < 0.05) dress.push(cx + (hash(salt, c, 75) - 0.5) * C, cy + (hash(salt, c, 76) - 0.5) * C, h, 2, 0.5 + 0.5 * hash(salt, c, 77));
       }

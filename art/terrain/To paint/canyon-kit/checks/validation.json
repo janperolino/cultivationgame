@@ -1,0 +1,134 @@
+{
+  "strata": {
+    "width": 2048,
+    "height": 1024,
+    "edgeDifference": {
+      "leftRight": 11.916015625,
+      "topBottom": 14.115397135416666
+    }
+  },
+  "strata-height": {
+    "width": 2048,
+    "height": 1024,
+    "edgeDifference": {
+      "leftRight": 16.6806640625,
+      "topBottom": 23.55224609375
+    }
+  },
+  "top-1": {
+    "width": 1024,
+    "height": 1024,
+    "edgeDifference": {
+      "leftRight": 13.163736979166666,
+      "topBottom": 13.652994791666666
+    }
+  },
+  "top-2": {
+    "width": 1024,
+    "height": 1024,
+    "edgeDifference": {
+      "leftRight": 11.341145833333334,
+      "topBottom": 10.211263020833334
+    }
+  },
+  "top-3": {
+    "width": 1024,
+    "height": 1024,
+    "edgeDifference": {
+      "leftRight": 13.331380208333334,
+      "topBottom": 13.3447265625
+    }
+  },
+  "rubble": {
+    "width": 4096,
+    "height": 1024,
+    "cells": [
+      {
+        "sideAlpha": 0,
+        "footAlpha": 202,
+        "pixels": 46344
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 22,
+        "pixels": 27304
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 10,
+        "pixels": 28854
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 50,
+        "pixels": 24591
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 15,
+        "pixels": 16987
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 108,
+        "pixels": 15590
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 95,
+        "pixels": 22259
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 153,
+        "pixels": 20348
+      }
+    ]
+  },
+  "scrub": {
+    "width": 2048,
+    "height": 1024,
+    "cells": [
+      {
+        "sideAlpha": 0,
+        "footAlpha": 32,
+        "pixels": 408
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 17,
+        "pixels": 1347
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 27,
+        "pixels": 2838
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 24,
+        "pixels": 4459
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 51,
+        "pixels": 2605
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 110,
+        "pixels": 3474
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 80,
+        "pixels": 2482
+      },
+      {
+        "sideAlpha": 0,
+        "footAlpha": 98,
+        "pixels": 3941
+      }
+    ]
+  }
+}

@@ -70,6 +70,10 @@ export class World3d {
   private things: Things3d | null = null;
   /** R5.10.1: the canyon's cliffs from the kit's pieces (kit.ts), in place of the sectors of computed rock. */
   private kit: Kit3d | null = null;
+  /** R5.10.1: the kit's own painted material's mist clock, once it wears the kit's paint (kitArt.ts). */
+  private kitTime: { value: number } | null = null;
+  /** The rock's stand-in paint (the face strip and the ground patch), kept for the kit's material. */
+  private paintTex: { face: THREE.Texture; top: THREE.Texture } | null = null;
   private composer: EffectComposer | null = null;
   private grade: ShaderPass | null = null;
   private readonly depthMaterial: THREE.ShaderMaterial;
@@ -139,6 +143,7 @@ export class World3d {
     top.colorSpace = THREE.SRGBColorSpace;
     top.anisotropy = 8;
     top.needsUpdate = true;
+    this.paintTex = { face, top };
     this.rock = rockMaterial(face, top, LOOK);
     this.cards = cards.map((row) =>
       row.map((cv) => {
@@ -167,8 +172,28 @@ export class World3d {
     const m = await import('./kit.ts');
     const pieces = await m.loadKit();
     if (this.kit || !this.rock) return;
-    // (clay: plain lit colour, the strata's tints and no painted textures or mist, to judge the shapes alone)
-    const material = clay ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }) : this.rock.material;
+    // (clay: plain lit colour, the strata's tints and no painted textures or mist, to judge the shapes alone; painted:
+    // the kit's own textures and doodads once they are painted, the rock's stand-ins until then)
+    let material: THREE.Material = this.rock.material;
+    if (clay) material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    else {
+      const art = await (await import('./kitArt.ts')).loadKitArt();
+      if (this.kit || !this.rock) return;
+      if (art && this.paintTex) {
+        const look = rockMaterial(this.paintTex.face, this.paintTex.top, LOOK, art.paint);
+        material = look.material;
+        this.kitTime = look.time;
+        this.cards = art.cards.map((row) =>
+          row.map((c) => {
+            const t = new THREE.CanvasTexture(c.canvas);
+            t.colorSpace = THREE.SRGBColorSpace;
+            const mat = new THREE.SpriteMaterial({ map: t, alphaTest: 0.3 });
+            mat.userData = { w: c.w, h: c.h };
+            return mat;
+          }),
+        );
+      }
+    }
     this.kit = new m.Kit3d(g, material, pieces, undefined, grid);
     this.addCards(this.kit.group, this.kit.dress);
     this.rocks.add(this.kit.group);
@@ -215,10 +240,18 @@ export class World3d {
     for (let i = 0; i + 4 < d.length; i += 5) {
       const mats = this.cards[d[i + 3]!] ?? this.cards[0];
       if (!mats?.length) break;
-      const s = new THREE.Sprite(mats[(i / 5) % mats.length]!);
+      const mat = mats[Math.floor(i / 5) % mats.length]!;
+      const s = new THREE.Sprite(mat);
       const size = d[i + 4]! * 1.6;
-      s.center.set(0.5, 0.1);
-      s.scale.set(size, size * 0.8, 1);
+      // (a painted card has its own size in metres and stands on its foot; a drawn stand-in is a square)
+      const m = mat.userData as { w?: number; h?: number };
+      if (m.w && m.h) {
+        s.center.set(0.5, 0.02);
+        s.scale.set(m.w * d[i + 4]!, m.h * d[i + 4]!, 1);
+      } else {
+        s.center.set(0.5, 0.1);
+        s.scale.set(size, size * 0.8, 1);
+      }
       s.position.set(d[i]!, d[i + 2]!, d[i + 1]!);
       s.layers.set(CARDS);
       group.add(s);
@@ -299,6 +332,7 @@ export class World3d {
     const t = performance.now();
     this.renderer.resetState();
     if (this.rock) this.rock.time.value += dt;
+    if (this.kitTime) this.kitTime.value += dt;
     if (!this.composer) this.makeComposer();
     this.composer!.render(dt);
     this.lastMs = performance.now() - t;
