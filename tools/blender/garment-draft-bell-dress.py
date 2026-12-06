@@ -529,4 +529,11 @@ if PICS:
     sh.light = 'FLAT'; sh.color_type = 'SINGLE'; sh.single_color = (1, 1, 1); sh.show_cavity = False
     sc.world.color = (0, 0, 0); body.hide_render = True
     shots('sil', 1.8, CHK)
+    # flat part colours (cloth white, trim red, corset blue, on green), to check what sits inside the outline
+    sh.color_type = 'MATERIAL'; sc.world.color = (0, 1, 0)
+    try: sc.view_settings.view_transform = 'Standard'
+    except TypeError as e: print(e)
+    for k, c in (('Cloth', (1, 1, 1, 1)), ('Trim', (1, 0, 0, 1)), ('Corset', (0, 0, 1, 1))):
+        MATS[k].diffuse_color = c
+    shots('parts', 1.8, CHK)
     print('pictures in', PICS)

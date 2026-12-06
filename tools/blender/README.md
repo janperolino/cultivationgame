@@ -198,3 +198,11 @@ and prints IoU. From 0.46-0.48 to front 0.96, side 0.90, back 0.96: the preview'
 (ARMS_OUT, ~18 degrees, not Tripo's 28), the skirt flares late (FLARE_P) to a smaller hem, the bell opens from
 above the elbow (T_FLARE, BELL_P) to a nearly level rim (BELL_EVEN). What the side view still shows is her body:
 deeper bust and hips than the mannequin.
+
+Inside the outline too (2026-12-06, Jan: "things within the outline can run away"): the draft also renders
+`checks/draft-parts-<view>.png` (cloth white, trim red, corset blue, on green), and `garment-overlay.py` now writes
+`overlay-parts.png` (our part edges drawn on the blueprint; magenta dark on ours only, green dark on the blueprint
+only), `overlay-blend.png` (ours half see-through over the blueprint) and prints a dark-parts IoU, the dark bands
+straight down the middle and the widths every 5% of the height, in cm. Only small holes in the blueprint's mask are
+filled now: filling all of them had counted the backdrop between sleeve and body as dress, which flattered the
+outline scores (they are front 0.92, side 0.90, back 0.90 with that fixed).
