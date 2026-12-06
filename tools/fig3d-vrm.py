@@ -9,7 +9,9 @@
 #     it, and reads the skin's normals as its rest normals. The inverse binds are worked out again to match;
 #   - materials as MToon, from the donor's of the same kind (its skin for the skin and the underclothes, its hair
 #     for the hair), with the glb's colours and pictures;
-#   - the meta (the donor's), the first-person bone (the head), and no expressions or spring bones.
+#   - the meta (the donor's), the first-person bone (the head), and no expressions;
+#   - no spring bones, unless a <body>.springs.json lies beside the glb (tools/blender/hair-export.py writes one for a
+#     hairstyle): its chains become spring bone groups, kept off its colliders (spheres on the body's bones).
 #   python tools/fig3d-vrm.py <body.glb> <donor VRoid .vrm> <out.vrm> [title]
 #   python tools/fig3d-vrm.py art/source/3d/base/female/basebody-f-export.glb art/source/3d/vroid/female.vrm public/fig3d/basebody-f.vrm basebody-f
 # Needs numpy.
@@ -149,6 +151,25 @@ missing = [b['bone'] for b in dv['humanoid']['humanBones'] if donor['nodes'][b['
 head = byname['J_Bip_C_Head']
 meta = {k: v for k, v in dv['meta'].items() if k != 'texture'}
 meta['title'] = sys.argv[4] if len(sys.argv) > 4 else (meta.get('title') or 'base')
+# --- spring bones (a hairstyle's chains), from <src>.springs.json if there is one
+import os
+secondary = {'boneGroups': [], 'colliderGroups': []}
+sp_path = src.rsplit('.', 1)[0] + '.springs.json'
+if os.path.exists(sp_path):
+    sp = json.load(open(sp_path))
+    groups = {}
+    for c in sp['colliders']:
+        # VRM 0 colliders sit in the node's own space in Unity's terms: z turned round (three-vrm turns it back)
+        o = c['offset']
+        groups.setdefault(c['bone'], []).append({'offset': {'x': o[0], 'y': o[1], 'z': -o[2]}, 'radius': c['radius']})
+    secondary['colliderGroups'] = [{'node': byname[b], 'colliders': cs} for b, cs in groups.items() if b in byname]
+    every = list(range(len(secondary['colliderGroups'])))
+    for s_ in sp['springs']:
+        # hair as VRoid springs it, a little softer and heavier so the long hair hangs down the back
+        secondary['boneGroups'].append({'comment': s_['comment'], 'stiffiness': 0.6, 'gravityPower': 0.4,
+                                        'gravityDir': {'x': 0, 'y': -1, 'z': 0}, 'dragForce': 0.4, 'center': -1,
+                                        'hitRadius': 0.02, 'bones': [byname[r] for r in s_['roots']],
+                                        'colliderGroups': every})
 g.setdefault('extensions', {})['VRM'] = {
     'exporterVersion': 'fig3d-vrm.py',
     'specVersion': '0.0',
@@ -157,7 +178,7 @@ g.setdefault('extensions', {})['VRM'] = {
     'firstPerson': {**dv['firstPerson'], 'firstPersonBone': head, 'meshAnnotations': []},
     'blendShapeMaster': {'blendShapeGroups': [{**x, 'binds': [], 'materialValues': []}
                                               for x in dv['blendShapeMaster']['blendShapeGroups']]},
-    'secondaryAnimation': {'boneGroups': [], 'colliderGroups': []},
+    'secondaryAnimation': secondary,
     'materialProperties': props,
 }
 g['extensionsUsed'] = sorted(set(g.get('extensionsUsed', [])) | {'VRM'})
@@ -173,4 +194,5 @@ with open(out, 'wb') as f:
     f.write(struct.pack('<I4s', len(js), b'JSON') + js)
     f.write(struct.pack('<I4s', len(blob), b'BIN\x00') + bytes(blob))
 print(f'{out}: {len(human)} humanoid bones (none for {", ".join(missing) or "-"}), {len(joints)} bones put unturned, '
-      f'{len(props)} materials as MToon; {total // 1024} KB')
+      f'{len(props)} materials as MToon; {len(secondary["boneGroups"])} spring groups, '
+      f'{sum(len(c["colliders"]) for c in secondary["colliderGroups"])} colliders; {total // 1024} KB')

@@ -129,3 +129,52 @@ the idle and the walk on it facing the eye, and the duel (`?rt&f3d`) stands her 
 taking the two bodies by name, and the builds, are R5.10's (`src/ui/realtime/` is theirs).
 
 Next: the builds as shape keys.
+
+## Hair, built by script (2026-12-05)
+
+Jan's calls: the **half-up bun** first (the upper hair gathered to a coiled bun on the crown, held by a long gold pin
+with a jade bead; the rest hanging down the back to the hips; two loose locks each side of the face), on the female
+first, **built in Blender by Claude** rather than generated in Tripo ("if it looks decent then you can keep doing it.
+if not then tripo"), then "Bigger bun". Nothing is sculpted: `hair-build.py` casts every lock onto the head from
+inside it, so one style fits any body, and a style is an entry in its `STYLES`.
+
+- **One solid mass, not loose locks.** Tubes laid over a cap (three tries) read as bowl-cut bangs and then as petals,
+  and crossed each other in jagged shards. Anime-style game hair is a monolithic mesh with clumps shaped into it
+  (CHARM, arXiv 2509.21114; 80.lv's game hair techniques), so the gathered hair is one shell from the hairline to the
+  bun's rim, a soft ridge every clump with grooves running into the bun, and the long hair one thick sheet, clumped
+  the same way, ending in the clumps' points, the middle longest. Loose ribbons only at the temples. About 7k
+  triangles, 3,590 vertices; plain materials by region for now (`HalfUpBun_HAIR`, `_Pin_ACC`, `_Jade_ACC`).
+- **Rig.** Everything on `J_Bip_C_Head` but the long hair: five chains of five bones under the head,
+  `J_Sec_Hair1` (the middle) to `J_Sec_Hair5`, numbered as VRoid numbers them (outwards, the body's left first). A
+  vertex takes the two chains either side of it and the two bones round it, blended at the joints.
+- **Hanging.** `base-clip.py` leaves the chains as the head holds them, so the hair swings stiffly with the head; with
+  the `straight` posture the head comes ~6 cm forward and the ends went into the hips. `hair-hang.py` settles each
+  chain every frame as spring bones would: falling from the head down the back, each joint pushed **backwards** off
+  whatever is in front of it (the back, the seat, an arm swung behind) to 36 mm. (Pushing along the nearest normal
+  shoved the outer chains sideways off the shoulders and down into the arms.)
+- **Checked.** `hair-check.py` tests every hair vertex against the posed body every frame (inside by ray parity:
+  Tripo's mesh has faces turned the wrong way round the temples, so the nearest normal alone gave false hits). Stand
+  (straight): clear. Walk_Loop (straight): nothing outside the hair pokes through; a few vertices of the long hair's
+  hidden inner face graze the shoulder blades by up to ~4 mm on two frames. The hairline meets the skin by design.
+
+```
+blender -b art/source/3d/base/female/basebody-f-hair.blend -P tools/blender/hair-build.py -- half-up-bun art/source/3d/base/female/basebody-f-hair.blend
+blender -b art/source/3d/base/female/basebody-f-hair.blend -P tools/blender/base-clip.py -- public/fig3d/clips.glb Walk_Loop art/source/3d/base/female/basebody-f-hair-walk.blend straight
+blender -b art/source/3d/base/female/basebody-f-hair-walk.blend -P tools/blender/hair-hang.py
+blender -b art/source/3d/base/female/basebody-f-hair-walk.blend -P tools/blender/hair-check.py
+```
+
+(`basebody-f-hair.blend` starts as a copy of `basebody-f.blend`; the build replaces the hair and its chains each run.)
+
+**Export.** `hair-export.py` writes the hair alone on the body's skeleton (a wardrobe piece) or, with `body`, the
+body wearing it, plus `<out>.springs.json`: the chains as spring bones and 19 sphere colliders fitted to the body
+(head, neck, back, seat, arms, thighs). `fig3d-vrm.py` now writes those into the VRM 0's `secondaryAnimation` when
+the json lies beside the glb (stiffness 0.6, gravity 0.4, drag 0.4: VRoid's hair, softer and heavier to hang).
+
+```
+blender -b art/source/3d/base/female/basebody-f-hair.blend -P tools/blender/hair-export.py -- art/source/3d/base/female/hair-half-up-bun-f-export.glb
+python tools/fig3d-vrm.py art/source/3d/base/female/hair-half-up-bun-f-export.glb art/source/3d/vroid/female.vrm public/fig3d/hair-half-up-bun-f.vrm hair-half-up-bun-f
+```
+
+`public/fig3d/hair-half-up-bun-f.vrm` (the piece, 223 KB) and `basebody-f-half-up-bun.vrm` (the body wearing it,
+1.3 MB), gitignored like every VRM there.
