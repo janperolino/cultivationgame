@@ -280,3 +280,16 @@ degrees out). Before/after: `art/source/3d/garments/bell-dress/before-after.png`
   `fig3d-vrm.py` turns it into `secondaryAnimation`, one collider group per bone and set, each spring group keeping
   off its own sets (the hair branch's springs.json, without sets, still works). `bell-dress.vrm`: 933 KB, 54 humanoid
   bones, 50 spring joints, 35 colliders; three-vrm loads and steps it.
+
+Then to Jan's original reference (2026-12-06, "It sucks. Fix it. The front should be open"; the blueprint had
+covered the reference's open front by accident; the reference picture is Jan's, not in the repo): no collar; the
+over-robe's lapels go round the back of the neck, just up it, and sweep wide round the outside of the bust down to
+the band (`W`, half-widths at her landmarks); the strapless bodice stops at its dark top edge across the lower bust
+(`NECKLINE`, underbust + 45 % of the way to the bust), cleavage bare above it. The sleeves are sewn on 2 cm past the
+shoulder joint (`SLEEVE_TOP`, halfway down the shoulder), the over-robe covering the shoulder's top; the bell keeps
+its long drape, its opening at the forearm. With no collar to stay joined to, the overlay's shoulders follow her
+skin's own weights, and it is pushed off her skin at rest too (her trapezius bumped up through its flat top rows
+once the collar's foot no longer hid them). The checks skip skin inside the opening (`arm['open_front']`, at rest).
+The blueprint's scores no longer apply to the neckline (outline front 0.944, side 0.932, back 0.932). EXPOSED arms down
+38: 20 under the bust and 7 under the skirt are rays running down inside the dress and out of the hem, 11 on the
+shoulders. `refit2-vs-reference.png` sets the draft beside the reference. VRM rebuilt: 768 KB, same chains.

@@ -16,7 +16,6 @@
 #     from a spine axis, its convex hull (cloth bridges the cleavage, the small of the back, the armpit), plus a margin;
 #   - Overlay: those rings from under the band to the neck, cut open at the front along the blueprint's trim lines (W),
 #     its edge strips the Trim material;
-#   - Collar: a closed ring standing round the neck, the trim lines carried up it;
 #   - Bodice: the front of the rings from under the band to the collar, closing the overlay's opening, with the dark
 #     bar across the chest (NECKLINE);
 #   - Corset: a band at her waist line, from the underbust down as far again past the waist, following her shape;
@@ -49,15 +48,16 @@ zrow = lambda y: BP_Z + (BP_RES[1] / 2 - y) * PX
 # --- measures, from her landmarks
 NECK, SHOULDER, BUST, UB, WAIST = LM['neck'], LM['shoulder'], LM['bust'], LM['underbust'], LM['waist']
 CORSET = (WAIST - 1.35 * (UB - WAIST), UB + 0.002)   # blueprint y490-553: from the underbust, about her waist
-NECKLINE = (BUST + 0.31 * (SHOULDER - BUST), 0.009)   # the dark bar across the chest (blueprint y401-408): height, width
-COLLAR_TOP = NECK + 0.032                   # blueprint y298
+# Jan's original reference (2026-12-06; the blueprint had covered its open front by accident): no collar, the
+# over-robe's lapels lie round the back of the neck and sweep wide round the bust down to the band, and the strapless
+# bodice's dark top edge runs across the lower bust, her cleavage bare above it
+NECKLINE = (UB + 0.45 * (BUST - UB), 0.009)   # the bodice's dark top edge: height (across the lower bust), width
 ZLOW = CORSET[0] + 0.02                     # overlay and bodice go down under the band to here
 SKIRT_TOP = CORSET[0] + 0.012
-# the overlay's opening: half-width at each height, the inner edges of the blueprint front's trim lines (rows, pixels
-# from the middle); above the collar's foot the same lines run up the collar
-W = [(zrow(y), px * PX) for y, px in ((300, 29), (316, 29.5), (340, 33), (356, 38), (372, 46), (380, 51.5), (388, 57),
-                                      (396, 62.5), (412, 74), (420, 78), (428, 81), (436, 82.5), (444, 82), (452, 79),
-                                      (460, 75), (468, 70), (476, 63.5), (484, 57.5), (492, 52), (520, 45))][::-1]
+# the overlay's opening: half-width at each height (from the reference, scaled by her shoulders): round the neck,
+# out past the collarbones, widest round the outside of the bust, in again to the band
+W = [(CORSET[0], 0.075), (WAIST, 0.078), (UB, 0.092), ((UB + BUST) / 2, 0.118), (BUST, 0.128),
+     ((BUST + SHOULDER) / 2, 0.100), (SHOULDER, 0.072), (NECK, 0.058), (NECK + 0.04, 0.055)]
 TRIM = 0.012               # the trim lines' width (blueprint ~10 px)
 MARGIN = dict(overlay=0.011, bodice=0.006, corset=0.022, collar=0.012)
 HEM = dict(rx=0.333, ry_front=0.26, ry_back=0.30, z=0.01)   # blueprint: 68 cm across, 26 cm forward, 30 cm back
@@ -68,6 +68,7 @@ FOLDS = 20
 ARMS_OUT = {'UpperArm': 18, 'LowerArm': 16, 'Hand': 14}   # degrees out from straight down, as the underlays
 ARMS_STAND = {'UpperArm': (8, 3), 'LowerArm': (6, 13), 'Hand': (4, 13)}   # base-clip.py's Stand: (out, forward)
 SLEEVE_MARGIN = 0.009
+SLEEVE_TOP = 0.02          # the sleeve's top seam, along the arm from the shoulder joint (halfway down the shoulder)
 T_FLARE = 1.35             # where the bell (a flounce) is sewn on, as a share of the way to the elbow
 BELL_LEN = (0.39, 0.58)    # the flounce's length from the elbow: its short side (outside) and its long point
 BELL_POINT = 0.7           # radians from the inside of the arm (toward the body) round to the back: the long point
@@ -308,7 +309,7 @@ def grid(name, P, wrap, mats, fmat=None, outward=None):
 
 
 spine = lambda c: Vector((CX, CY(c.z), c.z))
-ZTOP = NECK - 0.004                                             # the overlay's top, under the collar's foot
+ZTOP = NECK + 0.008                                             # the overlay's top: round her neck, just up it (the lapels go round the back of the neck)
 
 # --- Overlay
 zs, R = stretch_front(*rings(ZLOW, ZTOP, 0.0))
@@ -331,26 +332,13 @@ for i in range(NRO):
 O = np.array(rows)
 spacing = [np.linalg.norm(np.diff(O[i], axis=0), axis=1).sum() / (NCO - 1) for i in range(len(O))]
 OVER = grid('Overlay', O, False, ('Cloth', 'Trim'),
-            lambda i, j: 1 if j * spacing[i] < TRIM or (NCO - 2 - j) * spacing[i] < TRIM else 0, spine)
+            lambda i, j: 1 if j * spacing[i] < TRIM or (NCO - 2 - j) * spacing[i] < TRIM or i == NRO - 2 else 0, spine)
+# (its top row trimmed too: the lapels' edge runs on round the back of her neck; no collar, as the reference)
 
-# --- Collar: a closed ring round the neck from under the overlay's top to COLLAR_TOP, leaning in a little
-zc = np.linspace(ZTOP - 0.012, COLLAR_TOP, 8)
-nc = lambda z: (CX, CY(min(z, 1.40)))
-k_ = int(round(min(NECK + 0.01, 1.445) / 0.005))
-rneck = hull_r(SECT[k_], nc(NECK), D2) + MARGIN['collar']
-rfoot = hull_r(sect_trunk(int(round((ZTOP - 0.012) / 0.005))), nc(ZTOP), D2) + MARGIN['overlay'] + 0.004  # no arm roots
-CRow = []
-for z in zc:
-    f = min(max((z - (ZTOP - 0.012)) / 0.02, 0), 1); f = f * f * (3 - 2 * f)
-    r = rfoot + (rneck - rfoot) * f - 0.004 * max(z - NECK, 0) / (COLLAR_TOP - NECK)
-    CRow.append(ring_pts(z, r, nc(z)))
-CRow = np.array(CRow)
-wtop = wz(COLLAR_TOP)
-cm = lambda i, j: 1 if (CRow[i, j, 1] < CY(1.40) and wtop <= abs(CRow[i, j, 0] - CX) <= wtop + TRIM) else 0
-grid('Collar', CRow, True, ('Cloth', 'Trim'), cm, lambda c: Vector((CX, CY(1.40), c.z)))
-
-# --- Bodice: the front from under the band to under the collar, closing the overlay's opening; the bar across
-zs, R = stretch_front(*rings(ZLOW, ZTOP + 0.002, MARGIN["bodice"]))
+# --- Bodice: the front from under the band up to the dark bar across her chest, its top; above it the neckline is
+# open between the overlay's lapels (Jan: "the front should be open", as the reference)
+NECK_TOP = NECKLINE[0] + NECKLINE[1] / 2
+zs, R = stretch_front(*rings(ZLOW, NECK_TOP, MARGIN["bodice"]))
 R = np.maximum(R, smooth_edge(smooth_wrap(R, 2, 1), 1, 0))
 zb = sorted(set(np.round(np.r_[zs, NECKLINE[0] - NECKLINE[1] / 2,
                                NECKLINE[0] + NECKLINE[1] / 2], 5)))
@@ -475,7 +463,7 @@ for o in TRUNKPARTS:
         f = 0.0
         if o.name == 'Overlay' and vtx.co.z >= UB + 0.01 and \
                 min((vtx.co - H(f'J_Bip_{x}_UpperArm')).length for x in 'LR') <= 0.15:
-            f = min(max((abs(vtx.co.x - CX) - (XA - 0.03)) / 0.05, 0), 1); f = f * f * (3 - 2 * f)
+            f = 1.0      # (with no collar to stay joined to, the shoulders follow her skin all the way in)
         if f < 1:
             tr = trunk_only(acc); t = sum(acc.values()) or 1
             acc = {g: f * acc.get(g, 0) / t + (1 - f) * tr.get(g, 0) / sum(tr.values()) for g in set(acc) | set(tr)}
@@ -553,7 +541,19 @@ def clear_posed(o, gap, n=3):
     print(f'{o.name}: {len(moved)} vertices pushed off her posed skin (most {np.linalg.norm(push, axis=1).max() * 1000:.1f} mm)')
 
 
-for name, gap in (('Overlay', 0.007), ('Bodice', 0.005), ('Collar', 0.006)):
+rest_pose()
+# at rest first: nothing else covers the top of her shoulders by the neck (her trapezius bumps up under the
+# overlay's flat top rows)
+MP = skinning(); BVP = BV
+BODYP = BVHTree.FromPolygons(BVP, [t for p in body.data.polygons for t in
+                                   ((p.vertices[0], p.vertices[k], p.vertices[k + 1]) for k in range(1, len(p.vertices) - 1))])
+for name, gap in (('Overlay', 0.008), ('Bodice', 0.005)):
+    clear_posed(bpy.data.objects[name], gap)
+
+pose_arms(); MP = skinning(); BVP = evaluated(body)[0]
+BODYP = BVHTree.FromPolygons(BVP, [t for p in body.data.polygons for t in
+                                   ((p.vertices[0], p.vertices[k], p.vertices[k + 1]) for k in range(1, len(p.vertices) - 1))])
+for name, gap in (('Overlay', 0.007), ('Bodice', 0.005)):
     clear_posed(bpy.data.objects[name], gap)
 bpy.context.view_layer.update()
 OVP, OVF = evaluated(OVER)
@@ -576,7 +576,7 @@ for s, sg in (('L', 1), ('R', -1)):
     tf = T_FLARE * TE
     # where the overlay's armhole wall is at rest, out along the arm: start the sleeve well inside it
     zband = np.abs(O[:, :, 2] - A[2]) < 0.04
-    t0 = float((O[:, :, 0] * sg)[zband].max() - abs(A[0])) - 0.15   # over the top of the shoulder, under the overlay (her skin rises there as the arm comes down)
+    t0 = SLEEVE_TOP                    # sewn on halfway down the shoulder; the over-robe covers the top (Jan)
     T1 = np.linspace(t0, TW, 40)
     base = []
     for t in T1:
@@ -724,9 +724,20 @@ rest_pose(); pose_arms(ARMS_STAND)
 MP = skinning(); BVP = evaluated(body)[0]
 BODYP = BVHTree.FromPolygons(BVP, [t for p in body.data.polygons for t in
                                    ((p.vertices[0], p.vertices[k], p.vertices[k + 1]) for k in range(1, len(p.vertices) - 1))])
-for name, gap in (('Overlay', 0.007), ('Bodice', 0.005), ('Collar', 0.006)):   # (not the sleeves: their heads stood up as flaps)
+for name, gap in (('Overlay', 0.007), ('Bodice', 0.005)):   # (not the sleeves: their heads stood up as flaps)
     clear_posed(bpy.data.objects[name], gap)
 rest_pose(); pose_arms()
+
+# the open neckline, for the checks (here and garment-spring-check.py): skin inside it, at rest, is meant to show
+OPEN = {'z0': NECK_TOP - 0.004, 'W': [list(x) for x in W], 'cx': CX, 'cy': [[float(z), CY(z)] for z in np.arange(1.1, 1.46, 0.05)]}
+arm['open_front'] = json.dumps(OPEN)
+
+
+def open_front(c, o=OPEN):
+    if c.z < o['z0']: return False
+    cy = float(np.interp(c.z, *zip(*o['cy']))); w = float(np.interp(min(c.z, o['W'][-1][0]), *zip(*o['W'])))
+    return c.y < cy and abs(c.x - o['cx']) < w + 0.01
+
 
 # --- the posed copy, then the rest
 bpy.context.view_layer.update()
@@ -783,6 +794,7 @@ if PICS:
                 continue
             c = body.matrix_world @ v.co
             if 'LowerArm' in n: continue                               # forearms show in the bell's opening
+            if open_front(BV[i]): continue                             # the open neckline shows her skin
             nrm = (body.matrix_world.to_3x3() @ v.normal).normalized()
             if cloth.ray_cast(c + nrm * 1e-4, nrm, 0.6)[0] is None:
                 out[n] = out.get(n, 0) + 1; where.append((n[6:], tuple(round(x, 3) for x in c)))

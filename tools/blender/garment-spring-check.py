@@ -117,6 +117,15 @@ def step(first):
 # --- checks: exposure and red renders
 gn = {g.index: g.name for g in body.vertex_groups}
 dom = [max(((x.weight, gn[x.group]) for x in v.groups), default=(0, ''))[1] for v in body.data.vertices]
+OPEN = json.loads(arm['open_front']) if 'open_front' in arm.keys() else None
+
+
+def shows(c):
+    if not OPEN or c.z < OPEN['z0']: return False
+    cy = float(np.interp(c.z, *zip(*OPEN['cy']))); w = float(np.interp(min(c.z, OPEN['W'][-1][0]), *zip(*OPEN['W'])))
+    return c.y < cy and abs(c.x - OPEN['cx']) < w + 0.01
+
+
 SKIP = ('Head', 'Neck', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little', 'Foot', 'Toe', 'Eye', 'LowerArm')
 for m in body.data.materials:
     if m: m.diffuse_color = (0.9, 0.05, 0.05, 1)
@@ -145,6 +154,7 @@ def check(f):
     tree = BVHTree.FromPolygons(V, T); bm = body.evaluated_get(d).to_mesh(); out = {}
     for i, v in enumerate(bm.vertices):
         if any(k in dom[i] for k in SKIP): continue
+        if shows(body.data.vertices[i].co): continue        # skin meant to show (an open neckline), at rest
         c = body.matrix_world @ v.co; nrm = (body.matrix_world.to_3x3() @ v.normal).normalized()
         if tree.ray_cast(c + nrm * 1e-4, nrm, 0.6)[0] is None: out[dom[i][6:]] = out.get(dom[i][6:], 0) + 1
     print(f'EXPOSED {TAG} frame {f}:', sum(out.values()), dict(sorted(out.items(), key=lambda kv: -kv[1])))

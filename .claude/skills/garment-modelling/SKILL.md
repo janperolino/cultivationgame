@@ -178,6 +178,12 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
 - Some leg will still show while walking: the trailing ankle under the back hem, a fist leading out of a bell. Those
   are how long skirts and hanging sleeves move; say so rather than tuning them away.
 
+- Check a blueprint against Jan's original reference before fitting to it: the image model can redraw a design
+  detail away (the bell dress's blueprint closed the reference's open neckline, and a whole refit followed it).
+  Where they differ, the reference wins; ask.
+- A part another part covered (a collar's foot over the top of the shoulders) leaves skin showing when removed:
+  run the push-off-her-skin pass at rest too, not only in poses.
+
 ## Working rules from Jan
 
 - Measure against the reference with a picture overlay before claiming a fit. "Looks close" isn't a fit.
