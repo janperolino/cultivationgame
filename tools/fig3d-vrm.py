@@ -9,7 +9,8 @@
 #     it, and reads the skin's normals as its rest normals. The inverse binds are worked out again to match;
 #   - materials as MToon, from the donor's of the same kind (its skin for the skin and the underclothes, its hair
 #     for the hair, its cloth for a garment's ..._CLOTH), with the glb's colours and pictures;
-#   - the meta (the donor's), the first-person bone (the head), and no expressions or spring bones.
+#   - the meta (the donor's), the first-person bone (the head), and no expressions;
+#   - no spring bones, unless a <src>.springs.json lies beside the glb (hair-export.py or garment-export.py writes one).
 #   python tools/fig3d-vrm.py <body.glb> <donor VRoid .vrm> <out.vrm> [title]
 # A garment alone on the skeleton (tools/blender/garment-export.py) goes the same way.
 #   python tools/fig3d-vrm.py art/source/3d/base/female/basebody-f-export.glb art/source/3d/vroid/female.vrm public/fig3d/basebody-f.vrm basebody-f
@@ -155,6 +156,32 @@ missing = [b['bone'] for b in dv['humanoid']['humanBones'] if donor['nodes'][b['
 head = byname['J_Bip_C_Head']
 meta = {k: v for k, v in dv['meta'].items() if k != 'texture'}
 meta['title'] = sys.argv[4] if len(sys.argv) > 4 else (meta.get('title') or 'base')
+# --- spring bones, from <src>.springs.json if there is one (a hairstyle's, tools/blender/hair-export.py, or a
+# garment's, tools/blender/garment-export.py): its chains become spring bone groups kept off its colliders (spheres
+# on the body's bones). A collider may belong to named sets and a group keep off only its own sets (a skirt's chains
+# off garment-sized leg spheres, a sleeve's off the arms); without sets every group keeps off every collider.
+import os
+secondary = {'boneGroups': [], 'colliderGroups': []}
+sp_path = src.rsplit('.', 1)[0] + '.springs.json'
+if os.path.exists(sp_path):
+    sp = json.load(open(sp_path))
+    groups = {}
+    for c in sp['colliders']:
+        # VRM 0 colliders sit in the node's own space in Unity's terms: z turned round (three-vrm turns it back)
+        o = c['offset']
+        key = (c['bone'], tuple(c.get('sets', ['all'])))
+        groups.setdefault(key, []).append({'offset': {'x': o[0], 'y': o[1], 'z': -o[2]}, 'radius': c['radius']})
+    keys = [k for k in groups if k[0] in byname]
+    secondary['colliderGroups'] = [{'node': byname[b], 'colliders': groups[(b, s)]} for b, s in keys]
+    for s_ in sp['springs']:
+        want = set(s_.get('colliders', ['all']))
+        mine = [i for i, (b, s) in enumerate(keys) if 'all' in s or 'all' in want or want & set(s)]
+        # soft by default, so long hair streams behind a figure that moves; the json may set its own
+        secondary['boneGroups'].append({'comment': s_['comment'], 'stiffiness': s_.get('stiffness', 0.12),
+                                        'gravityPower': s_.get('gravity', 0.08),
+                                        'gravityDir': {'x': 0, 'y': -1, 'z': 0}, 'dragForce': s_.get('drag', 0.12),
+                                        'center': -1, 'hitRadius': s_.get('hit', 0.02),
+                                        'bones': [byname[r] for r in s_['roots']], 'colliderGroups': mine})
 g.setdefault('extensions', {})['VRM'] = {
     'exporterVersion': 'fig3d-vrm.py',
     'specVersion': '0.0',
@@ -163,7 +190,7 @@ g.setdefault('extensions', {})['VRM'] = {
     'firstPerson': {**dv['firstPerson'], 'firstPersonBone': head, 'meshAnnotations': []},
     'blendShapeMaster': {'blendShapeGroups': [{**x, 'binds': [], 'materialValues': []}
                                               for x in dv['blendShapeMaster']['blendShapeGroups']]},
-    'secondaryAnimation': {'boneGroups': [], 'colliderGroups': []},
+    'secondaryAnimation': secondary,
     'materialProperties': props,
 }
 g['extensionsUsed'] = sorted(set(g.get('extensionsUsed', [])) | {'VRM'})
@@ -179,4 +206,5 @@ with open(out, 'wb') as f:
     f.write(struct.pack('<I4s', len(js), b'JSON') + js)
     f.write(struct.pack('<I4s', len(blob), b'BIN\x00') + bytes(blob))
 print(f'{out}: {len(human)} humanoid bones (none for {", ".join(missing) or "-"}), {len(joints)} bones put unturned, '
-      f'{len(props)} materials as MToon; {total // 1024} KB')
+      f'{len(props)} materials as MToon; {len(secondary["boneGroups"])} spring groups, '
+      f'{sum(len(c["colliders"]) for c in secondary["colliderGroups"])} colliders; {total // 1024} KB')
