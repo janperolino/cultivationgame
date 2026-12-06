@@ -10,7 +10,7 @@
 # Lengths in mm. Mid-thigh length, plain sleeves (Jan's picks); the crossed collar edge is the front panels' diagonal.
 import os
 
-STEPS = ('avatar', 'pattern', 'sew', 'place', 'simulate', 'export')
+STEPS = ('pattern', 'sew')  # Jan places the pieces himself; the full run was ('avatar', 'pattern', 'sew', 'place', 'simulate', 'export')
 ROOT = 'C:/Users/Jan Perolino/Projects/cultivationgame/art/source/3d/garments/md'
 AVATAR = ROOT + '/basebody-f-avatar.obj'
 OUT = ROOT + '/inner-robe/inner-robe.obj'
