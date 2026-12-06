@@ -191,3 +191,10 @@ pictures ride on quick preview weights (overlay from the skin incl. arm roots ne
 1.20 and further than 15 cm from the shoulder joint); the real rig gets its own.
 Left: four body vertices count as exposed, all under the skirt (crotch, back of the ankles), seen only from below;
 the corset's top flares with her ribcage, a little more than the blueprint's.
+
+Fitted to the blueprint by overlay (2026-12-06, after Jan: "overlay your current silhouette over the reference"):
+`garment-overlay.py` lays the draft's flat silhouette over each blueprint view (red ours only, blue blueprint only)
+and prints IoU. From 0.46-0.48 to front 0.96, side 0.90, back 0.96: the preview's arms hang like the mannequin's
+(ARMS_OUT, ~18 degrees, not Tripo's 28), the skirt flares late (FLARE_P) to a smaller hem, the bell opens from
+above the elbow (T_FLARE, BELL_P) to a nearly level rim (BELL_EVEN). What the side view still shows is her body:
+deeper bust and hips than the mannequin.

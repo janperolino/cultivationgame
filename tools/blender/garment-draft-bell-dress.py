@@ -38,13 +38,18 @@ CORSET = (1.09, 1.195)
 SKIRT_TOP = 1.15
 W = ((1.14, .080), (1.19, .085), (1.24, .095), (1.30, .105), (1.34, .102), (1.37, .090), (1.40, .068), (1.43, .055))  # keyhole half-width by height
 COLLAR = 0.035
-HEM = dict(rx=0.33, ry_front=0.31, ry_back=0.38, z=0.02)
-GATHER = 0.03             # the skirt puffs out this far under the corset's edge, then falls in a straight line
+HEM = dict(rx=0.295, ry_front=0.25, ry_back=0.28, z=0.02)
+FLARE_P = 1.3             # how late the skirt flares: 1 is a straight A-line, more keeps it closer until low down
+GATHER = 0.015            # the skirt puffs out this far under the corset's edge, then falls in a straight line
 FOLDS = 20
-T_FLARE = 0.16             # along the arm from the shoulder joint, where the bell starts opening (elbow at ~0.21)
-LP = 0.40                  # the bell's underside hangs this far past the wrist
-R_END = (0.15, 0.05)       # the rim's radius on top, and how much more underneath
+T_FLARE = 0.10             # along the arm from the shoulder joint, where the bell starts opening (elbow at ~0.21)
+LP = 0.34                  # the bell's underside hangs this far past the wrist
+BELL_P = 1.4              # how the bell opens along its length (1 a straight cone, more opens late)
+R_END = (0.13, 0.06)       # the rim's radius on the short side, and how much more at the long point
+BELL_EVEN = 0.35          # the short side's length past the wrist, as a share of LP (0: opening slants from the wrist)
+BELL_POINT = 0.35         # radians from underneath the arm (T-pose) toward the back, where the bell is longest
 TRIM = 0.016
+ARMS_OUT = {'UpperArm': 18, 'LowerArm': 16, 'Hand': 14}   # the preview's arms-down pose, degrees out from straight down (the blueprint's mannequin)
 NT = 240
 
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']
@@ -321,14 +326,17 @@ for i in range(NRS):
     for j in range(NCS):
         h = np.interp(z[j], zs, HR[:, 2 * j])
         clear = 0.013 + 0.009 * min(max((z_c - z[j]) / 0.1, 0), 1)
-        if z[j] >= z_c:
-            r[j] = h + clear
-        else:
-            u = (z_c - z[j]) / (z_c - hem[j])
-            r[j] = max(h + clear, RTOP[j] + (RHEM[j] - RTOP[j]) * u)
-for j in range(NCS):                                           # below the corset it falls straight over the hips
+        r[j] = h + clear
+ENV = np.zeros_like(RB)
+for j in range(NCS):
+    # the body's clearance, its outer hull from the gather down (falls straight over the hips) ...
     low = ZS[:, j] <= z_c
-    RB[low, j] = outer_profile(ZS[low, j], RB[low, j])
+    zz = np.concatenate([[z_c], ZS[low, j]]); rr = np.concatenate([[RTOP[j]], RB[low, j]])
+    RB[low, j] = outer_profile(zz, rr)[1:]
+    # ... or the skirt's own fall, nearly straight from the gather and flaring low down, whichever is further out
+    u = np.clip((z_c - ZS[:, j]) / (z_c - hem[j]), 0, 1)
+    ENV[:, j] = np.where(low, RTOP[j] + (RHEM[j] - RTOP[j]) * u ** FLARE_P, 0)
+RB = np.maximum(RB, ENV)
 S = np.zeros((NRS, NCS, 3))
 for i in range(NRS):
     z = ZS[i]
@@ -361,7 +369,7 @@ for s, sg in (('L', 1), ('R', -1)):
         base.append(hull_r(pts, (0, 0), np.stack([np.cos(PH), np.sin(PH)], 1)))
     base = smooth_edge(smooth_wrap(fill_nan(np.array(base), 0), 2, 1), 3, 0) + 0.012
     bt = lambda t, j: float(np.interp(min(t, TW), T1, base[:, j]))
-    PHP = math.pi + 0.35                                        # the bell's longest point: underneath, a little behind
+    PHP = math.pi + BELL_POINT                                  # the bell's longest point: underneath, a little behind
     wph = ((1 + np.cos(PH - PHP)) / 2) ** 1.3
     NR1, NR2 = 8, 24
     rows = []
@@ -380,10 +388,10 @@ for s, sg in (('L', 1), ('R', -1)):
     for i in range(1, NR2 + 1):
         v = i / NR2; row = []
         for j, p in enumerate(PH):
-            L = TW + LP * wph[j] + 0.015 * np.cos(7 * p) * wph[j]
+            L = TW + LP * (BELL_EVEN + (1 - BELL_EVEN) * wph[j]) + 0.015 * np.cos(7 * p) * wph[j]
             t = T_FLARE + (L - T_FLARE) * v
             b = bt(t, j); rend = R_END[0] + R_END[1] * wph[j]
-            r = b + (rend - b) * v ** 1.6 + 0.026 * v ** 2 * np.cos(6 * p + 0.5) * (0.4 + 0.6 * wph[j])
+            r = b + (rend - b) * v ** BELL_P + 0.026 * v ** 2 * np.cos(6 * p + 0.5) * (0.4 + 0.6 * wph[j])
             row.append(A + a * t + r * (np.cos(p) * UP + np.sin(p) * FR))
         rows.append(row)
     Av, av = Vector(A), Vector(a)
@@ -512,8 +520,13 @@ if PICS:
         for x, y in (('UpperArm', 'LowerArm'), ('LowerArm', 'Hand'), ('Hand', 'Middle1')):
             bpy.context.view_layer.update()
             d = (H(f'J_Bip_{s}_{y}') - H(f'J_Bip_{s}_{x}')).normalized()
-            turn(f'J_Bip_{s}_{x}', d.rotation_difference(Vector(arm['stand'][f'J_Bip_{s}_{x}'])))
+            sg = 1 if s == 'L' else -1; out = math.radians(ARMS_OUT[x])
+            turn(f'J_Bip_{s}_{x}', d.rotation_difference(Vector((sg * math.sin(out), -0.06, -math.cos(out))).normalized()))
     bpy.context.view_layer.update()
     shots('down', 1.8)
     exposed('down')
+    # flat silhouettes of the dress alone (white on black), for laying over the blueprint
+    sh.light = 'FLAT'; sh.color_type = 'SINGLE'; sh.single_color = (1, 1, 1); sh.show_cavity = False
+    sc.world.color = (0, 0, 0); body.hide_render = True
+    shots('sil', 1.8, CHK)
     print('pictures in', PICS)
