@@ -140,4 +140,17 @@ fight's figure resolution (`FIG_RES.px` in `src/ui/realtime/fig3d/layer.ts`, the
 went from 56 to 112 at Jan's word ("increase the resolution"). Making her bigger on screen (`FIG_SIZE`) was tried
 and left at 0.8: Jan would rather change the arena.
 
+## basebody-f, take two: generated in a T-pose (2026-12-06)
+
+Jan made two more females in Tripo, both in a T-pose (arms 3 to 5 degrees below level; "the A pose was one of the
+reasons why it was weird"), `art/source/3d/base/female/basebody-f2.glb` and `basebody-f3.glb`. Through the same
+pipeline beside the first: f3's mesh is smooth in itself, with no normal map (its median bend between faces 7.1
+degrees against 9.5 and 11; the face 6.4 against 17; 51 bad edges against ~190), where f and f2 are bumpy meshes
+smoothed by a baked normal map. f2's face is noisy. The cost is ~19% more triangles (21,597). With the arms down,
+f3 creases a little where the armpit meets the chest (weights made for a T-pose); all three walk clean. Jan took
+f3: it is now `basebody-f.blend` (`base-import.py` on `basebody-f3.glb`, then `thicker` x1 baked, then Stand,
+Walk_Loop and the VRM, 609 KB), the first kept in `female/v1/`. Then Jan sculpts it a little in its T-pose rest
+(Sculpt Mode on `Body`, no Dyntopo or remesh, which would throw the weights away); after that, only the steps
+downstream of `base-import.py` are run again (it would overwrite the sculpt).
+
 Next: the other builds as shape keys (muscle, weight, bust, hips).
