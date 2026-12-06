@@ -14,10 +14,10 @@ export interface RtKitPieces {
   /** A convex (outer) corner's chunk, and a concave (inner) corner's buttress, a tier high. */
   outer: readonly string[];
   inner: readonly string[];
+  /** A wall's crown: low worn slabs along its top edge, lapping back over the top (the topmost module only). */
+  lip: readonly string[];
   /** The end of a stub of rock one cell wide. */
   cap: readonly string[];
-  /** A way up a tier, 2 cells wide and 3 long (scaled for two tiers). */
-  ramp: readonly string[];
   /** Stones at a wall's foot: up to two a module, each `rubbleOdds` of the time. */
   boulder: readonly string[];
   rubbleOdds: number;
@@ -34,8 +34,8 @@ export const CANYON_KIT: RtKitPieces = {
   tallOdds: 0.5,
   outer: ['corner_a', 'corner_b'],
   inner: ['corner_in'],
+  lip: ['lip_a', 'lip_b'],
   cap: ['cap'],
-  ramp: ['ramp'],
   boulder: ['boulder_a', 'boulder_b', 'boulder_c'],
   rubbleOdds: 0.45,
   mesa: ['mesa_a', 'mesa_b'],

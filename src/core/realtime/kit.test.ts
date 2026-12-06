@@ -1,11 +1,11 @@
 // R5.10.1, the canyon kit (plan.md): the layout snapped to the kit's grid, the rules' heights read from it, a body
-// stopping with its edge on the wall line where the wall is drawn, ramps that walk, and mesas that still break.
+// stopping with its edge on the wall line where the wall is drawn, and mesas that still break.
 import { describe, expect, it } from 'vitest';
 import { createFight, lineUp, noControls, stepFight, type RtControls, type RtFight } from './fight.ts';
 import { CANYON_SHAPE, bodyOut, hitChunk, makeGround, tierAt, type RtGround } from './ground.ts';
-import { kitCell, rampHeight } from './kit.ts';
+import { kitCell } from './kit.ts';
 import { RT_BODY, RT_FEEL_R2C } from '../../content/realtime.ts';
-import { RT_GROUND, RT_KIT } from '../../content/realtimeGround.ts';
+import { RT_KIT } from '../../content/realtimeGround.ts';
 
 function duel(seed = 1): RtFight {
   return createFight(
@@ -38,7 +38,6 @@ describe('the canyon kit', () => {
         const x = -g.half + (i + 0.5) * g.cell;
         const y = -g.half + (j + 0.5) * g.cell;
         const c = kitCell(k, x, y);
-        if (k.rampOf[c]! >= 0) continue;
         const h = g.heights[j * g.n + i]!;
         // whole tiers, and the same height over the whole kit cell
         expect(h / RT_KIT.tier).toBeCloseTo(Math.round(h / RT_KIT.tier));
@@ -57,33 +56,6 @@ describe('the canyon kit', () => {
     expect(canyon(5).heights).not.toEqual(canyon(6).heights);
   });
 
-  it('builds ramps that walk: each step on one is less than a step up', () => {
-    let ramps = 0;
-    for (let seed = 1; seed <= 6; seed++) {
-      const g = canyon(seed);
-      const k = g.kit!;
-      k.ramps.forEach((r, index) => {
-        ramps++;
-        expect(r.rise).toBeGreaterThanOrEqual(1);
-        // walking up it, cell by cell of the rules
-        const ax = -k.half + (r.i + 0.5) * k.cell;
-        const ay = -k.half + (r.j + 0.5) * k.cell;
-        let last = NaN;
-        for (let u = r.len * k.cell - 0.05; u > 0.05; u -= g.cell) {
-          const x = ax + r.di * (k.cell / 2 - u);
-          const y = ay + r.dj * (k.cell / 2 - u);
-          expect(rampHeight(k, index, x, y)).toBeGreaterThan(0);
-          const h = tierAt(g, x, y);
-          if (!Number.isNaN(last)) expect(h - last).toBeLessThan(RT_GROUND.step);
-          last = h;
-        }
-        // its lip meets the high tier
-        expect((r.lo + r.rise) * k.tier - last).toBeLessThan(RT_GROUND.step);
-      });
-    }
-    expect(ramps).toBeGreaterThan(2);
-  });
-
   it('stops a walker with its edge on the wall line, where the wall is drawn', () => {
     const fight = duel(2);
     const g = fight.ground!;
@@ -99,7 +71,7 @@ describe('the canyon kit', () => {
           if (!k.tiers[wall]) ok = false;
           for (let b = 0; b < 3 && ok; b++) {
             const c = (j + b) * k.n + i + a;
-            if (k.tiers[c] || k.rampOf[c]! >= 0 || k.blockOf[c]! >= 0) ok = false;
+            if (k.tiers[c] || k.blockOf[c]! >= 0) ok = false;
           }
         }
         if (ok) spot = [i, j];
@@ -129,7 +101,7 @@ describe('the canyon kit', () => {
     let found = false;
     for (let c = 0; c < k.n * k.n - 1 && !found; c++) {
       const i = c % k.n;
-      if (i >= k.n - 1 || k.tiers[c] || !k.tiers[c + 1] || k.blockOf[c]! >= 0 || k.rampOf[c]! >= 0) continue;
+      if (i >= k.n - 1 || k.tiers[c] || !k.tiers[c + 1] || k.blockOf[c]! >= 0) continue;
       const line = -k.half + (i + 1) * k.cell;
       const y = -k.half + (Math.floor(c / k.n) + 0.5) * k.cell;
       const out = bodyOut(g, line - 0.2, y, 0.55, RT_BODY.radius)!;

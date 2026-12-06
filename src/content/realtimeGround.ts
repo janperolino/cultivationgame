@@ -207,17 +207,14 @@ export const RT_FUEL: Record<RtGroundKind, number> = {
  * R5.10.1, the canyon kit (plan.md; docs/mockups/r5-10-1-kit-study.md; Jan's calls at its talk, 2026-12-05): the
  * canyon's layout snapped to a grid of `cell`-metre cells with heights in tiers of `tier` metres, so the rules and
  * the kit's pieces read one grid and a wall stands on a cell's edge. A patch of fewer than `patch` cells merges into
- * its neighbours (no lone pillars or pits). A ramp is `rampWide` cells across and `rampRun` cells long for each tier
- * it climbs (4 m over 6 m, walkable), set where the layout's ways up are, within `rampSearch` cells. The breakable
+ * its neighbours (no lone pillars or pits). No ramps (Jan: "the ramps dont even work. Just take them out"): a tier is
+ * leapt. The breakable
  * mesas and stacks are blocks `block` cells square and a tier high, at most `blockLevels` stacked.
  */
 export const RT_KIT = {
   cell: 2,
   tier: 4,
   patch: 8,
-  rampWide: 2,
-  rampRun: 3,
-  rampSearch: 8,
   block: 2,
   blockLevels: 2,
 };

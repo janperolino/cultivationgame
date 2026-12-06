@@ -13,7 +13,7 @@
 #   corner_a, _b     a chunk for a convex (outer) corner, 3.2 m square, one tier high
 #   corner_in        a buttress for a concave (inner) corner, its pivot on the corner
 #   cap              the end of a stub one cell wide
-#   ramp             a way up one tier: 4 m wide, 6 m long, its pivot the middle of its lip at its foot's height
+#   lip_a, lip_b     a wall's crown: low worn slabs along its top edge, lapping back over the top
 #   mesa_a, _b       a breakable block, 4 m square and a tier high, its pivot the middle of its foot
 #   mesa_cracked     the same block split by fractures
 #   mesa_rubble      what is left of one: a low pile over its square
@@ -163,32 +163,17 @@ def cap(bm, rnd):
         z += h
 
 
-def ramp(bm, rnd):
-    """A way up one tier: a wedge from its foot (y = -6) to its lip (y = 0, 4 m up), cheeks of rock along its sides.
-    Its top is walked on, so it is smooth; only the cheeks are chipped."""
-    W, L = 2.0, 6.0
-    wedge = bmesh.new()
-    v = [wedge.verts.new(p) for p in (
-        (-W, -L, 0), (W, -L, 0), (W, 0.6, 0), (-W, 0.6, 0),
-        (-W, 0, TIER), (W, 0, TIER), (W, 0.6, TIER), (-W, 0.6, TIER),
-    )]
-    for f in ((0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7), (3, 2, 1, 0)):
-        wedge.faces.new([v[i] for i in f])
-    me = bpy.data.meshes.new("tmp")
-    wedge.to_mesh(me)
-    wedge.free()
-    bm.from_mesh(me)
-    bpy.data.meshes.remove(me)
-    # the cheeks: chipped blocks along each side, their tops just under the slope, so the walk stays clear
-    for side in (-1, 1):
-        y = -L + 0.4
-        while y < -0.3:
-            run = rnd.uniform(1.4, 2.2)
-            top = TIER * (1 + min(-0.3, y + run) / L) - rnd.uniform(0.05, 0.3)
-            if top > 0.4:
-                x0 = W - 0.35 if side > 0 else -W - 0.25
-                block(bm, rnd, x0, x0 + 0.6, y, min(-0.2, y + run), 0, top, 2)
-            y += run
+def lip(bm, rnd):
+    """The crown of a cliff's top: a row of low worn slabs along the lip, lapping back over the top, so the edge where
+    a wall meets the flat top reads broken and round instead of cut. Its face on y = 0, never forward of it."""
+    x = -2.2
+    while x < 2.2:
+        w = rnd.uniform(0.9, 1.6)
+        x1 = min(2.2, x + w)
+        h = rnd.uniform(0.14, 0.32)
+        back = rnd.uniform(0.7, 1.5)
+        block(bm, rnd, x + 0.03, x1 - 0.03, rnd.uniform(0.02, 0.15), back, 0, h, 3)
+        x = x1
 
 
 def mesa(bm, rnd, split=False):
@@ -239,7 +224,8 @@ os.makedirs(OUT, exist_ok=True)
 piece("wall_tall", tall, 4, top=TIER * 2)
 piece("corner_in", corner_in, 13)
 piece("cap", cap, 14)
-piece("ramp", ramp, 31, amp=0.0)
+for n, s in (("lip_a", 51), ("lip_b", 52)):
+    piece(n, lip, s, amp=0.02, top=0.4)
 for n, s in (("mesa_a", 41), ("mesa_b", 42)):
     piece(n, mesa, s)
 piece("mesa_cracked", mesa_cracked, 43)

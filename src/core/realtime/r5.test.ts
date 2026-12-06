@@ -102,7 +102,10 @@ function firstChunkNorth(g: RtGround, x = 0): RtChunk {
 
 describe('grounds', () => {
   it('varies the cliff surfaces themselves while retaining steep edges', () => {
+    // (R5.7's layout, its layers as laid out; the kit's are whole tiers, kit.test.ts)
+    CANYON_SHAPE.kit = false;
     const g = makeGround('canyon', 42, 45, 0, () => 10)!;
+    CANYON_SHAPE.kit = true;
     let unevenLayers = 0;
     // (R5.7: the canyon's terraces are solid now, never breaking, so they count; a ramp is solid too, and slopes
     // with no steep edge, so a layer counts only with one)

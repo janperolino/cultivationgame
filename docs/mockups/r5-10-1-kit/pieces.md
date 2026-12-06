@@ -13,7 +13,9 @@ replace one, export a piece under the same name to the same folder. Which names 
 - **Metres, at true size.** One kit cell is 2 m, one tier is 4 m. The fight scales a piece to fit its slot. A piece made
   at the right size is only ever nudged, never stretched.
 - **The face toward the camera.** In Blender, the face looks toward −Y and the body runs back toward +Y. (In glTF the
-  face is +Z.)
+  face is +Z.) Nothing may stand forward of the pivot's line: the fight sets each piece back by its most forward
+  point, 0.3 m behind the line a body stops at, so a figure leaning into a wall with its sword out stays clear of it.
+- **No ramps.** A tier is leapt (Jan took them out).
 - **The foot on z = 0.** Keep the foot and top flat (the stand-ins keep their noise off them), so pieces stack and meet
   the tops.
 - **Low poly is fine; low detail is not the aim.** The stand-ins are 20 to 400 triangles. A few hundred to a couple of
@@ -28,7 +30,7 @@ replace one, export a piece under the same name to the same folder. Which names 
 | `corner_a`, `corner_b` | Outer (convex) corner chunk | 3.2 × 3.2 × 4 m | Middle of its front foot, set 0.6 m back from the corner | At a run's end where the high ground ends |
 | `corner_in` | Inner (concave) corner buttress | 2.6 × 2.5 × 4 m, 0.35 m proud of its face | On the corner | Where two walls meet in a pocket |
 | `cap` | End of a stub one cell wide | 2.3 × 2.4 × 4 m | Middle of its front foot | A run one cell long with open ground both sides |
-| `ramp` | A way up one tier | 4 m wide, 6 m long, rising 4 m, the walk smooth, cheeks of rock at its sides | Middle of its lip (the high end) at its foot's height, the slope running toward −Y | Where the layout's ways up are; doubled in length and height for two tiers |
+| `lip_a`, `lip_b` | A wall's crown: low worn slabs along its top edge, lapping back over the top | 4.4 × about 1.5 × 0.15–0.35 m | Middle of its front foot, at the top of the wall | On the topmost module of every wall, so the edge where wall meets top reads broken, not cut |
 | `mesa_a`, `mesa_b` | A breakable block, whole | 4 × 4 × 4 m | Middle of its foot | A mesa or stack in the floor, one a level, at most two levels |
 | `mesa_cracked` | The same block, split | 4 × 4 × 4 m | Middle of its foot | Once the block is worn to half its integrity |
 | `mesa_rubble` | What is left of a block | 4 × 4 m, about 1 m high | Middle of its foot | Where a block has broken |
@@ -41,7 +43,7 @@ replace one, export a piece under the same name to the same folder. Which names 
    painted arena's terraces (`art/terrain/To paint/canyon-190m/outputs/`).
 2. **The two corners and the inner buttress.** They break up the grid's square turns.
 3. **The mesa block in its three states.** It is what breaks, so it is seen up close.
-4. The cap, the ramp and the boulders.
+4. The lips, the cap and the boulders.
 
 A wall can come from Blender (blocks, chips, a few sculpt strokes), or from Tripo or Meshy given a Codex-painted
 concept, decimated and set to the size and pivot above. Scans don't work: Poly Haven's came out as crumpled paper in

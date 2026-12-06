@@ -6,7 +6,7 @@
 // The rules, per edge between two tiers: the edge is walked in runs; each run takes wall modules two cells wide,
 // stacked to the drop (a two-tier piece for a deep drop now and then), stones at their feet; at a run's end a chunk
 // for an outer corner or a buttress for an inner one; a stub one cell wide takes an end cap instead. Each kit cell's
-// top is a flat quad at its tier, a ramp a piece of its own, and a mesa's blocks props whole, cracked or rubble as the
+// top is a flat quad at its tier, and a mesa's blocks props whole, cracked or rubble as the
 // rules' chunks stand. Every roll is the layout's own (the kit's salt and the cell), so a layout is always dressed
 // the same. All of it goes through the look's rock material (look.ts), merged a sector a mesh.
 import * as THREE from 'three';
@@ -42,7 +42,7 @@ export function loadKit(kit: RtKitPieces = CANYON_KIT): Promise<Map<string, Piec
       ...kit.outer,
       ...kit.inner,
       ...kit.cap,
-      ...kit.ramp,
+      ...kit.lip,
       ...kit.boulder,
       ...kit.mesa,
       ...kit.cracked,
@@ -120,17 +120,24 @@ const topTone = (h: number): [number, number, number] => {
 };
 
 /**
- * How far the most forward rock of a piece may stand past its wall line, toward the low side (metres). The rules stop a
- * body's edge on the line, so no rock comes forward of it (Jan: "also clipping"): a piece is set back by its own
- * `front`, and its random jut only ever goes back. The body's radius keeps the figure clear of the face.
+ * Where the most forward rock of a piece stands against its wall line, toward the low side (metres; negative is behind
+ * it). The rules stop a body's edge on the line, so no rock comes forward of it (Jan: "also clipping"): a piece is set
+ * back by its own `front`, and its random jut only ever goes back. The figure leans into its way (its stance, up to
+ * 0.4 m at a sprint) and holds its sword out (Jan: "it can clip when its UP against some rocks"), so the faces stand
+ * a little behind the line, the foot stones in the strip between.
  */
-const FACE = 0;
+const FACE = -0.3;
 /** The most a wall module is set back at random (metres). */
 const SETBACK = 0.25;
 /** Cells a wall module covers. */
 const MODULE = 2;
 /** How far a piece reaches from its pivot on any side (a block turned any quarter stays inside its square). */
 const reach = (p: Piece | undefined) => (p ? Math.max(p.left, p.right, p.front, p.d - p.front, 0.5) : 2);
+/**
+ * The tops' roll, for the eye only (the rules keep them flat): quads a cell is cut into on a side, the noise's size
+ * (metres), how low and high it goes (metres, mostly dips), and how far from a wall or block it fades in.
+ */
+const RELIEF = { sub: 2, size: 5, low: -0.3, high: 0.1, fade: 1.6 };
 /** Metres a sector of merged geometry is on a side (culled whole). */
 const SECTOR = 32;
 
@@ -227,6 +234,79 @@ export class Kit3d {
     this.placed++;
   }
 
+  /**
+   * How a top rolls at (x, y), for the eye only: a broad value noise, mostly dips (so feet rarely sink into it), fading
+   * to nothing within RELIEF.fade of any cell of another height or a block (so walls, lips and blocks meet it clean).
+   */
+  private relief(x: number, y: number, tier: number): number {
+    const k = this.kit;
+    const { n, cell: C } = k;
+    const own = (c: number) => (k.blockOf[c]! >= 0 ? -1 : k.tiers[c]!);
+    const ci = Math.floor((x + k.half) / C);
+    const cj = Math.floor((y + k.half) / C);
+    let near = RELIEF.fade;
+    for (let b = -1; b <= 1; b++)
+      for (let a = -1; a <= 1; a++) {
+        const i = ci + a;
+        const j = cj + b;
+        if (i < 0 || j < 0 || i >= n || j >= n || own(j * n + i) === tier) continue;
+        const x0 = -k.half + i * C;
+        const y0 = -k.half + j * C;
+        const dx = Math.max(x0 - x, 0, x - x0 - C);
+        const dy = Math.max(y0 - y, 0, y - y0 - C);
+        near = Math.min(near, Math.hypot(dx, dy));
+      }
+    if (near <= 0) return 0;
+    const fx = x / RELIEF.size;
+    const fy = y / RELIEF.size;
+    const ix = Math.floor(fx);
+    const iy = Math.floor(fy);
+    const sx = (fx - ix) * (fx - ix) * (3 - 2 * (fx - ix));
+    const sy = (fy - iy) * (fy - iy) * (3 - 2 * (fy - iy));
+    const v = (a: number, b: number) => hash(k.salt, ix + a, iy + b, 300);
+    const noise = (v(0, 0) * (1 - sx) + v(1, 0) * sx) * (1 - sy) + (v(0, 1) * (1 - sx) + v(1, 1) * sx) * sy;
+    const t = Math.min(1, near / RELIEF.fade);
+    return (RELIEF.low + (RELIEF.high - RELIEF.low) * noise) * t * t * (3 - 2 * t);
+  }
+
+  /** A cell's top: a small patch of RELIEF.sub × RELIEF.sub quads at its tier, rolling by relief(). */
+  private top(i: number, j: number) {
+    const k = this.kit;
+    const { n, cell: C, tier: T } = k;
+    const c = j * n + i;
+    const tier = k.blockOf[c]! >= 0 ? -1 : k.tiers[c]!;
+    const h = k.tiers[c]! * T;
+    const x0 = -k.half + i * C;
+    const y0 = -k.half + j * C;
+    const b = this.buf(x0, y0);
+    const N = RELIEF.sub;
+    const step = C / N;
+    const tone = topTone(h);
+    const e = 0.2;
+    const at = (x: number, y: number) => h + this.relief(x, y, tier);
+    const corner = (x: number, y: number) => {
+      const z = at(x, y);
+      const nx = at(x - e, y) - at(x + e, y);
+      const ny = at(x, y - e) - at(x, y + e);
+      const l = Math.hypot(nx, 2 * e, ny);
+      b.p.push(x, z, y);
+      b.n.push(nx / l, (2 * e) / l, ny / l);
+      b.c.push(...tone);
+      b.q.push(0, 0, 0, 0);
+    };
+    for (let v = 0; v < N; v++)
+      for (let u = 0; u < N; u++) {
+        const ax = x0 + u * step;
+        const ay = y0 + v * step;
+        corner(ax, ay);
+        corner(ax, ay + step);
+        corner(ax + step, ay);
+        corner(ax + step, ay);
+        corner(ax, ay + step);
+        corner(ax + step, ay + step);
+      }
+  }
+
   /** A flat quad of top, x0..x1 by y0..y1 at height h. */
   private quad(b: Buf, x0: number, y0: number, x1: number, y1: number, h: number) {
     const tone = topTone(h);
@@ -252,16 +332,6 @@ export class Kit3d {
     const X0 = -k.half;
     const tierAt = (i: number, j: number) => k.tiers[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))]!;
     const inGrid = (i: number, j: number) => i >= 0 && j >= 0 && i < n && j < n;
-    /** Whether the edge from high cell (i, j) down to (i + di, j + dj) is a ramp's lip (walked, no wall). */
-    const lipOf = (i: number, j: number, di: number, dj: number) => {
-      if (!inGrid(i + di, j + dj)) return false;
-      const r = k.rampOf[(j + dj) * n + i + di]!;
-      if (r < 0) return false;
-      const ramp = k.ramps[r]!;
-      if (ramp.di !== -di || ramp.dj !== -dj) return false;
-      // (only its top row meets the high ground)
-      return (i + di - ramp.i) * ramp.di + (j + dj - ramp.j) * ramp.dj === 0;
-    };
     const corners = new Set<string>();
     const STEPS: [number, number][] = [
       [1, 0],
@@ -278,7 +348,7 @@ export class Kit3d {
         const drop = (q: number) => {
           if (q < 0 || q >= n) return 0;
           const [i, j] = cellOf(q);
-          if (!inGrid(i + di, j + dj) || lipOf(i, j, di, dj)) return 0;
+          if (!inGrid(i + di, j + dj)) return 0;
           return tierAt(i, j) - tierAt(i + di, j + dj);
         };
         let s = 0;
@@ -354,11 +424,19 @@ export class Kit3d {
               this.put(b, name, px + di * jut, py + dj * jut, lo + t * T, yaw, [sxOf(piece) * flip, sy, 1], last);
               t += twoTiers ? 2 : 1;
             }
+            // its crown: low worn slabs along the top edge, lapping back over the top
+            if (S.lip.length && d > 0) {
+              const name = pick(S.lip, hash(salt, key, 80));
+              const lip = this.pieces.get(name);
+              const back = fit(lip) - hash(salt, key, 81) * 0.1;
+              const flip = hash(salt, key, 82) < 0.5 ? 1 : -1;
+              this.put(b, name, px + di * back, py + dj * back, lo + d * T - 0.04, yaw, [sxOf(lip) * flip, 1, 1], true);
+            }
             // stones at its foot, small and close in, so a body standing at the wall stands among them, not in them
             for (let r = 0; r < 2; r++) {
               if (hash(salt, key, 60 + r) > S.rubbleOdds) continue;
               const sz = 0.35 + 0.35 * hash(salt, key, 61 + r);
-              const off = 0.1 + 0.15 * hash(salt, key, 62 + r);
+              const off = FACE + 0.05 + 0.1 * hash(salt, key, 62 + r);
               const slide = (hash(salt, key, 63 + r) - 0.5) * MODULE * C;
               this.put(b, pick(S.boulder, hash(salt, key, 64 + r)), px + di * off + ax * slide, py + dj * off + ay * slide, lo - 0.1, hash(salt, key, 65 + r) * 6.28, [sz, sz, sz], false);
             }
@@ -382,7 +460,7 @@ export class Kit3d {
               const back = fit(piece);
               // an outer corner's chunk sits inside the corner: its side ends on the other wall's line, which runs
               // through the corner point (an inner one's other half stands in the high ground, so it stays centred)
-              const side = kind === 'outer' ? inward * Math.max(piece?.left ?? 0, piece?.right ?? 0) : 0;
+              const side = kind === 'outer' ? inward * (Math.max(piece?.left ?? 0, piece?.right ?? 0) - FACE) : 0;
               this.put(b, name, px + di * back + ax * side, py + dj * back + ay * side, lo + t * T, yaw, [1, (T - 0.03) / (piece?.h ?? T), 1], t === d - 1);
             }
           });
@@ -391,23 +469,12 @@ export class Kit3d {
       }
     }
 
-    // the ramps: a piece each, its lip on the wall line, scaled for the tiers it climbs
-    for (const r of k.ramps) {
-      const px = X0 + (r.i + 0.5 + r.pi * 0.5) * C + (r.di * C) / 2;
-      const py = X0 + (r.j + 0.5 + r.pj * 0.5) * C + (r.dj * C) / 2;
-      const name = pick(S.ramp, hash(salt, r.i, r.j, 5));
-      const piece = this.pieces.get(name);
-      const across = (RT_KIT.rampWide * C) / (piece?.w ?? RT_KIT.rampWide * C);
-      const up = (r.rise * T) / (piece?.h ?? T);
-      this.put(this.buf(px, py), name, px, py, r.lo * T, Math.atan2(-r.di, -r.dj), [across, up, r.rise], false);
-    }
-
     // the dressing: a tuft at a lip now and then, scrub at a wall's foot, a few on the tops
     const dress: number[] = [];
     for (let j = 0; j < n; j++)
       for (let i = 0; i < n; i++) {
         const c = j * n + i;
-        if (k.rampOf[c]! >= 0 || k.blockOf[c]! >= 0) continue;
+        if (k.blockOf[c]! >= 0) continue;
         const h = k.tiers[c]! * T;
         const cx = X0 + (i + 0.5) * C;
         const cy = X0 + (j + 0.5) * C;
@@ -423,15 +490,11 @@ export class Kit3d {
       }
     this.dress = Float32Array.from(dress);
 
-    // the tops: each cell a flat quad at its tier (a ramp's are its own), and a floor under all of it, a little low,
-    // so a gap between pieces shows ground, never sky
+    // the tops: each cell a patch at its tier, rolling a little (for the eye only: the rules keep it flat), held flat
+    // near its walls and blocks so the pieces meet it clean; and a floor under all of it, a little low, so a gap
+    // between pieces shows ground, never sky
     for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++) {
-        if (k.rampOf[j * n + i]! >= 0) continue;
-        const x0 = X0 + i * C;
-        const y0 = X0 + j * C;
-        this.quad(this.buf(x0, y0), x0, y0, x0 + C, y0 + C, k.tiers[j * n + i]! * T);
-      }
+      for (let i = 0; i < n; i++) this.top(i, j);
     this.quad(this.buf(0, 0), X0, X0, -X0, -X0, -0.3);
 
     for (const b of this.bufs.values()) {
@@ -487,7 +550,7 @@ export class Kit3d {
     const k = this.kit;
     const { n, cell: C, tier: T } = k;
     const pts: number[] = [];
-    const H = (c: number) => (k.rampOf[c]! >= 0 ? NaN : k.blockOf[c]! >= 0 ? T : k.tiers[c]! * T);
+    const H = (c: number) => (k.blockOf[c]! >= 0 ? T : k.tiers[c]! * T);
     for (let j = 0; j < n; j++)
       for (let i = 0; i < n; i++) {
         for (const [di, dj] of [

@@ -4,27 +4,12 @@
 //
 // Here the canyon's layout (ground.ts lays it out as before, from the same rolls) is snapped to a grid of RT_KIT.cell
 // metre cells, its heights to tiers of RT_KIT.tier metres: each cell takes the median of the rock under it, a
-// majority vote smooths the lines, and a patch too small to stand on merges into its neighbours. The layout's ways
-// up become ramps of whole cells, and its breakable mesas and stacks blocks of whole cells, a tier high. The rules'
+// majority vote smooths the lines, and a patch too small to stand on merges into its neighbours. Its breakable mesas
+// and stacks become blocks of whole cells, a tier high; there are no ramps (Jan: "the ramps dont even work. Just take
+// them out"), a tier is leapt. The rules'
 // height grid is filled from this (its cells nest exactly in the kit's), and the view sets its pieces from it.
 // No React, no network.
 import { RT_KIT } from '../../content/realtimeGround.ts';
-
-/** A ramp up one or two tiers, a piece of the kit: its cells and slope are the rules'. */
-export interface RtKitRamp {
-  /** Its top cell at the wall's foot (in its first column), and the grid step up it (toward the high cell). */
-  i: number;
-  j: number;
-  di: number;
-  dj: number;
-  /** The grid step from its first column to its next. */
-  pi: number;
-  pj: number;
-  /** Its foot's tier, the tiers it climbs, and its length in cells. */
-  lo: number;
-  rise: number;
-  len: number;
-}
 
 /** A breakable block of a mesa or stack: RT_KIT.block cells square, a tier a level. */
 export interface RtKitBlock {
@@ -46,22 +31,11 @@ export interface RtKit {
   half: number;
   /** n × n: each cell's tier of the rock that never breaks (walls, terraces, buttes). */
   tiers: Int16Array;
-  /** n × n: the ramp a cell is part of (−1 none), and the block (−1 none). */
-  rampOf: Int16Array;
+  /** n × n: the block a cell is part of (−1 none). */
   blockOf: Int32Array;
-  ramps: RtKitRamp[];
   blocks: RtKitBlock[];
   /** A seed for the view's own rolls (which piece, its jitter), keyed by the layout. */
   salt: number;
-}
-
-/** A way up as the layout lays it out: from (x0, y0) up to (x1, y1), at height h1 there. */
-export interface KitWay {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-  h1: number;
 }
 
 /** A breakable mesa or stack as the layout lays it out. */
@@ -86,18 +60,6 @@ export function kitCell(k: RtKit, x: number, y: number): number {
   return i < 0 || j < 0 || i >= k.n || j >= k.n ? -1 : j * k.n + i;
 }
 
-/** A ramp's height at a point on it (NaN off it): its foot's tier at its outer end, up to the lip at the wall. */
-export function rampHeight(k: RtKit, index: number, x: number, y: number): number {
-  const c = kitCell(k, x, y);
-  if (c < 0 || k.rampOf[c] !== index) return NaN;
-  const r = k.ramps[index]!;
-  const ax = -k.half + (r.i + 0.5) * k.cell;
-  const ay = -k.half + (r.j + 0.5) * k.cell;
-  // metres down the ramp from its lip (the wall line between its top cell and the high cell)
-  const u = Math.max(0, Math.min(r.len * k.cell, (ax - x) * r.di + (ay - y) * r.dj + k.cell / 2));
-  return (r.lo + r.rise * (1 - u / (r.len * k.cell))) * k.tier;
-}
-
 const STEPS: readonly [number, number][] = [
   [1, 0],
   [-1, 0],
@@ -107,14 +69,13 @@ const STEPS: readonly [number, number][] = [
 
 /**
  * Snaps a layout to the kit's grid. `solidAt` is the height of the rock that never breaks at a point (0 where
- * none), `mesas` the breakable ones, `ways` the ways up. Rolls nothing: the same layout snaps the same way.
+ * none), `mesas` the breakable ones. Rolls nothing: the same layout snaps the same way.
  */
 export function snapKit(
   half: number,
   salt: number,
   solidAt: (x: number, y: number) => number,
   mesas: readonly KitMesa[],
-  ways: readonly KitWay[],
 ): RtKit {
   const { n, per, half: h } = kitSize(half);
   const C = RT_KIT.cell;
@@ -193,57 +154,11 @@ export function snapKit(
     per,
     half: h,
     tiers,
-    rampOf: new Int16Array(n * n).fill(-1),
     blockOf: new Int32Array(n * n).fill(-1),
-    ramps: [],
     blocks: [],
     salt,
   };
   const at = (i: number, j: number) => (i < 0 || j < 0 || i >= n || j >= n ? -1 : j * n + i);
-
-  // ramps where the layout's ways up are: the nearest wall foot of one or two tiers with room for the whole ramp
-  for (const w of ways) {
-    const dx = w.x1 - w.x0;
-    const dy = w.y1 - w.y0;
-    const [di, dj] = Math.abs(dy) >= Math.abs(dx) ? [0, Math.sign(dy) || 1] : [Math.sign(dx) || 1, 0];
-    const [pi, pj] = dj !== 0 ? [1, 0] : [0, 1];
-    const wi = Math.floor((w.x1 + h) / C);
-    const wj = Math.floor((w.y1 + h) / C);
-    const want = Math.round(w.h1 / T);
-    let best: RtKitRamp | null = null;
-    let score = Infinity;
-    const R = RT_KIT.rampSearch;
-    for (let j = wj - R; j <= wj + R; j++)
-      for (let i = wi - R; i <= wi + R; i++) {
-        const a = at(i, j);
-        const b = at(i + di, j + dj);
-        if (a < 0 || b < 0) continue;
-        const lo = tiers[a]!;
-        const rise = tiers[b]! - lo;
-        if (rise < 1 || rise > 2) continue;
-        const len = RT_KIT.rampRun * rise;
-        let fits = true;
-        for (let q = 0; q < RT_KIT.rampWide && fits; q++) {
-          const top = at(i + di + q * pi, j + dj + q * pj);
-          if (top < 0 || tiers[top] !== lo + rise) fits = false;
-          for (let m = 0; m < len && fits; m++) {
-            const c = at(i - m * di + q * pi, j - m * dj + q * pj);
-            if (c < 0 || tiers[c] !== lo || kit.rampOf[c]! >= 0) fits = false;
-          }
-        }
-        if (!fits) continue;
-        const d = Math.hypot(i - wi, j - wj) + 3 * Math.abs(lo + rise - want);
-        if (d < score) {
-          score = d;
-          best = { i, j, di, dj, pi, pj, lo, rise, len };
-        }
-      }
-    if (!best) continue;
-    const index = kit.ramps.length;
-    kit.ramps.push(best);
-    for (let q = 0; q < RT_KIT.rampWide; q++)
-      for (let m = 0; m < best.len; m++) kit.rampOf[at(best.i - m * di + q * pi, best.j - m * dj + q * pj)] = index;
-  }
 
   // the breakable mesas and stacks as blocks on the floor: a block takes a mesa that covers half of it
   const B = RT_KIT.block;
@@ -253,7 +168,7 @@ export function snapKit(
       for (let b = 0; b < B && clear; b++)
         for (let a = 0; a < B && clear; a++) {
           const c = at(i + a, j + b);
-          if (tiers[c] !== 0 || kit.rampOf[c]! >= 0) clear = false;
+          if (tiers[c] !== 0) clear = false;
         }
       if (!clear) continue;
       let levels = 0;

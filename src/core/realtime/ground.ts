@@ -22,7 +22,7 @@ import {
   type RtThingFall,
   type RtThingKind,
 } from '../../content/realtimeGround.ts';
-import { kitCell, kitSize, rampHeight, snapKit, type KitMesa, type KitWay, type RtKit } from './kit.ts';
+import { kitCell, kitSize, snapKit, type KitMesa, type RtKit } from './kit.ts';
 
 /** One layer of rock: its height at a point (NaN where it isn't), and the chunk each grid cell of it belongs to. */
 export interface RtLayer {
@@ -749,7 +749,6 @@ export function makeGround(
   const clearOfStarts = (x: number, y: number, r: number) =>
     starts.every(([sx, sy]) => Math.hypot(x - sx, y - sy) > r + 3);
   const plans: Plan[] = [];
-  const ways: KitWay[] = [];
   /** A band of rock from a wavering line outward: north of y = −edge(x) (side −1) or south of y = edge(x). */
   const band = (side: number, edge: (x: number) => number, h: number) =>
     plans.push({ top: h, at: (x, y) => (side * y >= edge(x) ? h : NaN) });
@@ -947,9 +946,8 @@ export function makeGround(
         });
       };
       const wayUp = (x0: number, y0: number, x1: number, y1: number, w: number, h0: number, h1: number) => {
-        // (on the kit, a way up is where a ramp piece goes: kit.ts)
-        if (kitted) ways.push({ x0, y0, x1, y1, h1: relief(x1, y1, h1) });
-        else plans.push(ramp(x0, y0, x1, y1, w, relief(x0, y0, h0), relief(x1, y1, h1)));
+        // (the kit has no ramps: a tier is leapt)
+        if (!kitted) plans.push(ramp(x0, y0, x1, y1, w, relief(x0, y0, h0), relief(x1, y1, h1)));
       };
       shelf(-1, n0, 4, 0);
       shelf(-1, n1, 12, 4);
@@ -990,7 +988,7 @@ export function makeGround(
     }
   }
 
-  if (kitted) layKit(g, plans, ways, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`));
+  if (kitted) layKit(g, plans, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`));
   else {
     // The layers low to high, each cut into chunks: a jittered lattice's nearest point is a cell's chunk, so the
     // shapes are the seed's and the same rock is cut the same way whatever breaks first.
@@ -1088,10 +1086,10 @@ function lay(
 
 /**
  * R5.10.1: the layout snapped to the kit's grid (kit.ts) and laid as the rules' rock: the rock that never breaks as
- * one layer of whole tiers, each ramp a layer of its own, and the breakable blocks a layer a level, a block's level
+ * one layer of whole tiers, and the breakable blocks a layer a level, a block's level
  * one chunk.
  */
-function layKit(g: RtGround, plans: readonly Plan[], ways: readonly KitWay[], salt: number) {
+function layKit(g: RtGround, plans: readonly Plan[], salt: number) {
   // the rock that never breaks, the local plans in buckets so a sample asks only those near it
   const BUCKET = 16;
   const wide: Plan[] = [];
@@ -1134,7 +1132,6 @@ function layKit(g: RtGround, plans: readonly Plan[], ways: readonly KitWay[], sa
       return h;
     },
     mesas,
-    ways,
   );
   g.kit = kit;
   const rock = newChunk(g, 0, true);
@@ -1142,19 +1139,6 @@ function layKit(g: RtGround, plans: readonly Plan[], ways: readonly KitWay[], sa
     const c = kitCell(kit, x, y);
     return c < 0 || !kit.tiers[c] ? NaN : kit.tiers[c]! * kit.tier;
   }, true, () => rock);
-  kit.ramps.forEach((ramp, r) => {
-    const id = newChunk(g, g.layers.length, true);
-    // (only its own cells: the ramp's corner cells, east and south, and the rules' cells in them)
-    const ends = [
-      [ramp.i, ramp.j],
-      [ramp.i - (ramp.len - 1) * ramp.di + ramp.pi, ramp.j - (ramp.len - 1) * ramp.dj + ramp.pj],
-    ];
-    const i0 = Math.min(ends[0]![0]!, ends[1]![0]!) * kit.per;
-    const j0 = Math.min(ends[0]![1]!, ends[1]![1]!) * kit.per;
-    const i1 = (Math.max(ends[0]![0]!, ends[1]![0]!) + 1) * kit.per - 1;
-    const j1 = (Math.max(ends[0]![1]!, ends[1]![1]!) + 1) * kit.per - 1;
-    lay(g, (x, y) => rampHeight(kit, r, x, y), true, () => id, [i0, j0, i1, j1]);
-  });
   for (let level = 1; level <= RT_KIT_LEVELS(kit); level++) {
     const li = g.layers.length;
     lay(

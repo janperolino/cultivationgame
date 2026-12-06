@@ -15,12 +15,12 @@
 	"nodes":[
 		{
 			"mesh":0,
-			"name":"ramp"
+			"name":"lip_a"
 		}
 	],
 	"meshes":[
 		{
-			"name":"ramp",
+			"name":"lip_a",
 			"primitives":[
 				{
 					"attributes":{
@@ -35,44 +35,44 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":87,
+			"count":52,
 			"max":[
-				2.25,
-				4,
-				6
+				2.1761598587036133,
+				0.3020712435245514,
+				-0.26899832487106323
 			],
 			"min":[
-				-2.25,
+				-2.1700000762939453,
 				0,
-				-0.6000000238418579
+				-0.9289474487304688
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5123,
-			"count":426,
+			"count":264,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":1044,
+			"byteLength":624,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":852,
-			"byteOffset":1044,
+			"byteLength":528,
+			"byteOffset":624,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":1896,
-			"uri":"ramp.bin"
+			"byteLength":1152,
+			"uri":"lip_a.bin"
 		}
 	]
 }
