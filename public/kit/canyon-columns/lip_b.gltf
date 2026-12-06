@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":305,
+			"count":274,
 			"max":[
-				3.8380160331726074,
-				0.2486940175294876,
-				-0.01778726652264595
+				3.1063034534454346,
+				0.20062127709388733,
+				0.028915168717503548
 			],
 			"min":[
-				-2.3978374004364014,
-				-0.3223668336868286,
-				-1.483108401298523
+				-2.338688850402832,
+				-0.09236682951450348,
+				-1.5583734512329102
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":305,
+			"count":274,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":1140,
+			"count":672,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":3660,
+			"byteLength":3288,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":3660,
-			"byteOffset":3660,
+			"byteLength":3288,
+			"byteOffset":3288,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":2280,
-			"byteOffset":7320,
+			"byteLength":1344,
+			"byteOffset":6576,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":9600,
+			"byteLength":7920,
 			"uri":"lip_b.bin"
 		}
 	]

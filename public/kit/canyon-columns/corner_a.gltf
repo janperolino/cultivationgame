@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":633,
+			"count":578,
 			"max":[
-				1.7003908157348633,
-				3.9929776191711426,
-				0.16592617332935333
+				1.6791201829910278,
+				3.9999454021453857,
+				0.12668932974338531
 			],
 			"min":[
-				-1.8642325401306152,
+				-1.829565167427063,
 				0,
-				-3.349191188812256
+				-3.2986927032470703
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":633,
+			"count":578,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":2868,
+			"count":1596,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":7596,
+			"byteLength":6936,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":7596,
-			"byteOffset":7596,
+			"byteLength":6936,
+			"byteOffset":6936,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":5736,
-			"byteOffset":15192,
+			"byteLength":3192,
+			"byteOffset":13872,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":20928,
+			"byteLength":17064,
 			"uri":"corner_a.bin"
 		}
 	]

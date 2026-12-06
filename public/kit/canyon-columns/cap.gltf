@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":552,
+			"count":521,
 			"max":[
-				1.1781129837036133,
+				1.2048208713531494,
 				3.9800000190734863,
-				0.08076807856559753
+				-0.022021353244781494
 			],
 			"min":[
-				-1.413738489151001,
+				-1.270396113395691,
 				0,
-				-2.4000000953674316
+				-2.482607364654541
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":552,
+			"count":521,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":2484,
+			"count":1434,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":6624,
+			"byteLength":6252,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":6624,
-			"byteOffset":6624,
+			"byteLength":6252,
+			"byteOffset":6252,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":4968,
-			"byteOffset":13248,
+			"byteLength":2868,
+			"byteOffset":12504,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":18216,
+			"byteLength":15372,
 			"uri":"cap.bin"
 		}
 	]

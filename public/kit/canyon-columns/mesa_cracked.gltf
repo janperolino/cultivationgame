@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":868,
+			"count":752,
 			"max":[
-				2.044097661972046,
-				3.8485770225524902,
-				2.107102394104004
+				2.0910396575927734,
+				3.8624067306518555,
+				2.1226096153259277
 			],
 			"min":[
-				-2.131774663925171,
+				-2.053553342819214,
 				0,
-				-2.0466110706329346
+				-1.9152603149414062
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":868,
+			"count":752,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":3984,
+			"count":1920,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":10416,
+			"byteLength":9024,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":10416,
-			"byteOffset":10416,
+			"byteLength":9024,
+			"byteOffset":9024,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":7968,
-			"byteOffset":20832,
+			"byteLength":3840,
+			"byteOffset":18048,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":28800,
+			"byteLength":21888,
 			"uri":"mesa_cracked.bin"
 		}
 	]

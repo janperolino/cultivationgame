@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":820,
+			"count":736,
 			"max":[
-				2.135390520095825,
-				3.9800000190734863,
-				2.130347728729248
+				2.141576051712036,
+				3.9929141998291016,
+				1.9083977937698364
 			],
 			"min":[
-				-2.3084282875061035,
+				-2.0869312286376953,
 				0,
-				-2.239800214767456
+				-2.0952141284942627
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":820,
+			"count":736,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":3816,
+			"count":1932,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":9840,
+			"byteLength":8832,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":9840,
-			"byteOffset":9840,
+			"byteLength":8832,
+			"byteOffset":8832,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":7632,
-			"byteOffset":19680,
+			"byteLength":3864,
+			"byteOffset":17664,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":27312,
+			"byteLength":21528,
 			"uri":"mesa_b.bin"
 		}
 	]

@@ -7,7 +7,13 @@ Jan: "its not it bruh. its worse than i expected". By CLAUDE.md, tuning stopped 
 The kit's rules stay as built: the canyon snapped to 2 m cells and 4 m tiers (`src/core/realtime/kit.ts`,
 `ground.ts`), and fighters stopping on the wall line. Nothing in `src/core` changed here.
 
-![Duel view: now, R5.7, the target; then take A, take B, A+B](r5-10-1-kit-look/board-duel.webp)
+Jan's steer: "remember, the target is how the painted arena looked like". So every still here is judged against the
+painted canyon itself (`art/terrain/To paint/canyon-190m/outputs/canyon-190m.png` and its close-ups in `fitted/`), not
+against the genre. The survey is only there to find how to get the kit to read like that painting.
+
+![The painted arena's close-ups over: now, A+B with rounded columns, A+B with angular columns](r5-10-1-kit-look/board-painting.webp)
+
+![Duel view: now, R5.7, the painting; then take A, take B, A+B](r5-10-1-kit-look/board-duel.webp)
 
 The same at 0.6 zoom: [board-wide.webp](r5-10-1-kit-look/board-wide.webp). R5.7's panels come from its own layout
 (`&cliffs=r57` lays the canyon out the old way), so only its look is comparable, not its walls.
@@ -129,10 +135,14 @@ On the old pieces, A fixes the value structure (problem 1) but not the masonry (
 `public/kit/canyon-columns/`; `CANYON_KIT_COLUMNS` in `realtimeKit.ts`). The piece sheet's names, sizes and pivots
 are unchanged, so the rules set them as before.
 
-- Each wall is a row of rounded columns, 0.8 to 2.2 m wide. They overlap, each is set back a little at random, a
-  third stop short of the top, and they have shallow ledges at the strata and a bevelled crown.
+- Each wall is a row of angular columns, five-sided prisms 0.8 to 2.2 m wide with flat faces and sharp vertical
+  edges, as the painting's close-ups have them. They overlap, each is set back a little at random, a third stop short
+  of the top, and they have shallow ledges at the strata and a chipped crown.
+- The shape took three tries, judged against the close-ups (top board). Rounded columns read as organ pipes or tree
+  stumps. Five-sided prisms give the painting's faceted faces and dark joints, though busier. Four-sided blocks with
+  one broad face read as masonry again. Per CLAUDE.md, the tuning stopped there and the five-sided prisms stay.
 - A plain body sits behind the columns, so nothing is hollow from above.
-- Corners, caps and mesas are clusters of columns, like the painting's round stumps. The boulders are rounded.
+- Corners, caps and mesas are clusters of columns, like the painting's stumps (r3c3). The boulders are rounded.
 - The pieces bring smooth normals, sharp only at the crowns (`kit.ts`'s loader now keeps a piece's own normals).
 - There are no lip slabs: as rounded plates they read as sandbags, and the crowns are the rim now. A top stops 0.7 m
   short of each drop (`topInset`), so the columns' crowns make the edge (problem 4).
@@ -152,11 +162,29 @@ view. A real kit would want instancing or a lower column count before Core Forma
 - **The fight's own boulders** (`things.ts`) don't take the kit's paint yet.
 - **The dressing** stays as R5.10.1 has it (problem 6).
 
+## 4. Judged against the painted arena
+
+Side by side with the painting's close-ups (the top board), A+B fixes the masonry and the levels' value split. It is
+still far from the painting. What separates them now, biggest first:
+
+1. **The light.** The painting is high-key golden hour: lit faces glow orange, the tops are pale sunlit tan, and only
+   the canyon floor and the joints are dark. Our frame is dark and murky overall, from the ramp's deep tones, the
+   grade's vignette and the mist. Neither take touched this, and it is the first thing the eye sees.
+2. **The tops' dressing.** The painting's tops are thick with grass tufts, low scrub and scattered stones, all the way
+   to the lip and onto the ledges. Ours are bare texture with a card every few metres.
+3. **The plan.** The painting's cliff lines wander at every angle, with many small outer corners. Ours run straight
+   along the grid, with stairs on the diagonals.
+4. **The ledges.** The painting's tall walls step down in narrow grassy ledges a metre or so deep, partway down a drop.
+   Ours are one face per tier.
+5. **The columns.** The painting's columns are chunkier and deeper-jointed than any script primitive here. That is
+   sculpting: Jan's pieces from Blender, or from Tripo or Meshy on a concept cut from the painting itself.
+
 ## Recommendation
 
-**A+B, then diagonals.** It is what the survey's games share (one world-space pass of value over big overlapping
-masses), it keeps every rule and piece name R5.10.1 built, and side by side it is the first kit frame that reads as
-the painting's terraces rather than stacked blocks.
+**A+B as the base, then the gaps in section 4 in order.** A+B is what the survey's games share (one world-space pass
+of value over big overlapping masses) and keeps every rule and piece name R5.10.1 built. Side by side with the
+painting, it is the first kit frame that reads as terraces rather than stacked blocks, but the painting's light and
+dressing matter as much as the shapes.
 
 1. **Take A becomes the kit's paint** (no flag), tuned against the anchors. Codex's textures stay as the surface. A
    later request asks for a warmer, grassier top tile and a cooler floor tile, so the split is painted in, not only
@@ -168,9 +196,14 @@ the painting's terraces rather than stacked blocks.
    a stair. Collision is still the grid's stair, so the diagonal face must stand behind the stair's inner corners
    (up to 1.4 m behind the stop line, at the stair's outer corners). Or the rules learn diagonal edges, which is a `src/core` change and
    Jan's call.
-4. **Dressing at the foot and rim by rule** (Dota's proxies): more scrub and rubble along the runs, and thinner mist.
+4. **Dressing by rule** (Dota's proxies): grass and stones dense on the tops, the lips and the ledges, as the painting
+   has them, and rubble at the feet.
+5. **The light raised to the painting's key:** a lighter ramp on lit faces, a lighter vignette, thinner mist, checked
+   against the close-ups. This is the whole fight's look (`look.ts`), not only the kit's, so it is its own small
+   study.
+6. **Ledges** (a narrow step partway down a two-tier drop) as a piece variant.
 
-Steps 1 and 2 are one session. Step 3 is its own. Step 4 rides with whichever lands last.
+Steps 1 and 2 are one session. Steps 3 and 5 are a session each. Steps 4 and 6 ride with whichever lands last.
 
 **Jan's call:** pending.
 

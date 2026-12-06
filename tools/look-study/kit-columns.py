@@ -5,11 +5,11 @@
 #   "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup --python tools/look-study/kit-columns.py
 #
 # Writes public/kit/canyon-columns/<piece>.gltf (+ .bin) with smooth normals (sharp only at the crowns and feet).
-# What the shapes do, from the survey (the doc's section 1): big readable forms, the detail left to the paint; each
-# wall a row of rounded columns a metre or two wide that run the whole tier (vertical joints, as the painting's
-# cliffs and Diablo IV's and PoE's canyon walls have), each a little set back or proud, with shallow ledges where the
-# strata are; the crown bevelled round so the top edge catches the light; neighbours overlap so no seam shows between
-# modules; a body behind the columns so nothing is hollow from above.
+# What the shapes do, judged against the painted arena (art/terrain/To paint/canyon-190m/outputs/fitted/): big readable
+# forms, the detail left to the paint; each wall a row of angular columns a metre or two wide that run the whole tier
+# (the painting's vertical joints: flat faces, sharp vertical edges), each a little set back or proud, with shallow
+# ledges where the strata are; the crown chipped so the top edge catches the light; neighbours overlap so no seam
+# shows between modules; a body behind the columns so nothing is hollow from above.
 import math
 import os
 import random
@@ -29,7 +29,7 @@ def clear():
         bpy.data.meshes.remove(m)
 
 
-def column(bm, rnd, cx, cy, rx, ry, z0, z1, crown=True, sides=9, face=(0.0, -1.0)):
+def column(bm, rnd, cx, cy, rx, ry, z0, z1, crown=True, sides=5, face=(0.0, -1.0)):
     """A rounded column: rings of `sides` corners from z0 to z1, its cross-section an ellipse (rx across, ry deep)
     flattened at its back, a little ledge at each stratum, its top bevelled round toward `face` when `crown`."""
     fx, fy = face
@@ -48,25 +48,33 @@ def column(bm, rnd, cx, cy, rx, ry, z0, z1, crown=True, sides=9, face=(0.0, -1.0
         rings.append((lz - 0.06, s))
         rings.append((lz + 0.02, s - inset))  # a small ledge under the next stratum
     if crown:
-        rings.append((z1 - 0.45, 0.97))
-        rings.append((z1 - 0.12, 0.86))
-        rings.append((z1, 0.68))
+        # (a chipped edge, not a round one: the painting's columns end square, their lip broken a little)
+        rings.append((z1 - 0.22, 0.97))
+        rings.append((z1, 0.84))
     else:
         rings.append((z1, 0.98))
     ph = rnd.uniform(0, math.tau)
+    # an angular prism, as the painting's columns are: its corners at uneven angles and reaches, the same up its height,
+    # so its faces are flat and its edges sharp and vertical
+    angs = sorted(ph + (k + rnd.uniform(-0.3, 0.3)) / sides * math.tau for k in range(sides))
+    if sides == 4:
+        # a wall's column: a block with one broad face toward `face`, turned a few degrees
+        base = math.atan2(fy, fx) + math.pi / 4 + rnd.uniform(-0.12, 0.12)
+        angs = [base + k * math.pi / 2 + rnd.uniform(-0.08, 0.08) for k in range(4)]
+    reach = [rnd.uniform(0.8, 1.12) for _ in range(sides)]
     vs = []
     for (rz, s) in rings:
         ring = []
         for k in range(sides):
-            a = ph + k / sides * math.tau
-            x, y = math.cos(a) * rx, math.sin(a) * ry
+            a = angs[k]
+            x, y = math.cos(a) * rx * reach[k], math.sin(a) * ry * reach[k]
             # the side away from the face is pushed back flat (it hides in the body behind)
             back = x * fx + y * fy
             if back < 0:
                 x, y = x * 1.0, y * 1.0
             # only the face's half takes the column's taper and ledges
             w = max(0.0, (-(x * -fx + y * -fy)) / max(rx, ry)) if False else 1.0
-            nn = noise.noise(Vector((cx + x, cy + y, rz)) * 0.8) * 0.06
+            nn = noise.noise(Vector((cx + x, cy + y, rz)) * 0.8) * 0.02
             ring.append(bm.verts.new((cx + x * (s + nn), cy + y * (s + nn), rz)))
         vs.append(ring)
     for r0, r1 in zip(vs, vs[1:]):
@@ -96,6 +104,7 @@ def row(bm, rnd, x0, x1, high, crown=True):
         cx = min(x + w / 2, x1 - rx * 0.7)
         # now and then a column broken off short of the top, so the crown's line isn't a ruler's
         short = rnd.uniform(0.3, 0.9) if rnd.random() < 0.3 else rnd.uniform(0.0, 0.08)
+        # (tried: four-sided blocks with one broad face, wider; they read as masonry again, so five sides stay)
         column(bm, rnd, cx, ry + back, rx, ry, 0.0, high - short if crown else high, crown)
         x += w * rnd.uniform(0.72, 0.9)
     body(bm, x0 + 0.1, x1 - 0.1, 0.7, 2.6, 0.0, high - 0.02)

@@ -36,14 +36,14 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":374,
+			"count":338,
 			"max":[
-				2.5894508361816406,
-				3.9975528717041016,
-				-0.025613784790039062
+				2.4569573402404785,
+				3.9800000190734863,
+				-0.07003514468669891
 			],
 			"min":[
-				-2.298604965209961,
+				-2.12170147895813,
 				0,
 				-2.5999999046325684
 			],
@@ -52,39 +52,39 @@
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":374,
+			"count":338,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":1716,
+			"count":888,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":4488,
+			"byteLength":4056,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":4488,
-			"byteOffset":4488,
+			"byteLength":4056,
+			"byteOffset":4056,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":3432,
-			"byteOffset":8976,
+			"byteLength":1776,
+			"byteOffset":8112,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":12408,
+			"byteLength":9888,
 			"uri":"wall_a.bin"
 		}
 	]

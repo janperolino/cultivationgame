@@ -36,11 +36,11 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":292,
+			"count":262,
 			"max":[
 				1.2000000476837158,
 				3.9800000190734863,
-				0.08097340911626816
+				-0.01933218538761139
 			],
 			"min":[
 				-1.2000000476837158,
@@ -52,39 +52,39 @@
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":292,
+			"count":262,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":1296,
+			"count":630,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":3504,
+			"byteLength":3144,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":3504,
-			"byteOffset":3504,
+			"byteLength":3144,
+			"byteOffset":3144,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":2592,
-			"byteOffset":7008,
+			"byteLength":1260,
+			"byteOffset":6288,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":9600,
+			"byteLength":7548,
 			"uri":"corner_in.bin"
 		}
 	]
