@@ -91,12 +91,19 @@ the wardrobe's bone matching takes it as it is. Exported as GLB (skeleton, no an
   collapsing (`basebody-f-walk.png` beside it). A fourth argument lays a posture over the clip: `elegant` (Jan:
   "make it stand more straighter? chest out more") stands her upright, the chest lifted, the shoulders back, the head
   level: `basebody-f-walk-elegant.blend`, on Walk_Formal_Loop. The clip `Stand` is her standing still (Jan, on
-  Tripo's view of her: "make it stand"): the posture, with the arms as Tripo made them (`base-import.py` keeps
-  their directions on the armature, `stand`), so the shape is Tripo's (`basebody-f-stand.blend`, `.png`;
-  `basebody-f-shoulders.png` against Tripo's own). Tripo's weights are made for that pose: hanging the arms closer,
-  or drawing the shoulders back, bulges the shoulders and pinches the back, so the walk's arms (lower than
-  Tripo's) show some of it. The fix, when it matters: weights painted round the shoulders, or a corrective shape
-  key for the arms down. A posture is Blender's only; the game would need the
+  Tripo's view of her: "make it stand"): the posture, the arms hanging down at her sides, a little out, the elbows
+  soft. Not Tripo's own arms (an A-pose, ~28 degrees out; `base-import.py` keeps their directions on the armature,
+  `stand`): Jan, "i dont want their idle pose to be like an A pose". Lower than Tripo's, the shoulders square off
+  a little with Tripo's weights; Jan saw it beside the collarbones dropped 6 and 12 degrees and kept it as it is
+  ("tbh it looks good"). Drawing the shoulders back pinched the back and was dropped. Tried and dropped for the
+  shoulders: the weights smoothed (rounded them), and refitted to a Corrective Smooth target (it moves them ~3 mm). A posture is Blender's only; the game would need the
   same turns in `clips.ts` (R5.10's).
 
-Next: the builds as shape keys, the export to VRM for the game, the male the same way.
+## The male base body, `basebody-m` (2026-12-05)
+
+The same way: Jan's turnaround (`art/body-concepts/manhua-proportions/basebody-m-*.png`), Tripo with the VRM 1.0
+Humanoid rig (the same 55 VRoid-named bones), `art/source/3d/base/male/basebody-m.glb`. `base-import.py` at
+**1.75 m** (8,806 vertices), then `Stand` and `Walk_Loop` (`basebody-m-stand.blend`, `basebody-m-walk.blend`,
+`.png`). Both standing side by side: `art/source/3d/base/basebodies-stand.blend`, `.png`.
+
+Next: the builds as shape keys, the export to VRM for the game.

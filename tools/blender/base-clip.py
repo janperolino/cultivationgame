@@ -3,7 +3,7 @@
 # rest in a T-pose facing -Y, so each bone takes the library bone's turn from rest, in world space, as
 # src/ui/realtime/fig3d/clips.ts does it in the game (the same bone map, by VRoid's J_Bip_* names).
 #   blender -b <body.blend> -P tools/blender/base-clip.py -- <clips.glb> <clip, Walk_Loop> [out.blend] [posture]
-# The clip `Stand` is no clip: the body standing, its arms as it was generated (base-import.py keeps them).
+# The clip `Stand` is no clip: the body standing, its arms hanging down at its sides.
 # A posture (one of POSTURES) is laid over the clip: each bone turned a little in world space, the turn carried to the
 # bones under it, so the body stands as the posture says whatever the clip does.
 import bpy, sys
@@ -64,10 +64,17 @@ if clip == 'Stand':
             m = pb.matrix
             p = m.translation.copy()
             pb.matrix = Matrix.Translation(p) @ own[b.name].to_matrix().to_4x4() @ Matrix.Translation(-p) @ m
-    # The arms as the generator made them (base-import.py keeps their directions): the body's own shape, exactly.
-    # Hanging them closer (tried) bulges the shoulders, the generator's weights being made for this pose.
-    for n, d in tgt['stand'].items():
-        aim(n, d)
+    # The arms hanging down at the sides, a little out, the elbows soft (Jan picked it from a test of the arms down,
+    # as is and with the collarbones dropped 6 and 12 degrees: "lets do 2. tbh it looks good"). The generator's own
+    # arms (base-import.py keeps them, `stand`) are its A-pose: "i dont want their idle pose to be like an A pose".
+    import math as _m
+    def down(o, f, x):
+        o, f = _m.radians(o), _m.radians(f)
+        return Vector((x * _m.sin(o), -_m.sin(f), -_m.cos(o) * _m.cos(f))).normalized()
+    for s_, x in (('L', 1), ('R', -1)):
+        aim(f'J_Bip_{s_}_UpperArm', down(8, 3, x))
+        aim(f'J_Bip_{s_}_LowerArm', down(6, 13, x))
+        aim(f'J_Bip_{s_}_Hand', down(4, 13, x))
     bpy.context.view_layer.update()
     for pb in pbs:
         pb.keyframe_insert('rotation_quaternion', frame=0)

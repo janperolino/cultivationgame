@@ -29,6 +29,8 @@ count and leg length with broader shoulders and a straighter waist.
 
 `basebody-f-front.png`, `-back`, `-left`, `-right`: the turnaround Jan fed Tripo for the female base body
 (`basebody-f`), 1024 × 1024 each, arms down at her sides, named as Jan named them (in `left` she faces the picture's left).
-`basebody-f-4view.png` is the same four on one sheet. The male's comes as `basebody-m-*`.
+`basebody-f-4view.png` is the same four on one sheet.
+
+`basebody-m-front.png`, `-back`, `-left`, `-right`: the same for the male base body (`basebody-m`).
 
 Still to add here: the unwarped sheets.
