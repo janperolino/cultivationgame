@@ -2,13 +2,17 @@
 # baked into an action on its armature, to see the body move in Blender before the game gets it. Both skeletons
 # rest in a T-pose facing -Y, so each bone takes the library bone's turn from rest, in world space, as
 # src/ui/realtime/fig3d/clips.ts does it in the game (the same bone map, by VRoid's J_Bip_* names).
-#   blender -b <body.blend> -P tools/blender/base-clip.py -- <clips.glb> <clip, Walk_Loop> [out.blend]
+#   blender -b <body.blend> -P tools/blender/base-clip.py -- <clips.glb> <clip, Walk_Loop> [out.blend] [posture]
+# A posture (one of POSTURES) is laid over the clip: each bone turned a little in world space, the turn carried to the
+# bones under it, so the body stands as the posture says whatever the clip does.
 import bpy, sys
-from mathutils import Matrix
+import math
+from mathutils import Matrix, Quaternion
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 clips, clip = argv[0], argv[1]
-out = argv[2] if len(argv) > 2 else bpy.data.filepath
+out = argv[2] if len(argv) > 2 and argv[2] != '-' else bpy.data.filepath
+posture = argv[3] if len(argv) > 3 else None
 
 # clips.ts's map, library bone -> VRM humanoid, written straight to VRoid's names.
 MAP = {'pelvis': 'C_Hips', 'spine_01': 'C_Spine', 'spine_02': 'C_Chest', 'spine_03': 'C_UpperChest',
@@ -22,6 +26,17 @@ for s, S in (('l', 'L'), ('r', 'R')):
         for f, F in (('index', 'Index'), ('middle', 'Middle'), ('ring', 'Ring'), ('pinky', 'Little')):
             MAP[f'{f}_0{i}_{s}'] = f'{S}_{F}{i}'
 MAP = {k: 'J_Bip_' + v for k, v in MAP.items()}
+
+# Postures: degrees about the world's axes (the body faces -Y; about X, less than 0 leans back; about Z, a shoulder
+# drawn back is + on the left and - on the right).
+POSTURES = {
+    # Upright, the chest lifted and out, the shoulders drawn back and down, the head level and high.
+    'elegant': {'J_Bip_C_Spine': ('X', -4), 'J_Bip_C_Chest': ('X', -5), 'J_Bip_C_UpperChest': ('X', -4),
+                'J_Bip_C_Neck': ('X', 7), 'J_Bip_C_Head': ('X', 4),
+                'J_Bip_L_Shoulder': ('Z', 6), 'J_Bip_R_Shoulder': ('Z', -6)},
+}
+own = {n: Quaternion({'X': (1, 0, 0), 'Y': (0, 1, 0), 'Z': (0, 0, 1)}[a], math.radians(d))
+       for n, (a, d) in (POSTURES[posture] if posture else {}).items()}
 
 tgt = bpy.data.objects['Armature']
 before = set(bpy.data.objects)
@@ -41,7 +56,7 @@ tgt_hips0 = (tgtw @ tgt.data.bones['J_Bip_C_Hips'].matrix_local).translation
 scale = tgt_hips0.z / src_hips0.z
 
 tgt.animation_data_create()
-act = bpy.data.actions.new(f'{clip} (retargeted)')
+act = bpy.data.actions.new(f'{clip} (retargeted{", " + posture if posture else ""})')
 tgt.animation_data.action = act
 f0, f1 = (int(x) for x in action.frame_range)
 sc = bpy.context.scene
@@ -49,7 +64,9 @@ sc.frame_start, sc.frame_end = f0, f1
 for f in range(f0, f1 + 1):
     sc.frame_set(f)
     posed = {}  # target bone -> its armature-space matrix this frame
+    off = {}  # target bone -> the posture's turn, its own and those above it
     for b in order:
+        off[b.name] = (off[b.parent.name] if b.parent else Quaternion()) @ own.get(b.name, Quaternion())
         rest = b.matrix_local
         rel = (b.parent.matrix_local.inverted() @ rest) if b.parent else rest
         P = posed[b.parent.name] if b.parent else Matrix.Identity(4)
@@ -59,6 +76,7 @@ for f in range(f0, f1 + 1):
             sb, spb = src.data.bones[sname], src.pose.bones[sname]
             r = ((srcw @ spb.matrix).to_quaternion() @ (srcw @ sb.matrix_local).to_quaternion().inverted()
                  @ (tgtw @ rest).to_quaternion())
+            r = off[b.name] @ r
             loc = M.translation
             if b.name == 'J_Bip_C_Hips':
                 loc = tgtw.inverted() @ (tgt_hips0 + ((srcw @ spb.matrix).translation - src_hips0) * scale)
