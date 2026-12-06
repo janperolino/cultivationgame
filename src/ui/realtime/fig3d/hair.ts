@@ -9,6 +9,9 @@ import type { VRM } from '@pixiv/three-vrm';
 import { Euler, type Object3D } from 'three';
 
 export const HAIR = {
+  /** Where it rests, from the bend it was made with, at the root (Jan: "it should rest lower, like 20 degrees
+   *  lower"); the lift, the dip and the swing are all from here. */
+  rest: (20 * Math.PI) / 180, // (down: a turn back is negative)
   /** The most the tail lifts back from its rest, radians (about 46 degrees), and the speed it is all lifted at, in
    *  strides a second (a sprint is 5.4 to 6.9: layer.ts GAITS). */
   lift: 0.8,
@@ -94,7 +97,7 @@ export function moveHair(
     bones.forEach((b, k) => {
       // (the bones are unturned at rest, in the file's own frame, where the figure faces -Z: a turn back about X is
       // negative; the swing is the root's alone, about the head's up)
-      E.set(-h.lift * (HAIR.share[k] ?? 0), k === 0 ? h.side : 0, 0);
+      E.set((k === 0 ? HAIR.rest : 0) - h.lift * (HAIR.share[k] ?? 0), k === 0 ? h.side : 0, 0);
       b.quaternion.setFromEuler(E);
     });
 }
