@@ -128,4 +128,16 @@ this worktree's `public/fig3d/cultivator.vrm` (the one model every fighter loads
 the idle and the walk on it facing the eye, and the duel (`?rt&f3d`) stands her with her floating sword. The game
 taking the two bodies by name, and the builds, are R5.10's (`src/ui/realtime/` is theirs).
 
-Next: the builds as shape keys.
+## Thicker, and the resolution (2026-12-05)
+
+Jan, at fight size: "shes also too thin tbh". `base-build.py` pushes the skin out along the export's smooth normals
+by an amount per bone, blended by the skin weights (`thicker`: thighs 12 mm, upper arms 8, hips 9, the waist and
+chest 4 to 6, neck 4; head, hands and feet not at all), as a shape key or baked in. Shown at x1, x1.6 and x2.5,
+Jan took x1, baked into the female after `base-import.py`:
+`blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/base-build.py -- art/source/3d/base/female/basebody-f.blend thicker 1`,
+then her Stand, Walk_Loop and VRM made again. At 56 px a pixel is ~3 cm of her, so even 19 mm hardly shows; the
+fight's figure resolution (`FIG_RES.px` in `src/ui/realtime/fig3d/layer.ts`, the "3D figure ... px tall" slider)
+went from 56 to 112 at Jan's word ("increase the resolution"). Making her bigger on screen (`FIG_SIZE`) was tried
+and left at 0.8: Jan would rather change the arena.
+
+Next: the other builds as shape keys (muscle, weight, bust, hips).
