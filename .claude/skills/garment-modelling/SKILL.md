@@ -9,9 +9,11 @@ Garments are separate meshes on the base body's own skeleton, made in Blender by
 exported as VRMs the game's wardrobe can put on. No cloth sims, no Marvelous Designer (dropped 2026-12-06): what
 should flutter (sleeves, skirts) gets VRM spring-bone chains with colliders.
 
-Worked example: `tools/blender/garment-draft-bell-dress.py` (the bell-sleeve dress), and the README sections
-"Garments on the base bodies" and "The bell-sleeve dress draft" in `tools/blender/README.md`. Read those first;
-the next garment is mostly the same parts with new measures.
+Worked examples: `tools/blender/garment-draft-black-gold-robe.py` (the black-and-gold robe: the whole pipeline,
+draft in the blueprint's pose, texture, spring bones, VRM) on `garment_lib.py`'s shared parts, and the older
+`garment-draft-bell-dress.py`. README sections "The black-and-gold robe", "The bell-sleeve dress draft" and "Garments
+on the base bodies" in `tools/blender/README.md`. Read those first; the next garment is mostly the same parts with
+new measures.
 
 ## The workflow
 
@@ -42,10 +44,14 @@ the next garment is mostly the same parts with new measures.
    ```
 4. **Check** (below) and iterate until the numbers and pictures say it fits. Send Jan before/after pictures.
 5. **Jan tidies** the draft by hand when Jan wants to.
+5b. **Texture** (`garment-texture.py`): the blueprint's four views projected onto the posed draft and baked into
+   each part's UVs; repeating borders (hems, cuffs) as a clean tile cut from the blueprint. Embroidery, prints and
+   painted trim are texture; bands, slits, rolled edges and anything that changes the outline are geometry.
 6. **Rig**: weights carried from the body's nearest skin (`garment-rig.py`'s approach: trunk parts from the trunk's
    skin only, sleeves from the same arm's skin, loose flare mostly on the upper arm). Spring-bone chains for the
    sleeves and skirt, colliders on the arms and legs. Check on `Stand` and `Walk_Loop` (`base-clip.py`).
-7. **Export**: `garment-export.py` then `tools/fig3d-vrm.py` (fill `secondaryAnimation` for the spring bones).
+   `garment-springs.py` adds the chains and colliders, `garment-spring-check.py` runs VRM 0's springs over a clip.
+7. **Export**: `garment-export.py` (writes `<glb>.springs.json`) then `tools/fig3d-vrm.py` (fills `secondaryAnimation`).
    Materials named `<Name>_<Part>_CLOTH` so the wardrobe picks them by fragments. Game code in `src/ui/realtime/`
    belongs to R5.10: hand over the VRM and a note, don't edit it.
 
@@ -123,6 +129,39 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
 - The rule (how shipped games and modders do it): build or fit loose sleeves with the arms lowered (an A-pose
   matching the blueprint's mannequin), keep them snug at the armpit, let the drape hang toward the ground, then
   rig with sleeve bones and spring bones (colliders on the arms). The trunk parts can stay built at rest.
+
+**Build in the blueprint's pose (the robe, 2026-12-06)**
+- With a blueprint drawn through the underlays' camera, build every part on the body posed like the underlays
+  (`garment_lib.pose_arms`), weight it from the posed skin, then carry it back to rest with `unpose`. The checks then
+  compare pixel for pixel, the loose sleeves hang as drawn, and the off-shoulder band can run over the upper arms.
+  First draft: outline IoU 0.95/0.93/0.96 with no tuning.
+- Don't tuck a sleeve head under the bodice when a band covers the seam: the tuck pushed it into the arm and the skin
+  showed below the band. Keep the sleeve outside, push the bodice under it.
+- Strips laid over other parts (bands, lapels): take the surface under them as a grid, smooth it never inward
+  (`max` for radii, `min` for front depth), then offset. Raw hits step wherever a part ends and the strip goes ragged.
+  Lay the band first and the lapels over its ends, not the other way round (the band's end crumpled over them).
+- Pushing a bell off the skirt per vertex zigzags the rim: work out each push, smooth it (never less), then apply.
+
+**Texture from the blueprint**
+- Mask the blueprint with small holes filled (scipy, `garment-compare.py` writes `mask-<view>.png`). Light prints on
+  dark cloth (grey peonies) are close to the grey backdrop and fell out of a plain colour-difference mask.
+- Pick each texel from the view that faces it squarest (facing^8). facing^3 averaged neighbouring views and washed
+  fine prints out.
+- Where our part sits behind something the blueprint drew wider (its sleeves over the skirt from the side), the
+  projection pastes the wrong part. Know which part's motifs can't be there (the skirt's gold is only in front) and
+  refuse them.
+- The blueprint's own border lands a few cm off ours; lay a clean tile instead and clear the strip above it.
+
+**Spring bones (VRM 0)**
+- A flared skirt needs stiffness well above gravity (2.0 / 0.05). At 0.8 / 0.3 the chains fell straight, the hem
+  went under the floor and the skirt closed round the legs.
+- Springs test only the joints against the colliders. Legs slipped between chains and between joints. More chains
+  (12 to 16) and more joints (4 to 6) helped but didn't fix it. VRM skirt tools' **giant colliders** did: leg spheres
+  much bigger than the legs (thigh 0.085, calf and foot 0.09), as big as the skirt's clearance at rest allows.
+- Put a chain at the back centre; a stepping leg goes right through a gap there.
+- Check springs outside the game too: `garment-spring-check.py` runs UniVRM's update over Walk_Loop and counts leg
+  skin outside the skirt. In a quick three-vrm page, run fixed steps before rendering (a background tab barely runs
+  requestAnimationFrame) and lower the arms with +z on leftUpperArm after `rotateVRM0`.
 
 ## Working rules from Jan
 
