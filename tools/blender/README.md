@@ -220,3 +220,7 @@ side and back at 1024x1536 on grey, and writes landmarks.json: her neck, shoulde
 knee and ankle heights, with widths and depths, measured where the trunk's edges cross each height.
   blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/base-silhouettes.py -- art/source/3d/garments/silhouettes-f
 The lessons from the dress are in the project skill `.claude/skills/garment-modelling/SKILL.md`.
+
+Blueprint check (2026-12-06): `blueprint-body-check.py` lays her silhouette over a new blueprint before any cloth
+(red = body outside the dress). The black-and-gold robe passed: only head, neck and upper chest above its
+off-shoulder neckline show.

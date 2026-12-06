@@ -25,7 +25,8 @@ the next garment is mostly the same parts with new measures.
    backdrop the blueprint shows between sleeve and waist, and her shoulders were narrower, so that part of the fit
    was impossible and two tries were wasted on it. Where body and blueprint disagree, the blueprint changes, not
    the body (Jan, 2026-12-06): Jan regenerates it with the image model on her silhouette (`base-silhouettes.py`
-   renders the underlays). Don't fit cloth to a shape her body can't wear.
+   renders the underlays). Don't fit cloth to a shape her body can't wear. `blueprint-body-check.py` does this
+   check: red where her body shows outside the dress; only what the design leaves bare should be red.
    A blueprint drawn on those underlays shares their camera (ortho 1.95 m, 1024x1536, centred at z 0.84, arms as
    posed there), and its `left.png` faces the same way as our left view. Render the draft's checks through that
    same camera and compare pixel for pixel: no collar-to-hem scaling, no waist centring. The first bell dress's
