@@ -4,7 +4,9 @@
 # game). Beside the glb, <out>.springs.json: the hair's chains as spring bones and the colliders they keep off
 # (spheres on the head, the back, the hips, the arms and the thighs, fitted to this body), in glTF's terms, which
 # fig3d-vrm.py writes into the VRM.
-#   blender -b <body-hair.blend> -P tools/blender/hair-export.py -- <out.glb> [body] [springs]
+#   blender -b <body-hair.blend> -P tools/blender/hair-export.py -- <out.glb> [body] [skin] [springs]
+# (skin: the body a plain skin colour, not the sculpt's grey, to see the hair on her as she'll look: Jan, "give them
+# all skin colour? So i can see how natural it looks"; the file itself is left grey)
 # (springs: only with `springs`; the fight turns hair chains itself, src/ui/realtime/fig3d/hair.ts)
 import bpy, sys, json, math
 from mathutils import Matrix, Vector
@@ -15,6 +17,12 @@ out = argv[0]
 with_body = 'body' in argv[1:]
 # (spring bones only if asked: the fight turns the hair's chains itself, within limits springs can't keep: hair.ts)
 with_springs = 'springs' in argv[1:]
+SKIN = (0.879, 0.611, 0.457, 1)  # (linear; sRGB 241, 205, 180: a warm light skin)
+if 'skin' in argv[1:]:
+    for m in bpy.data.objects['Body'].data.materials:
+        n = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if m and m.node_tree else None
+        if n and not n.inputs['Base Color'].links:
+            n.inputs['Base Color'].default_value = SKIN
 
 arm, body, hair = bpy.data.objects['Armature'], bpy.data.objects['Body'], bpy.data.objects['Hair']
 if arm.animation_data:
