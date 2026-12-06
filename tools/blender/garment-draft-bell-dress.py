@@ -66,6 +66,7 @@ GATHER = 0.012            # the skirt puffs out this far under the band's edge, 
 FOLDS = 20
 # sleeves, posed (lengths along the arm from the shoulder joint; TE is the elbow's distance, TW the wrist's)
 ARMS_OUT = {'UpperArm': 18, 'LowerArm': 16, 'Hand': 14}   # degrees out from straight down, as the underlays
+ARMS_STAND = {'UpperArm': (8, 3), 'LowerArm': (6, 13), 'Hand': (4, 13)}   # base-clip.py's Stand: (out, forward)
 SLEEVE_MARGIN = 0.009
 T_FLARE = 1.35             # where the bell (a flounce) is sewn on, as a share of the way to the elbow
 BELL_LEN = (0.39, 0.58)    # the flounce's length from the elbow: its short side (outside) and its long point
@@ -410,6 +411,7 @@ for i in range(NRS):
     r = RB[i] + 0.024 * u ** 1.2 * fold(u)
     S[i] = np.stack([AX[0] + r * np.cos(TS), AX[1] + r * np.sin(TS), z], 1)
 SKIRT = grid('Skirt', S, True, ('Cloth',), None, lambda c: Vector((AX[0], AX[1], c.z)))
+SKIRT['grid'] = (NRS, NCS)                  # rows from the band down, columns round from her left (for the rig)
 SR = np.linalg.norm(S[:, :, :2] - np.array(AX), axis=2)         # the skirt's radius by row and column
 
 
@@ -488,13 +490,18 @@ def turn(name, q):
     pb[name].matrix = Matrix.Translation(p) @ q.to_matrix().to_4x4() @ Matrix.Translation(-p) @ m
 
 
-def pose_arms():
+def pose_arms(spec=None):
+    """The arms posed: degrees out from straight down (the blueprint's, ARMS_OUT), or (out, forward) pairs."""
     for s in 'LR':
         for x, y in (('UpperArm', 'LowerArm'), ('LowerArm', 'Hand'), ('Hand', 'Middle1')):
             bpy.context.view_layer.update()
             d = (H(f'J_Bip_{s}_{y}') - H(f'J_Bip_{s}_{x}')).normalized()
-            sg = 1 if s == 'L' else -1; o = math.radians(ARMS_OUT[x])
-            turn(f'J_Bip_{s}_{x}', d.rotation_difference(Vector((sg * math.sin(o), -0.06, -math.cos(o))).normalized()))
+            sg = 1 if s == 'L' else -1; a_ = (spec or ARMS_OUT)[x]
+            if isinstance(a_, tuple):
+                o, f = map(math.radians, a_); to = Vector((sg * math.sin(o), -math.sin(f), -math.cos(o) * math.cos(f)))
+            else:
+                o = math.radians(a_); to = Vector((sg * math.sin(o), -0.06, -math.cos(o)))
+            turn(f'J_Bip_{s}_{x}', d.rotation_difference(to.normalized()))
     bpy.context.view_layer.update()
 
 
@@ -569,7 +576,7 @@ for s, sg in (('L', 1), ('R', -1)):
     tf = T_FLARE * TE
     # where the overlay's armhole wall is at rest, out along the arm: start the sleeve well inside it
     zband = np.abs(O[:, :, 2] - A[2]) < 0.04
-    t0 = float((O[:, :, 0] * sg)[zband].max() - abs(A[0])) - 0.11   # over the top of the shoulder, under the overlay
+    t0 = float((O[:, :, 0] * sg)[zband].max() - abs(A[0])) - 0.15   # over the top of the shoulder, under the overlay (her skin rises there as the arm comes down)
     T1 = np.linspace(t0, TW, 40)
     base = []
     for t in T1:
@@ -591,9 +598,18 @@ for s, sg in (('L', 1), ('R', -1)):
         for j, p in enumerate(PH):
             d = np.cos(p) * UP + np.sin(p) * FR; RR[i, j] = r = bt(t, j)
             hit = OVT.ray_cast(Vector(A + a * t), Vector(d), r + 0.03)
-            if hit[0] is not None and abs(hit[1].dot(Vector(a))) < 0.5:   # over it, not the armhole's wall
-                tuck[i, j] = min(max(r - (hit[3] - 0.006), 0), SLEEVE_MARGIN - 0.004)   # never onto her skin
+            # over it, facing out along the ray (not the armhole's wall, which the ray crosses side-on); with the arm
+            # down the overlay on top of the shoulder faces along the arm, so the arm's line can't tell them apart
+            if hit[0] is not None and abs(hit[1].dot(Vector(d))) > 0.4:
+                # as deep as it takes to be 4 mm under the overlay (the head's hull bridges out past it over the
+                # shoulder's top), but never nearer than 3 mm to her skin along the same line
+                sk_ = far(SHAPEP[s], Vector(A + a * t), Vector(d), 0.3) or (r - SLEEVE_MARGIN)
+                tuck[i, j] = min(max(r - (hit[3] - 0.004), 0), max(r - (sk_ + 0.003), 0))
+            elif t < 0.03:   # the head's inner end, past the overlay's top: down on her skin, not a flap off it
+                sk_ = far(SHAPEP[s], Vector(A + a * t), Vector(d), 0.3)
+                if sk_: tuck[i, j] = max(r - (sk_ + 0.005), 0)
     tuck = smooth_edge(smooth_wrap(tuck, 3, 1), 1, 0)            # an even tuck, no saw-tooth
+    print(f'  sleeve head tucked under the overlay at {int((tuck > 1e-4).sum())} of {tuck.size} points, at most {tuck.max() * 1000:.1f} mm')
     for i in range(NR1):
         t = t0 + (tf - t0) * i / (NR1 - 1)
         rows.append([A + a * t + (RR[i, j] - tuck[i, j]) * (np.cos(p) * UP + np.sin(p) * FR) for j, p in enumerate(PH)])
@@ -680,6 +696,7 @@ for s, sg in (('L', 1), ('R', -1)):
     o = grid(f'Sleeve{s}', G, True, ('Cloth',), None, lambda c: Av + av * (c - Av).dot(av))   # faces out, in the pose
     for v, p in zip(o.data.vertices, Gr.reshape(-1, 3)): v.co = Vector(p)                  # then at rest
     attach(o, ws)
+    o['grid'] = (NR1 + NR2, NPH); o['seam_row'] = NR1 - 1; o['long_point'] = PHP   # for the rig: the bell's rows
     bpy.context.view_layer.update()
     err = np.linalg.norm(np.array([p[:] for p in evaluated(o)[0]]) - G.reshape(-1, 3), axis=1)
     print(f'  sleeve head from {t0:.3f} along the arm; posed again it lands within {err.max() * 1000:.2f} mm '
@@ -700,6 +717,16 @@ for s, sg in (('L', 1), ('R', -1)):
             new = rho + (max(min(rho, rs - 0.005), rho - 0.015) - rho) * f
             v.co = to_rest(owg[k], A + t * a + rad / rho * new); moved += 1
     print(f'  overlay under Sleeve{s}: {moved} vertices')
+
+# --- the game's stand (base-clip.py's Stand: the arms straighter than the blueprint's): her shoulders' skin rises
+# further there, so everything round the shoulders is pushed off her skin in that pose too (outward only)
+rest_pose(); pose_arms(ARMS_STAND)
+MP = skinning(); BVP = evaluated(body)[0]
+BODYP = BVHTree.FromPolygons(BVP, [t for p in body.data.polygons for t in
+                                   ((p.vertices[0], p.vertices[k], p.vertices[k + 1]) for k in range(1, len(p.vertices) - 1))])
+for name, gap in (('Overlay', 0.007), ('Bodice', 0.005), ('Collar', 0.006)):   # (not the sleeves: their heads stood up as flaps)
+    clear_posed(bpy.data.objects[name], gap)
+rest_pose(); pose_arms()
 
 # --- the posed copy, then the rest
 bpy.context.view_layer.update()
