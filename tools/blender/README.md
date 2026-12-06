@@ -153,4 +153,11 @@ Walk_Loop and the VRM, 609 KB), the first kept in `female/v1/`. Then Jan sculpts
 (Sculpt Mode on `Body`, no Dyntopo or remesh, which would throw the weights away); after that, only the steps
 downstream of `base-import.py` are run again (it would overwrite the sculpt).
 
+**basebody-m, take two** (the same day): Jan's new male from Tripo, again without the normal-map bake
+(`male/basebody-m2.glb`), in an A-pose with the arms ~73 degrees down. Smooth like f3 (median bend 8.0 against 11.8,
+the face 8.1 against 17) with a clean manhua face; 10,608 vertices; 399 open edges, almost all on the head (he is in
+16 pieces: small shells there, not tears). The neck's two muscles stand out as sharp ridges. It is now
+`basebody-m.blend` (`base-import.py` at 1.75 m, no thickening), Stand and Walk_Loop with `straight` (he leaned 5.5
+degrees), the VRM 596 KB; the first male kept in `male/v1/`.
+
 Next: the other builds as shape keys (muscle, weight, bust, hips).
