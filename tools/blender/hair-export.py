@@ -64,6 +64,9 @@ for s in ('L', 'R'):
 turn = Matrix.Rotation(math.pi, 4, 'Z')
 keep = [arm, hair] + ([body] if with_body else [])
 arm.matrix_world = turn @ arm.matrix_world
+for o in keep:  # (a hidden object can't be selected, and an unselected skeleton isn't exported)
+    o.hide_set(False)
+    o.hide_viewport = False
 for o in bpy.data.objects:
     o.select_set(o in keep)
 bpy.context.view_layer.objects.active = arm
