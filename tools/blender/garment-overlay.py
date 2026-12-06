@@ -1,23 +1,35 @@
-# Lays a garment draft over Jan's blueprint pictures (blueprint/front|right|back.webp) and says where it differs.
+# Lays a garment draft over Jan's blueprint pictures and says where it differs.
 # garment-draft-*.py writes the flat renders this reads: checks/draft-sil-<view>.png (the dress white on black) and
-# checks/draft-parts-<view>.png (cloth white, trim red, corset blue, on green). Ours is scaled collar-to-hem and
-# centred on the waist. Writes, in the garment folder:
+# checks/draft-parts-<view>.png (cloth white, trim red, corset blue, on green).
+# Two kinds of blueprint:
+#   - blueprint/{front,left,back}.png drawn on the body's own underlays (base-silhouettes.py): same camera as the
+#     draft's renders (ortho 1.95 m, 1024x1536, centred at z 0.84, the arms posed alike), so the two are compared
+#     pixel for pixel, nothing scaled or moved; its left.png faces the same way as our left view (camera at +X);
+#   - blueprint/{front,right,back}.webp drawn on another mannequin (the first bell dress's): ours scaled
+#     collar-to-hem and centred on the waist; its right.webp goes with our left view.
+# Writes, in the garment folder:
 #   overlay.png        the outline: red = ours only, blue = the blueprint only
 #   overlay-parts.png  inside the outline: our part edges drawn on the blueprint (cyan cloth, yellow dark parts),
 #                      magenta = dark on ours only, green = dark on the blueprint only
 #   overlay-blend.png  ours (flat parts) half see-through over the blueprint
-# and prints per view: outline IoU, dark-part IoU, the dark bands down the middle and the widths, all in cm.
+# and prints per view: outline IoU, dark-part IoU, the dark bands down the middle and the widths with each edge.
 # Needs Pillow, numpy, scipy (system Python, not Blender's).
 #   python -I tools/blender/garment-overlay.py art/source/3d/garments/bell-dress
-import sys
+import sys, os
 from PIL import Image, ImageFilter
 import numpy as np
 import scipy.ndimage as nd
 
 D = sys.argv[1]
-BP = {'front': 'front', 'left': 'right', 'back': 'back'}   # the blueprint picture facing the same way as each of our views
-M_PX = 1.8 / 1000                                          # our renders: ortho scale 1.8 m over 1000 px
-DARK_LUM = 120                                             # blueprint: corset and trim are darker than the grey backdrop
+SAME_CAMERA = os.path.exists(f'{D}/blueprint/front.png')
+if SAME_CAMERA:
+    BP = {'front': 'front.png', 'left': 'left.png', 'back': 'back.png'}
+    M_PX, Z0 = 1.95 / 1536, 0.84                    # metres per pixel; the height at the picture's middle row
+    DARK_LUM = 150                                  # dark parts (band, trim) inside the dress's outline
+else:
+    BP = {'front': 'front.webp', 'left': 'right.webp', 'back': 'back.webp'}
+    M_PX = 1.8 / 1000                               # our renders: ortho scale 1.8 m over 1000 px
+    DARK_LUM = 120
 
 
 def waist_c(mask, y0, y1, frac=0.24):
@@ -41,56 +53,69 @@ def tint(img, mask, rgb, a=0.6):
 
 sil_tiles, part_tiles, blend_tiles = [], [], []
 for v in ('front', 'left', 'back'):
-    b = Image.open(f'{D}/blueprint/{BP[v]}.webp').convert('RGB'); ba = np.asarray(b).astype(float)
+    b = Image.open(f'{D}/blueprint/{BP[v]}').convert('RGB'); ba = np.asarray(b).astype(float)
     bm = nd.binary_opening(np.abs(ba - ba[5, 5]).sum(2) > 30, iterations=2)
     holes, n = nd.label(nd.binary_fill_holes(bm) & ~bm)       # fill only small holes: the gap between sleeve and body
     sizes = nd.sum(holes > 0, holes, range(1, n + 1))          # is backdrop, not dress
     bm = bm | np.isin(holes, 1 + np.nonzero(sizes < 1500)[0])
     lum = ba.mean(2)
-    bdark = nd.binary_opening(bm & (lum < DARK_LUM), iterations=1)
+    bdark = nd.binary_opening(nd.binary_closing(bm & (lum < DARK_LUM), iterations=2), iterations=1) & bm
 
     om = np.asarray(Image.open(f'{D}/checks/draft-sil-{v}.png').convert('L')) > 128
-    ys, xs = np.nonzero(bm); by0, by1 = ys.min(), ys.max()
-    ys, xs = np.nonzero(om); ox0, oy0, ox1, oy1 = xs.min(), ys.min(), xs.max(), ys.max()
-    s = (by1 - by0) / (oy1 - oy0)                            # match collar-top-to-hem height
-    cm = 100 * M_PX / s                                      # cm per blueprint pixel
-    dx = int(waist_c(bm, by0, by1) - (waist_c(om, oy0, oy1) - ox0) * s)
-
-    def place(arr, resample):
-        """Our render cropped to the dress, scaled and placed on the blueprint canvas."""
-        im = Image.fromarray(arr[oy0:oy1 + 1, ox0:ox1 + 1])
-        im = im.resize((int(im.width * s), int(im.height * s)), resample)
-        out = Image.new(im.mode, b.size, 0); out.paste(im, (dx, by0)); return np.asarray(out)
-
-    mm = place((om * 255).astype(np.uint8), Image.BILINEAR) > 127
-    # our parts: classify each pixel to the nearest flat colour (anti-aliased edges fall to one side)
     pa = np.asarray(Image.open(f'{D}/checks/draft-parts-{v}.png').convert('RGB')).astype(float)
     ref = np.array([(0, 255, 0), (255, 255, 255), (255, 0, 0), (0, 0, 255)], float)   # bg, cloth, trim, corset
     cls = np.argmin(((pa[:, :, None, :] - ref[None, None]) ** 2).sum(3), 2).astype(np.uint8)
-    oc = place(cls, Image.NEAREST)                           # 0 outside, 1 cloth, 2 trim, 3 corset
+    ys, xs = np.nonzero(bm); by0, by1 = ys.min(), ys.max()
+    if SAME_CAMERA:
+        if om.shape != bm.shape: sys.exit(f'{v}: our render is {om.shape[::-1]}, the blueprint {bm.shape[::-1]}')
+        mm, oc = om, cls
+        cm = 100 * M_PX
+        zof = lambda y: Z0 + (bm.shape[0] / 2 - y) * M_PX
+    else:
+        ys, xs = np.nonzero(om); ox0, oy0, ox1, oy1 = xs.min(), ys.min(), xs.max(), ys.max()
+        s = (by1 - by0) / (oy1 - oy0)                            # match collar-top-to-hem height
+        cm = 100 * M_PX / s                                      # cm per blueprint pixel
+        dx = int(waist_c(bm, by0, by1) - (waist_c(om, oy0, oy1) - ox0) * s)
+
+        def place(arr, resample):
+            """Our render cropped to the dress, scaled and placed on the blueprint canvas."""
+            im = Image.fromarray(arr[oy0:oy1 + 1, ox0:ox1 + 1])
+            im = im.resize((int(im.width * s), int(im.height * s)), resample)
+            out = Image.new(im.mode, b.size, 0); out.paste(im, (dx, by0)); return np.asarray(out)
+        mm = place((om * 255).astype(np.uint8), Image.BILINEAR) > 127
+        oc = place(cls, Image.NEAREST)                           # 0 outside, 1 cloth, 2 trim, 3 corset
+        zof = None
     odark = oc >= 2
 
     iou = (mm & bm).sum() / (mm | bm).sum()
     diou = (odark & bdark).sum() / max(1, (odark | bdark).sum())
-    print(f'\n{v}: outline IoU {iou:.2f} (ours-only {100 * (mm & ~bm).sum() / bm.sum():.0f}%, '
-          f'missing {100 * (bm & ~mm).sum() / bm.sum():.0f}%)   dark-parts IoU {diou:.2f}')
+    print(f'\n{v}: outline IoU {iou:.3f} (ours-only {100 * (mm & ~bm).sum() / bm.sum():.1f}%, '
+          f'missing {100 * (bm & ~mm).sum() / bm.sum():.1f}%)   dark-parts IoU {diou:.3f}')
+    where = (lambda y: f'z {zof(y):.3f}') if zof else (lambda y: f'{(y - by0) * cm:.0f} cm down')
 
-    # dark bands straight down the middle (a 9 px wide strip, majority vote), in cm below the collar top
+    # dark bands straight down the middle (a 9 px wide strip, majority vote)
     cx = int(waist_c(bm, by0, by1))
     def bands(dk):
         col = dk[:, cx - 4:cx + 5].mean(1) > 0.5
+        if zof: return [(round(zof(a), 3), round(zof(e), 3)) for a, e in runs(col) if e - a > 2]
         return [(float(round((a - by0) * cm, 1)), float(round((e - by0) * cm, 1))) for a, e in runs(col) if e - a > 2]
-    print('  dark bands down the middle, cm from the collar top:  blueprint', bands(bdark), '  ours', bands(odark))
+    print(f'  dark bands down the middle ({"top z, bottom z" if zof else "cm from the collar top"}):  '
+          f'blueprint', bands(bdark), '  ours', bands(odark))
 
-    # widths every 5% of the height, and where they differ most
+    # widths, and each side's edge: every 5 cm of height (same camera) or 5% of the dress's height
     rows = []
-    for f in np.arange(0.05, 1.0, 0.05):
-        y = int(by0 + f * (by1 - by0))
+    ys_ = (range(by0 + 4, by1, int(round(0.05 / M_PX))) if zof else
+           [int(by0 + f * (by1 - by0)) for f in np.arange(0.05, 1.0, 0.05)])
+    for y in ys_:
+        bx, ox = np.nonzero(bm[y])[0], np.nonzero(mm[y])[0]
+        if not len(bx) or not len(ox): continue
         wb, wo = bm[y].sum() * cm, mm[y].sum() * cm
-        rows.append((round((y - by0) * cm), round(wb, 1), round(wo, 1), round(wo - wb, 1)))
-    print('  width at (cm down: blueprint / ours / ours-minus):', ' '.join(f'{r[0]}:{r[1]}/{r[2]}/{r[3]:+}' for r in rows))
+        rows.append((y, round(wb, 1), round(wo, 1), round(wo - wb, 1),
+                     round((bx.min() - ox.min()) * cm, 1), round((ox.max() - bx.max()) * cm, 1)))
+    print('  width (blueprint / ours / ours-minus; picture-left edge, picture-right edge: + = ours further out), cm:')
+    for r in rows: print(f'    {where(r[0])}: {r[1]}/{r[2]}/{r[3]:+}  edges {r[4]:+} {r[5]:+}')
     worst = sorted(rows, key=lambda r: -abs(r[3]))[:3]
-    print('  widest misses:', ', '.join(f'{r[3]:+} cm at {r[0]} cm down' for r in worst))
+    print('  widest misses:', ', '.join(f'{r[3]:+} cm at {where(r[0])}' for r in worst))
 
     # 1. the outline
     out = ba.copy()
