@@ -2,8 +2,9 @@
 // it should only be able to flop up. and even only to a certain limit", "add an x range of motion as a cone. maybe
 // like 20 degrees left and 20 degrees right is the limit", "it also shouldnt be able to turn"). A VRM's spring bones
 // have no limits, so a hairpiece's chains (J_Sec_Hair<n>_0<k>, its rest already bent back: tools/blender/hair-bend.py)
-// are turned here instead, every pose: lifted back from rest as the figure moves, never below rest and never past
-// `lift`; swung to the side against a turn, within `side` either way; never twisted.
+// are turned here instead, every pose: lifted back from rest as the figure moves, never past `lift`, and below rest
+// only a little ("maybe let it go down just a little bit": `droop`, as it bounces when she stops); swung to the side
+// against a turn, within `side` either way; never twisted.
 import type { VRM } from '@pixiv/three-vrm';
 import { Euler, type Object3D } from 'three';
 
@@ -12,8 +13,12 @@ export const HAIR = {
    *  strides a second (a sprint is 5.4 to 6.9: layer.ts GAITS). */
   lift: 0.8,
   full: 6,
-  /** How fast the lift follows the speed (a second). */
-  ease: 5,
+  /** The most it dips below its rest (about 10 degrees), on the bounce. */
+  droop: 0.17,
+  /** The lift is a spring toward what the speed asks: how stiff (a second squared) and how damped (a second); damped
+   *  under critical, so a stop throws the tail past its rest and it bobs before it settles. */
+  stiff: 45,
+  damp: 7,
   /** The most it swings to either side (20 degrees), how much a turn swings it (radians of swing a radian a second
    *  of turning), and how fast the swing follows. */
   side: (20 * Math.PI) / 180,
@@ -27,6 +32,8 @@ export interface Hair {
   /** Each chain's bones, root first. */
   chains: Object3D[][];
   lift: number;
+  /** How fast the lift is changing (radians a second). */
+  liftV: number;
   side: number;
   /** The facing it last saw (radians), for the turn. */
   facing: number | null;
@@ -40,7 +47,7 @@ export function findHair(vrm: VRM): Hair {
     if (m) by.set(m[1]!, [...(by.get(m[1]!) ?? []), o]);
   });
   const chains = [...by.values()].map((bs) => bs.sort((a, b) => a.name.localeCompare(b.name)));
-  return { chains, lift: 0, side: 0, facing: null };
+  return { chains, lift: 0, liftV: 0, side: 0, facing: null };
 }
 
 const E = new Euler(0, 0, 0, 'YXZ');
@@ -61,8 +68,17 @@ export function moveHair(
   const want = air
     ? HAIR.lift
     : HAIR.lift * Math.min(1, speed / (HAIR.full * Math.max(stride, 1e-3)));
-  h.lift += (want - h.lift) * (1 - Math.exp(-HAIR.ease * dt));
-  h.lift = Math.max(0, Math.min(HAIR.lift, h.lift));
+  // (stepped finely: a pose can come a twelfth of a second after the last)
+  const steps = Math.max(1, Math.ceil(dt / 0.01));
+  for (let i = 0; i < steps; i++) {
+    const t = dt / steps;
+    h.liftV += (HAIR.stiff * (want - h.lift) - HAIR.damp * h.liftV) * t;
+    h.lift += h.liftV * t;
+    if (h.lift > HAIR.lift || h.lift < -HAIR.droop) {
+      h.lift = Math.max(-HAIR.droop, Math.min(HAIR.lift, h.lift));
+      h.liftV = 0;
+    }
+  }
   let rate = 0;
   if (h.facing !== null && dt > 0) {
     let d = (facing - h.facing) % (Math.PI * 2);
