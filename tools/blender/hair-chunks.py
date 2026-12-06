@@ -41,7 +41,12 @@ if top - crown > 0.04:
     def ss(a, b, x):
         t = max(0.0, min(1.0, (x - a) / (b - a)))
         return t * t * (3 - 2 * t)
-    tail = [ss(0.008, 0.04, skin.find_nearest(p)[3] or 1) * ss(head.y - 0.03, head.y + 0.05, p.y) for p in ws]
+    marked = hair.data.attributes.get('hair_tail')
+    if marked:  # the generator's own parts (hair-fit.py --tail): the tail is those, wholly, from the tie down
+        tail = [float(marked.data[i].value) for i in range(len(ws))]
+        print(f'ponytail: {int(sum(tail))} vertices of its own parts')
+    else:
+        tail = [ss(0.008, 0.04, skin.find_nearest(p)[3] or 1) * ss(head.y - 0.03, head.y + 0.05, p.y) for p in ws]
     print(f'ponytail: tied at {tuple(round(x, 3) for x in tie)}')
 
 # the chunks, by where their hair hangs: (number, which side, root height)
@@ -62,7 +67,7 @@ for num, side, z0 in CHUNKS:
         continue
     if num == 1 and tie is not None:
         z0 = tie.z
-        idx = [i for i, p in enumerate(ws) if tail[i] > 0.01 and p.z < z0]
+        idx = [i for i, p in enumerate(ws) if tail[i] > 0.01 and (marked or p.z < z0)]
     else:
         idx = [i for i, p in enumerate(ws) if side(p) and p.z < z0]
     if len(idx) < 30:
@@ -125,7 +130,7 @@ for num, idx, joints in chains:
         fr = pos - k
         w = {}
         if k == 0:  # from the head into the first bone
-            t = min(1.0, (zs[0] - z) / BLEND)
+            t = 1.0 if (num == 1 and tie is not None and marked) else max(0.0, min(1.0, (zs[0] - z) / BLEND))
             w['J_Bip_C_Head'] = 1 - t
             w[names[0]] = t
         else:

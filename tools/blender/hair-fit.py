@@ -1,16 +1,27 @@
-# Fits a generated hairpiece (Tripo's glb: one mesh, at its own scale, facing -Y as the bodies do) to a base body's
-# head: brought down to a game's size (Decimate), then scaled and moved so the inside of its cap sits just off the
-# scalp all round, found by a small search: rays from inside the head out through the scalp, each measuring the gap
-# from the skin to the hair's first surface; the best fit has no ray inside the skin and the gaps small and even.
+# Fits a generated hairpiece (Tripo's: a glb of one mesh, or an fbx of its parts, at its own scale, facing -Y as the
+# bodies do) to a base body's head: brought down to a game's size (Decimate), then scaled and moved so the inside of
+# its cap sits just off the scalp all round, found by a small search: rays from inside the head out through the
+# scalp, each measuring the gap from the skin to the hair's first surface; the best fit has no ray inside the skin and
+# the gaps small and even. `--fit s,x,y,z[,across]` skips the search and uses a fit found before (and widened across,
+# as Jan widened hair1 by hand: `--fit 0.678,-0.01,0.042,1.02,1.33`), for another generation in the same space.
 # The mesh becomes `Hair`, weighted wholly to J_Bip_C_Head on the body's skeleton (rigid), its material `<name>_HAIR`.
-#   blender -b <body.blend> -P tools/blender/hair-fit.py -- <hair.glb> <name> <out.blend> [triangles, 12000]
+# With Tripo's parts, `--tail 0,2,3` names the parts (tripo_part_<n>) that are a ponytail: their vertices are marked
+# (the `hair_tail` attribute) for hair-chunks.py to hang on a chain of their own.
+#   blender -b <body.blend> -P tools/blender/hair-fit.py -- <hair.glb|fbx> <name> <out.blend> [triangles, 12000]
+#       [--fit s,x,y,z[,across]] [--tail n,n,...]
 import bpy, bmesh, sys, math
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index('--') + 1:]
+flags = {}
+while len(argv) > 1 and argv[-2].startswith('--'):
+    flags[argv[-2][2:]] = argv[-1]
+    argv = argv[:-2]
 src, name, out = argv[0], argv[1], argv[2]
 tris = int(argv[3]) if len(argv) > 3 else 12000
+FIT = [float(x) for x in flags['fit'].split(',')] if 'fit' in flags else None
+TAIL = {int(x) for x in flags['tail'].split(',')} if 'tail' in flags else set()
 GAP = 0.004  # the hair's inner surface this far off the skin
 
 arm, body = bpy.data.objects['Armature'], bpy.data.objects['Body']
@@ -18,31 +29,41 @@ old = bpy.data.objects.get('Hair')
 if old:
     bpy.data.objects.remove(old, do_unlink=True)
 before = set(bpy.data.objects)
-bpy.ops.import_scene.gltf(filepath=src)
+if src.lower().endswith('.fbx'):
+    bpy.ops.import_scene.fbx(filepath=src)
+else:
+    bpy.ops.import_scene.gltf(filepath=src)
 new = [o for o in bpy.data.objects if o not in before]
-hair = next(o for o in new if o.type == 'MESH')
-for o in new:
-    if o is not hair:
-        bpy.data.objects.remove(o, do_unlink=True)
-hair.parent = None
-hair.matrix_world = Matrix.Identity(4) @ hair.matrix_world
-hair.name = hair.data.name = 'Hair'
-
-# --- a game's size
-n0 = sum(len(p.vertices) - 2 for p in hair.data.polygons)
-dec = hair.modifiers.new('Decimate', 'DECIMATE')
-dec.ratio = min(1.0, tris / n0)
+parts = [o for o in new if o.type == 'MESH']
+n0 = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in parts)
+ratio = min(1.0, tris / n0)
 dg = bpy.context.evaluated_depsgraph_get()
-me = bpy.data.meshes.new_from_object(hair.evaluated_get(dg))
-hair.modifiers.clear()
-old_me = hair.data
-hair.data = me
-bpy.data.meshes.remove(old_me)
-me.name = 'Hair'
-# bake its own transform in
-me.transform(hair.matrix_world)
-hair.matrix_world = Matrix.Identity(4)
-print(f'{name}: {n0} triangles brought to {sum(len(p.vertices) - 2 for p in me.polygons)}')
+bm = bmesh.new()
+tail_of = []
+for o in parts:
+    # --- a game's size, each part on its own (so a part's edge stays where it was)
+    dec = o.modifiers.new('Decimate', 'DECIMATE')
+    dec.ratio = ratio
+    dg = bpy.context.evaluated_depsgraph_get()
+    m = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
+    m.transform(o.matrix_world)
+    try:
+        num = int(o.name.split('_')[-1].split('.')[0])
+    except ValueError:
+        num = -1
+    k0 = len(bm.verts)
+    bm.from_mesh(m)
+    tail_of += [num in TAIL] * (len(bm.verts) - k0)
+    bpy.data.meshes.remove(m)
+for o in new:
+    bpy.data.objects.remove(o, do_unlink=True)
+me = bpy.data.meshes.new('Hair')
+bm.to_mesh(me)
+bm.free()
+hair = bpy.data.objects.new('Hair', me)
+bpy.context.scene.collection.objects.link(hair)
+print(f'{name}: {len(parts)} part(s), {n0} triangles brought to {sum(len(p.vertices) - 2 for p in me.polygons)}'
+      + (f', {sum(tail_of)} vertices of the tail' if TAIL else ''))
 
 # --- the head
 g = body.vertex_groups['J_Bip_C_Head'].index
@@ -93,29 +114,34 @@ def score(s, t):
     return cost / len(dirs), inside
 
 
-# first guess: the cap a head's width and a fifth across, its top on the head's top
-s0 = (hi.x - lo.x) * 1.2 / width
-best = None
-for s in [s0 * f for f in (0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.3)]:
-    for dz in [k * 0.01 for k in range(-6, 7)]:
-        for dy in [k * 0.01 for k in range(-4, 5)]:
-            t = Vector((c.x - cx * s, dy, hi.z + 0.01 + dz - top * s))
-            sc, ins = score(s, t)
-            if best is None or sc < best[0]:
-                best = (sc, s, t.copy(), ins)
-# refine
-sc, s, t, ins = best
-for step in (0.004, 0.002, 0.001):
-    improved = True
-    while improved:
-        improved = False
-        for ds, dv in ((s * 0.01, Vector()), (-s * 0.01, Vector()), (0, Vector((0, step, 0))), (0, Vector((0, -step, 0))),
-                       (0, Vector((0, 0, step))), (0, Vector((0, 0, -step)))):
-            c2, i2 = score(s + ds, t + dv)
-            if c2 < sc:
-                sc, s, t, ins, improved = c2, s + ds, t + dv, i2, True
-print(f'fit: scale {s:.3f}, moved {tuple(round(x, 3) for x in t)}, cost {sc:.2e}, {ins} of {len(dirs)} rays inside the skin')
-me.transform(Matrix.Translation(t) @ Matrix.Scale(s, 4))
+if FIT is None:
+    # first guess: the cap a head's width and a fifth across, its top on the head's top
+    s0 = (hi.x - lo.x) * 1.2 / width
+    best = None
+    for s in [s0 * f for f in (0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.3)]:
+        for dz in [k * 0.01 for k in range(-6, 7)]:
+            for dy in [k * 0.01 for k in range(-4, 5)]:
+                t = Vector((c.x - cx * s, dy, hi.z + 0.01 + dz - top * s))
+                sc, ins = score(s, t)
+                if best is None or sc < best[0]:
+                    best = (sc, s, t.copy(), ins)
+    # refine
+    sc, s, t, ins = best
+    for step in (0.004, 0.002, 0.001):
+        improved = True
+        while improved:
+            improved = False
+            for ds, dv in ((s * 0.01, Vector()), (-s * 0.01, Vector()), (0, Vector((0, step, 0))), (0, Vector((0, -step, 0))),
+                           (0, Vector((0, 0, step))), (0, Vector((0, 0, -step)))):
+                c2, i2 = score(s + ds, t + dv)
+                if c2 < sc:
+                    sc, s, t, ins, improved = c2, s + ds, t + dv, i2, True
+    print(f'fit: scale {s:.3f}, moved {tuple(round(x, 3) for x in t)}, cost {sc:.2e}, {ins} of {len(dirs)} rays inside the skin')
+    across = 1.0
+else:
+    s, t, across = FIT[0], Vector(FIT[1:4]), (FIT[4] if len(FIT) > 4 else 1.0)
+    print(f'fit: scale {s:.3f}, moved {tuple(round(x, 3) for x in t)}, widened {across:g} (as given)')
+me.transform(Matrix.Diagonal((across, 1, 1, 1)) @ Matrix.Translation(t) @ Matrix.Scale(s, 4))
 me.update()
 
 # --- out of the skin: every hair vertex inside the head, or nearer it than GAP, pushed out along the skin's normal;
@@ -210,5 +236,9 @@ hair.vertex_groups.clear()
 hair.vertex_groups.new(name='J_Bip_C_Head').add(list(range(len(me.vertices))), 1.0, 'REPLACE')
 hair.modifiers.new('Armature', 'ARMATURE').object = arm
 hair['hair_style'] = name
+if TAIL:
+    at = me.attributes.new('hair_tail', 'INT', 'POINT')
+    for i, x in enumerate(tail_of):
+        at.data[i].value = int(x)  # (the scalp layer, added after, is not the tail)
 bpy.ops.wm.save_as_mainfile(filepath=out)
 print('saved', out)
