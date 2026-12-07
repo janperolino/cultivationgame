@@ -37,17 +37,23 @@ SWAY = 0.3
 # fine"; where it lands and every planted frame are the clip's, so the pace holds); `forward`, metres the hips go
 # ahead over the feet (Jan: "move the hips forward a little. Not just straight"); `loft`, metres the hips rise at the
 # top of each flight between steps, the foot in the air rising with them (Jan: "each step should give the cultivator
-# forward airtime"), shaped by how high both soles are off the ground in the clip.
+# forward airtime"), shaped by how high both soles are off the ground in the clip; `surge`, metres the hips go on
+# ahead through each flight and come back down into the landing (Jan: "forward to and then landing"); `float`, how much
+# longer each flight lasts (Jan: "more floaty"): the clip's time is slowed by that while both feet are off the ground
+# and kept while a foot is planted, so the planted foot still goes back at the clip's pace and a bound covers more
+# ground at the same speed.
 CLIPS = {
     'Rush_Loop': {'lean': 50, 'neck': 0.9, 'drop': 0.12, 'look': 0.55, 'shoulders': 10, 'trail': 1.0, 'down': 22, 'out': 14,
                   'swing': 0.35, 'elbow': 0.85, 'reach': 0.5,
-                  'forward': 0.06, 'loft': 0.06},
+                  'forward': 0.06, 'loft': 0.1, 'surge': 0.05, 'float': 1.6},
     'Run_Loop': {'lean': 40, 'neck': 0.9, 'drop': 0.06, 'look': 0.6, 'shoulders': 5, 'trail': 0.5, 'down': 22, 'out': 14,
-                 'swing': 0.35, 'elbow': 0.85, 'reach': 0.5, 'forward': 0.04, 'loft': 0.04},
+                 'swing': 0.35, 'elbow': 0.85, 'reach': 0.5, 'forward': 0.04, 'loft': 0.05,
+                 'surge': 0.03, 'float': 1.25},
 }
 # (and a planted foot is set on the ground: the library's sprint plants its soles 1-3 cm up. Under `GROUND` metres
 # a foot is on the ground, and over twice that it is off it.)
 GROUND = 0.04
+REACH_EASE = 4
 # The back's joints, each to the next: turned about the world's X, one after the other from the hips up.
 BACK = [('J_Bip_C_Spine', 'J_Bip_C_Chest'), ('J_Bip_C_Chest', 'J_Bip_C_UpperChest'),
         ('J_Bip_C_UpperChest', 'J_Bip_C_Neck'), ('J_Bip_C_Neck', 'J_Bip_C_Head'), ('J_Bip_C_Head', None)]
@@ -59,16 +65,61 @@ FIXES = {'Rush_Loop': {}, 'Run_Loop': {}}
 KEYED = sorted(set(base_clip.MAP.values()))
 
 
-def main():
-    argv = sys.argv[sys.argv.index('--') + 1:]
-    clips_glb, out = argv[0], argv[1]
-    only = argv[2].split(',') if len(argv) > 2 else list(CLIPS)
+def retime(arm, act, f0, f1, k):
+    """The action played `k` times slower while both feet are off the ground and as it was while one is planted, baked
+    into a new action on whole frames from 0, the loop's last frame its first again. Returns it and its frame range."""
+    W, pbs, sc = arm.matrix_world, arm.pose.bones, bpy.context.scene
+    n = f1 - f0
+    lows = {'L': [], 'R': []}
+    for f in range(f0, f1 + 1):
+        sc.frame_set(f)
+        for s in 'LR':
+            lows[s].append(min((W @ pbs[f'J_Bip_{s}_{b}'].matrix).translation.z for b in ('Foot', 'ToeBase')))
+    up = [min(lows[s][i] - min(lows[s]) for s in 'LR') for i in range(n + 1)]
+    fly = [max(0.0, min(1.0, (u - 0.02) / 0.04)) for u in up]
+    def slow(t):  # output frames per source frame at source time t
+        i = min(int(t), n - 1); u = t - i
+        return 1 + (k - 1) * (fly[i] * (1 - u) + fly[i + 1] * u)
+    step = 0.01
+    cum = [0.0]
+    for j in range(int(n / step)):
+        cum.append(cum[-1] + slow(j * step + step / 2) * step)
+    N = max(1, round(cum[-1]))
+    cum = [x * N / cum[-1] for x in cum]
+    times, j = [], 0
+    for g in range(N + 1):
+        while j < len(cum) - 2 and cum[j + 1] < g: j += 1
+        span = cum[j + 1] - cum[j]
+        times.append(min(n, (j + (g - cum[j]) / span) * step if span else j * step))
+    new = bpy.data.actions.new(act.name + ' (retimed)')
+    poses = []
+    for t in times:
+        sc.frame_set(f0 + int(t), subframe=t - int(t))
+        poses.append(({b.name: b.rotation_quaternion.copy() for b in pbs}, pbs['J_Bip_C_Hips'].location.copy()))
+    arm.animation_data.action = new
+    for g, (qs, loc) in enumerate(poses):
+        for b, q in qs.items():
+            pbs[b].rotation_quaternion = q
+            pbs[b].keyframe_insert('rotation_quaternion', frame=g)
+        pbs['J_Bip_C_Hips'].location = loc
+        pbs['J_Bip_C_Hips'].keyframe_insert('location', frame=g)
+    sc.frame_start, sc.frame_end = 0, N
+    return new, 0, N
+
+
+def build(name, clips_glb):
+    """Clip `name` made from the library's clip and baked into its action (and `<name> (scripted)`)."""
+    only = [name]
     arm = bpy.data.objects['Armature']
     W, Wi = arm.matrix_world.copy(), arm.matrix_world.inverted()
     pbs = arm.pose.bones
     sc = bpy.context.scene
 
     src_act, f0, f1 = base_clip.bake(arm, clips_glb, SOURCE, f'{SOURCE} (retargeted)')
+    if CLIPS[name].get('float', 1) != 1:
+        baked = src_act
+        src_act, f0, f1 = retime(arm, baked, f0, f1, CLIPS[name]['float'])
+        bpy.data.actions.remove(baked)
     n = f1 - f0  # frames in the loop: f1 is f0 again
     frames = range(f0, f1 + 1)
     # the clip as baked: each bone's own turn, the hips' place, and where its feet and knees are in the world
@@ -145,6 +196,10 @@ def main():
     def ease(u):
         u = max(0.0, min(1.0, u))
         return u * u * (3 - 2 * u)
+    # how many frames each foot has left before it is planted again (round the loop): the reach drawn in lets go over
+    # the last REACH_EASE of them, so the foot goes out to its landing smoothly, not in one frame
+    plant = {s: [f for f in frames[:-1] if low[f][s] < GROUND] for s in 'LR'}
+    to_plant = {s: {f: min(((p - f) % (len(frames) - 1) for p in plant[s]), default=0) for f in frames} for s in 'LR'}
 
     def fixes_at(fx, f):
         """FIXES for one clip at frame f: bone -> turn (and the hips' shift), eased round the loop between keys."""
@@ -185,6 +240,7 @@ def main():
         h = wm('J_Bip_C_Hips'); h.translation.z -= c['drop']
         h.translation.y -= c.get('forward', 0)
         h.translation.z += c.get('loft', 0) * air[f]
+        h.translation.y -= c.get('surge', 0) * air[f]
         pbs['J_Bip_C_Hips'].matrix = Wi @ h
         upd()
         # the back leaned, from the hips up, and the head lifted to look ahead
@@ -198,7 +254,7 @@ def main():
             planted = 1 - ease((low[f][s] - GROUND) / GROUND)
             A.z -= low[f][s] * planted
             A.z += c.get('loft', 0) * air[f] * (1 - planted)
-            up_ = ease((A.z - ankle0[s] - 0.03) / 0.1)
+            up_ = ease(to_plant[s][f] / REACH_EASE)
             ahead = A.y - feet[f]['hips'].y
             if ahead < 0: A.y = feet[f]['hips'].y + ahead * (1 - (1 - c['reach']) * up_)
             L1, L2 = knee_len[s]
@@ -332,12 +388,27 @@ def main():
         report.append(f'{name}: frames {f0}-{f1} at {sc.render.fps} fps, hips to neck {sum(trunk) / len(trunk):.1f} deg, '
                       f'turns {", ".join(f"{b[8:]} {t:.1f}" for b, t in turns.items())}, pace {p:.2f} m/s')
     src_p = pace({f: {b: (raw[f][b], rawloc[f]) for b in KEYED} for f in frames})
-    report.append(f'{SOURCE} as baked: pace {src_p:.2f} m/s')
+    report.append(f'{SOURCE} as played for it: pace {src_p:.2f} m/s')
     bpy.data.actions.remove(src_act)
+    return report, f0, f1
+
+
+def main():
+    argv = sys.argv[sys.argv.index('--') + 1:]
+    clips_glb, out = argv[0], argv[1]
+    only = argv[2].split(',') if len(argv) > 2 else list(CLIPS)
+    report, ranges = [], {}
+    for name in only:
+        r, f0, f1 = build(name, clips_glb)
+        report += r
+        ranges[name] = (f0, f1)
+    arm = bpy.data.objects['Armature']
+    sc = bpy.context.scene
     play = bpy.data.actions[only[0]]
     arm.animation_data.action = play
     if arm.animation_data.action_slot is None and play.slots:  # (Blender 5: an action plays through a slot)
         arm.animation_data.action_slot = play.slots[0]
+    f0, f1 = ranges[only[0]]
     sc.frame_start, sc.frame_end = f0, f1 - 1  # (f1 is f0 again: played as a loop, the last frame is not shown twice)
     sc.frame_set(f0)
     bpy.ops.wm.save_as_mainfile(filepath=out)

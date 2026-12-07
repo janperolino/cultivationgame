@@ -93,8 +93,8 @@ const SWING = {
  * near a run's built-up top speed (RT_BODY.runTop) the rush, folded right over with the arms trailing.
  * R5.17: the run and the rush are clips made in Blender (tools/blender/anim-rush.py, public/fig3d/moves.glb), the
  * lean, the drop and the arms streamed back all in them, so no pose is laid over them here (Jan: "it should be
- * completely blender now instead of code"). Their pace is the speed a planted foot goes back in the clip (9.0 m/s on
- * the 1.62 m body, measured by anim-rush.py) at the figure's size (FIG_SIZE), so the feet don't slide.
+ * completely blender now instead of code"). Their pace is the speed a planted foot goes back in the clip (8.7 and
+ * 8.4 m/s on the 1.62 m body, measured by anim-rush.py) at the figure's size (FIG_SIZE), so the feet don't slide.
  */
 const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = [
   { clip: 'Idle_Loop', from: 0, pace: 0, pitch: 0, bend: 0, trail: 0, sink: 0 },
@@ -106,8 +106,8 @@ const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = 
   // (and much of the lean is the slant: the whole figure sheared into its way, which stretches it forward without
   // lifting the feet or folding the back)
   { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.05, hinge: 0.04, slant: 0.08, bend: 0.03, trail: 0, sink: 0.03 },
-  { clip: 'Run_Loop', from: 5.4, pace: 7.2, pitch: 0, bend: 0, trail: 0, sink: 0 },
-  { clip: 'Rush_Loop', from: 6.9, pace: 7.2, pitch: 0, bend: 0, trail: 0, sink: 0 },
+  { clip: 'Run_Loop', from: 5.4, pace: 6.7, pitch: 0, bend: 0, trail: 0, sink: 0 },
+  { clip: 'Rush_Loop', from: 6.9, pace: 7.0, pitch: 0, bend: 0, trail: 0, sink: 0 },
 ];
 /**
  * Backing away (Jan: "there should be backpedalling on the gruond, slow, and a little faster. We dont need a strafe
