@@ -311,6 +311,13 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
   spheres; stored on the armature as `springs`, written by `garment-export.py` as `<glb>.springs.json`, which
   `fig3d-vrm.py` turns into `secondaryAnimation` (the hair branch's reader, with per-group colliders and hit radius).
   Skirt: stiffness 2.0, gravity 0.05, drag 0.4, hit 0.04; bells: 1.0, 0.2, 0.5, 0.03.
+- **Running first** (Jan, 2026-12-06: the robe looked good walking, but the legs came out the back running): the
+  checks run `Sprint_Loop` and `Jog_Fwd_Loop` before the walk and stand, and print where the legs come through
+  (front, back or side, by height). The robe running: 131-376 leg vertices through the sprint's frames (the knee
+  through the front panel 0.6-0.9 m up, the kicked heel through the back 0.3-0.4 m up), more in the jog. Tried and
+  dropped: part of the skirt following the thighs (`LEG_SHARE` 0.4: worse, the thigh drags the cloth into the leg);
+  24 chains (little better at the back, worse in front). Open: a bigger hit radius on the skirt's joints, or VRM 1.0's
+  capsule colliders (the whole thigh and shin, not points along them).
 - **`garment-spring-check.py`**: VRM 0's spring update run over a clip (three loops to settle), keyed, then the leg
   and hip skin outside the skirt counted (the slit's direction apart) and red-skin pictures. Walk_Loop: 0 vertices through
   at frames 0, 8, 16, 24 (the leg steps out through the slit; the giant foot sphere flings the slit's edge panel out

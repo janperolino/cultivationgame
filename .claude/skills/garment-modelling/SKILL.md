@@ -174,6 +174,10 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
 
 ## Working rules from Jan
 
+- **Check on the running animation first** (`Sprint_Loop`, then `Jog_Fwd_Loop`), then everything else (walk, stand,
+  idle). Running is where legs come through a skirt; standing and walking hide it (Jan, 2026-12-06: the robe looked
+  good walking, but the legs came out the back of the dress running).
+
 - Measure against the reference with a picture overlay before claiming a fit. "Looks close" isn't a fit.
 - Send pictures often, and before/after pictures when a round of fixes is done.
 - After two failed tries at one problem, stop tuning: search how others solve it, and tell Jan that you did.

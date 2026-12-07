@@ -27,8 +27,9 @@ import garment_lib as gl
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT, NAME = os.path.abspath(argv[0]), argv[1]
-NSK, NB = 16, 6                    # skirt: chains, bones a chain (12 left the back centre between two: a leg went through)
+NSK, NB = 16, 6                    # skirt: chains, bones a chain (12 left the back centre between two: a leg went through; 24 changed little running)
 SK_TOP, SK_FREE = 1.00, 1.07       # the skirt chains start here; above SK_FREE the skirt keeps the body's weights
+LEG_SHARE = 0.0                    # how much of the skirt, from mid-thigh down, follows the nearer leg (0.4 tried: the sprint and walk clipped more, the thigh drags the cloth into the leg)
 NSL, NBS = 4, 3                    # a bell: chains, bones a chain
 SL_V = 0.25                        # the bell chains start this far down the sleeve (a share of its length)
 # (the skirt's chains splay out to its flare: gravity stronger than the stiffness lets them fall straight and the skirt
@@ -130,6 +131,14 @@ def write_w(o, ws):
 
 
 # --- the skirt onto its chains
+hz = H('J_Bip_C_Hips')
+
+
+def leg_d(sd, c):   # across, from the leg's line
+    a, b = H(f'J_Bip_{sd}_UpperLeg'), H(f'J_Bip_{sd}_Foot')
+    t = min(max(intersect_point_line(c, a, b)[1], 0), 1); return max((c - a.lerp(b, t)).to_2d().length, 1e-4)
+
+
 ws = read_w(sk); us, vs = grid_of(sk)
 skirt_j = [[(sk.matrix_world.inverted() @ p) for p in c[2]] for c in chains if c[0] == 'skirt']
 for i, v in enumerate(sk.data.vertices):
@@ -146,7 +155,21 @@ for i, v in enumerate(sk.data.vertices):
             nm = f'{chains[k][3]}_{b + 1:02d}'; acc[nm] = acc.get(nm, 0) + wk * wb
     keep = {g: x for g, x in ws[i].items() if not any(p in g for p in ('Leg', 'Foot', 'Toe'))} or {'J_Bip_C_Hips': 1.0}
     t = sum(keep.values())
-    ws[i] = {**{g: x / t * (1 - f) for g, x in keep.items()}, **{g: x * f for g, x in acc.items()}}
+    w = {**{g: x / t * (1 - f) for g, x in keep.items()}, **{g: x * f for g, x in acc.items()}}
+    # part of the skirt follows the legs (a sprint outruns the springs: the knee came through the front, the kicked heel
+    # through the back): below the hips each vertex leans to its nearer leg, the thigh above the knee, the shin for the
+    # cloth behind the calf (the heel kick)
+    c = sk.matrix_world @ v.co
+    share = LEG_SHARE * float(gl.smoothstep((hz.z - 0.03 - c.z) / 0.35))
+    if share > 0:
+        dL, dR = leg_d('L', c), leg_d('R', c); sL = dR ** 4 / (dL ** 4 + dR ** 4)
+        behind = c.y > H('J_Bip_L_LowerLeg').y
+        low = (0.6 if behind else 0.15) * float(gl.smoothstep((H('J_Bip_L_LowerLeg').z - c.z) / 0.25))
+        w = {g: x * (1 - share) for g, x in w.items()}
+        for sd, fs in (('L', sL), ('R', 1 - sL)):
+            for bn, x in ((f'J_Bip_{sd}_UpperLeg', 1 - low), (f'J_Bip_{sd}_LowerLeg', low)):
+                if x * fs > 0: w[bn] = w.get(bn, 0) + share * fs * x
+    ws[i] = w
 write_w(sk, ws)
 
 # --- the bells onto theirs

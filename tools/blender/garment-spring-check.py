@@ -122,7 +122,7 @@ for f in FRAMES or [f0]:
     tree = BVHTree.FromPolygons([robe.matrix_world @ v.co for v in rm.vertices], [p.vertices[:] for p in rm.polygons])
     bm = body.evaluated_get(dg).to_mesh(); BVp = [body.matrix_world @ v.co for v in bm.vertices]
     hips = W @ pb['J_Bip_C_Hips'].head
-    out, slit = 0, 0
+    out, slit, where = 0, 0, {}
     for i in legs:
         c = BVp[i]
         if c.z > 1.0 or c.z < 0.05: continue
@@ -130,8 +130,13 @@ for f in FRAMES or [f0]:
         if rho < 1e-4: continue
         r = gl.far(tree, o, d / rho, 1.0)
         if r is None: slit += 1
-        elif rho > r - 0.002: out += 1
-    print(f'THROUGH {TAG} frame {f}: {out} leg/hip vertices outside the skirt ({slit} in the slit\'s direction)')
+        elif rho > r - 0.002:
+            out += 1                                   # where: her front is -Y (the clips run in place)
+            ang = math.degrees(math.atan2(d.x, -d.y)) % 360
+            q = 'front' if ang < 45 or ang >= 315 else 'back' if 135 <= ang < 225 else 'side'
+            k = (q, round(c.z, 1)); where[k] = where.get(k, 0) + 1
+    print(f'THROUGH {TAG} frame {f}: {out} leg/hip vertices outside the skirt ({slit} in the slit\'s direction)'
+          + ('  at ' + ', '.join(f'{a} {z:.1f}m:{n}' for (a, z), n in sorted(where.items())) if where else ''))
     views = {k: gl.BP_VIEWS[k] for k in ('front', 'left', 'back')}
     views['front34'] = ((3.5, -3.5, gl.BP_Z), (90, 0, 45))
     gl.shots(sc, cam, CHK, f'spring-{TAG}-f{f}', views)
