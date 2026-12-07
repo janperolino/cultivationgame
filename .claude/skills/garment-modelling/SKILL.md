@@ -48,11 +48,13 @@ the next garment is mostly the same parts with new measures.
 5. **Jan tidies** the draft by hand when Jan wants to.
 6. **Rig**: weights carried from the body's nearest skin (`garment-rig.py`'s approach: trunk parts from the trunk's
    skin only, sleeves from the same arm's skin, loose flare mostly on the upper arm). Spring-bone chains for the
-   sleeves and skirt, colliders on the arms and legs. Check the running clip first
-   (`Sprint_Loop`, then `Jog_Fwd_Loop`) and report it first, then `Walk_Loop`, `Stand` and the rest (Jan,
-   2026-12-06): running is the hardest case. The black-and-gold robe looked fine standing and walking while the
-   legs went out the back of the skirt at a run. Also check the game's `Stand`, a fighting stance with the feet
-   wide apart that can reach a long hem even though it doesn't move.
+   sleeves and skirt, colliders on the arms and legs. Check the clips the
+   game actually plays, running first (Jan, 2026-12-06): `Sprint_Loop`, then `Jog_Fwd_Loop`, then `Idle_Loop` (the
+   fighting stance, feet wide apart, which can reach a long hem without moving), then `Walk_Loop` last. Report them
+   in that order. The game hardly walks forward: the walk only plays for a moment as a fighter starts moving (below
+   2.6 m/s) and, played backward, when backpedalling (`src/ui/realtime/fig3d/layer.ts`, GAITS and BACK). Running is
+   the hardest case: the black-and-gold robe looked fine standing and walking while the legs went out the back of
+   the skirt at a run.
 7. **Export**: `garment-export.py` then `tools/fig3d-vrm.py` (fill `secondaryAnimation` for the spring bones).
    Materials named `<Name>_<Part>_CLOTH` so the wardrobe picks them by fragments. Game code in `src/ui/realtime/`
    belongs to R5.10: hand over the VRM and a note, don't edit it.
