@@ -3,7 +3,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <!--
-  Severed Heaven roadmap. Hand-written from plan.md, docs/design.md, docs/small-calls.md and a read of src/ on 2026-11-30; refreshed 2026-12-01 for R2, RS, R2b, R2c, the stats overhaul and techniques as parts.
+  Severed Heaven roadmap. Hand-written from plan.md, docs/design.md, docs/small-calls.md and a read of src/ on 2026-11-30; refreshed 2026-12-01 for R2, RS, R2b, R2c, the stats overhaul and techniques as parts. Refreshed 2026-12-07 after the plan audit: the real-time line in four tracks, the fight in 3D.
   No generator: the data is the ROAD, JOIN, DONE, UNPLACED and SYSTEMS arrays in the script below (the "At a glance" strip is computed from ROAD).
   To refresh: ask a Claude session to re-read plan.md Status/Open questions, design.md "Still to design",
   and small-calls.md, then edit those arrays and republish (Artifact tool, same file path).
@@ -175,7 +175,7 @@ details.ms[open] summary::before{content:"▾"}
 <header class="top">
   <div class="titlerow">
     <h1>Severed Heaven Roadmap</h1>
-    <span class="asof">as of 2026-12-01, the lines redrawn as three (3fa7d7d), RA1 done (079ccda) · from plan.md, design.md, small-calls.md and src/</span>
+    <span class="asof">as of 2026-12-07, the plan audit (2663858): the real-time line in four tracks, with a gate into R6 · from plan.md, design.md, small-calls.md and src/</span>
   </div>
   <nav class="tabs" role="tablist">
     <button class="tab" role="tab" id="tab-roadmap" aria-controls="roadmap" data-view="roadmap">The road ahead</button>
@@ -247,12 +247,12 @@ details.ms[open] summary::before{content:"▾"}
   </section>
 
   <section>
-    <div class="sec-head"><h2>The lines, in order</h2><p>Three lines since 2026-12-01, in place of five. The fight line stays in the dev screen; the core line takes everything that changes the rules or the save, one phase at a time; docs and art run beside both. Read down a column for its order; rows aren't dates. Source: <span class="src">plan.md › Status</span>.</p></div>
+    <div class="sec-head"><h2>The lines, in order</h2><p>Three lines since 2026-12-01, in place of five. The real-time line stays in the dev screen, in four tracks since 2026-12-07; the core line takes everything that changes the rules or the save, one phase at a time; docs and art run beside both. Read down a column for its order; rows aren't dates. Source: <span class="src">plan.md › Status</span>.</p></div>
     <div class="lanes" id="lanes"></div>
   </section>
 
   <section>
-    <div class="sec-head"><h2>Where the core line ends</h2><p>The fight line joins the core line at R6. The living world stands on the busy map and waits on People and ties, Guild trade and the atlas fill. M7 waits only on Core Formation; M8 comes last. Source: <span class="src">plan.md › Status, the table's footnotes</span>.</p></div>
+    <div class="sec-head"><h2>Where the core line ends</h2><p>The real-time line joins the core line at R6, through its gate. The living world stands on the busy map and waits on People and ties, Guild trade and the atlas fill. M7 waits only on Core Formation; M8 comes last. Source: <span class="src">plan.md › Status, the table's footnotes</span>.</p></div>
     <div class="join" id="join"></div>
   </section>
 
@@ -291,41 +291,44 @@ details.ms[open] summary::before{content:"▾"}
 const DONE = [
  {n:"M0–M2: setup, the idle core, combat, screens", c:"P0.1–P2.9, D2–D2.2", src:"plan.md › Status; plan-archive.md", items:[
   "World bible and the GLM spike", "Qi, body, soul and insight; the first decks", "The combat engine and breakthroughs at the Abode", "Manuals grafted on the trees, read as copies", "The trees as fans, the Intent ladder, the Chronicle as a river"]},
- {n:"M3, first half: the world on the engine", c:"D3, P3.1–P3.7", src:"plan.md › Done so far", items:[
+ {n:"M3, first half: the world on the engine", c:"D3, P3.1–P3.7", src:"plan.md › Status, Done; plan-archive.md", items:[
   "P3.1 The atlas as data","P3.2 Three paths","P3.3 The resolver","P3.4 People and followers","P3.5 Catalogs and shops","P3.6 The travel map","P3.7 Places and encounters"]},
  {n:"Art overhaul, first half", c:"A1–A5.3", src:"plan.md › Status", items:[
   "A1 The stage and pipeline","A2 The shell and kit","A3 Cultivate","A4 Routine","A5–A5.2 The painted map, the world at true size","A5.3 Places painted into the map"]},
- {n:"The economy layer", c:"E1–E5 + checkpoint", src:"plan.md › The layers; design.md › Economy", items:[
+ {n:"The economy layer", c:"E1–E5 + checkpoint", src:"plan-archive.md; design.md › Economy", items:[
   "E1 Money by grade","E2 Markets by prosperity","E3 Supply and reach","E4 Trading yourself, methods in the market","E5 People who make and use; markets as districts"]},
- {n:"The organizations layer", c:"O1–O5 + checkpoint + fixes", src:"plan.md › The layers; design.md › Professions, people and powers", items:[
+ {n:"The organizations layer", c:"O1–O5 + checkpoint + fixes", src:"plan-archive.md; design.md › Professions, people and powers", items:[
   "O1 The skeleton for sects, clans, guilds","O2 The hall","O3 Backing and tutelage","O4 Jobs and posts","O5 Guarded methods"]},
  {n:"Combat's realm gap", c:"C1–C3", src:"plan.md › Status", items:["C1 Protective qi","C2 Arts that strike many","C3 The realm gap, a climb then a jump"]},
  {n:"Crafts (M4), the K line", c:"D4, K1–K12, review, checkpoint", src:"plan.md › K line Log", items:[
   "K1 The engine and alchemy","K2 Craft trees","K3 Fire control","K4 Artifact refining","K5 Talismans","K6 Styles, craft grade, renown","K7 Experimentation","K8 Spirit farming","K9 Sites and dwellings","K10 Formations","K11 Methods that eat resources","K12 Commissions and the craft deck"]},
- {n:"The opening, going in and the cast so far", c:"13 phases", src:"plan.md › Status, Done; plan-archive.md", items:[
-  "Design: the opening redone","Fights you play","The opening, built: clock, journal, guides","The opening, built: chains, rogue, knobs","P3.8 GLM roles (side line)","P3.9 Going in: the road","Design: People and ties","P3.9b Going in: places and people","P3.9c The fight inside the scene","P3.9t Going in: talk first","P3.9w Going in: the world book","N1 Who acts","N2 The regional cast"]},
- {n:"Art, sound and feel so far", c:"F1, S1, S1.1, A6, A6.1", src:"plan.md › Backlog: the art overhaul's rest", items:[
+ {n:"The opening, going in and the cast so far", c:"14 phases", src:"plan.md › Status, Done; plan-archive.md", items:[
+  "Design: the opening redone","Fights you play","The opening, built: clock, journal, guides","The opening, built: chains, rogue, knobs","P3.8 GLM roles (side line)","P3.9 Going in: the road","Design: People and ties","P3.9b Going in: places and people","P3.9c The fight inside the scene","P3.9t Going in: talk first","P3.9w Going in: the world book","N1 Who acts","N2 The regional cast","N3 Seeing the cast (save v59)"]},
+ {n:"Art, sound and feel so far", c:"F1, S1, S1.1, A6, A6.1", src:"plan.md › Status, Done; plan-archive.md", items:[
   "F1 The feel pass (the square, +n gains, alerts)","S1 The sound layer","S1.1 Sound, the second pass, and the picker","A6 Places: a layout per kind of place","A6.1 Rooms: a layout per kind of door"]},
- {n:"The fight line so far", c:"R0, R1, RS, R2, R2b, R2c, RA1", src:"plan.md › Status, Done and The fight line; plan-archive.md", items:[
+ {n:"The real-time line: the prototype and the parts", c:"R0, R1, RS, R2, R2b, R2c, RA1", src:"plan.md › Status, Done; plan-archive.md", items:[
   "R0 The real-time fight prototype (dev-only)","R1 The four looks ported from the mod's Technique Studio","RS The busy-map spike: about 40,000–50,000 groups at 60 fps","R2 Realm speed and scale: each fighter on its realm's clock, arts five times bigger at Core","R2b The feel pass: Focus-paid dodges, recovery, buffering, hit-stop, projectile clashes, basic strings and finishers","R2c The feel pass, second round: poise and staggers, clashes, the Shield gathered, battle IQ, duel records","RA1 The parts shape: a technique is tags and forms, a form a chain of parts; six slots on the bar"]},
+ {n:"The real-time line: the fight goes 3D", c:"R3 to R5.17", src:"plan.md › Status, Done; plan-archive.md, Moved on 2026-12-07", items:[
+  "R3 The view test: top-down picked","R4–R4.3 The drawn rig, its painted finish and its clothing (R4.1's baked 3D figure dropped)","R5 Terrain and destruction: five grounds, height, rock that breaks, fire and water","R5.2 and R5.3 Depth, and the figure's depth at the lean","R5.6 The figure in 3D, live, and R5.8 its wardrobe and moves","R5.7 The painted ground, closed into R5.10","R5.10 The fight drawn in 3D, R5.10.1 the canyon kit, R5.10.6 the arena editor","R5.12 The garment bind and R5.15 the figures on VRM 1.0","R5.17 The max-speed run, made in Blender: the animation bench's first clip"]},
  {n:"Designs settled", c:"2026-11-30 to 12-01", src:"design.md › The stats overhaul; Techniques as parts", items:[
   "The stats overhaul (expanded into ST1–ST8)","Techniques as parts (expanded into RA1–RA7)"]},
 ];
 
 // s: next | later ; tags: emergent / busymap
 const ROAD = [
- {id:"fight", name:"The fight line", sub:"The real-time fight in the dev screen, with placeholder numbers and no save change. Joins the core line at R6", items:[
-  {id:"ra", s:"now", t:"RA2–RA7 Techniques as parts", d:"RA1 done: the parts shape (a technique is tags and forms, a form a chain of up to three parts, the bar six slots, keys 1–6). Next: RA2 the melee set (Three Strokes Sword, Iron Fist, Mountain Palm, Mountain Ram) · RA3 the spell set (needle rain, fireball, chain lightning, a beam, a tide, a pull, mines) · RA4 the AI reads the kit (battle IQ and personality) · RA5 loadouts and Jan's playtest · RA6 the generator and workshop, a spike · RA7 the flying-sword spike.", src:"plan.md › Status, The fight line, RA1 to RA7; design.md › Techniques as parts"},
-  {s:"later", t:"R3 The view test", d:"The same fight top-down and at an angled 2.5D, with height on the ground. A spike: Jan picks one. Can run beside the RA phases.", src:"plan.md › Status, The fight line, R3"},
-  {s:"later", t:"R4 The rig", d:"The cultivator figure (robe panels, hair, the arm holding the sword, the Dharma Avatar) in R3's view. With it, the aura that stands for a figure from far out: bodies stay human-sized, so in a Nascent Soul's arena the aura is the symbol.", src:"plan.md › Status, The fight line, R4; design.md › The fight map at scale"},
-  {s:"later", t:"R5 Terrain and destruction", d:"Rocks, cliffs and hills that crack, shatter and topple by the hitter's realm; scars on the world map; fire through grass. Its talk settles terrain by scale: an object on the map is what the strongest fighter there can break.", src:"plan.md › Status, The fight line, R5; design.md › The fight map at scale"},
+ {id:"fight", name:"The real-time line", sub:"The real-time fight in the dev screen, with placeholder numbers and no save change. Four tracks side by side since the plan audit (2026-12-07); it joins the core line at R6 through a gate", items:[
+  {id:"arena", s:"next", t:"1. The arena: R5.10.8 The 3D fight, looked at and measured", d:"Nobody has looked at the merged 3D fight in a visible window, and its frame time was never measured. Then, in order: R5.10.10 the layout as terrace bands with slopes · R5.4 moving over terrain, and shots with height · R5.10.9 the kit's shapes (columns, diagonals, ledges, dressing by rule) · R5.9 rock-block doodads · R5.10.2 to R5.10.5 the highlands, forest, field, pass and village kits · R5.10.11 the arena editor's leftovers.", src:"plan.md › Status, The real-time line, 1. The arena", needs:["Jan at a visible window","Jan's call on the kit's look"]},
+  {id:"look", s:"next", t:"2. The look: R5.10.7 The painterly shader and textures", d:"A shader of our own and textures made for it, so the 3D canyon and the dressed figures read as one painting and never as low-poly 3D. Then R5.11 spells and effects moved into the 3D scene, and R5.1 fire, water and the marks a fight leaves.", src:"plan.md › Status, The real-time line, 2. The look", needs:["Jan's textures"]},
+  {id:"figs", s:"next", t:"3. The figures: R5.18 The qinggong glide run", d:"The animation bench's second clip, a run for robes that cover the legs, then R5.19 the rest of the motion out of code and into clips. Beside it the clothes: R5.20 long skirts on skirt bones baked into the clips, then R5.14 cloth in the fight. Parked: R5.13 the cloth solver (half-built, the fallback) and R5.16 skirt bones run live.", src:"plan.md › Status, The real-time line, 3. The figures", needs:["Jan's outfit redo, for R5.20 and R5.14"]},
+  {id:"ra", s:"later", t:"4. Techniques: RA2–RA7", d:"RA1 is done and RA2's rules are built: the strike, the wave and a dash that hits. Its looks wait for R5.11 and a body that performs the cast. Then RA3 the spell kinds · RA4 the AI reads the kit · RA5 loadouts and Jan's playtest · RA6 the generator and workshop, a spike · RA7 the flying-sword spike. The port of the mod's whole library (TP1–TP8) is parked.", src:"plan.md › Status, The real-time line, 4. Techniques; design.md › Techniques as parts", needs:["R5.11"]},
+  {id:"gate", s:"later", t:"The gate into R6", d:"Proposed by the audit, for Jan to confirm. A canyon duel and a 16-fighter skirmish that are measured (R5.10.8), read as a painting (R5.10.7), carry the arts' effects in the scene (R5.11), are laid out in terraces and crossed without stopping dead (R5.10.10, R5.4), wear outfits that hold at a sprint (R5.20, R5.14), and have a technique of every kind that the AI reads (RA2–RA5). The other kits, the kit's shapes, R5.18, R5.19, RA6 and RA7 can trail.", src:"plan.md › Status, The gate into R6; Open questions"},
  ]},
  {id:"core", name:"The core line", sub:"Everything that changes the game's rules or the save, strictly one phase at a time. After the busy map, the order of People, P3.10 to P3.12, Guild trade and Core Formation's phases is Jan's pick at the time", items:[
   {id:"st", s:"next", t:"ST1–ST8 The stats overhaul, built", d:"The model as functions · one cultivation bar and the lean · the half-step · the sheet and the auto-resolve on it · grade and quality · arts, mastery, Focus and traits · one tree and the Daos in flat points · statuses that react. Then a play checkpoint. Each migrates the save.", src:"plan.md › The layers, The stats overhaul"},
+  {s:"next", t:"Design: how time passes", d:"The clock reworked to lean less on idling (Jan, 2026-12-07): what the player does with time instead of waiting it out, whether time away still pays, and what the busy map's groups do while you skip. Docs only; before the busy map's design.", src:"plan.md › Status, The core line"},
   {id:"bm", s:"next", t:"Design: the busy map, its own layer", d:"Pulled out of the living world (Jan, 2026-12-01), since trade, people and the fights in the game all stand on it. Groups you can see on the map, each with a goal, a route and a strength, built thin: the cast's notables, patrols, beasts and the caravans a town already runs. The design is docs, so it can be held any time; its phases wait for the stats checkpoint.", src:"plan.md › The layers, The busy map; design.md › Decisions, World map", tags:["busymap","emergent"]},
   {s:"later", t:"The busy map: phases and play checkpoint", d:"Expanded at its design session. RS proved the web can carry it.", src:"plan.md › Status, The core line", needs:["ST checkpoint"], tags:["busymap"]},
-  {id:"r6", s:"later", t:"R6 and on: real-time in the game", d:"Where real-time fights replace or sit beside turn-based ones, the hotbar with two bars, the camera, and the fight map: a window on the place sized by the strongest fighter, a street at Qi Condensation and the whole city at a realm high enough. A contact on the busy map opens one. Expanded at its talk.", src:"plan.md › Status, The core line, R6; design.md › The fight map at scale", needs:["ST checkpoint","R3–R5","The busy map"], tags:["busymap"]},
-  {id:"n3", s:"later", t:"N3 Seeing the cast", d:"The regional cast shows up where they are: on a place's screen, on the road, at shops and boards, at gatherings you can watch or join. Its talk settles how the cast shows on the busy map.", src:"plan.md › The layers, People and ties, N3", needs:["The busy map"], tags:["emergent","busymap"]},
+  {id:"r6", s:"later", t:"R6 and on: real-time in the game", d:"Where real-time fights replace or sit beside turn-based ones, the hotbar with two bars, the camera, and the fight map: a window on the place sized by the strongest fighter, a street at Qi Condensation and the whole city at a realm high enough. A contact on the busy map opens one. Expanded at its talk.", src:"plan.md › Status, The core line, R6; design.md › The fight map at scale", needs:["ST checkpoint","The real-time line's gate","The busy map"], tags:["busymap"]},
   {s:"later", t:"N4 Ties by kind and the person's page", d:"A tie is one record whose kind is a row of data, opening its own acts: rivals, enemies, breaking a tie.", src:"plan.md › The layers, People and ties, N4", tags:["emergent"]},
   {s:"later", t:"N5 Courting and the dao companion", d:"Confess, propose, wed; dual cultivation; children who exist from birth; lending and debts.", src:"plan.md › The layers, People and ties, N5"},
   {s:"later", t:"N6 Sworn siblings, master and disciple", d:"Oaths, the sibling's call, kowtowing to an elder, lessons and lectures, your own disciple.", src:"plan.md › The layers, People and ties, N6"},
@@ -339,13 +342,14 @@ const ROAD = [
   {s:"later", t:"Guild trade phases and play checkpoint", d:"Expanded at its design session.", src:"plan.md › Status, The core line", tags:["busymap"]},
   {s:"later", t:"Core Formation's phases", d:"Expanded at its design session, which is under Docs and art.", src:"plan.md › Status, The core line"},
   {id:"m7", s:"later", t:"M7 Big moments", d:"Nascent Soul, tribulations, heart demons as a go-in scene. Expanded at its design session.", src:"plan.md › Status, The core line; design.md › Roadmap", needs:["Core Formation"], ai:"Heart demons are planned as a go-in scene, which is now the expansion. The base game needs its own way through them."},
-  {id:"rtbig", s:"later", t:"Big battles", d:"Many fighters at once; the stress test already runs 100 at about 0.3 ms a step. No phases yet.", src:"plan.md › Status, The fight line (intro); design.md › Decisions, World map", tags:["busymap"]},
-  {id:"exe", s:"later", t:"Desktop .exe with a main menu", d:"An Electron wrapper. The save layer is already kept swappable for it; the busy map's SharedArrayBuffer needs a custom protocol there. No phases yet.", src:"plan.md › Status, The fight line (intro); Log, RS"},
+  {id:"rtbig", s:"later", t:"Big battles", d:"Many fighters at once; the stress test already runs 100 at about 0.3 ms a step. No phases yet.", src:"plan.md › Status, The real-time line (intro); design.md › Decisions, World map", tags:["busymap"]},
+  {id:"exe", s:"later", t:"Desktop .exe with a main menu", d:"An Electron wrapper. The save layer is already kept swappable for it; the busy map's SharedArrayBuffer needs a custom protocol there. No phases yet.", src:"plan.md › Status, The real-time line (intro); Log, RS"},
  ]},
  {id:"docs", name:"Docs and art", sub:"Beside both lines: design sessions one at a time on main, one session on the atlas at a time, and the art backlog whenever Jan takes it up", items:[
   {id:"cf", s:"next", t:"Design: Core Formation", d:"Its own layer: tier 3 method chapters (no qi method reaches Core today), the Core-Forming Pill brewed, Core's breakthrough, maybe pills as optional for a genius.", src:"plan.md › Status, Docs and art; design.md › Still to design, Before crafts"},
   {id:"atlas", s:"later", t:"The atlas fill: the other continents", d:"The rest of Severed Heaven on the Morning Star Continent's pattern, a region at a time.", src:"plan.md › Status, Docs and art; content/atlas/README.md", needs:["Border Wilds solid"]},
   {id:"p313", s:"later", t:"P3.13 Tone and reliability pass", d:"Dark scenes rerun, JSON failure rate measured, a sameness check, the playbook played through.", src:"plan.md › M3's AI half, P3.13", ai:"This pass tests the AI, so it polishes the expansion. It holds nothing up and can run whenever Jan wants it."},
+  {s:"next", t:"A13 The art rework", d:"The screens, portraits and map moved from the gilded void look toward 2D painterly, with Tale of Immortal and Warm Snow as the references. First on the art line (Jan, 2026-12-07).", src:"plan.md › Backlog, A13"},
   {s:"next", t:"A5.5 The wild land painted (trickle)", d:"38 paintings of the Border Wilds' wild ground for road scenes.", src:"plan.md › Backlog, A5.5"},
   {s:"next", t:"A3.1 The cave repainted", d:"Warmer light and godrays on Cultivate, Routine's own painting, orbs from the stage's true edge.", src:"plan.md › Backlog, A3.1"},
   {s:"later", t:"A9 Chronicle, Settings, creation, Combat", d:"The first impression screens, the journal and guides, a light pass on Combat.", src:"plan.md › Backlog, A9"},
@@ -422,8 +426,8 @@ const UNPLACED = [
 const BALANCE = ["Small powers' ladders collapse","Lifespans above Nascent Soul too flat","Two curves: combat vs economy","A method's growth profile","The attended insight purse","Lightning, Wind and Ice as Daos","Balanced against pure (75% target)","People checks and the ×2 cap","The map's numbers by feel","The road's numbers","The resolver reads layers closer"];
 
 const LANDS = {
- emergent:[["bm","The busy map's design"],["n3","N3 Seeing the cast"],["gt","Guild trade design"],["lw","Living world design"],["unplaced-sec","Powers' events, nodes, lasting changes"]],
- busymap:[["bm","The busy map, its own layer"],["r6","R6: a contact opens a fight"],["n3","N3: the cast on the map"],["gt","Guild trade's caravans"],["lw","The living world, on top of it"],["rtbig","Big battles"],["u-filter","Map filter (unplaced)"]],
+ emergent:[["bm","The busy map's design"],["gt","Guild trade design"],["lw","Living world design"],["unplaced-sec","Powers' events, nodes, lasting changes"]],
+ busymap:[["bm","The busy map, its own layer"],["r6","R6: a contact opens a fight"],["gt","Guild trade's caravans"],["lw","The living world, on top of it"],["rtbig","Big battles"],["u-filter","Map filter (unplaced)"]],
  ai:[["u-base","The base game's way to do what going in does (unplaced)"],["p313","P3.13 Tone pass"],["m7","M7 heart demons"],["m8","M8 friends' access"],["v1","Co-op going in"],["sys-goin","Today: going in (Tab 2)"]],
  engine:[["exe","The desktop .exe"],["bm","The busy map"],["rtbig","Big battles"]],
  stats:[["st","ST1–ST8"],["r6","R6 real-time in the game"]],
@@ -479,10 +483,10 @@ document.addEventListener("click", e => {
 /* dependency diagram: hand-placed SVG, columns = rough order */
 (function(){
   const N = {
-    st:[20,30,"ST1–ST8","The stats overhaul"], ra:[20,110,"RA2–RA7, R3–R5","The fight line"],
+    st:[20,30,"ST1–ST8","The stats overhaul"], ra:[20,110,"The real-time line","four tracks, then the gate"],
     cf:[20,290,"Core Formation","design + phases"], atlas:[400,200,"Atlas fill","other continents"],
     bm:[200,30,"The busy map","design + phases"], r6:[200,110,"R6","Real-time in the game"],
-    n3:[400,30,"N3–N8","People and ties"], gt:[400,110,"Guild trade","design + phases"],
+    n3:[400,30,"N4–N8","People and ties"], gt:[400,110,"Guild trade","design + phases"],
     m7:[200,290,"M7","Big moments"],
     p310:[600,30,"P3.10–P3.12","Ways, ruins, rebirth"], lw:[600,110,"The living world","on the busy map"],
     m8:[600,200,"M8","Rebirth, friends"], v1:[600,290,"After v1","multiplayer"],
@@ -516,7 +520,7 @@ const SYSTEMS = [
   {id:"turn", s:"built", t:"Turn-based combat", d:"Main and minor actions, order by Agility, a seeded stream, protective qi and the realm gap (a climb, then a jump). Fights you play take the whole stage and end only by a win, flight, surrender, talk or a fall; sure wins resolve themselves.", io:["Reads: the sheet, gear, techniques, Daos","Feeds: wounds, loot, deeds, opinions, the Chronicle"], f:"core/combat/ (fight.ts 2,200 lines), core/played.ts, playFight.ts, ui/CombatScreen.tsx", stat:"~19 enemies, ~36 beasts"},
   {id:"spar", s:"built", t:"Spars", d:"Asked of people at a power's training ground or on a known person's page; the first spar always teaches.", io:["Feeds: techniques, mastery"], f:"core/spar.ts"},
   {id:"scenefight", s:"built", xp:"Part of going in, so it needs a key.", t:"Fights inside a scene", d:"A go-in fight plays on the scene's painting, a beat of narration a turn, typed turns allowed. The law, followers and a backer's projection join on their turns.", io:["Reads: the scene's frame and who's in it","Feeds: back into the scene"], f:"core/combat/joins.ts, ui/GoInScreen.tsx"},
-  {id:"rt", s:"proto", t:"Real-time fight (R0–RA1)", d:"You against an AI foe on PixiJS 8: six arts as data, each a chain of parts (a sword with a basic string and finisher, Ice Shard, the Kindling Ring, three movement arts), each realm on its own clock with arts that grow with it, Focus and the slow-down, recovery, buffering, hit-stop, clashes, poise and staggers, a Shield you gather, a battle-IQ slider for the foe, a Loadout mock, duel records that replay, and a 100-fighter stress test. Rules headless at 60 Hz, seeded; npm run sim -- realtime measures it.", io:["Reads: the realm and stage","Feeds: nothing yet"], f:"core/realtime/ (fight, ai, record), ui/realtime/, content/realtime.ts", thin:"Dev-only (?rt, also on the published build). Not wired into play; the turn-based engine is still every real fight. Six arts only, until RA1–RA3."},
+  {id:"rt", s:"proto", t:"Real-time fight (R0–R5.17)", d:"You against AI foes, as a duel or a 16-fighter skirmish, drawn as one three.js scene under a fixed 40° camera with PixiJS effects and UI over it: a canyon built from a kit of pieces with mesas that break, an arena editor, two base bodies on VRM 1.0 dressed from a wardrobe, and clips with the run and the rush made in Blender. The rules: arts as chains of parts (RA2 added the strike, the wave and a dash that hits), each realm on its own clock, Focus, recovery, buffering, hit-stop, clashes, poise and staggers, a Shield you gather, battle IQ, and duel records that replay. Rules headless at 60 Hz, seeded; npm run sim -- realtime measures it.", io:["Reads: the realm and stage","Feeds: nothing yet"], f:"core/realtime/ (fight, ai, record, ground, arena), ui/realtime/ (world3d, fig3d), content/realtime*.ts", thin:"Dev-only (?rt, and ?rt&f3d for the 3D fight). Not wired into play; the turn-based engine is still every real fight. The 3D fight's frame time was never measured in a visible window (R5.10.8)."},
  ]},
  {c:"The world", p:"The Border Wilds at true size: the map, places you walk into, and what happens on the road.", items:[
   {id:"map", s:"built", t:"The World map and travel", d:"A painted region with fog of war in four states, roads, gates, veins, bounty boards. Set a course, travel by days, meet encounters on the way.", io:["Reads: the atlas, fog, your realm","Feeds: encounters, places, quests"], f:"core/map/ (travel, encounters, fog, route), ui/MapScreen.tsx, ui/map/", stat:"one region painted, qm-bianhuang"},
@@ -549,7 +553,7 @@ const SYSTEMS = [
   {id:"chron", s:"built", t:"The Chronicle", d:"Your life as a river of typed events and an almanac.", f:"ui/ChronicleScreen.tsx, chronicleRiver.ts"},
   {id:"sound", s:"partial", t:"Sound", d:"Web Audio with music, ambience and effects by screen and place, moments heard from the state, a picker for Jan.", f:"ui/sound/", thin:"Most cues are silent by choice (silence over a bad sound); four music tracks and eight effects ship."},
   {id:"art", s:"partial", t:"Art", d:"The gilded void look: the painted map with seven places in the land, place banners and door scenes by brief, a dev-only look viewer.", f:"ui/map/art.ts, placeArt.ts, landArt.ts, art/manifest.json", thin:"No item icons, portraits or vignettes yet (A11); most places wait for their paintings."},
-  {id:"saves", s:"built", t:"Saves", d:"Eight slots in IndexedDB, each with a backup and a gentle-mode rewind; file export and import; Zod-checked.", f:"core/save/ (format.ts, slots.ts, file.ts)", stat:"save v58, 58 migrations"},
+  {id:"saves", s:"built", t:"Saves", d:"Eight slots in IndexedDB, each with a backup and a gentle-mode rewind; file export and import; Zod-checked.", f:"core/save/ (format.ts, slots.ts, file.ts)", stat:"save v59"},
   {id:"dev", s:"built", t:"Settings and the dev console", d:"Settings for the key, sound, mature mode, guides and the cost. The dev console (dev builds) has about 58 commands: time, cards, goin, crafts, cast, rt.", f:"ui/SettingsScreen.tsx, ui/dev/commands.ts"},
  ]},
 ];
