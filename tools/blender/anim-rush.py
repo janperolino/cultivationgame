@@ -34,12 +34,16 @@ SWAY = 0.3
 # to streamed back (1 whole, 0 the clip's): the upper arm `down` degrees under level behind and `out` degrees out to
 # its side, with `swing` of the clip's own swing in it, and `elbow` of the elbow's bend opened; `reach`, the share of
 # its reach ahead of the hips a foot keeps while it is off the ground (Jan: "reduce the forward stride. The backward is
-# fine"; where it lands and every planted frame are the clip's, so the pace holds).
+# fine"; where it lands and every planted frame are the clip's, so the pace holds); `forward`, metres the hips go
+# ahead over the feet (Jan: "move the hips forward a little. Not just straight"); `loft`, metres the hips rise at the
+# top of each flight between steps, the foot in the air rising with them (Jan: "each step should give the cultivator
+# forward airtime"), shaped by how high both soles are off the ground in the clip.
 CLIPS = {
     'Rush_Loop': {'lean': 50, 'neck': 0.9, 'drop': 0.12, 'look': 0.55, 'shoulders': 10, 'trail': 1.0, 'down': 22, 'out': 14,
-                  'swing': 0.35, 'elbow': 0.85, 'reach': 0.5},
+                  'swing': 0.35, 'elbow': 0.85, 'reach': 0.5,
+                  'forward': 0.06, 'loft': 0.06},
     'Run_Loop': {'lean': 40, 'neck': 0.9, 'drop': 0.06, 'look': 0.6, 'shoulders': 5, 'trail': 0.5, 'down': 22, 'out': 14,
-                 'swing': 0.35, 'elbow': 0.85, 'reach': 0.5},
+                 'swing': 0.35, 'elbow': 0.85, 'reach': 0.5, 'forward': 0.04, 'loft': 0.04},
 }
 # (and a planted foot is set on the ground: the library's sprint plants its soles 1-3 cm up. Under `GROUND` metres
 # a foot is on the ground, and over twice that it is off it.)
@@ -135,6 +139,9 @@ def main():
     low = {f: {s: min((feet[f][s][k] @ rest_m[s][k].inverted() @ p).z for k, p in sole[s]) for s in 'LR'}
            for f in frames}
     ankle0 = {s: min(feet[f][s]['Foot'].translation.z for f in frames) for s in 'LR'}
+    # how far into a flight each frame is: both soles' height off the ground, 1 at the highest
+    both = {f: max(0.0, min(low[f].values())) for f in frames}
+    air = {f: both[f] / (max(both.values()) or 1) for f in frames}
     def ease(u):
         u = max(0.0, min(1.0, u))
         return u * u * (3 - 2 * u)
@@ -176,6 +183,8 @@ def main():
         if turns is None: return
         # the hips down
         h = wm('J_Bip_C_Hips'); h.translation.z -= c['drop']
+        h.translation.y -= c.get('forward', 0)
+        h.translation.z += c.get('loft', 0) * air[f]
         pbs['J_Bip_C_Hips'].matrix = Wi @ h
         upd()
         # the back leaned, from the hips up, and the head lifted to look ahead
@@ -186,7 +195,9 @@ def main():
         for s in 'LR':
             H0, K0, A = (feet[f][s][k].translation.copy() for k in ('UpperLeg', 'LowerLeg', 'Foot'))
             # set on the ground while planted, and drawn in ahead of the hips while up
-            A.z -= low[f][s] * (1 - ease((low[f][s] - GROUND) / GROUND))
+            planted = 1 - ease((low[f][s] - GROUND) / GROUND)
+            A.z -= low[f][s] * planted
+            A.z += c.get('loft', 0) * air[f] * (1 - planted)
             up_ = ease((A.z - ankle0[s] - 0.03) / 0.1)
             ahead = A.y - feet[f]['hips'].y
             if ahead < 0: A.y = feet[f]['hips'].y + ahead * (1 - (1 - c['reach']) * up_)
