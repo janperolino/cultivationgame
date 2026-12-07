@@ -25,16 +25,18 @@ STEADY = {'J_Bip_C_Hips': 0.45, 'J_Bip_C_Spine': 0.4, 'J_Bip_C_Chest': 0.4, 'J_B
           'J_Bip_C_Neck': 0.5, 'J_Bip_C_Head': 0.5}
 SWAY = 0.3
 # Each clip: `lean`, degrees forward of upright each joint of the back leans on the mean through the loop, so the back
-# is one straight line from the hips (Jan: "maybe 30 degrees"; the pelvis is left as the clip tips it); `neck`, the
-# share of that the neck leans; `look`, degrees the head tips forward of how it sits on the body at rest (0, the gaze
-# held level); `drop`, metres the hips come down, the knees bending to keep the feet's ground;
+# is one straight line from the hips (the pelvis is left as the clip tips it; the library's sprint already leans
+# ~32 degrees hips to neck, its chest ~40, so a lean under that would stand it up); `neck`, the share of that the
+# neck leans; `look`, the share of it the head keeps (the eyes up, the head in line with the back: held level, the
+# head stood upright over the chest and the whole figure read upright); `drop`, metres the hips come down, the knees
+# bending to keep the feet's ground;
 # `shoulders`, degrees each collarbone is drawn back about the trunk (Jan: "about 10"); `trail`, how far the arms go
 # to streamed back (1 whole, 0 the clip's): the upper arm `down` degrees under level behind and `out` degrees out to
 # its side, with `swing` of the clip's own swing in it, and `elbow` of the elbow's bend opened.
 CLIPS = {
-    'Rush_Loop': {'lean': 30, 'neck': 0.3, 'drop': 0.12, 'look': 6, 'shoulders': 10, 'trail': 1.0, 'down': 22, 'out': 14,
+    'Rush_Loop': {'lean': 50, 'neck': 0.9, 'drop': 0.12, 'look': 0.55, 'shoulders': 10, 'trail': 1.0, 'down': 22, 'out': 14,
                   'swing': 0.35, 'elbow': 0.85},
-    'Run_Loop': {'lean': 20, 'neck': 0.3, 'drop': 0.06, 'look': 4, 'shoulders': 5, 'trail': 0.5, 'down': 22, 'out': 14,
+    'Run_Loop': {'lean': 40, 'neck': 0.9, 'drop': 0.06, 'look': 0.6, 'shoulders': 5, 'trail': 0.5, 'down': 22, 'out': 14,
                  'swing': 0.35, 'elbow': 0.85},
 }
 # The back's joints, each to the next: turned about the world's X, one after the other from the hips up.
@@ -184,8 +186,15 @@ def main():
             back = Vector((x * math.sin(ou), math.cos(ou) * math.cos(dn), -math.cos(ou) * math.sin(dn)))
             swing = lerpq(arm_mid[s].rotation_difference(chest.inverted() @ now), c['swing'])
             to = chest @ (swing @ (chest.inverted() @ back))
-            to = now.slerp(to, c['trail']) if c['trail'] < 1 else to
-            turn(ua, now.rotation_difference(to))
+            # (aimed from the arm at rest, out to its side, so it always rolls the same way: turned the least way from
+            # wherever the clip had it, an arm swung forward flipped over and the shoulder bulged out in front)
+            r0 = (W @ rest[ua].matrix_local).to_quaternion()
+            d0 = (W @ rest[la].head_local - W @ rest[ua].head_local).normalized()
+            want = d0.rotation_difference(to) @ r0
+            m = wm(ua)
+            q = m.to_quaternion().slerp(want, c['trail'])
+            pbs[ua].matrix = Wi @ Matrix.LocRotScale(m.translation, q, None)
+            upd()
             pbs[la].rotation_quaternion = pbs[la].rotation_quaternion.slerp(Quaternion(), c['elbow'] * c['trail'])
             upd()
         # Jan's fixes, from the top of the body down
@@ -240,7 +249,7 @@ def main():
             if child: return forward(wpos(b), wpos(child))
             m = wm(b)
             return forward(m.translation, m @ Vector((0, rest[b].length, 0)))
-        want = {'J_Bip_C_Neck': c['lean'] * c['neck'], 'J_Bip_C_Head': rest_head + c['look']}
+        want = {'J_Bip_C_Neck': c['lean'] * c['neck'], 'J_Bip_C_Head': rest_head + c['lean'] * c['look']}
         turns = {}
         for b, child in BACK:
             got = []

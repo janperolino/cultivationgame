@@ -894,13 +894,17 @@ The figures' motion moves out of `layer.ts` into clips keyed on the J_Bip skelet
   joint by joint to `lean` degrees (spine, chest and upper chest each, so it is one straight line; the pelvis as the
   clip tips it), the neck and head lifted to look ahead, the legs worked back onto the clip's own footfalls by a
   two-bone solve in the plane the clip bent each knee (so the feet keep the clip's ground and pace), the collarbones
-  drawn back, and the arms streamed back with some of their swing and the elbows nearly open. It writes
-  `Rush_Loop` (lean 30) and `Run_Loop` (lean 20, half the arms, Jan's pick for the 5.4 m/s run) and keeps each
+  drawn back, and the arms streamed back with some of their swing and the elbows nearly open (aimed from the arm at
+  rest: turned the least way from the clip's swing, a forward-swung arm flipped over and the shoulder bulged out in
+  front, which Jan caught on the male). It writes `Rush_Loop` (back 50°) and `Run_Loop` (40°, half the arms,
+  Jan's pick for the 5.4 m/s run) and keeps each
   as `<clip> (scripted)` for `anim-read.py`. It prints each clip's pace: a planted toe goes back at 9.0 m/s on
   basebody-f (9.9 on basebody-m), steady through the contact; in the game that is 9.0 × FIG_SIZE = 7.2.
-- `Sprint_Loop` already leans ~32° hips to neck on its own (the old code's pitch, hinge and slant were on top of
-  that), so a 30° rush changes the back's line more than its angle; 40° reads only a little steeper on the
-  body's mesh (`anim/rush-lean-30-vs-40.png`).
+- `Sprint_Loop` already leans ~32° hips to neck on its own, its chest ~40 (the old code's pitch, hinge and slant
+  were on top of that). Jan's 30° taken from upright stood the chest *up*, and the male read upright with a
+  swayback. What reads as a lean is the back past the clip's own and the head kept in line with it: held level
+  (the neck bent back against the lean), the head stood upright over the chest and the whole figure read upright
+  even at a 60° back. So `neck` 0.9 of the lean and the head keeping `look` 0.55 of it.
 - `anim-read.py` reads Jan's hand fixes: he turns bones in `Rush_Loop` on the frames that are wrong (live over the
   MCP, or a saved copy), and it writes each bone's own world turn against `Rush_Loop (scripted)` into the script's
   `FIXES` (only the fixed frames and the zero frames that bound them); the script eases between them round the loop.
