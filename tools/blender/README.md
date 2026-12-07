@@ -838,8 +838,8 @@ there's no unposing.
       art/source/3d/garments/robe1 sprint 0,4,8,12
     blender -b art/source/3d/garments/robe1/robe1.blend -P tools/blender/garment-export.py -- \
       art/source/3d/garments/robe1/robe1-export.glb            (add `body` for basebody-f wearing it)
-    py -3 -I tools/fig3d-vrm.py art/source/3d/garments/robe1/robe1-export.glb art/source/3d/vroid/female.vrm \
-      public/fig3d/robe1.vrm robe1
+    py -3 -I tools/fig3d-vrm.py art/source/3d/garments/robe1/robe1-export.glb \
+      public/fig3d/robe1.vrm robe1     (VRM 1.0, no donor)
 
 - **`garment-md-import.py`**: imports the OBJ with the axes `garment-avatar.py` exported the avatar with (scale 0.001,
   forward -Z, up Y), so it lands where it was draped, and splits it into one object per material. For each piece it
