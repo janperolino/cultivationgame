@@ -316,5 +316,11 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
   at frames 0, 8, 16, 24 (the leg steps out through the slit; the giant foot sphere flings the slit's edge panel out
   in front on the stride); Stand 0. `bend` (on the Stand file): both forearms
   raised forward to level come out through the bells' slits, the bells hanging on.
+- **In the game** (the R5.6 gallery, `?rt&fig3d`, her wearing it as `cultivator.vrm`): the springs must be reset
+  after `VRMUtils.rotateVRM0` (`vrm.springBoneManager?.reset()` once the model is placed). three-vrm keeps the
+  springs' tails from before the 180-degree turn, so every skirt chain starts mirrored across her body and the big
+  leg spheres trap it there (the skirt swept to one side). With the reset she stands right; on the game's Walk_Loop
+  the skirt swings wide and the slit opens on the stride. The two chains at the slit are their own spring group,
+  kept off the hips and thighs only (the foot spheres flung them up in front).
 - Checked in three-vrm 3.6.1 (the game's): `basebody-f-black-gold-robe.vrm` loads, 120 spring joints, textures and
   MToon right, the skirt swings with the legs. The VRMs are 5.4 MB (piece) and 6 MB (her wearing it), mostly the PNGs.

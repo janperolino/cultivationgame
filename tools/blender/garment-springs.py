@@ -33,7 +33,10 @@ NSL, NBS = 4, 3                    # a bell: chains, bones a chain
 SL_V = 0.25                        # the bell chains start this far down the sleeve (a share of its length)
 # (the skirt's chains splay out to its flare: gravity stronger than the stiffness lets them fall straight and the skirt
 # closes round the legs, its hem under the floor; 0.8/0.3 did)
+# (the two chains either side of the front slit are a group of their own, kept off the hips and thighs only: the leg
+# steps out through the slit, and the big foot and calf spheres flung its edges up in front, seen in the game)
 SPRINGS = {'skirt': dict(stiffness=2.0, gravity=0.05, drag=0.4, hit=0.04),
+           'slit': dict(stiffness=2.0, gravity=0.05, drag=0.4, hit=0.04),
            'sleeves': dict(stiffness=1.0, gravity=0.2, drag=0.5, hit=0.03)}
 
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']
@@ -75,7 +78,7 @@ for k in range(NSK):
     pts = [Vector((p[0] - 0.015 * (p[0] - axis[0]) / max(np.hypot(p[0] - axis[0], p[1] - axis[1]), 1e-6),
                    p[1] - 0.015 * (p[1] - axis[1]) / max(np.hypot(p[0] - axis[0], p[1] - axis[1]), 1e-6), p[2]))
            for p in pts]                                            # 1.5 cm inside the cloth
-    chains.append(('skirt', 'J_Bip_C_Hips', pts, f'J_Sec_{NAME}_Skirt{k + 1:02d}', ('skirt', k)))
+    chains.append(('slit' if k in (0, NSK - 1) else 'skirt', 'J_Bip_C_Hips', pts, f'J_Sec_{NAME}_Skirt{k + 1:02d}', ('skirt', k)))
 SLV = {}
 for s in 'LR':
     o = parts[f'Sleeve{s}']; P = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices])
@@ -211,6 +214,7 @@ for grp, prm in SPRINGS.items():
     spec['springs'].append({'comment': f'{NAME} {grp}', 'roots': roots, **prm,
                             'colliders': [i for i, (n, _, _) in enumerate(cols)
                                           if grp == 'skirt' and any(k in n for k in ('Leg', 'Hips', 'Foot', 'Toe', 'LowerArm', 'Hand'))
+                                          or grp == 'slit' and any(k in n for k in ('Hips', 'UpperLeg'))
                                           or grp == 'sleeves' and not any(k in n for k in ('LowerLeg', 'Foot', 'Toe'))]})
 arm['springs'] = json.dumps(spec)
 

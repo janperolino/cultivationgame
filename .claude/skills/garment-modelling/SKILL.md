@@ -165,6 +165,9 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
 - A slit that a limb comes out through (the robe's bells, Jan): leave the grid's seam open there (edges meeting at
   rest), put it between two chains and never blend weights across it, take the cloth past the joint off the moving
   bone (the bell below the elbow on the upper arm and its chains, not the forearm), and give the limb big spheres.
+- In three-vrm, springs remember their tails from load: after `VRMUtils.rotateVRM0` (or placing the model under a
+  turned group) call `vrm.springBoneManager.reset()`, or every chain starts mirrored across the body, and big
+  colliders trap it there. Look in the game, not only in a test page that happened to recover.
 - Check springs outside the game too: `garment-spring-check.py` runs UniVRM's update over Walk_Loop and counts leg
   skin outside the skirt. In a quick three-vrm page, run fixed steps before rendering (a background tab barely runs
   requestAnimationFrame) and lower the arms with +z on leftUpperArm after `rotateVRM0`.
