@@ -1,13 +1,21 @@
 ---
 name: garment-modelling
-description: Making, fitting, checking or rigging clothes for the base bodies (basebody-f, basebody-m) from Jan's blueprint pictures. Use when drafting a garment in Blender by script, laying it over its blueprint views to measure the fit, chasing skin that pokes through, or rigging it with spring bones and exporting a VRM for the wardrobe.
+description: Making, fitting, checking or rigging clothes for the base bodies (basebody-f, basebody-m) from Jan's blueprint pictures or Tripo garment models. Use when drafting a garment in Blender by script, binding a hand-fitted Tripo garment (weights, cloth swing map, solver copy), laying it over its blueprint views to measure the fit, chasing skin that pokes through, or rigging it with spring bones and exporting a VRM for the wardrobe.
 ---
 
 # Garment modelling
 
 Garments are separate meshes on the base body's own skeleton, made in Blender by script, rigged by script, and
-exported as VRMs the game's wardrobe can put on. No cloth sims, no Marvelous Designer (dropped 2026-12-06): what
-should flutter (sleeves, skirts) gets VRM spring-bone chains with colliders.
+exported as VRMs the game's wardrobe can put on. No Marvelous Designer (dropped 2026-12-06).
+
+**Where this is going (planned 2026-12-06, `plan.md` R5.12 to R5.14):** Chaos-style clothes. Garments come two ways,
+both kept (Jan's call): **Tripo** (Jan designs the outfit on the body, gets each garment as its own Tripo model and
+fits it to the body by hand in Blender) or **the scripted draft** below. Either goes through one bind command
+(`garment-bind.py`, R5.12): push skin pokes out, copy the body's skin weights, paint a default `cloth` swing map
+(0 follows the skin, 1 swings freely) that Jan touches up, build a coarse copy for the solver, and export. Then the
+game's own cloth solver (R5.13) swings it within that painted max distance, with limb capsules and a backstop.
+Spring-bone chains (below) are the old route for what flutters, until R5.14 moves the robes over. Hair keeps its
+springs unless R5.13's talk moves it. Until R5.12 is built, the steps below are how it works.
 
 Worked examples: `tools/blender/garment-draft-pink-robe.py` (layers, an open coat, lined petal sleeves; README "The pink
 robe"), `tools/blender/garment-draft-black-gold-robe.py` (the black-and-gold robe: the whole pipeline,
@@ -26,7 +34,8 @@ the pink robe's branch, or ask Jan which to merge first.
 
 **Status: paused until VRM 1.0** (Jan, 2026-12-06). VRM 0's springs can't keep legs inside a long skirt at a run (no
 capsules, no angle limits), so the three garments are "finished for now" with known problems (see "Open problems" at
-the end). Moving to VRM 1.0 (capsule colliders, per-joint settings, constraints) is its own session.
+the end). Moving to VRM 1.0 (capsule colliders, per-joint settings, constraints) is its own session. (2026-12-06:
+superseded by the cloth solver plan, R5.12 to R5.14; R5.14 rebinds the three garments on the solver.)
 
 ## The workflow
 
