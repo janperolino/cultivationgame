@@ -89,13 +89,17 @@ cam = bpy.data.objects.new('SilCam', bpy.data.cameras.new('SilCam')); sc.collect
 cam.data.type = 'ORTHO'; cam.data.ortho_scale = 1.95
 VIEWS = {'front': ((0.003, -5, 0.84), (90, 0, 0)), 'left': ((5, 0, 0.84), (90, 0, 90)), 'back': ((0.003, 5, 0.84), (90, 0, 180))}
 MARKS = []      # (object, view or None): rings show in every view, labels only in theirs
+# on the male, the pictures say chest for bust and leave out underbust (landmarks.json keeps its keys for the scripts)
+MALE = os.path.basename(bpy.data.filepath).startswith('basebody-m')
 for name, z in LM.items():
+    if MALE and name == 'underbust':
+        continue
     m = bpy.data.meshes.new('LM_' + name); bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0); bm.to_mesh(m); bm.free()
     ring = bpy.data.objects.new('LM_' + name, m); sc.collection.objects.link(ring)
     ring.scale = (0.75, 0.75, 0.003); ring.location = (0.003, 0, z); ring.color = (0.85, 0.12, 0.12, 1)
     MARKS.append((ring, None))
     for v, (loc, rot) in VIEWS.items():
-        cu = bpy.data.curves.new(f'T_{name}_{v}', 'FONT'); cu.body = name; cu.size = 0.032
+        cu = bpy.data.curves.new(f'T_{name}_{v}', 'FONT'); cu.body = 'chest' if MALE and name == 'bust' else name; cu.size = 0.032
         t = bpy.data.objects.new(f'T_{name}_{v}', cu); sc.collection.objects.link(t); t.color = (0.95, 0.95, 0.95, 1)
         t.rotation_euler = [math.radians(a) for a in rot]
         t.location = {'front': (-0.42, -0.6, z + 0.006), 'left': (0.6, 0.30, z + 0.006), 'back': (0.42, 0.6, z + 0.006)}[v]

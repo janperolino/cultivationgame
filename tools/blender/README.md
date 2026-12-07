@@ -531,6 +531,9 @@ dress form with the lines), arms posed like the mannequin, front,
 side and back at 1024x1536 on grey, and writes landmarks.json: her neck, shoulder, bust, underbust, waist, hips,
 knee and ankle heights, with widths and depths, measured where the trunk's edges cross each height.
   blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/base-silhouettes.py -- art/source/3d/garments/silhouettes-f
+The male's (2026-12-06, for Jan's men's blueprints), his pictures labelled chest for bust and without underbust (his
+landmarks.json keeps the same keys): shoulders 1.44 m, chest 1.37, waist 1.20, hips 0.94.
+  blender -b art/source/3d/base/male/basebody-m.blend -P tools/blender/base-silhouettes.py -- art/source/3d/garments/silhouettes-m
 The lessons from the dress are in the project skill `.claude/skills/garment-modelling/SKILL.md`.
 
 Blueprint check (2026-12-06): `blueprint-body-check.py` lays her silhouette over a new blueprint before any cloth
