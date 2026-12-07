@@ -354,3 +354,62 @@ strips, the sash, the lining shell. Texture: the peonies and diamonds, as decals
   through the slits, the front panels fling up high at a full sprint and the trailing shin shows under the coat's back
   at one jog frame. Walk and Stand: 0 leg vertices through. 264 spring bones (twins on both thighs), VRM 2.5 MB.
   The forearms come out of the sleeves at a run: left open until Jan's own run clip (arms swept back).
+
+## Robe 1 (2026-12-06): Jan's own Marvelous Designer dress, brought in and rigged
+
+Jan draped this dress by hand in Marvelous Designer 2026 on basebody-f at rest (the T-pose), and exported it as CLO's
+OBJ (millimetres, Y up, one material per pattern group, MD's avatar along as an unnamed material). It's Jan's
+design, kept as draped: a short bodice (the midriff bare), wide straight sleeves with cream cuff bands, a pleated
+underskirt with its waistband, and a wrap overskirt open at the front. Colours are Jan's call ("cool, purples"):
+a violet bodice, lavender sleeves, lilac cuffs and underskirt, a deep indigo wrap. Rest pose = draping pose, so
+there's no unposing.
+
+    blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-md-import.py -- \
+      art/source/3d/garments/md/robe1-try.obj art/source/3d/garments/robe1/robe1-import.blend \
+      art/source/3d/garments/robe1/checks [art/source/3d/garments/md/basebody-f-avatar-tpose.obj]
+    blender -b art/source/3d/garments/robe1/robe1-import.blend -P tools/blender/garment-md-rig.py -- \
+      art/source/3d/garments/robe1/robe1.blend Robe1 uslit=270:0.80,90:0.75 wslit=90:0.70 utop=1.02:0.86
+    blender -b art/source/3d/garments/robe1/robe1.blend -P tools/blender/base-clip.py -- \
+      public/fig3d/clips.glb Sprint_Loop art/source/3d/garments/robe1/robe1-Sprint_Loop.blend
+    blender -b art/source/3d/garments/robe1/robe1-Sprint_Loop.blend -P tools/blender/garment-spring-check.py -- \
+      art/source/3d/garments/robe1 sprint 0,4,8,12
+    blender -b art/source/3d/garments/robe1/robe1.blend -P tools/blender/garment-export.py -- \
+      art/source/3d/garments/robe1/robe1-export.glb            (add `body` for basebody-f wearing it)
+    py -3 -I tools/fig3d-vrm.py art/source/3d/garments/robe1/robe1-export.glb art/source/3d/vroid/female.vrm \
+      public/fig3d/robe1.vrm robe1
+
+- **`garment-md-import.py`**: imports the OBJ with the axes `garment-avatar.py` exported the avatar with (scale 0.001,
+  forward -Z, up Y), so it lands where it was draped, and splits it into one object per material. For each piece it
+  prints the vertices inside the skin and the cloth's median gap to it, against the current body (and against MD's
+  avatar OBJ, if given). It saves, then renders red-skin views (`import-{front,left,back,right}.png`). A piece lying on
+  the skin (median gap under 1 mm) is MD's avatar: hidden. robe1: nothing inside today's body, so Jan had already
+  draped it on the 14:30 sculpt (the old avatar OBJs are 7 mm off it in the median and 86 mm at most).
+- **`garment-md-rig.py`**: `garment-springs.py` for any mesh. MD's triangles have no rows and columns, so everything
+  goes by position: angle round the hips or the arm, and each face's side of the body. `parts=` names each MD
+  material's role (Bodice, Sleeve, Underskirt, Wrap; `+Cuff` for its small islands). Steps:
+  - *Budget*: collapse decimation, the same share for every piece (`tris=8000`): 28,274 to 8,159 tris.
+  - *Slits*: a vertical half-plane at an angle round the hips, from the hem up, bisected into the mesh and split.
+    Vertices within 4 mm of the plane are snapped onto it first, or the cut leaves slivers that get both legs' weights.
+  - *Bodice*: the trunk and arm roots. *Sleeves*: the same arm's skin. Within 2-6 cm of the bodice they take the
+    bodice's weights, so the armhole seam never opens. The loose cloth (over 5 cm off the arm) hangs on 6 chains of
+    4 round the arm. *Cuffs*: the nearest sleeve vertex.
+  - *Underskirt*: no springs (Jan): skinned like a hakama. The trunk above `utop` z0, legs below z1, each half on its
+    own thigh. Below the knee, 85 % on the shin (`ushin`). Slits at the centre front (to 0.80) and back (to 0.75).
+  - *Wrap*: 7 chains a side under the waistband, none across the front opening or the back slit (to 0.70). The
+    cloth's angular coverage is found by rays from the hips' axis. A side's cloth is clamped into its own half before
+    picking its two chains: unclamped, cloth just past the back centre wrapped round to the chain at the far front and
+    the hem shredded. Half the cloth is on its own leg (`legshare`). **Where it lies within 1.5 + 4 cm of the
+    underskirt it takes the underskirt's weights** (`layer=`), the outer layer following the one under it, or the
+    underskirt came through at the seat.
+  - *Colliders*: as `garment-springs.py`. The leg spheres are as big as the wrap's clearance at rest allows.
+  - Springs: wrap 2.0 / 0.05 / 0.4 / 0.04; sleeves 0.5 / 0.5 / 0.5 / 0.03 (soft, so the T-pose-built sleeves hang when
+    the arms come down; untuned, waiting for Jan's run clip).
+- Checks (raw clips; pictures in `checks/`, `robe1-result.png`): **Idle_Loop** and **Walk_Loop** clean (a few cm² at the
+  hip, the trailing calf through the back slit walking). **Sprint_Loop** and **Jog_Fwd_Loop**: legs stay covered, but
+  each underskirt half turns rigidly with its thigh and stands out like a board, and the wrap folds over it. Two tries
+  (more shin; a 55 % leg share, which let the whole leg out of the front slit) didn't fix it. Shipped games use helper
+  bones that follow the thigh part way, which needs VRM 1.0's node constraints; Jan chose to keep it on the legs until
+  then. The `through` counts at a run (~100-270) mostly count skin under the stiff panels' far side, not bare skin:
+  read the pictures.
+- In three-vrm 3.6.1 (Node): `robe1.vrm` (364 KB, 5 MToon materials `Robe1_{Bodice,Sleeve,Cuff,Underskirt,Wrap}_CLOTH`)
+  and `basebody-f-robe1.vrm` (958 KB) parse. 132 spring joints, 39 colliders, 120 steps with a raised thigh, no NaN.
