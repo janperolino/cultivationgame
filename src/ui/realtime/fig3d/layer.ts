@@ -275,7 +275,8 @@ const POSES = DRAWN ? Math.max(1, Number(Q3.get('poses')) || 12) : 240;
  * figure's height.
  */
 export const FIG_RES = {
-  px: Q3.has('figpx') ? Number(Q3.get('figpx')) : 56,
+  // (Jan, 2026-12-05, on his own base bodies: "increase the resolution", from 56)
+  px: Q3.has('figpx') ? Number(Q3.get('figpx')) : 112,
   tall: 1.8,
   min: 16,
   max: 240,

@@ -45,5 +45,6 @@ art/terrain/To paint/*/outputs/qa/
 # R5.7 cliff study: raw renders and the layout's heights, made again by tools/cliff-study (the comparisons are kept)
 docs/mockups/r5-7-cliff-study/*.png
 docs/mockups/r5-7-cliff-study/field.*
-# Python
+
+# Python bytecode (tools/blender/garment_lib.py is imported by the garment scripts)
 __pycache__/

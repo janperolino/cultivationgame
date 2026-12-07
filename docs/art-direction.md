@@ -28,7 +28,7 @@ came from the same painter.
 | The places' pictures | `src/ui/art/places/*/` | Each place as one painting: the same light and brushwork as the map, closer in. |
 | The canyon references | `docs/terrain-materials/concepts/` 04, 05 and 06 | Broad fractured blocks, terraces, rubble piled at the cliffs' feet, long shadows. Jan liked these three. |
 | The outfits | `art/outfits/*/turnaround.png` (six sets, prompts beside them) | Robes, wide sleeves, sashes, gold trim and layered hems: the wardrobe's targets, turnarounds to model from. |
-| The bodies | `art/body-concepts/manhua-rework/` (`comparison-v3.png` is the latest) | Manhua proportions, less blocky and less anime than the VRoid bases: the base body's target. |
+| The bodies | `art/body-concepts/manhua-proportions/` (Jan's proportion study: about 8.3 heads, the waist at 70% of the height, numbers in its README) and `art/body-concepts/manhua-rework/` (`comparison-v3.png`) | Manhua proportions, less blocky and less anime than the VRoid bases: the base body's target. |
 | The world style | `docs/terrain-materials/concepts/01-environment-directions.png`, `art/concepts/` | Earlier direction boards. |
 
 ## Rules for any picture
