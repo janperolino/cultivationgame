@@ -18,9 +18,9 @@ export interface Ramp {
 export interface Look {
   robe: Ramp | null;
   hair: Ramp | null;
-  /** Garment pieces taken off, by a fragment of their material's name (see OUTFITS). */
+  /** Pieces taken off, by a fragment of their material's name (the body's own, wardrobe.ts offFor). */
   off: readonly string[];
-  /** R5.8, the wardrobe (wardrobe.ts): the body, and the pieces worn on it (none: the cultivator as he is). */
+  /** R5.8, the wardrobe (wardrobe.ts): the body, and the pieces worn on it. */
   body?: 'male' | 'female';
   wear?: readonly string[];
   /** The body's build: its shape keys by name (tools/fig3d-builds.py), each 0 to 1 (weight below 0 is lean). */
@@ -58,12 +58,10 @@ export const HAIRS: readonly { ramp: Ramp | null; weight: number }[] = [
   { ramp: { low: 0xb9bcc4, high: 0xf4f4f6, mix: 1 }, weight: 1 },
 ];
 
-/**
- * The outfits one model can give: the pieces that come off (only those with something whole under them: the body
- * under a VRoid model's clothes is cut away on export unless kept). The cultivator's over-robe (`Tops_01_CLOTH_01`,
- * the wide black sleeves) comes off clean onto its inner robe, white sleeves and a sash: a third go without it.
- */
-export const OUTFITS: readonly (readonly string[])[] = [[], [], ['Tops_01_CLOTH_01']];
+/** What a woman wears (wardrobe.ts PIECES, all made on basebody-f): one of the gowns, one of the hairstyles. The men
+ *  have nothing made for basebody-m yet and go as the bare base. */
+export const GOWNS: readonly string[] = ['black-gold-robe', 'bell-dress', 'pink-robe'];
+export const HAIRSTYLES: readonly string[] = ['hair1', 'hair2', 'hair3'];
 
 /** The look of the person a key names (a fighter's id, an NPC's seed). */
 export function lookOf(key: string): Look {
@@ -79,20 +77,17 @@ export function lookOf(key: string): Look {
       break;
     }
   }
-  const off = OUTFITS[Math.floor(roll() * OUTFITS.length)] ?? [];
-  // the wardrobe: a body, and what is worn over it (the cultivator's robe, trousers and boots always, his over-robe
-  // two times in three, his hair or the body's own)
+  // the wardrobe: a body, and what is worn over it
   const body = roll() < 0.5 ? 'male' : 'female';
-  const wear = ['cultivator-robe', 'cultivator-trousers', 'cultivator-boots'];
-  if (roll() < 2 / 3) wear.push('cultivator-over');
-  if (roll() < 0.6) wear.push('cultivator-hair');
+  const pick = (from: readonly string[]) => from[Math.floor(roll() * from.length)]!;
+  const wear = body === 'female' ? [pick(GOWNS), pick(HAIRSTYLES)] : [];
   // the build: most people plain, a few strongly built (a square of the roll keeps the big ones rare)
   const strong = (most: number) => most * roll() ** 2;
   const build: Record<string, number> =
     body === 'male'
       ? { muscle: strong(1), weight: -0.4 + strong(1.2) }
       : { muscle: strong(0.6), weight: -0.4 + strong(1), bust: roll(), hips: roll() * 0.8 };
-  return { robe: robe.mix > 0 ? robe : null, hair, off, body, wear, build };
+  return { robe: robe.mix > 0 ? robe : null, hair, off: [], body, wear, build };
 }
 
 // ---- in the shader ----

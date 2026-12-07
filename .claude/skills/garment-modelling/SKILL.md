@@ -35,7 +35,8 @@ the pink robe's branch, or ask Jan which to merge first.
 **Status: paused until VRM 1.0** (Jan, 2026-12-06). VRM 0's springs can't keep legs inside a long skirt at a run (no
 capsules, no angle limits), so the three garments are "finished for now" with known problems (see "Open problems" at
 the end). Moving to VRM 1.0 (capsule colliders, per-joint settings, constraints) is its own session. (2026-12-06:
-superseded by the cloth solver plan, R5.12 to R5.14; R5.14 rebinds the three garments on the solver.)
+superseded by the cloth solver plan, R5.12 to R5.14; R5.14 rebinds the three garments on the solver.) The figures moved to VRM 1.0 the same evening (like for like: the garments' springs are the same
+springs, now carried by the wardrobe); capsules, per-joint settings and joint limits are there to use, untried.
 
 ## The workflow
 
@@ -97,12 +98,12 @@ superseded by the cloth solver plan, R5.12 to R5.14; R5.14 rebinds the three gar
    the skirt, the hem at the feet) on the raw clips, and leave sleeve tuning (spring stiffness and drag, arm
    colliders, where a sleeve clips, slit placement) for Jan's clip.
 7. **Export**: `garment-export.py` (writes `<glb>.springs.json`; with `body` it writes her body and the garment in one
-   file) then `tools/fig3d-vrm.py` (fills `secondaryAnimation`). Materials named `<Name>_<Part>_CLOTH` so the wardrobe
+   file) then `tools/fig3d-vrm.py <glb> <out.vrm> <title>` (a VRM 1.0: `VRMC_springBone`, a tail node past each
+   chain). Materials named `<Name>_<Part>_CLOTH` so the wardrobe
    picks them by fragments. Load the VRM with three-vrm in Node to be sure it parses and steps. Game code in
-   `src/ui/realtime/` belongs to R5.10: hand over the VRM and a note, don't edit it. **The wardrobe binds a piece's
-   meshes but not its spring bones** (bell dress, 2026-12-06): to see springs in the game, wear the `body` export as
-   the fighter's body, and call `vrm.springBoneManager.reset()` after `rotateVRM0`. Wiring garment springs into the
-   wardrobe is R5.10's.
+   The wardrobe (`wardrobe.ts`) carries a piece's spring bones and colliders onto the wearer
+   (`carrySprings`, since the VRM 1.0 move), and `layer.ts` steps them in 1/60 s slices with the figure's Root as
+   their center; a new piece is an entry in `PIECES`.
 
 ## The checks, and what each catches
 
@@ -298,9 +299,10 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
   the cloth behind the shin partly on the shin (`shin=`). The real fix is VRM 1.0 (capsules, angle limits).
 - Some leg will still show while walking: the trailing ankle under the back hem, a fist leading out of a bell. Those
   are how long skirts and hanging sleeves move; say so rather than tuning them away.
-- In three-vrm, springs remember their tails from load: after `VRMUtils.rotateVRM0` (or placing the model under a
-  turned group) call `vrm.springBoneManager.reset()`, or every chain starts mirrored across the body, and big
-  colliders trap it there. Look in the game, not only in a test page that happened to recover.
+- In three-vrm, springs remember their tails from load: after placing the model (or turning a VRM 0 with
+  `VRMUtils.rotateVRM0`) call `vrm.springBoneManager.reset()`, or chains start where the model loaded, and big
+  colliders trap them. In the game they run with the figure's Root as center: in world space a figure redrawn twelve
+  times a second while it sprints and wheels flung skirts over the hips. Look in the game, not only in a test page.
 - Check springs outside the game too: `garment-spring-check.py` runs UniVRM's update over a clip and counts leg
   skin outside the skirt. In a quick three-vrm page, run fixed steps before rendering (a background tab barely runs
   requestAnimationFrame) and lower the arms with +z on leftUpperArm after `rotateVRM0`.

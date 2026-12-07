@@ -1,5 +1,6 @@
-// R5.6, the figure in 3D (plan.md): the spike's stage. One VRM figure (Jan's VRoid cultivator while the spike runs,
-// public/fig3d/cultivator.vrm, not committed) drawn live by three.js under the fight's own camera, an orthographic
+// R5.6, the figure in 3D (plan.md): the spike's stage. One VRM figure (Jan's female base in the black-and-gold robe,
+// public/fig3d/basebody-f-black-gold-robe.vrm, not committed; &vrm=<file in public/fig3d> any other) drawn live by
+// three.js under the fight's own camera, an orthographic
 // one tilted back from straight down, on a paved ground of 1 m flags so the tilt reads. Opens on ?rt&fig3d:
 // &sheet lays out three tilts by three facings to judge the tilt (&tilts=30,40,50), &clip=Walk_Loop picks the
 // motion, &tilt= and &face= set the single view. Dev only: it never fights.
@@ -33,6 +34,8 @@ import { KID, PLAIN, applyShape } from './shape.ts';
 import { wash } from './wash.ts';
 
 const Q = new URLSearchParams(location.search);
+/** The model shown (a file in public/fig3d/). */
+const FILE = Q.get('vrm') ?? 'basebody-f-black-gold-robe.vrm';
 const CLIPS = [
   'A_TPose',
   'Idle_Loop',
@@ -159,7 +162,7 @@ export function Fig3dGallery(props: { onBack(): void }) {
     const loader = new GLTFLoader();
     loader.register((parser) => new VRMLoaderPlugin(parser));
     void Promise.all([
-      loader.loadAsync(`${import.meta.env.BASE_URL}fig3d/cultivator.vrm`),
+      loader.loadAsync(`${import.meta.env.BASE_URL}fig3d/${FILE}`),
       loadClips(),
     ]).then(
       ([gltf]) => {
@@ -195,11 +198,14 @@ export function Fig3dGallery(props: { onBack(): void }) {
         // (&look=<anyone> that person's colours, as a fight rolls them: look.ts)
         if (Q.has('look')) setRamps(rampable(vrm.scene), lookOf(Q.get('look') ?? ''));
         spot.add(vrm.scene);
+        // (its spring bones set at rest where it stands, not where it loaded)
+        spot.updateMatrixWorld(true);
+        vrm.springBoneManager?.reset();
         mixer = new AnimationMixer(vrm.scene);
         setNote('');
         (window as unknown as { fig3dReady?: boolean }).fig3dReady = true;
       },
-      (e: unknown) => setNote(`could not load public/fig3d/cultivator.vrm (${String(e)})`),
+      (e: unknown) => setNote(`could not load public/fig3d/${FILE} (${String(e)})`),
     );
 
     const play = async (name: string) => {

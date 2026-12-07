@@ -1,12 +1,13 @@
 // R5.8, the wardrobe (Jan: "getting the two base bodies and setting up a clothes and hair pipeline"). A figure is a
-// body and the pieces it wears, each from any VRoid model: VRoid gives every model the same skeleton (J_Bip_* by
-// name), so a garment cut out of one model is worn by another by binding its mesh to the wearer's bones of the same
-// names. The bones a garment brings that the body lacks (a sleeve's or a skirt's own J_Sec_* chain, a ponytail's)
-// come with it, hung under the nearest bone the body has. Pieces are data: a piece is a model file and the
-// fragments of its materials' names (VRoid names them `..._CLOTH`, `..._HAIR`), so a new robe is an entry here and
-// a file in public/fig3d/, not code. Each file is fetched and its pictures decoded once a page, and every figure
-// shares its meshes and materials (a figure keeps only its own bones).
-import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
+// body and the pieces it wears. Jan's base bodies and every piece made for them share one skeleton (VRoid's J_Bip_*
+// names: tools/fig3d-vrm.py, VRM 1.0 since 2026-12-06), so a piece is worn by binding its mesh to the wearer's bones
+// of the same names. The bones a piece brings that the body lacks (a skirt's or a sleeve's own J_Sec_* chains, the
+// hair's) come with it, hung under the nearest bone the body has, and so do its spring bones and their colliders
+// (carrySprings). Pieces are data: a piece is a model file and the fragments of its materials' names
+// (`..._CLOTH`, `..._HAIR`), so a new robe is an entry here and a file in public/fig3d/, not code. Each file is
+// fetched and its pictures decoded once a page, and every figure shares its meshes and materials (a figure keeps
+// only its own bones). Jan's VRoid models (the cultivator, the first male and female) were retired with VRM 0.
+import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMSpringBoneManager } from '@pixiv/three-vrm';
 import {
   type Bone,
   type BufferGeometry,
@@ -30,43 +31,39 @@ export interface Piece {
   /** Where it is worn: one piece a slot. */
   slot: 'over' | 'top' | 'bottom' | 'shoes' | 'hair';
   mats: readonly string[];
+  /** The bodies it is fitted to (every one, if none is named). */
+  bodies?: readonly BodyName[];
 }
 
+export type BodyName = 'male' | 'female';
+
 /**
- * The pieces there are. The cultivator's (R5.6's model, `cultivator.vrm`): its over-robe with the wide black sleeves,
- * the inner robe and sash, the trousers, the boots and the hair (the back hair is a material of the body's mesh,
- * the front its own).
+ * The pieces there are, each made on basebody-f (tools/blender/README.md): the three gowns with their spring-bone
+ * skirts and sleeves, and Tripo's three hairstyles (their long hair turned by hair.ts, not springs).
  */
 export const PIECES: readonly Piece[] = [
-  { id: 'cultivator-over', file: 'cultivator.vrm', slot: 'over', mats: ['Tops_01_CLOTH_01'] },
-  { id: 'cultivator-robe', file: 'cultivator.vrm', slot: 'top', mats: ['Tops_01_CLOTH_02', 'Tops_02_CLOTH'] },
-  { id: 'cultivator-trousers', file: 'cultivator.vrm', slot: 'bottom', mats: ['Bottoms_01_CLOTH'] },
-  { id: 'cultivator-boots', file: 'cultivator.vrm', slot: 'shoes', mats: ['Shoes_01_CLOTH'] },
-  { id: 'cultivator-hair', file: 'cultivator.vrm', slot: 'hair', mats: ['_HAIR'] },
+  { id: 'black-gold-robe', file: 'black-gold-robe.vrm', slot: 'over', mats: ['BlackGoldRobe_'], bodies: ['female'] },
+  { id: 'bell-dress', file: 'bell-dress.vrm', slot: 'over', mats: ['BellDress_'], bodies: ['female'] },
+  { id: 'pink-robe', file: 'pink-robe.vrm', slot: 'over', mats: ['PinkRobe_'], bodies: ['female'] },
+  { id: 'hair1', file: 'hair1-f.vrm', slot: 'hair', mats: ['Hair1_'], bodies: ['female'] },
+  { id: 'hair2', file: 'hair2-f.vrm', slot: 'hair', mats: ['Hair2_'], bodies: ['female'] },
+  { id: 'hair3', file: 'hair3-f.vrm', slot: 'hair', mats: ['Hair3_'], bodies: ['female'] },
 ];
 
 export const pieceById = (id: string) => PIECES.find((p) => p.id === id) ?? null;
 
 /**
- * A body: its file, and what it comes in by slot (VRoid's plain underclothes and back hair, by fragments of their
- * materials' names), each taken off when a piece is worn in its slot. Jan's two bases, made in VRoid Studio
- * (2026-12-05) with the body kept whole under the clothes, so anything may be worn over them.
+ * A body: its file, and what it comes in by slot (by fragments of its materials' names), each taken off when a piece
+ * is worn in its slot. Jan's two bases (Tripo, 2026-12-05: tools/blender/README.md) come in nothing.
  */
 export interface Body {
   file: string;
   own: Partial<Record<Piece['slot'], readonly string[]>>;
 }
 
-const VROID_OWN: Body['own'] = {
-  top: ['N00_004_01_Tops_01_CLOTH'],
-  bottom: ['N00_001_01_Bottoms_01_CLOTH'],
-  shoes: ['N00_004_01_Shoes_01_CLOTH'],
-  hair: ['HairBack_00_HAIR'],
-};
-
-export const BODIES: Record<'male' | 'female', Body> = {
-  male: { file: 'male.vrm', own: VROID_OWN },
-  female: { file: 'female.vrm', own: VROID_OWN },
+export const BODIES: Record<BodyName, Body> = {
+  male: { file: 'basebody-m.vrm', own: {} },
+  female: { file: 'basebody-f.vrm', own: {} },
 };
 
 /** What a body takes off to wear `wear`: its own pieces in the slots worn. */
@@ -183,10 +180,13 @@ const matsOf = (m: Mesh): Material[] => (Array.isArray(m.material) ? m.material 
  * meshes it moved (none: the donor has none of its materials).
  */
 export function wear(body: VRM, donor: VRM, piece: Piece): Mesh[] {
-  const bones = new Map<string, Object3D>();
-  body.scene.traverse((o) => {
-    if (o.name && !bones.has(o.name)) bones.set(o.name, o);
-  });
+  // (a piece's inverse binds are in its own file's frame: a VRM 0 faces -Z and a VRM 1.0 +Z, so one worn on the other
+  // would be bound turned round, silently)
+  if (body.meta.metaVersion !== donor.meta.metaVersion) {
+    console.warn(`wardrobe: ${piece.id} is VRM ${donor.meta.metaVersion}, its body VRM ${body.meta.metaVersion}`);
+    return [];
+  }
+  const bones = bonesOf(body);
   const graft = (b: Object3D): Object3D => {
     const have = bones.get(b.name);
     if (have) return have;
@@ -213,6 +213,42 @@ export function wear(body: VRM, donor: VRM, piece: Piece): Mesh[] {
     mesh.visible = true;
   }
   return taken;
+}
+
+function bonesOf(vrm: VRM): Map<string, Object3D> {
+  const bones = new Map<string, Object3D>();
+  vrm.scene.traverse((o) => {
+    if (o.name && !bones.has(o.name)) bones.set(o.name, o);
+  });
+  return bones;
+}
+
+/**
+ * A piece's spring bones carried onto the body that wears it (after wear()): its chains came with its bones, and its
+ * colliders, which sit on the piece's own copies of the body's bones, are moved onto the body's of the same names.
+ * Returns the piece's spring bones to step with the body's (layer.ts), or null if it has none.
+ */
+export function carrySprings(body: VRM, donor: VRM): VRMSpringBoneManager | null {
+  const m = donor.springBoneManager;
+  if (!m || m.joints.size === 0) return null;
+  const bones = bonesOf(body);
+  for (const c of m.colliders) {
+    const to = c.parent ? bones.get(c.parent.name) : undefined;
+    if (to && c.parent !== to) to.add(c);
+  }
+  const worn = (o: Object3D) => {
+    for (let p: Object3D | null = o; p; p = p.parent) if (p === body.scene) return true;
+    return false;
+  };
+  // (taken out and put back: the manager works out the bones above its chains again, now the body's)
+  const joints = [...m.joints];
+  for (const j of joints) m.deleteJoint(j);
+  for (const j of joints) {
+    if (!worn(j.bone)) continue;
+    if (j.center) j.center = bones.get(j.center.name) ?? j.center;
+    m.addJoint(j);
+  }
+  return m.joints.size ? m : null;
 }
 
 /**

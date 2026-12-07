@@ -1,5 +1,5 @@
 # A hairstyle (hair-build.py's, on its body's file) exported as a plain glb at rest for tools/fig3d-vrm.py, as
-# base-export.py exports a body: turned to face as VRM 0 faces. By default the hair alone on the body's skeleton (a
+# base-export.py exports a body: facing Blender's front (glTF's +Z, VRM 1.0's). By default the hair alone on the body's skeleton (a
 # wardrobe piece: its mesh, its J_Sec_Hair chains); `body` keeps the body too (a body wearing it, to look at in the
 # game). Beside the glb, <out>.springs.json: the hair's chains as spring bones and the colliders they keep off
 # (spheres on the head, the back, the hips, the arms and the thighs, fitted to this body), in glTF's terms, which
@@ -31,7 +31,7 @@ for pb in arm.pose.bones:
     pb.matrix_basis.identity()
 bpy.context.view_layer.update()
 
-# --- colliders, fitted to the body at rest (Blender's terms, the body facing -Y), before it is turned
+# --- colliders, fitted to the body at rest (Blender's terms, the body facing -Y)
 dg = bpy.context.evaluated_depsgraph_get()
 be = body.evaluated_get(dg)
 m = be.to_mesh()
@@ -71,10 +71,8 @@ for s in ('L', 'R'):
                 (f'J_Bip_{s}_LowerArm', mid(f'J_Bip_{s}_LowerArm'), 0.035),
                 (f'J_Bip_{s}_UpperLeg', (W @ B(f'J_Bip_{s}_UpperLeg').head_local).lerp(W @ B(f'J_Bip_{s}_UpperLeg').tail_local, 0.3), 0.075)]
 
-# --- turned to face as VRM 0 faces, and exported
-turn = Matrix.Rotation(math.pi, 4, 'Z')
+# --- exported facing Blender's front (VRM 1.0's +Z)
 keep = [arm, hair] + ([body] if with_body else [])
-arm.matrix_world = turn @ arm.matrix_world
 for o in keep:  # (a hidden object can't be selected, and an unselected skeleton isn't exported)
     o.hide_set(False)
     o.hide_viewport = False
@@ -88,14 +86,13 @@ bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', export_animations=F
                           use_selection=True)
 
 
-def gl(v):  # Blender's world (turned) to glTF's: +Y up, -Z forward
+def gl(v):  # Blender's world to glTF's: +Y up, +Z forward
     return [v.x, v.z, -v.y]
 
 
 W = arm.matrix_world
 cols = []
 for n, c, r in spheres:
-    c = turn @ c
     h = W @ arm.data.bones[n].head_local  # the node's place; fig3d-vrm.py leaves every bone unturned at rest
     cols.append({'bone': n, 'offset': [round(x, 5) for x in gl(c - h)], 'radius': round(r, 4)})
 roots = sorted(b.name for b in arm.data.bones if b.name.startswith('J_Sec_Hair') and not b.parent.name.startswith('J_Sec'))

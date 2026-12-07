@@ -185,16 +185,31 @@ Humanoid rig (the same 55 VRoid-named bones), `art/source/3d/base/male/basebody-
 **1.75 m** (8,806 vertices), then `Stand` and `Walk_Loop` (`basebody-m-stand.blend`, `basebody-m-walk.blend`,
 `.png`). Both standing side by side: `art/source/3d/base/basebodies-stand.blend`, `.png`.
 
-## Into the game: the VRMs (2026-12-05)
+## Into the game: the VRMs (2026-12-05; VRM 1.0 since 2026-12-06)
 
-`base-export.py` writes a body as a plain glb at rest, turned to face as VRM 0 and VRoid's models face (glTF -Z: the
+**VRM 1.0 (2026-12-06).** Every body, garment and hairpiece is a VRM 1.0 now (`VRMC_vrm`, `VRMC_springBone`,
+`VRMC_materials_mtoon`), and `tools/fig3d-vrm.py` needs no donor: `python tools/fig3d-vrm.py <in.glb> <out.vrm> [title]`
+(an old command's donor argument is accepted and ignored). The exporters (`base-export.py`, `garment-export.py`,
+`hair-export.py`) no longer turn the model round: it leaves Blender facing its front, which glTF makes +Z, VRM 1.0's
+facing; an older -Z export is turned round by `fig3d-vrm.py` itself (found by the left arm lying on -X), so every glb
+here still converts. Bones stay unturned at rest (our rule, not VRM 1.0's: the wardrobe's inverse binds, `shape.ts`
+and `hair.ts` need it). Each spring chain gets a tail node 7 cm past its last bone (`..._end`): VRM 0 added that tail
+by itself, VRM 1.0 only moves up to the last joint listed. springs.json may now give a collider a `tail` (a capsule)
+and a spring a `center` bone. `node tools/vrm-parity.mjs <old VRM 0> <new VRM 1.0> ...` checks a rebuilt file against
+the one it replaces in three-vrm (vertices, bones, colliders, MToon, and the springs after two seconds of the same
+kick); every body, gown and hairstyle matched to float precision, apart from the outline colour of files the old
+converter made before its ink-line fix. The map behind the move: the shared notes' `vrm1-migration-map.md`. Jan's VRoid
+models (`vroid/*.vrm`, `public/fig3d/cultivator.vrm`, `female.vrm`, `male.vrm`) are retired from the game; `fig3d-builds.py`
+and `fig3d-slim.py` were for them.
+
+What follows is the VRM 0 story as it happened. `base-export.py` writes a body as a plain glb at rest, turned to face as VRM 0 and VRoid's models face (glTF -Z: the
 game turns a VRM 0 round, so a body exported facing Blender's front stood with its back to the eye, its left and right
 swapped, and its arms up on the idle); `tools/fig3d-vrm.py` (from `experimental/r5-8-base-figure`) makes it a VRM 0,
 the humanoid map and MToon from one of Jan's VRoid models as the donor:
 
 ```
 blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/base-export.py -- art/source/3d/base/female/basebody-f-export.glb
-python tools/fig3d-vrm.py art/source/3d/base/female/basebody-f-export.glb art/source/3d/vroid/female.vrm public/fig3d/basebody-f.vrm basebody-f
+python tools/fig3d-vrm.py art/source/3d/base/female/basebody-f-export.glb public/fig3d/basebody-f.vrm basebody-f
 ```
 
 (the male the same, `-m`, donor `vroid/male.vrm`). 54 humanoid bones each, about 1.2 MB (VRoid's cultivator, slimmed,
@@ -248,7 +263,7 @@ the json lies beside the glb (stiffness 0.6, gravity 0.4, drag 0.4: VRoid's hair
 
 ```
 blender -b art/source/3d/base/female/basebody-f-hair.blend -P tools/blender/hair-export.py -- art/source/3d/base/female/hair-half-up-bun-f-export.glb
-python tools/fig3d-vrm.py art/source/3d/base/female/hair-half-up-bun-f-export.glb art/source/3d/vroid/female.vrm public/fig3d/hair-half-up-bun-f.vrm hair-half-up-bun-f
+python tools/fig3d-vrm.py art/source/3d/base/female/hair-half-up-bun-f-export.glb public/fig3d/hair-half-up-bun-f.vrm hair-half-up-bun-f
 ```
 
 `public/fig3d/hair-half-up-bun-f.vrm` (the piece, 223 KB) and `basebody-f-half-up-bun.vrm` (the body wearing it,
@@ -440,7 +455,7 @@ blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-f
 blender -b art/source/3d/garments/white-dress/white-dress-fit.blend -P tools/blender/garment-rig.py -- art/source/3d/garments/white-dress/white-dress.blend WhiteDress "Sash=0.30,0.31,0.36"
 blender -b art/source/3d/garments/white-dress/white-dress.blend -P tools/blender/base-clip.py -- public/fig3d/clips.glb Walk_Loop art/source/3d/garments/white-dress/white-dress-walk.blend straight
 blender -b art/source/3d/garments/white-dress/white-dress.blend -P tools/blender/garment-export.py -- art/source/3d/garments/white-dress/white-dress-export.glb
-python tools/fig3d-vrm.py art/source/3d/garments/white-dress/white-dress-export.glb art/source/3d/vroid/female.vrm public/fig3d/white-dress.vrm white-dress
+python tools/fig3d-vrm.py art/source/3d/garments/white-dress/white-dress-export.glb public/fig3d/white-dress.vrm white-dress
 ```
 
 - **Fit** (`garment-fit.py`): the body posed into the garment (the `straight` posture, each arm aimed down its
@@ -544,7 +559,7 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
     blender -b art/source/3d/garments/black-gold-robe/black-gold-robe.blend -P tools/blender/garment-export.py -- \
       art/source/3d/garments/black-gold-robe/black-gold-robe-export.glb            # add `body` for her wearing it
     py -3 -I tools/fig3d-vrm.py art/source/3d/garments/black-gold-robe/black-gold-robe-export.glb \
-      art/source/3d/vroid/female.vrm public/fig3d/black-gold-robe.vrm black-gold-robe
+      public/fig3d/black-gold-robe.vrm black-gold-robe
 
 - **`garment_lib.py`**: the drafts' shared parts, lifted from the bell dress (which keeps its own copy): the body's
   skin as BVH trees by bone, sections and convex hulls, ring smoothing, quad grids with UVs, the blueprint pose and
@@ -629,7 +644,7 @@ strips, the sash, the lining shell. Texture: the peonies and diamonds, as decals
     blender -b art/source/3d/garments/pink-robe/pink-robe.blend -P tools/blender/garment-export.py -- \
       art/source/3d/garments/pink-robe/pink-robe-export.glb
     py -3 -I tools/fig3d-vrm.py art/source/3d/garments/pink-robe/pink-robe-export.glb \
-      art/source/3d/vroid/female.vrm art/source/3d/garments/pink-robe/pink-robe.vrm pink-robe
+      art/source/3d/garments/pink-robe/pink-robe.vrm pink-robe
 
 - **`garment-draft-pink-robe.py`** (on `garment_lib.py`, in the blueprint's pose like the black-and-gold robe): Inner,
   Wrap and Sash are tubes on her trunk's hulls (her waist kept; a margin by height so the inner layer tucks under the
@@ -694,7 +709,7 @@ degrees out). Before/after: `art/source/3d/garments/bell-dress/before-after.png`
       art/source/3d/garments/bell-dress/checks walk
     blender -b art/source/3d/garments/bell-dress/bell-dress.blend -P tools/blender/garment-export.py -- \
       art/source/3d/garments/bell-dress/bell-dress-export.glb
-    python tools/fig3d-vrm.py art/source/3d/garments/bell-dress/bell-dress-export.glb art/source/3d/vroid/female.vrm \
+    python tools/fig3d-vrm.py art/source/3d/garments/bell-dress/bell-dress-export.glb \
       art/source/3d/garments/bell-dress/bell-dress.vrm bell-dress
 
 - **Draft** (`garment-draft-bell-dress.py`): heights from `landmarks.json` (the band from the underbust to as far

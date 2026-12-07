@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { HAIRS, lookOf, OUTFITS, partOf, ROBES } from './look.ts';
+import { PIECES } from './wardrobe.ts';
+import { HAIRS, lookOf, partOf, ROBES } from './look.ts';
 
 describe('a figure look (R5.8)', () => {
   it('is the same for the same person, and varies across a crowd', () => {
@@ -8,12 +9,16 @@ describe('a figure look (R5.8)', () => {
     expect(robes.size).toBeGreaterThan(4);
   });
 
-  it('takes its robe, hair and outfit from the lists', () => {
+  it('takes its robe, hair and pieces from the lists, each piece made for its body', () => {
     for (let i = 0; i < 40; i++) {
       const look = lookOf(`p${i}`);
       if (look.robe) expect(ROBES).toContain(look.robe);
       expect(HAIRS.map((h) => h.ramp)).toContain(look.hair);
-      expect(OUTFITS).toContain(look.off);
+      for (const id of look.wear ?? []) {
+        const piece = PIECES.find((p) => p.id === id);
+        expect(piece).toBeDefined();
+        expect(piece!.bodies ?? [look.body]).toContain(look.body);
+      }
     }
   });
 

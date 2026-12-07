@@ -40,6 +40,8 @@ export interface Hair {
   side: number;
   /** The facing it last saw (radians), for the turn. */
   facing: number | null;
+  /** -1 in a VRM 0 (its bones in a frame facing -Z), 1 in a VRM 1.0 (+Z). */
+  flip: number;
 }
 
 /** A model's hair chains, if it has any. */
@@ -50,7 +52,14 @@ export function findHair(vrm: VRM): Hair {
     if (m) by.set(m[1]!, [...(by.get(m[1]!) ?? []), o]);
   });
   const chains = [...by.values()].map((bs) => bs.sort((a, b) => a.name.localeCompare(b.name)));
-  return { chains, lift: 0, liftV: 0, side: 0, facing: null };
+  return {
+    chains,
+    lift: 0,
+    liftV: 0,
+    side: 0,
+    facing: null,
+    flip: vrm.meta.metaVersion === '0' ? -1 : 1,
+  };
 }
 
 const E = new Euler(0, 0, 0, 'YXZ');
@@ -95,9 +104,13 @@ export function moveHair(
   h.side = Math.max(-HAIR.side, Math.min(HAIR.side, h.side));
   for (const bones of h.chains)
     bones.forEach((b, k) => {
-      // (the bones are unturned at rest, in the file's own frame, where the figure faces -Z: a turn back about X is
-      // negative; the swing is the root's alone, about the head's up)
-      E.set((k === 0 ? HAIR.rest : 0) - h.lift * (HAIR.share[k] ?? 0), k === 0 ? h.side : 0, 0);
+      // (the bones are unturned at rest, in the file's own frame: where the figure faces -Z (VRM 0) a turn back about
+      // X is negative, where it faces +Z (VRM 1.0) positive; the swing is the root's alone, about the head's up)
+      E.set(
+        -h.flip * ((k === 0 ? HAIR.rest : 0) - h.lift * (HAIR.share[k] ?? 0)),
+        k === 0 ? h.side : 0,
+        0,
+      );
       b.quaternion.setFromEuler(E);
     });
 }

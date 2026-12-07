@@ -4,7 +4,7 @@
 // A spike's shortcuts, all owed if R5.6 is built on: the figures are over everything the scene draws (rock nearer
 // the eye doesn't hide them, effects don't cover them), every fighter is the same model, and strikes, casts, dashes
 // and hits have no motion of their own yet.
-import type { VRM } from '@pixiv/three-vrm';
+import type { VRM, VRMSpringBoneManager } from '@pixiv/three-vrm';
 import {
   type AnimationAction,
   AnimationMixer,
@@ -32,7 +32,7 @@ import { relight, sunlight } from './lit.ts';
 import { dress, type Look, setRamps } from './look.ts';
 import { applyShape, type Shape } from './shape.ts';
 import { wash } from './wash.ts';
-import { BODIES, fit, Models, offFor, pieceById, shapeKeys, wear } from './wardrobe.ts';
+import { BODIES, carrySprings, fit, Models, offFor, pieceById, shapeKeys, wear } from './wardrobe.ts';
 import { FigurePaint, PAINT } from './paint.ts';
 
 /**
@@ -338,6 +338,8 @@ interface Fig {
   hipClip: number | null;
   /** -1 where the model's bones face the other way round (a VRM 0 model, turned about by rotateVRM0), else 1. */
   flip: number;
+  /** The spring bones of the pieces it wears (wardrobe.ts carrySprings), stepped with its own. */
+  springs: VRMSpringBoneManager[];
   /** Its own colours and what it has on (look.ts), or null as the model was painted. */
   look: Look | null;
   /** Its long hair's chains and how they are turned (hair.ts). */
@@ -506,8 +508,14 @@ export interface Person {
   wear?: readonly string[];
 }
 
-/** The body a figure is when its person names none: R5.6's cultivator, dressed. */
-const BODY = 'cultivator.vrm';
+/** What a figure is when its person names nothing (you, by default): Jan's female base in the black-and-gold robe,
+ *  her hair up in the high ponytail. */
+const DEFAULT: Look = { robe: null, hair: null, off: [], body: 'female', wear: ['black-gold-robe', 'hair1'] };
+
+/** The spring bones are stepped at most this long a step (a pose can be a twelfth of a second after the last: a
+ *  skirt stepped that coarsely at a run flew through the legs), and set back to rest after a longer gap. */
+const SPRING_STEP = 1 / 60;
+const SPRING_GAP = 0.25;
 
 export class Fig3dLayer {
   readonly canvas: HTMLCanvasElement;
@@ -656,22 +664,32 @@ export class Fig3dLayer {
     const src = await loadClips();
     for (let i = 0; i < people.length && !this.dead; i++) {
       const person = people[i] ?? null;
-      // its body: a base of the wardrobe's that its look names (wearing what the look says), or the cultivator
-      const base = person?.look?.body ? BODIES[person.look.body] : null;
-      const worn = person?.wear ?? (base ? (person?.look?.wear ?? []) : []);
-      const vrm = await this.models.parse(person?.body ?? base?.file ?? BODY);
+      // its body: a base of the wardrobe's that its look names (wearing what the look says), or a model file it names
+      const look = person?.look?.body ? person.look : person?.body ? (person.look ?? null) : { ...DEFAULT, ...person?.look };
+      const base = person?.body ? null : BODIES[look?.body ?? 'female'];
+      const worn = person?.wear ?? (base ? (look?.wear ?? []) : []);
+      const vrm = await this.models.parse(person?.body ?? base!.file);
       if (this.dead) return;
+      const springs: VRMSpringBoneManager[] = [];
       // (what it takes off, before what it puts on: a piece from another file may share a taken-off one's name)
-      dress(vrm.scene, base && person?.look ? { ...person.look, off: offFor(base, worn) } : (person?.look ?? null));
+      dress(vrm.scene, base && look ? { ...look, off: offFor(base, worn) } : look);
       // what it wears from other files, each read as a copy of its own and given up to this body
       for (const id of worn) {
         const piece = pieceById(id);
         if (!piece) continue;
-        const put = wear(vrm, await this.models.parse(piece.file), piece);
-        // (on a base, fitted to its skin and given its builds; the cultivator's own pieces already fit him)
+        const donor = await this.models.parse(piece.file);
+        const put = wear(vrm, donor, piece);
+        const sprung = put.length ? carrySprings(vrm, donor) : null;
+        if (sprung) springs.push(sprung);
+        // (on a base, fitted to its skin and given its builds)
         if (base) fit(vrm, put, `${piece.id}|${base.file}`, this.models.fits);
         if (this.dead) return;
       }
+      // its spring bones (its own and its pieces') feel only how its body moves under its root, not how far it runs or
+      // turns between poses: in the world's space a skirt drawn twelve times a second on a figure that sprints and
+      // wheels about was flung up over her hips, where the big leg colliders held it
+      const root = vrm.scene.getObjectByName('Root') ?? vrm.humanoid.getRawBoneNode('hips');
+      if (root) for (const m of [vrm.springBoneManager, ...springs]) for (const j of m?.joints ?? []) j.center = root;
       if (person?.shape) applyShape(vrm, person.shape);
       if (person?.look?.build) shapeKeys(vrm, person.look.build);
       vrm.scene.traverse((o) => {
@@ -701,7 +719,7 @@ export class Fig3dLayer {
       for (const [name, act] of acts) act.play().setEffectiveWeight(name === 'Idle_Loop' ? 1 : 0);
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1, look: person?.look ?? null, hair: findHair(vrm) };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1, springs, look, hair: findHair(vrm) };
     }
   }
 
@@ -937,7 +955,20 @@ export class Fig3dLayer {
           bendBody(fig);
         }
         moveHair(fig.hair, speed, stride, up, fig.turn ?? 0, fig.held);
-        fig.vrm.update(fig.held);
+        // the spring bones (its own and its pieces'): stepped finely, or set at rest where it now stands when it is
+        // first drawn or after a long gap (else they swing from where it last was, or from the model's origin)
+        if (!fig.fresh || fig.held > SPRING_GAP) {
+          fig.vrm.update(0);
+          fig.spot.updateMatrixWorld(true);
+          fig.vrm.springBoneManager?.reset();
+          for (const m of fig.springs) m.reset();
+        } else {
+          const steps = Math.max(1, Math.ceil(fig.held / SPRING_STEP - 1e-6));
+          for (let k = 0; k < steps; k++) {
+            fig.vrm.update(fig.held / steps);
+            for (const m of fig.springs) m.update(fig.held / steps);
+          }
+        }
         fig.held = 0;
         fig.turned = fig.turn;
         this.draw(fig, f.index);
