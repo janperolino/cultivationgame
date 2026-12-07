@@ -13,9 +13,19 @@
 # the bells; the arms). The chains and colliders are stored on the armature as `springs` (json, Blender's terms);
 # garment-export.py writes them beside the glb in glTF's terms, for fig3d-vrm.py.
 # The parts are joined into one mesh <Name> with materials <Name>_<Part>_CLOTH (the wardrobe picks a piece by them).
-#   blender -b <textured.blend> -P tools/blender/garment-springs.py -- <out.blend> <Name>
+#   blender -b <textured.blend> -P tools/blender/garment-springs.py -- <out.blend> <Name> [key=value ...]
 #   blender -b art/source/3d/garments/black-gold-robe/black-gold-robe-textured.blend -P tools/blender/garment-springs.py -- \
 #     art/source/3d/garments/black-gold-robe/black-gold-robe.blend BlackGoldRobe
+# Options (the pink robe's: ride=Coat copy=LiningL:SleeveL,LiningR:SleeveR bells=6x4 ...):
+#   ride=<Part,...>       parts hung on the skirt's chains too, by their angle round the hips (an open coat over the
+#                         skirt): the layers swing together and never pass through each other;
+#   copy=<Dst:Src,...>    a part that takes another's weights vertex for vertex (a lining built on its sleeve's grid);
+#   bells=<chains>x<bones>  the bells' chains (default 4x3).
+#   big=<Bone:r,...>      the giant leg colliders' radii (default UpperLeg 0.085, LowerLeg, Foot 0.09, ToeBase 0.08)
+#   skirt=<key:value,...>, sleeves=<key:value,...>  a spring group's settings (stiffness, gravity, drag, hit)
+#   legroot=<share>       the skirt's chains in front and behind (not the centre ones, not the sides) get a twin on the nearer
+#                         thigh sharing their cloth (share on the twin): the panels follow the stride part of the way
+# A skirt closed all round (no slit) gets its chains evenly round it, one at the back centre.
 import bpy, sys, os, math, json
 import numpy as np
 from mathutils import Vector
@@ -26,14 +36,19 @@ import garment_lib as gl
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT, NAME = os.path.abspath(argv[0]), argv[1]
+OPT = dict(a.split('=', 1) for a in argv[2:])
+RIDE = [p for p in OPT.get('ride', '').split(',') if p]
+COPY = dict(x.split(':') for x in OPT.get('copy', '').split(',') if x)
 NSK, NB = 16, 6                    # skirt: chains, bones a chain (12 left the back centre between two: a leg went through)
 SK_TOP, SK_FREE = 1.00, 1.07       # the skirt chains start here; above SK_FREE the skirt keeps the body's weights
-NSL, NBS = 4, 3                    # a bell: chains, bones a chain
+NSL, NBS = map(int, OPT.get('bells', '4x3').split('x'))   # a bell: chains, bones a chain
 SL_V = 0.25                        # the bell chains start this far down the sleeve (a share of its length)
 # (the skirt's chains splay out to its flare: gravity stronger than the stiffness lets them fall straight and the skirt
 # closes round the legs, its hem under the floor; 0.8/0.3 did)
 SPRINGS = {'skirt': dict(stiffness=2.0, gravity=0.05, drag=0.4, hit=0.04),
            'sleeves': dict(stiffness=1.0, gravity=0.2, drag=0.5, hit=0.03)}
+for g in SPRINGS:                  # skirt=stiffness:2.5,hit:0.02 overrides a group's settings
+    SPRINGS[g].update({k: float(v) for k, v in (x.split(':') for x in OPT.get(g, '').split(',') if x)})
 
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']
 gl.rest_pose(arm)
@@ -59,13 +74,16 @@ def ncols(us, wrap):
 chains = []        # (group, root parent, [joint positions], name prefix)
 sk = parts['Skirt']; P = np.array([(sk.matrix_world @ v.co)[:] for v in sk.data.vertices])
 us, vs = grid_of(sk)
-ncol = ncols(us, False); nrow = len(P) // ncol
-G = P.reshape(nrow, ncol, 3); U = us.reshape(nrow, ncol)
+nc_w = ncols(us, True)                                             # closed all round: its faces wrap past the seam
+CLOSED = len(P) % nc_w == 0 and len(sk.data.polygons) == (len(P) // nc_w - 1) * nc_w
+ncol = nc_w if CLOSED else ncols(us, False); nrow = len(P) // ncol
+G = P.reshape(nrow, ncol, 3)
 axis = np.array([H('J_Bip_C_Hips').x, H('J_Bip_C_Hips').y])
 hem_row = nrow - 2                                                 # the last row is the hem rolled under
 zj = [SK_TOP, 0.82, 0.64, 0.46, 0.30, 0.15]     # a joint every 15-18 cm: springs test only the joints (the feet)
+LEGSHARE = float(OPT.get('legroot', 0)); TWIN, twins = {}, []
 for k in range(NSK):
-    j = int(round((k + 0.5) / NSK * (ncol - 1)))
+    j = int(round(k / NSK * ncol)) % ncol if CLOSED else int(round((k + 0.5) / NSK * (ncol - 1)))
     col = G[:hem_row + 1, j]
     pts = []
     for z in zj:
@@ -75,6 +93,14 @@ for k in range(NSK):
                    p[1] - 0.015 * (p[1] - axis[1]) / max(np.hypot(p[0] - axis[0], p[1] - axis[1]), 1e-6), p[2]))
            for p in pts]                                            # 1.5 cm inside the cloth
     chains.append(('skirt', 'J_Bip_C_Hips', pts, f'J_Sec_{NAME}_Skirt{k + 1:02d}', ('skirt', k)))
+    # legroot=<share>: a chain in front or behind (not at the centre, not at the sides) gets a twin hanging from the
+    # nearer thigh, and the cloth is shared between the two (share on the twin): the panel follows the stride part of the
+    # way, the springs add the sway. (All the way, on the thigh alone, tore the front open between the legs.)
+    ph = math.atan2(pts[0].y - axis[1], pts[0].x - axis[0])
+    if LEGSHARE and abs(math.sin(ph)) > 0.5 and abs(math.cos(ph)) > 0.2:
+        TWIN[k] = f'J_Sec_{NAME}_Skirt{k + 1:02d}{"L" if math.cos(ph) > 0 else "R"}'
+        twins.append(('skirt', f'J_Bip_{TWIN[k][-1]}_UpperLeg', [p.copy() for p in pts], TWIN[k], ('twin', k)))
+chains += twins
 SLV = {}
 for s in 'LR':
     o = parts[f'Sleeve{s}']; P = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices])
@@ -125,25 +151,53 @@ def write_w(o, ws):
             if x / t > 0.005: o.vertex_groups[k].add([i], x / t, 'REPLACE')
 
 
-# --- the skirt onto its chains
-ws = read_w(sk); us, vs = grid_of(sk)
-skirt_j = [[(sk.matrix_world.inverted() @ p) for p in c[2]] for c in chains if c[0] == 'skirt']
-for i, v in enumerate(sk.data.vertices):
-    z = (sk.matrix_world @ v.co).z
-    f = float(gl.smoothstep((SK_FREE - z) / (SK_FREE - SK_TOP)))
-    if f <= 0: continue
-    cpos = min(max(us[i] * NSK - 0.5, 0), NSK - 1); k0 = int(math.floor(cpos)); fk = cpos - k0
-    acc = {}
-    for k, wk in ((k0, 1 - fk), (min(k0 + 1, NSK - 1), fk)):
-        if wk <= 0: continue
-        zz = [p.z for p in chains[k][2]]
-        x = float(np.interp(-z, [-q for q in zz], range(len(zz))))    # 0 at the chain's top joint, NB at the hem
-        for b, wb in tent(x, NB).items():
-            nm = f'{chains[k][3]}_{b + 1:02d}'; acc[nm] = acc.get(nm, 0) + wk * wb
-    keep = {g: x for g, x in ws[i].items() if not any(p in g for p in ('Leg', 'Foot', 'Toe'))} or {'J_Bip_C_Hips': 1.0}
-    t = sum(keep.values())
-    ws[i] = {**{g: x / t * (1 - f) for g, x in keep.items()}, **{g: x * f for g, x in acc.items()}}
-write_w(sk, ws)
+# --- the skirt onto its chains (and parts riding them, by their angle round the hips)
+PHI = np.array([math.atan2(c[2][0].y - axis[1], c[2][0].x - axis[0]) for c in chains[:NSK]])
+
+
+def between_u(u):
+    """The two chains either side of a skirt column (u along the skirt), and the share of the second."""
+    if CLOSED:
+        cpos = (u % 1.0) * NSK; k0 = int(math.floor(cpos)) % NSK; return k0, (k0 + 1) % NSK, cpos - math.floor(cpos)
+    cpos = min(max(u * NSK - 0.5, 0), NSK - 1); k0 = int(math.floor(cpos)); return k0, min(k0 + 1, NSK - 1), cpos - k0
+
+
+def between_phi(c):
+    """The two chains either side of a point's direction from the hips' axis."""
+    p = math.atan2(c.y - axis[1], c.x - axis[0])
+    d = (PHI - p + math.pi) % (2 * math.pi) - math.pi                # each chain's angle past the point's
+    k1 = int(np.argmin(np.where(d >= 0, d, 9))); k0 = int(np.argmax(np.where(d < 0, d, -9)))
+    if not CLOSED and (d >= 0).all(): return k1, k1, 0.0               # past the slit's ends: the end chain
+    if not CLOSED and (d < 0).all(): return k0, k0, 0.0
+    span = d[k1] - d[k0]; return k0, k1, float(-d[k0] / span) if span > 1e-6 else 0.0
+
+
+def onto_skirt(o, where):
+    ws = read_w(o)
+    for i, v in enumerate(o.data.vertices):
+        c = o.matrix_world @ v.co; z = c.z
+        f = float(gl.smoothstep((SK_FREE - z) / (SK_FREE - SK_TOP)))
+        if f <= 0: continue
+        k0, k1, fk = where(i, c)
+        acc = {}
+        for k, wk in ((k0, 1 - fk), (k1, fk)):
+            if wk <= 0: continue
+            zz = [p.z for p in chains[k][2]]
+            x = float(np.interp(-z, [-q for q in zz], range(len(zz))))    # 0 at the chain's top joint, NB at the hem
+            for b, wb in tent(x, NB).items():
+                sh = LEGSHARE if k in TWIN else 0.0
+                for pre, sw in ((chains[k][3], 1 - sh), (TWIN.get(k), sh)):
+                    if sw > 0: nm = f'{pre}_{b + 1:02d}'; acc[nm] = acc.get(nm, 0) + wk * wb * sw
+        keep = {g: x for g, x in ws[i].items() if not any(p in g for p in ('Leg', 'Foot', 'Toe'))} or {'J_Bip_C_Hips': 1.0}
+        t = sum(keep.values())
+        ws[i] = {**{g: x / t * (1 - f) for g, x in keep.items()}, **{g: x * f for g, x in acc.items()}}
+    write_w(o, ws)
+
+
+us, vs = grid_of(sk)
+onto_skirt(sk, lambda i, c: between_u(us[i]))
+for nm in RIDE:
+    onto_skirt(parts[nm], lambda i, c: between_phi(c))
 
 # --- the bells onto theirs
 for s in 'LR':
@@ -168,6 +222,9 @@ for s in 'LR':
                 nm = f'{sch[k][3]}_{b + 1:02d}'; acc[nm] = acc.get(nm, 0) + wk * wb
         ws[idx] = {**{g: x_ * (1 - loose) for g, x_ in ws[idx].items()}, **{g: x_ * loose for g, x_ in acc.items()}}
     write_w(o, ws)
+for dst, src in COPY.items():                                     # a lining on its sleeve's grid: the same weights
+    assert len(parts[dst].data.vertices) == len(parts[src].data.vertices), (dst, src)
+    write_w(parts[dst], read_w(parts[src]))
 
 # --- colliders, fitted to the body at rest
 dg = bpy.context.evaluated_depsgraph_get(); be = body.evaluated_get(dg); me = be.to_mesh()
@@ -198,6 +255,7 @@ for s in 'LR':
 # and out through the back (16 chains of 6 bones still did); a big sphere pushes every chain near it out of the way
 # first. As big as the skirt's clearance at rest allows (no chain touched standing).
 BIG = {'UpperLeg': 0.085, 'LowerLeg': 0.09, 'Foot': 0.09, 'ToeBase': 0.08}
+BIG.update({k: float(v) for k, v in (x.split(':') for x in OPT.get('big', '').split(',') if x)})   # big=Foot:0.07,...
 cols = [(n, c, round(next((v for k, v in BIG.items() if k in n), max(r, 0.02)), 4)) for n, c, r in cols]
 for n, c, r in cols: print(f'  collider {n}: r {r:.3f} at {tuple(round(x, 3) for x in c)}')
 spec = {'springs': [], 'colliders': [{'bone': n, 'center': list(c), 'radius': r} for n, c, r in cols]}
@@ -210,9 +268,14 @@ for grp, prm in SPRINGS.items():
 arm['springs'] = json.dumps(spec)
 
 # --- one mesh, materials named for the wardrobe, both sides drawn
+# (one material per part is named for its part; a material several parts share, or one of several in a part, keeps
+# its own name past the prefix: Pink_Teal -> <Name>_Teal_CLOTH)
+users = {}
 for nm, o in parts.items():
-    for m in o.data.materials:
-        m.name = f'{NAME}_{nm}_CLOTH'; m.use_backface_culling = False
+    for m in o.data.materials: users.setdefault(m, []).append(nm)
+for m, nms in users.items():
+    one = len(nms) == 1 and len(parts[nms[0]].data.materials) == 1
+    m.name = f'{NAME}_{nms[0] if one else m.name.split("_", 1)[-1]}_CLOTH'; m.use_backface_culling = False
 objs = list(parts.values())
 with bpy.context.temp_override(active_object=objs[0], object=objs[0], selected_objects=objs, selected_editable_objects=objs):
     bpy.ops.object.join()

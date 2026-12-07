@@ -9,7 +9,8 @@ Garments are separate meshes on the base body's own skeleton, made in Blender by
 exported as VRMs the game's wardrobe can put on. No cloth sims, no Marvelous Designer (dropped 2026-12-06): what
 should flutter (sleeves, skirts) gets VRM spring-bone chains with colliders.
 
-Worked examples: `tools/blender/garment-draft-black-gold-robe.py` (the black-and-gold robe: the whole pipeline,
+Worked examples: `tools/blender/garment-draft-pink-robe.py` (layers, an open coat, lined petal sleeves; README "The pink
+robe"), `tools/blender/garment-draft-black-gold-robe.py` (the black-and-gold robe: the whole pipeline,
 draft in the blueprint's pose, texture, spring bones, VRM) on `garment_lib.py`'s shared parts, and the older
 `garment-draft-bell-dress.py`. README sections "The black-and-gold robe", "The bell-sleeve dress draft" and "Garments
 on the base bodies" in `tools/blender/README.md`. Read those first; the next garment is mostly the same parts with
@@ -144,6 +145,27 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
 
 - Openings a blueprint paints over (a slit's inside drawn ghost-mannequin style) get a `<view>-open.png` mask from the
   hub: build them as real openings where it says, and score outlines outside them (ours sees through to the leg).
+
+**Layers, coats and hanging sleeves (the pink robe, 2026-12-06)**
+- After `unpose`, pose it again and measure against the built shape (the draft prints `REPOSED`). Weights that summed
+  to 0.98 scaled every vertex about the origin and the re-posed robe crumpled (3 cm off) while the built renders were
+  clean: checking only the built pose hides it.
+- Anything hung below the hips about the spine's centre line wobbles with her thighs and calves (the line follows the
+  legs there): the coat rippled in bands. Hold the axis fixed below the hips, as the skirts do.
+- A coat over a folded skirt clears the skirt's envelope (its folds' crests), not the skirt itself, or it copies every
+  fold and its edge zigzags.
+- An open coat's fronts fall straight from the bust (the outer hull of the front columns), or they follow her under the
+  bust and the front opening has nowhere to be at the underbust.
+- Trim strips on a coarse grid: give the strip its own exact columns (rows) instead of picking faces by distance, or
+  its edge is a staircase. Same for a band round a sleeve: rows at one distance down the arm all round.
+- A hanging sleeve's drape must not hang straight down past a flaring skirt or coat: the coat sits where the drape
+  hangs and pushing the bell off it folds the bell through its own axis. Slant the drape line out along the flare.
+- Two-sided cloth: a second shell a few mm inside, on the same grid (it takes the sleeve's weights vertex for vertex),
+  joined by a rim row. The lining is nearer from inside, so it shows plum even with both sides drawn.
+- A coat over a skirt: hang the coat on the skirt's own spring chains (`ride=`), so the layers swing together.
+- A closed floor-length skirt in Walk_Loop: the giant leg spheres keep every leg in but kick the front panel toward the
+  knee; smaller shin spheres let the trailing shin out the back; chains rooted on the thighs tore the front open, half on
+  the thighs did both. Kept the giant spheres. The rest is the stride: a dress walk with shorter steps.
 
 **Texture from the blueprint**
 - Mask the blueprint with small holes filled (scipy, `garment-compare.py` writes `mask-<view>.png`). Light prints on

@@ -541,7 +541,6 @@ for o in PARTS:
 for s in 'LR':
     WS[f'Lining{s}'] = WS[f'Sleeve{s}']
 BUILT = {o.name: [v.co.copy() for v in o.data.vertices] for o in PARTS}
-if PICS: np.savez(os.path.join(PICS, "built.npz"), **{k: np.array([v[:] for v in b]) for k, b in BUILT.items()})
 for o in PARTS:
     gl.unpose(arm, o, WS[o.name])
 gl.rest_pose(arm)

@@ -282,3 +282,54 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
   in front on the stride); Stand 0.
 - Checked in three-vrm 3.6.1 (the game's): `basebody-f-black-gold-robe.vrm` loads, 120 spring joints, textures and
   MToon right, the skirt swings with the legs. The VRMs are 5.4 MB (piece) and 6 MB (her wearing it), mostly the PNGs.
+
+## The pink robe (2026-12-06): layers, petal sleeves with a lining, a coat riding the skirt's springs
+
+Jan's third garment, on a blueprint drawn on her underlays: a high-waisted ruqun-style ensemble. Inside out: a pink
+inner layer under the collar's V, a cream chest wrap edged in raspberry, a grey-teal sash with a raspberry stripe, a
+full gathered raspberry skirt to the floor, an open pink coat to the floor with grey-teal fronts and a low stand collar
+(the back closed and plain, the sash under the coat: Jan's calls, though the blueprint's back shows otherwise), and
+huge petal sleeves with a teal band round the upper arm and a dark plum lining. Geometry: the layers, trims as material
+strips, the sash, the lining shell. Texture (later, with `garment-texture.py`): the peonies and diamonds.
+
+    blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-draft-pink-robe.py -- \
+      art/source/3d/garments/pink-robe/pink-robe-draft.blend art/source/3d/garments/pink-robe
+    py -3 -I tools/blender/garment-compare.py art/source/3d/garments/pink-robe front,left,back
+    blender -b art/source/3d/garments/pink-robe/pink-robe-draft.blend -P tools/blender/garment-springs.py -- \
+      art/source/3d/garments/pink-robe/pink-robe.blend PinkRobe ride=Coat copy=LiningL:SleeveL,LiningR:SleeveR bells=6x4
+    blender -b art/source/3d/garments/pink-robe/pink-robe.blend -P tools/blender/base-clip.py -- \
+      public/fig3d/clips.glb Walk_Loop art/source/3d/garments/pink-robe/pink-robe-Walk_Loop.blend straight
+    blender -b art/source/3d/garments/pink-robe/pink-robe-Walk_Loop.blend -P tools/blender/garment-spring-check.py -- \
+      art/source/3d/garments/pink-robe walk 0,4,8,12,16,20,24
+    blender -b art/source/3d/garments/pink-robe/pink-robe.blend -P tools/blender/garment-export.py -- \
+      art/source/3d/garments/pink-robe/pink-robe-export.glb
+    py -3 -I tools/fig3d-vrm.py art/source/3d/garments/pink-robe/pink-robe-export.glb \
+      art/source/3d/vroid/female.vrm art/source/3d/garments/pink-robe/pink-robe.vrm pink-robe
+
+- **`garment-draft-pink-robe.py`** (on `garment_lib.py`, in the blueprint's pose like the black-and-gold robe): Inner,
+  Wrap and Sash are tubes on her trunk's hulls (her waist kept; a margin by height so the inner layer tucks under the
+  wrap); the skirt as the black robe's, closed, its front flaring at once under the sash; the coat's radius at each
+  height is the hull of her trunk, the layers and the skirt's envelope (its folds' crests, so the coat doesn't copy each
+  fold) plus a margin, falling straight from the bust in front, fitted to her waist behind, flaring to its own elliptic
+  hem; its axis is the spine's, held fixed below the hips (the spine's centre line wobbles with her thighs and calves
+  there and rippled the coat); each row cut open at the front where the blueprint's edge is (`EDGE`, x by height), with
+  exact columns across the teal strips so their edges run clean. Sleeves: rings round the posed arm, then a drape line
+  from the wrist slanting down and out along the coat's flare (straight down, the coat pushed the bell's inner wall
+  through its own axis); the rim's height round the arm from points (`RIM_Z`: an opening out and a little in front
+  where the lining shows, lowest out and behind), its outline an ellipse lying along the coat's side, widest at the
+  opening; the band's rows at one distance down the arm all round; the lining the same grid 3 mm in, joined by a rim
+  row. Measures: outline IoU front 0.911, side 0.927, back 0.918 (the blueprint's front and back disagree about the
+  sleeves' top).
+- **`garment-compare.py`**: with `blueprint/palette.json` (classes with shade variants, in the draft's flat colours'
+  order, plus columns to read down) it prints a per-colour IoU and the colours met down each column, and writes
+  `compare-colours.png` (the blueprint classified | ours).
+- **`garment_lib.py`**: `smooth_weights` renormalises after dropping small weights and `unpose` divides by the weights'
+  sum. Before, weights summing to 0.98 scaled each vertex about the origin (up to 3 cm off when posed again); the
+  draft now prints `REPOSED <part>`: posing the rest shape again against the built one, 0.0 mm.
+- **`garment-springs.py`** options: `ride=` parts hung on the skirt's chains by their angle round the hips (the coat),
+  `copy=` parts taking another's weights vertex for vertex (the linings), `bells=` the sleeves' chains, `big=` the leg
+  colliders, `skirt=`/`sleeves=` a group's settings, `legroot=` thigh twins for front and back chains (tried, not used);
+  a skirt closed all round gets chains evenly round it. Materials several parts share are named by the material
+  (`PinkRobe_Teal_CLOTH`). 144 spring bones, 35 colliders.
+- Checked: Stand clean; Walk_Loop 0 leg vertices outside at frames 0-24 every 4 (the front lifts toward the knee in the
+  stride, the fists swing out of the sleeves' fronts). VRM 2.2 MB (piece), 2.8 MB (her wearing it), in the garment folder.
