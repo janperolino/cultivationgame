@@ -2,7 +2,7 @@
 
 On 2026-12-06 the terrain line was gathered onto one branch, `c-/r5-10-fight-3d-e7903e`. Main came in first
 (3d19074: R5.8, clothes, hair, VRM 1.0), then the line's sessions' branches. Those sessions are archived; this note
-keeps what they left open. Nothing here is merged into main.
+keeps what they left open. The branch was merged into main on 2026-12-07 (a71d5d2), and its session archived.
 
 ## What came in
 
@@ -56,6 +56,6 @@ keeps what they left open. Nothing here is merged into main.
    Tripo, judged against the stand-ins. The Tripo pieces' feet need a finer trim.
 6. **Codex's textures.** The ground smears at the duel's zoom. A later request asks for a warmer, grassier top tile
    and a cooler floor tile.
-7. **Before this reaches main.** Main has moved since 3d19074. Check the figures in the live 3D fight again, now that
-   they are R5.8's and VRM 1.0, in a visible window.
+7. **Never looked at in a visible window since the merge.** Check the figures in the live 3D fight again, now that
+   they are R5.8's and VRM 1.0, and that the merged fight still reads.
 8. **R5.10.2 to R5.10.5** (the highlands, forest, field, pass and village kits) are boxed. They wait on the above.
