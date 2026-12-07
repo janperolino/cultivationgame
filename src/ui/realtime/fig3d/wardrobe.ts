@@ -1,0 +1,389 @@
+// R5.8, the wardrobe (Jan: "getting the two base bodies and setting up a clothes and hair pipeline"). A figure is a
+// body and the pieces it wears. Jan's base bodies and every piece made for them share one skeleton (VRoid's J_Bip_*
+// names: tools/fig3d-vrm.py, VRM 1.0 since 2026-12-06), so a piece is worn by binding its mesh to the wearer's bones
+// of the same names. The bones a piece brings that the body lacks (a skirt's or a sleeve's own J_Sec_* chains, the
+// hair's) come with it, hung under the nearest bone the body has, and so do its spring bones and their colliders
+// (carrySprings). Pieces are data: a piece is a model file and the fragments of its materials' names
+// (`..._CLOTH`, `..._HAIR`), so a new robe is an entry here and a file in public/fig3d/, not code. Each file is
+// fetched and its pictures decoded once a page, and every figure shares its meshes and materials (a figure keeps
+// only its own bones). Jan's VRoid models (the cultivator, the first male and female) were retired with VRM 0.
+import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMSpringBoneManager } from '@pixiv/three-vrm';
+import {
+  type Bone,
+  type BufferGeometry,
+  Float32BufferAttribute,
+  type Material,
+  Matrix4,
+  type Mesh,
+  type Object3D,
+  Skeleton,
+  type SkinnedMesh,
+  type Texture,
+  Vector3,
+} from 'three';
+import { GLTFLoader, type GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { rampable } from './look.ts';
+
+/** A piece of clothing or hair: the model it is cut from, and its materials by fragments of their names. */
+export interface Piece {
+  id: string;
+  file: string;
+  /** Where it is worn: one piece a slot. */
+  slot: 'over' | 'top' | 'bottom' | 'shoes' | 'hair';
+  mats: readonly string[];
+  /** The bodies it is fitted to (every one, if none is named). */
+  bodies?: readonly BodyName[];
+}
+
+export type BodyName = 'male' | 'female';
+
+/**
+ * The pieces there are, each made on basebody-f (tools/blender/README.md): the three gowns with their spring-bone
+ * skirts and sleeves, and Tripo's three hairstyles (their long hair turned by hair.ts, not springs).
+ */
+export const PIECES: readonly Piece[] = [
+  { id: 'black-gold-robe', file: 'black-gold-robe.vrm', slot: 'over', mats: ['BlackGoldRobe_'], bodies: ['female'] },
+  { id: 'bell-dress', file: 'bell-dress.vrm', slot: 'over', mats: ['BellDress_'], bodies: ['female'] },
+  { id: 'pink-robe', file: 'pink-robe.vrm', slot: 'over', mats: ['PinkRobe_'], bodies: ['female'] },
+  { id: 'hair1', file: 'hair1-f.vrm', slot: 'hair', mats: ['Hair1_'], bodies: ['female'] },
+  { id: 'hair2', file: 'hair2-f.vrm', slot: 'hair', mats: ['Hair2_'], bodies: ['female'] },
+  { id: 'hair3', file: 'hair3-f.vrm', slot: 'hair', mats: ['Hair3_'], bodies: ['female'] },
+];
+
+export const pieceById = (id: string) => PIECES.find((p) => p.id === id) ?? null;
+
+/**
+ * A body: its file, and what it comes in by slot (by fragments of its materials' names), each taken off when a piece
+ * is worn in its slot. Jan's two bases (Tripo, 2026-12-05: tools/blender/README.md) come in nothing.
+ */
+export interface Body {
+  file: string;
+  own: Partial<Record<Piece['slot'], readonly string[]>>;
+}
+
+export const BODIES: Record<BodyName, Body> = {
+  male: { file: 'basebody-m.vrm', own: {} },
+  female: { file: 'basebody-f.vrm', own: {} },
+};
+
+/** What a body takes off to wear `wear`: its own pieces in the slots worn. */
+export function offFor(body: Body, wear: readonly string[]): string[] {
+  const off: string[] = [];
+  for (const id of wear) {
+    const slot = pieceById(id)?.slot;
+    if (slot) off.push(...(body.own[slot] ?? []));
+  }
+  return off;
+}
+
+type Ramps = ReturnType<typeof rampable>;
+
+/**
+ * Models by file, read once and shared: `parse(file)` gives a figure its own copy (its own bones) whose meshes and
+ * materials are the first copy's. `prepare` is run on each copy's materials before they are shared (the wash).
+ */
+export class Models {
+  private bytes = new Map<string, Promise<ArrayBuffer>>();
+  private textures = new Map<string, Map<number, Promise<Texture>>>();
+  private meshes = new Map<string, Mesh>();
+  /** Pieces fitted to bodies (fit()), by piece, body and mesh. */
+  readonly fits = new Map<string, BufferGeometry>();
+  /** The robe and hair materials of every file read so far, for the ramps (look.ts). */
+  readonly ramps: Ramps = { robe: [], hair: [] };
+
+  constructor(
+    private readonly base: string,
+    private readonly prepare: (vrm: VRM) => void,
+  ) {}
+
+  private fetch(file: string): Promise<ArrayBuffer> {
+    let p = this.bytes.get(file);
+    if (!p) {
+      p = fetch(`${this.base}${file}`).then((r) => {
+        if (!r.ok) {
+          this.bytes.delete(file);
+          throw new Error(`fig3d: ${file} ${r.status}`);
+        }
+        return r.arrayBuffer();
+      });
+      this.bytes.set(file, p);
+    }
+    return p;
+  }
+
+  /** A copy of the model in `file`, its meshes shared with every other copy of it. */
+  async parse(file: string): Promise<VRM> {
+    const bytes = await this.fetch(file);
+    const first = !this.textures.has(file);
+    if (first) this.textures.set(file, new Map());
+    const loader = new GLTFLoader();
+    loader.register(shareTextures(this.textures.get(file)!, first));
+    loader.register((parser) => new VRMLoaderPlugin(parser));
+    const gltf = await loader.parseAsync(bytes, this.base);
+    const vrm = gltf.userData.vrm as VRM;
+    VRMUtils.removeUnnecessaryVertices(gltf.scene);
+    VRMUtils.combineSkeletons(gltf.scene);
+    VRMUtils.rotateVRM0(vrm);
+    this.prepare(vrm);
+    vrm.scene.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      const key = `${file}|${mesh.name}|${mat?.name ?? ''}|${mesh.geometry.attributes.position?.count ?? 0}`;
+      const was = this.meshes.get(key);
+      if (was) {
+        mesh.geometry.dispose();
+        mesh.geometry = was.geometry;
+        mesh.material = was.material;
+        return;
+      }
+      this.meshes.set(key, mesh);
+      const r = rampable(mesh);
+      this.ramps.robe.push(...r.robe);
+      this.ramps.hair.push(...r.hair);
+    });
+    return vrm;
+  }
+}
+
+/** A GLTFLoader plugin that decodes a file's pictures once: the first copy fills `cache`, the rest take from it. */
+function shareTextures(cache: Map<number, Promise<Texture>>, first: boolean) {
+  return (parser: GLTFParser) => ({
+    name: 'FIG3D_shared_textures',
+    loadTexture(index: number) {
+      if (!first) return cache.get(index) ?? null;
+      const p = parser.loadTexture(index) as Promise<Texture>;
+      cache.set(index, p);
+      return p;
+    },
+  });
+}
+
+/** Sets a figure's build: every mesh with shape keys of these names (its own: meshes share their geometry, not this). */
+export function shapeKeys(vrm: VRM, build: Readonly<Record<string, number>>) {
+  vrm.scene.traverse((o) => {
+    const mesh = o as Mesh;
+    const dict = mesh.morphTargetDictionary;
+    if (!mesh.isMesh || !dict || !mesh.morphTargetInfluences) return;
+    for (const [name, v] of Object.entries(build)) {
+      const k = dict[name];
+      if (k !== undefined) mesh.morphTargetInfluences[k] = v;
+    }
+  });
+}
+
+const matsOf = (m: Mesh): Material[] => (Array.isArray(m.material) ? m.material : [m.material]);
+
+/**
+ * Puts `piece`, cut from `donor` (a copy of its file, given up to this), on `body`: each of its meshes bound to the
+ * body's bones by name, the bones it brings that the body lacks hung under the nearest the body has. Returns how
+ * meshes it moved (none: the donor has none of its materials).
+ */
+export function wear(body: VRM, donor: VRM, piece: Piece): Mesh[] {
+  // (a piece's inverse binds are in its own file's frame: a VRM 0 faces -Z and a VRM 1.0 +Z, so one worn on the other
+  // would be bound turned round, silently)
+  if (body.meta.metaVersion !== donor.meta.metaVersion) {
+    console.warn(`wardrobe: ${piece.id} is VRM ${donor.meta.metaVersion}, its body VRM ${body.meta.metaVersion}`);
+    return [];
+  }
+  const bones = bonesOf(body);
+  const graft = (b: Object3D): Object3D => {
+    const have = bones.get(b.name);
+    if (have) return have;
+    const parent = b.parent && b.parent !== donor.scene ? graft(b.parent) : body.scene;
+    parent.add(b);
+    bones.set(b.name, b);
+    return b;
+  };
+  const taken: SkinnedMesh[] = [];
+  donor.scene.traverse((o) => {
+    const mesh = o as SkinnedMesh;
+    if (!mesh.isMesh || !matsOf(mesh).some((m) => piece.mats.some((f) => m.name.includes(f)))) return;
+    taken.push(mesh);
+  });
+  for (const mesh of taken) {
+    if (mesh.isSkinnedMesh) {
+      const skel = new Skeleton(mesh.skeleton.bones.map((b) => graft(b) as Bone), mesh.skeleton.boneInverses);
+      body.scene.add(mesh);
+      mesh.bind(skel, mesh.bindMatrix);
+    } else {
+      // (a piece that is not skinned, rare in VRoid's: hung where it hung, under the bone of the same name)
+      (mesh.parent && mesh.parent !== donor.scene ? graft(mesh.parent) : body.scene).add(mesh);
+    }
+    mesh.visible = true;
+  }
+  return taken;
+}
+
+function bonesOf(vrm: VRM): Map<string, Object3D> {
+  const bones = new Map<string, Object3D>();
+  vrm.scene.traverse((o) => {
+    if (o.name && !bones.has(o.name)) bones.set(o.name, o);
+  });
+  return bones;
+}
+
+/**
+ * A piece's spring bones carried onto the body that wears it (after wear()): its chains came with its bones, and its
+ * colliders, which sit on the piece's own copies of the body's bones, are moved onto the body's of the same names.
+ * Returns the piece's spring bones to step with the body's (layer.ts), or null if it has none.
+ */
+export function carrySprings(body: VRM, donor: VRM): VRMSpringBoneManager | null {
+  const m = donor.springBoneManager;
+  if (!m || m.joints.size === 0) return null;
+  const bones = bonesOf(body);
+  for (const c of m.colliders) {
+    const to = c.parent ? bones.get(c.parent.name) : undefined;
+    if (to && c.parent !== to) to.add(c);
+  }
+  const worn = (o: Object3D) => {
+    for (let p: Object3D | null = o; p; p = p.parent) if (p === body.scene) return true;
+    return false;
+  };
+  // (taken out and put back: the manager works out the bones above its chains again, now the body's)
+  const joints = [...m.joints];
+  for (const j of joints) m.deleteJoint(j);
+  for (const j of joints) {
+    if (!worn(j.bone)) continue;
+    if (j.center) j.center = bones.get(j.center.name) ?? j.center;
+    m.addJoint(j);
+  }
+  return m.joints.size ? m : null;
+}
+
+/**
+ * The fit (R5.8): a garment cut for one body worn on another, and on that body's builds. Each of its vertices finds
+ * the nearest point of the skin under it (at rest, both on the wearer's bones); one inside the skin, or nearer it
+ * than `margin`, is pushed out to `margin` over it, as cloth lies on what it covers, and one within `hold` takes the
+ * skin's shape keys from there, fading to none at `loose` (a wide sleeve or a skirt's hem hangs free of the muscle
+ * under it). Worked out once a piece and body and kept (Models.fits): every figure in it shares the result.
+ */
+export const FIT = { margin: 0.006, reach: 0.05, hold: 0.035, loose: 0.11, cell: 0.03 };
+
+const v3 = new Vector3();
+const m4 = new Matrix4();
+
+/** A skinned mesh's vertices as its skeleton stands now (at load: at rest), in `root`'s own space. */
+function restOf(mesh: SkinnedMesh, root: Object3D): Float32Array {
+  const pos = mesh.geometry.attributes.position!;
+  const out = new Float32Array(pos.count * 3);
+  const toRoot = new Matrix4().copy(root.matrixWorld).invert();
+  if (!mesh.isSkinnedMesh) {
+    m4.multiplyMatrices(toRoot, mesh.matrixWorld);
+    for (let i = 0; i < pos.count; i++) v3.fromBufferAttribute(pos, i).applyMatrix4(m4).toArray(out, i * 3);
+    return out;
+  }
+  const mats = mesh.skeleton.bones.map((b, i) =>
+    new Matrix4()
+      .multiplyMatrices(toRoot, b.matrixWorld)
+      .multiply(mesh.skeleton.boneInverses[i]!)
+      .multiply(mesh.bindMatrix),
+  );
+  const si = mesh.geometry.attributes.skinIndex!;
+  const sw = mesh.geometry.attributes.skinWeight!;
+  const p = new Vector3();
+  const acc = new Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i);
+    acc.set(0, 0, 0);
+    for (let k = 0; k < 4; k++) {
+      const w = sw.getComponent(i, k);
+      if (w > 0) acc.addScaledVector(v3.copy(p).applyMatrix4(mats[si.getComponent(i, k)]!), w);
+    }
+    acc.toArray(out, i * 3);
+  }
+  return out;
+}
+
+/** Fits the meshes `worn` (just put on with wear()) to `body`'s skin and builds; `key` names the piece on that body. */
+export function fit(body: VRM, worn: readonly Mesh[], key: string, fits: Map<string, BufferGeometry>) {
+  let found: SkinnedMesh | null = null;
+  body.scene.traverse((o) => {
+    const m = o as SkinnedMesh;
+    if (!found && m.isSkinnedMesh && !worn.includes(m) && matsOf(m).some((x) => x.name.includes('Body_00_SKIN')))
+      found = m;
+  });
+  if (!found) return;
+  const skin: SkinnedMesh = found;
+  body.scene.updateMatrixWorld(true);
+  let rest: Float32Array | null = null;
+  let grid: Map<string, number[]> | null = null;
+  const deltas = skin.geometry.morphAttributes.position ?? [];
+  const nrm = skin.geometry.attributes.normal!;
+  for (const mesh of worn) {
+    const mk = `${key}|${mesh.name}|${matsOf(mesh)[0]?.name ?? ''}`;
+    const have = fits.get(mk);
+    if (have) {
+      mesh.geometry = have;
+      mesh.updateMorphTargets();
+      continue;
+    }
+    if (!rest || !grid) {
+      rest = restOf(skin, body.scene);
+      grid = new Map();
+      for (let j = 0; j < rest.length / 3; j++) {
+        const c = `${Math.floor(rest[j * 3]! / FIT.cell)},${Math.floor(rest[j * 3 + 1]! / FIT.cell)},${Math.floor(rest[j * 3 + 2]! / FIT.cell)}`;
+        const list = grid.get(c);
+        if (list) list.push(j);
+        else grid.set(c, [j]);
+      }
+    }
+    const R = rest;
+    const G = grid;
+    const at = restOf(mesh as SkinnedMesh, body.scene);
+    const n = at.length / 3;
+    const geo = mesh.geometry.clone();
+    const pos = geo.attributes.position!;
+    const morph = deltas.map(() => new Float32Array(n * 3));
+    for (let i = 0; i < n; i++) {
+      const x = at[i * 3]!;
+      const y = at[i * 3 + 1]!;
+      const z = at[i * 3 + 2]!;
+      let best = -1;
+      let bestD = Infinity;
+      const cx = Math.floor(x / FIT.cell);
+      const cy = Math.floor(y / FIT.cell);
+      const cz = Math.floor(z / FIT.cell);
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++)
+          for (let c = -1; c <= 1; c++)
+            for (const j of G.get(`${cx + a},${cy + b},${cz + c}`) ?? []) {
+              const d = (R[j * 3]! - x) ** 2 + (R[j * 3 + 1]! - y) ** 2 + (R[j * 3 + 2]! - z) ** 2;
+              if (d < bestD) {
+                bestD = d;
+                best = j;
+              }
+            }
+      if (best < 0) continue;
+      const dist = Math.sqrt(bestD);
+      if (dist > FIT.loose) continue;
+      // (the skin's normal: VRoid's bones rest unturned, so the body's own normals are its rest normals)
+      const nx = nrm.getX(best);
+      const ny = nrm.getY(best);
+      const nz = nrm.getZ(best);
+      if (dist < FIT.reach) {
+        const s = (x - R[best * 3]!) * nx + (y - R[best * 3 + 1]!) * ny + (z - R[best * 3 + 2]!) * nz;
+        if (s < FIT.margin) {
+          const k = FIT.margin - s;
+          pos.setXYZ(i, pos.getX(i) + nx * k, pos.getY(i) + ny * k, pos.getZ(i) + nz * k);
+        }
+      }
+      const f = dist <= FIT.hold ? 1 : 1 - (dist - FIT.hold) / (FIT.loose - FIT.hold);
+      deltas.forEach((d, t) => {
+        morph[t]![i * 3] = d.getX(best) * f;
+        morph[t]![i * 3 + 1] = d.getY(best) * f;
+        morph[t]![i * 3 + 2] = d.getZ(best) * f;
+      });
+    }
+    pos.needsUpdate = true;
+    if (deltas.length) {
+      geo.morphAttributes.position = morph.map((a) => new Float32BufferAttribute(a, 3));
+      geo.morphTargetsRelative = true;
+    }
+    fits.set(mk, geo);
+    mesh.geometry = geo;
+    // (the garment's shape keys by the skin's names, so a build sets both)
+    mesh.morphTargetDictionary = { ...skin.morphTargetDictionary };
+    mesh.morphTargetInfluences = deltas.map(() => 0);
+  }
+}

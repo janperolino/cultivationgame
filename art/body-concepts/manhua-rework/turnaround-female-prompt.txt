@@ -1,0 +1,17 @@
+Built-in image_gen, with comparison-v3.png attached as the body reference. Output: turnaround-female.png beside this file.
+For: the female base body, generated in 3D by Tripo (multi-view image to 3D), then rigged in Blender. The views are
+the 3D generator's input, so they must agree exactly and keep every limb clear of the body.
+
+Use case: character turnaround for image-to-3D. Input image 1 is body reference only: copy the MANHUA CONCEPT female (far right figure): mature adult woman, long legs, narrow waist, curvy hips, softly rounded bust blending smoothly into the ribcage, slim arms, small hands and feet, head about one-eighth of her height. Generate a new clean wide landscape sheet.
+
+FOUR full-body orthographic views side by side, labelled small underneath: FRONT, LEFT, BACK, RIGHT. Same figure, same scale, same head height and the same ground line in all four; no perspective, camera at chest height. Front is authoritative; the others are the same body turned exactly 90, 180 and 270 degrees.
+
+Proportions are manhua, not realistic (GPT drifts to realistic bodies: hold these). About 8.3 heads tall barefoot, a small head. The shoulder line about 1.3 heads below the top of the head. The waist high: about 2.5 heads below the top of the head, 70% of the height above the floor, so most of the length is legs below the waist. Slim long arms, small hands and feet. (Jan's study: art/body-concepts/manhua-proportions/.)
+
+The figure: a smooth seamless matte light-grey clay mannequin of that body, featureless surfaces, no clothing, no nipples, no navel detail, no genitals (a smooth mannequin groin), bald smooth head with a simple calm face (only soft eye sockets, nose and lips shapes, no painted eyes, no hair, no eyebrows), simple ears.
+
+The pose is for rigging: A-pose, arms straight and angled 45 degrees down from the shoulders, a clear gap between each arm and the torso, palms facing the thighs, fingers together but the thumb apart; legs straight and slightly apart with a clear gap between the thighs all the way down; feet flat on the ground, toes forward, smooth simple feet without toes. Standing straight, weight even, head level, looking forward.
+
+Plain flat light-grey background. Flat even lighting from the front, no cast shadows, no rim light, no ambient occlusion darkening, no ground shadow. Crisp clean silhouette edges.
+
+No text other than the four labels, no measurements, no annotations, no extra panels, no props, no overlapping views.

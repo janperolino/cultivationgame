@@ -437,13 +437,16 @@ export class IronEdgeLook extends Look {
   get swing(): {
     a: number;
     cutting: boolean;
+    /** A cut forming (not one settling back after). */
+    forming: boolean;
+    sign: number;
     out?: number;
     head?: { x: number; y: number; cx: number; cy: number };
   } | null {
     const cur = this.cuts.length ? this.cuts[this.cuts.length - 1]! : null;
     const cutting = !!cur && cur.t < cur.sw;
     if (!cutting && this.gatherQ() < 0 && this.settleT >= 1) return null;
-    return { a: this.facing() + this.bladeRel, cutting, out: cutting ? this.headOut : undefined, head: cutting ? this.headAt : undefined };
+    return { a: this.facing() + this.bladeRel, cutting, forming: !cutting && this.gatherQ() >= 0, sign: cutting ? cur.sign : this.nextSign(), out: cutting ? this.headOut : undefined, head: cutting ? this.headAt : undefined };
   }
   /** The blade's angle off the facing in degrees (toward the hand's side), for the rig's arm (R4). */
   get bladeAngle(): number | null {

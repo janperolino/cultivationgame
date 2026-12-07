@@ -17,6 +17,9 @@ import {
 } from 'pixi.js';
 import { ROCK_FRAG, ROCK_VERT, rockDepth } from './depth.ts';
 
+/** A figure tile this many texels tall or more is drawn smoothly (about a 100 px figure: figurePicture's show). */
+const SMOOTH_TILE = 256;
+
 const FLOATS = 8; // x, y, u, v, depth (y, floor), alpha, ghost
 /** The most pieces in a frame (a body and a shadow a figure). */
 const MOST = 512;
@@ -88,6 +91,7 @@ export class FigurePicture {
   private source: CanvasSource | null = null;
   private w = 0;
   private h = 0;
+  private smooth = false;
 
   constructor() {
     this.container.eventMode = 'none';
@@ -111,21 +115,29 @@ export class FigurePicture {
    * This frame's picture: the canvas the figures' tiles are drawn on, whether any tile changed since the last call
    * (the texture is sent again only then), and the pieces to show; none, or no canvas, shows nothing.
    */
-  show(canvas: HTMLCanvasElement | null, changed: boolean, pieces: readonly FigurePiece[]) {
+  show(canvas: HTMLCanvasElement | null, changed: boolean, pieces: readonly FigurePiece[], smooth = false) {
     const count = Math.min(pieces.length, this.data.length / FLOATS / 6);
     if (!canvas || count === 0 || canvas.width === 0 || canvas.height === 0) {
       if (this.mesh) this.mesh.visible = false;
       return;
     }
     // (the canvas changes size with the figures' resolution: a texture source is made for each size)
-    if (!this.source || this.w !== canvas.width || this.h !== canvas.height) {
+    // (painted tiles are shown smoothed, as the painted ground is; the cel's are stepped)
+    if (!this.source || this.w !== canvas.width || this.h !== canvas.height || this.smooth !== smooth) {
+      this.smooth = smooth;
       this.source?.destroy();
       this.w = canvas.width;
       this.h = canvas.height;
+      // (drawn small, a figure is scaled up unsmoothed, its edge stepping like the terrain's; drawn large, as Jan
+      // wants his own bodies, "why does it still look so small and pixelly", it is scaled down smoothly, its mipmaps
+      // made each time it is sent, so it neither steps nor shimmers)
+      const soft = smooth || canvas.height / 2 >= SMOOTH_TILE;
       this.source = new CanvasSource({
         resource: canvas,
         alphaMode: 'premultiplied-alpha',
-        scaleMode: 'nearest',
+        scaleMode: soft ? 'linear' : 'nearest',
+        mipmapFilter: soft ? 'linear' : 'nearest',
+        autoGenerateMipmaps: soft,
       });
       if (this.mesh) this.mesh.shader!.resources.uTexture = this.source;
       changed = true;

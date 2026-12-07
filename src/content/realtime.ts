@@ -121,6 +121,13 @@ export interface RtSweepPart extends RtPayload {
    */
   alternate?: boolean;
   /**
+   * R5.8: how it is drawn, a look only (the sweep on the ground is the same arc): a cut is drawn across, from the side
+   * its tilt starts on, unless it is a chop, drawn top to bottom (`down`) or bottom to top (`up`) with its own tilt
+   * and the other way when its tilt is turned (an alternating cut, Waxing Moon Edge's down, then up). The wielder's
+   * commanding hand draws it in the air, and the floating sword cuts along it.
+   */
+  stroke?: 'down' | 'up';
+  /**
    * Metres it steps you forward along the aim as it releases (× reach), on R2c's lunge switch (Jan: the sword "just
    * swings in place"); a thrust is a longer lunge.
    */
@@ -792,6 +799,7 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
             radius: 0.9,
             tilt: 0.25,
             alternate: true,
+            stroke: 'down',
             clash: 4,
           },
           { delivery: 'wave', power: 0.79, range: 3.3, speed: 11.5, radius: 0.25, width: 1.4, clash: 4 },
@@ -809,7 +817,7 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
           windup: 0.08,
           recovery: 0.1,
           parts: [
-            { delivery: 'cut', power: 0.45, range: 2.6, speed: 18, radius: 0.8, tilt: -0.25, step: 0.5, clash: 4 },
+            { delivery: 'cut', power: 0.45, range: 2.6, speed: 18, radius: 0.8, tilt: -0.25, stroke: 'down', step: 0.5, clash: 4 },
           ],
         },
         {
@@ -819,7 +827,7 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
           windup: 0.08,
           recovery: 0.14,
           parts: [
-            { delivery: 'cut', power: 0.45, range: 2.6, speed: 18, radius: 0.8, tilt: 0.25, step: 0.5, clash: 4 },
+            { delivery: 'cut', power: 0.45, range: 2.6, speed: 18, radius: 0.8, tilt: 0.25, stroke: 'up', step: 0.5, clash: 4 },
           ],
         },
       ],

@@ -196,8 +196,8 @@ export function FightScreen() {
       crowd: Number(q.get('crowd')) || START.crowd,
       // (&foes=4&allies=2 a skirmish; &kit=random the kits of everyone but you)
       foes: Math.max(1, Number(q.get('foes')) || START.foes),
-      // (&dummy: the foes stand still)
-      foeFights: !q.has('dummy'),
+      // the foes stand still, a dummy, unless &fight (Jan: "its annoying getting shot at")
+      foeFights: q.has('fight'),
       allies: Math.max(0, Number(q.get('allies')) || START.allies),
       foeKit: (q.get('kit') as RtKit | null) ?? START.foeKit,
       allyKit: (q.get('kit') as RtKit | null) ?? START.allyKit,
@@ -1135,11 +1135,25 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           fig3dSize = m.FIG_SIZE;
           fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined, world3d?.figures ?? null);
           (window as unknown as { __rtFigs?: unknown }).__rtFigs = fig3d;
-          // (you stand as the model is; the rest are their own height and build, and with &kids every third a child)
+          // (you stand as the model is; the rest are their own height, build and colours, and with &kids every
+          // third a child)
           const kids = new URLSearchParams(location.search).has('kids');
+          const buildQ = new URLSearchParams(location.search).get('build');
+          const build = buildQ
+            ? Object.fromEntries(buildQ.split(',').map((kv) => [kv.split(':')[0]!, Number(kv.split(':')[1] ?? 1)]))
+            : null;
           void fig3d.load(
             fight.fighters.map((f, i) =>
-              i === me ? null : kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
+              i === me
+                ? null
+                : {
+                    shape: kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
+                    look: {
+                      ...m.lookOf(f.id),
+                      // (&build=muscle:1,bust:1 sets everyone's build, to check the builds and the fit)
+                      ...(build ? { build } : {}),
+                    },
+                  },
             ),
           );
         });
