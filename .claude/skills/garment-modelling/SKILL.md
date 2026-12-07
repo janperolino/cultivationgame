@@ -32,6 +32,10 @@ the next garment is mostly the same parts with new measures.
    same camera and compare pixel for pixel: no collar-to-hem scaling, no waist centring. The first bell dress's
    blueprint (`blueprint-v1/`, drawn on a stranger mannequin) needed both, and its right.webp went with our left.
 2. **Talk with Jan first**: what each layer is, what flutters, what sits over what. Then draft.
+   **Always ask whether Jan wants slits up the forearm sleeves** (Jan, 2026-12-06). Long or loose sleeves are
+   where the rigging struggled on every garment so far (cloth clipping the forearm when the elbow bends or the
+   arms swing). A slit opens the sleeve below the elbow, so the halves hang free on spring bones instead of
+   wrapping a bending arm. Ask before drafting the sleeves; a slit changes how they're built.
 3. **Scripted draft on the body**, at rest (the T-pose, like VRoid) for trunk parts, from the body's own shape:
    cross-sections of the trunk's skin per height, convex hulls, margins per layer, clean rings of quads for Jan to
    tidy by hand. Content is measures at the top of the script (heights, widths, hem, flare), not new code each time.
