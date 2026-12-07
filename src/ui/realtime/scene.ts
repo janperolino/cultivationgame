@@ -881,7 +881,8 @@ export class RtScene implements LookWorld {
     FIGS.scale = this.figureScale();
     FIGS.stand = this.figures3d;
     // a metre up a standing figure against a metre of the ground's height: it leans back from the eye by its own
-    // angle on top of the view's, and is its own size
+    // angle on top of the view's, and is its own size, so what leaves its chest leaves the chest as drawn (Jan: "make
+    // it actually come out of the chest")
     const tilt = Math.atan(this.lean);
     FIGS.up =
       this.figures3d && this.lean > 0.05

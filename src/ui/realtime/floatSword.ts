@@ -161,7 +161,11 @@ export class FloatSwords {
     this.over.clear();
     if (!fight) return;
     const flat = Math.cos(tilt);
+    // where the sword is goes by the figure as drawn, leaning back by its rise; the blade itself lies in the world,
+    // straight up from the ground (Jan: "The sword doesnt have to follow the lean but it should still look it", "kinda
+    // level but lined up")
     const up = Math.sin(Math.min(Math.PI / 2, tilt + rise));
+    const level = Math.sin(tilt);
     for (const f of fight.fighters) {
       if (!f.alive || f.fled || !carries(fight, f)) continue;
       const at = spot(f.index);
@@ -224,12 +228,13 @@ export class FloatSwords {
       }
       s.cut = want.swing;
       s.stroke = want.stroke ?? null;
-      // onto the screen: east is right, south is down by the tilt's squash, up is up by the figure's own rise
+      // onto the screen: east is right, south is down by the tilt's squash; the hilt is up by the figure's own rise
+      // (it is held by the figure as drawn), the blade from it up by the world's (it is level in the world)
       const u = at.ppm;
       const hx = at.x + s.h[0] * u;
       const hy = at.y + (s.h[1] * flat - s.h[2] * up) * u;
-      const tx = at.x + s.t[0] * u;
-      const ty = at.y + (s.t[1] * flat - s.t[2] * up) * u;
+      const tx = hx + (s.t[0] - s.h[0]) * u;
+      const ty = hy + ((s.t[1] - s.h[1]) * flat - (s.t[2] - s.h[2]) * level) * u;
       const near = (s.h[1] + s.t[1]) / 2 > 0;
       draw(near ? this.over : this.under, hx, hy, tx, ty, u, at.alpha);
     }

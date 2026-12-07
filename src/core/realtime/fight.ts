@@ -72,6 +72,7 @@ import {
   stepFire,
   waterAt,
   chunkAt,
+  bodyOut,
   groundAt,
   hitChunk,
   hitThing,
@@ -2529,6 +2530,8 @@ function dashOverGround(
     return false;
   }
   if (h > f.z + step || trunkAt(g, nx, ny, f.z, RT_BODY.radius)) return true;
+  // (on a kit's grid, the body's edge meets the wall line)
+  if (g.kit && bodyOut(g, nx, ny, f.z + step, RT_BODY.radius)) return true;
   // (over a drop it skims on at its height, and falls once it ends)
   if (h >= f.z - step) f.z = h;
   return false;
@@ -2564,6 +2567,10 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
   if (f.air) {
     // (a flyer that meets a face remembers how high it stands over it, and rises up it: flightStep)
     f.rise = f.flying ? Math.max(0, groundAt(g, f.x, f.y) - f.z) : 0;
+    if (g.kit) {
+      const wall = kitWall(fight, g, f, f.z + 0.05);
+      if (wall > 0 && f.flying) f.rise = Math.max(f.rise, wall - f.z);
+    }
     if (groundAt(g, f.x, f.y) > f.z + 0.05) {
       // it struck a face in the air: hurled into it, the rock takes the blow; then it slides down along it
       const sp = Math.hypot(f.kx, f.ky);
@@ -2588,6 +2595,8 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
     return;
   }
   const step = RT_GROUND.step * f.reach;
+  // R5.10.1: on a kit's grid the body's circle stops on the wall line, where the wall is drawn
+  const wall = g.kit ? kitWall(fight, g, f, f.z + step) : 0;
   let h = groundAt(g, f.x, f.y);
   // A slope too steep to walk (Jan: "its walking into the cliff"): the grid's cells are small, so a face that leans
   // back a little is a stair of steps each low enough to take, and feet went up it. What rises faster than
@@ -2626,12 +2635,39 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
       f.vx = f.vy = 0;
     }
     h = groundAt(g, f.x, f.y);
-  } else f.rise = 0;
+  } else f.rise = wall > 0 ? wall - f.z : 0;
   if (h < f.z - step) {
     f.air = true;
     f.vz = 0;
     f.fallFrom = f.z;
   } else f.z = h;
+}
+
+/**
+ * R5.10.1: the body's circle against the walls of a kit's grid (bodyOut): pushed back onto the wall line and sliding
+ * along it, its way into the wall taken off its speed; hurled into it, the rock takes the blow. The height of the
+ * rock it met (0 none).
+ */
+function kitWall(fight: RtFight, g: RtGround, f: RtFighter, top: number): number {
+  const out = bodyOut(g, f.x, f.y, top, RT_BODY.radius);
+  if (!out) return 0;
+  const sp = Math.hypot(f.kx, f.ky);
+  if (sp > 2) {
+    const c = out.chunk >= 0 ? g.chunks[out.chunk]! : null;
+    if (c) slamRock(fight, g, f, fight.fighters[f.kBy] ?? f, c, sp);
+    f.kx = f.ky = 0;
+  }
+  const nx = out.x - f.x;
+  const ny = out.y - f.y;
+  const nl = Math.hypot(nx, ny) || 1;
+  const into = (f.vx * nx + f.vy * ny) / nl;
+  if (into < 0) {
+    f.vx -= (nx / nl) * into;
+    f.vy -= (ny / nl) * into;
+  }
+  f.x = out.x;
+  f.y = out.y;
+  return out.high;
 }
 
 /**

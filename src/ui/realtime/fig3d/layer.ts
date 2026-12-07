@@ -34,6 +34,7 @@ import { applyShape, type Shape } from './shape.ts';
 import { wash } from './wash.ts';
 import { BODIES, carrySprings, fit, Models, offFor, pieceById, shapeKeys, wear } from './wardrobe.ts';
 import { FigurePaint, PAINT } from './paint.ts';
+import { UPRIGHT, uprightDepth } from '../world3d/upright.ts';
 
 /**
  * A pose over a clip (Jan, on the first rush: "its just tilting the model and not really positioning it properly"):
@@ -709,6 +710,11 @@ export class Fig3dLayer {
       if (root) for (const m of [vrm.springBoneManager, ...springs]) for (const j of m?.joints ?? []) j.center = root;
       if (person?.shape) applyShape(vrm, person.shape);
       if (person?.look?.build) shapeKeys(vrm, person.look.build);
+      // (its depth as if it stood upright: the lean is how it is shown, not where it is; world3d/upright.ts)
+      vrm.scene.traverse((o) => {
+        const mesh = o as Mesh;
+        if (mesh.isMesh) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) uprightDepth(m);
+      });
       vrm.scene.traverse((o) => {
         o.frustumCulled = false;
         if (DRAWN && (o as Mesh).isMesh) {
@@ -756,6 +762,7 @@ export class Fig3dLayer {
     const px = FIG_RES.px > 0 ? FIG_RES.px : 96;
     const T = Math.max(24, Math.min(Math.round((px * TILES.across) / FIG_RES.tall), Math.floor(4096 / cols)));
     const lean = (-this.lean * Math.PI) / 180;
+    UPRIGHT.value = lean;
     if (this.live) {
       // (nothing to size: the figures are drawn in the scene)
     } else if (cols !== this.cols || rows !== this.rows || T !== this.tile) {

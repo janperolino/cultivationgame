@@ -153,6 +153,12 @@ const FITTED_SPECS = import.meta.glob<FittedTiles>('/art/terrain/To paint/*/outp
  * study in its place (depthStudy.ts: the painting's depth, measured and drawn back in flat colour from the layout).
  */
 export const PAINT = { on: true, grey: false, study: false, rock: true };
+/**
+ * R5.10.1: the dev fight's `&kitgrid`: the kit's ground drawn with a red band where the rules stop a body. The kit
+ * wears its own paint (art/terrain/To paint/canyon-kit, world3d/kitArt.ts); `&clay` draws it in plain lit colour to
+ * judge its shapes alone (Jan, before the paint was in: "can we just do it without textures for now?").
+ */
+export const KIT_VIEW = { grid: false, clay: false, look: '' };
 
 /** R5.7: the painted stand-ins the baked rock wears until Codex paints its strata material (rockBake.ts). */
 const ROCK_PAINT = {
@@ -162,7 +168,10 @@ const ROCK_PAINT = {
 
 /** R5.7: the baked rock (rockGround.ts, rockBake.ts) while a canyon wears it. */
 type RockState = {
-  worker: Worker;
+  /** The worker that builds R5.7's rock (null once the kit builds the ground instead). */
+  worker: Worker | null;
+  /** R5.10.1: the ground is the kit's pieces (world3d/kit.ts), drawn in the 3D scene. */
+  kit?: boolean;
   bake: RockBake | null;
   /** Each sector's dressing (rockGround.ts's dress: x, y, z, kind, size). */
   dress: Map<string, Float32Array>;
@@ -263,6 +272,29 @@ export class GroundView {
   /** R5.10: draws the rock in the fight's 3D scene from now on (before the worker's first sectors come back). */
   useLive(world: World3d) {
     this.live = world;
+    // R5.10.1: a ground laid on the kit's grid is built from the kit's pieces, not computed by the worker
+    const r = this.rockState;
+    if (this.g.kit && r && !r.kit) {
+      r.worker?.terminate();
+      r.worker = null;
+      r.kit = true;
+      void this.startKit(world);
+    }
+  }
+
+  /** R5.10.1: the kit's cliffs in the 3D scene, painted by the look (the rock's paint, as R5.10's). */
+  private async startKit(live: World3d) {
+    const r = this.rockState!;
+    const [face, top] = await Promise.all([PAINTINGS[ROCK_PAINT.face]?.(), PAINTINGS[ROCK_PAINT.top]?.()]);
+    if (!face || !top || this.dead) return;
+    if (!live.painted) await live.paint(this.g.half, face, top, r.sprites);
+    if (this.dead) return;
+    await live.setKit(this.g, KIT_VIEW.grid, KIT_VIEW.clay, KIT_VIEW.look);
+    if (this.dead) return;
+    await live.warm();
+    r.busy = false;
+    r.shown = true;
+    r.bakedK = -1;
   }
   /** R5.10: whether the 3D scene draws this ground (so the fight's own drawing of it is hidden). */
   get drawnLive() {
@@ -785,12 +817,12 @@ export class GroundView {
     const broken = this.g.chunks.filter((c) => c.broken && !c.solid);
     const rubble = new Float32Array(broken.flatMap((c) => [c.x, c.y, c.r]));
     const job: RockJob = { id: ++r.job, field: this.field.slice(), n: FN, half: this.g.half, peak: this.g.peak, rubble, sectors };
-    r.worker.postMessage(job, [job.field.buffer]);
+    r.worker?.postMessage(job, [job.field.buffer]);
   }
 
   private async rockBuilt(done: RockDone) {
     const r = this.rockState;
-    if (!r || this.dead) return;
+    if (!r || this.dead || r.kit) return;
     if (this.live) {
       const live = this.live;
       if (!live.painted) {
@@ -866,7 +898,11 @@ export class GroundView {
     if (!r.busy && r.pending.size) {
       const next = [...r.pending].map((s) => s.split(',').map(Number) as [number, number]);
       r.pending.clear();
-      this.postRock(next);
+      if (r.kit) {
+        // R5.10.1: the kit's blocks as the rules stand them, and the 2D layer's depth again
+        this.live?.syncKit();
+        r.bakedK = -1;
+      } else this.postRock(next);
     }
     if (this.live) {
       // R5.10: the rock is drawn live; its depth for the 2D layer is made again when the lean has held a quarter of
@@ -1327,7 +1363,7 @@ export class GroundView {
   destroy() {
     this.dead = true;
     if (this.rockState) {
-      this.rockState.worker.terminate();
+      this.rockState.worker?.terminate();
       this.rockState.bake?.dispose();
       this.rockState = null;
     }

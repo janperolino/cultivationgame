@@ -74,15 +74,40 @@ vec4 relief(vec3 wp, vec3 n) {
 }
 `;
 
+/** R5.10.1: the canyon kit's painted textures (art/terrain/To paint/canyon-kit/outputs), and how hard the height map
+ *  bends the light (low: done.md calls it an interpretation, not calibrated relief). */
+export interface KitPaint {
+  strata: THREE.Texture;
+  height: THREE.Texture;
+  tops: [THREE.Texture, THREE.Texture, THREE.Texture];
+  bump: number;
+  /** The look study's take A (docs/mockups/r5-10-1-kit-look.md): the kit's tiers in metres (an n × n float texture),
+   *  so the paint knows each wall's foot and crown and each top's level and lips. */
+  tiers?: { tex: THREE.Texture; half: number; cell: number; n: number; tier: number };
+}
+
 /**
  * The rock's material: Lambert's light (so three's sun, sky and shadows work) under the painter's ramp, on the
  * painted face strip and ground. `face` is the strip with its broad light taken out (rockBake.ts detail()), `top` the
  * ground patch. `time` is a uniform the mist drifts by.
  */
-export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOptions = LOOK) {
+export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOptions = LOOK, kit?: KitPaint) {
   const time = { value: 0 };
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  if (kit) mat.customProgramCacheKey = () => (kit.tiers ? 'rock-kit-a' : 'rock-kit');
   mat.onBeforeCompile = (sh) => {
+    if (kit) {
+      sh.uniforms.tStrata = { value: kit.strata };
+      sh.uniforms.tHeight = { value: kit.height };
+      sh.uniforms.tTop1 = { value: kit.tops[0] };
+      sh.uniforms.tTop2 = { value: kit.tops[1] };
+      sh.uniforms.tTop3 = { value: kit.tops[2] };
+      sh.uniforms.uBump = { value: kit.bump };
+      if (kit.tiers) {
+        sh.uniforms.tTier = { value: kit.tiers.tex };
+        sh.uniforms.uKit = { value: new THREE.Vector4(kit.tiers.half, kit.tiers.cell, kit.tiers.n, kit.tiers.tier) };
+      }
+    }
     sh.uniforms.tFace = { value: face };
     sh.uniforms.tTop = { value: top };
     sh.uniforms.uTime = time;
@@ -94,7 +119,13 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
     sh.uniforms.uFloor = { value: RAMP.floor };
     sh.uniforms.uBrush = { value: o.brush };
     sh.uniforms.uMistBand = { value: new THREE.Vector2(o.mistFloor, o.mistTop) };
-    sh.defines = { ...(sh.defines ?? {}), ...(o.ramp ? { RAMP: 1 } : {}), ...(o.mist ? { MIST: 1 } : {}) };
+    sh.defines = {
+      ...(sh.defines ?? {}),
+      ...(o.ramp ? { RAMP: 1 } : {}),
+      ...(o.mist ? { MIST: 1 } : {}),
+      ...(kit ? { KIT: 1 } : {}),
+      ...(kit?.tiers ? { KITA: 1 } : {}),
+    };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 cue;\nvarying vec3 vWP;\nvarying vec3 vWN;\nvarying vec4 vCue;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normal;\nvCue = cue;');
@@ -111,6 +142,19 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
         varying vec3 vWP;
         varying vec3 vWN;
         varying vec4 vCue;
+        #ifdef KIT
+        uniform sampler2D tStrata, tHeight, tTop1, tTop2, tTop3;
+        uniform float uBump;
+        #endif
+        #ifdef KITA
+        uniform sampler2D tTier;
+        uniform vec4 uKit;
+        // the kit's height (metres) at a world point, by its cell
+        float tierAt(vec2 p) {
+          vec2 c = clamp(floor((p + uKit.x) / uKit.y), 0.0, uKit.z - 1.0);
+          return texture2D(tTier, (c + 0.5) / uKit.z).r;
+        }
+        #endif
         ${RELIEF}
         vec3 rampOf(float l) {
           vec3 c = mix(uDeep, uShade, smoothstep(0.0, 0.25, l));
@@ -122,6 +166,100 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         vec3 nn = normalize(vWN);
+        #ifdef KIT
+        // R5.10.1, the canyon kit painted (art/terrain/To paint/canyon-kit): the three ground tiles blended by noise
+        // over the tops, the strata tile round every wall by world height; the pieces' own tints left out
+        #ifdef KITA
+        // take A: the paint reads the kit's tiers. A top knows its level (the floor cool and dark, the raised ground
+        // warm, light and grassed) and how near it is to a drop (a sunlit lip, a grass fringe) or to a wall above it
+        // (the shadow pooled at the wall's foot). A wall knows its own foot and crown from the cells either side, so
+        // the darkening runs once down the whole drop, not once per stacked piece, and its strata run along the run.
+        if (vCue.w < 0.5) {
+          vec2 gp = vWP.xz / 16.0;
+          vec3 ga = texture2D(tTop1, gp).rgb;
+          vec3 gb = texture2D(tTop2, gp * 0.93 + 0.31).rgb;
+          vec3 gc = texture2D(tTop3, gp * 1.07 + 0.57).rgb;
+          vec3 g = mix(ga, gb, smoothstep(0.38, 0.62, fbm(vWP.xz / 19.0)));
+          g = mix(g, gc, smoothstep(0.42, 0.66, fbm(vWP.xz / 27.0 + 9.1)));
+          float gl = dot(g, vec3(0.3, 0.55, 0.15));
+          float own = tierAt(vWP.xz);
+          vec2 cl = vWP.xz + uKit.x;
+          vec2 f = cl / uKit.y - floor(cl / uKit.y);
+          // metres to the nearest edge of this cell with lower (drop) or higher (wall) ground beyond it
+          float dLow = 9.0, dHigh = 9.0;
+          float C = uKit.y;
+          float e0 = tierAt(vWP.xz + vec2(C, 0.0)), e1 = tierAt(vWP.xz - vec2(C, 0.0));
+          float e2 = tierAt(vWP.xz + vec2(0.0, C)), e3 = tierAt(vWP.xz - vec2(0.0, C));
+          float d0 = (1.0 - f.x) * C, d1 = f.x * C, d2 = (1.0 - f.y) * C, d3 = f.y * C;
+          if (e0 < own - 0.5) dLow = min(dLow, d0); else if (e0 > own + 0.5) dHigh = min(dHigh, d0);
+          if (e1 < own - 0.5) dLow = min(dLow, d1); else if (e1 > own + 0.5) dHigh = min(dHigh, d1);
+          if (e2 < own - 0.5) dLow = min(dLow, d2); else if (e2 > own + 0.5) dHigh = min(dHigh, d2);
+          if (e3 < own - 0.5) dLow = min(dLow, d3); else if (e3 > own + 0.5) dHigh = min(dHigh, d3);
+          // (the faces stand 0.3 m behind the line, so a lip's edge is 0.3 m in from the cell's)
+          dLow = max(dLow - 0.3, 0.0);
+          float level = smoothstep(0.5, 1.5 * uKit.w, vWP.y);
+          float n1 = fbm(vWP.xz / 3.1);
+          float n2 = fbm(vWP.xz / 1.3 + 4.7);
+          vec3 slate = vec3(gl) * vec3(0.62, 0.68, 0.8);
+          vec3 low = mix(g * 0.8, slate, 0.62) * (0.82 + 0.25 * n2);
+          vec3 grass = vec3(0.6, 0.56, 0.3) * (0.8 + 0.4 * n2);
+          vec3 high = g * vec3(1.14, 1.05, 0.86);
+          high = mix(high, grass, smoothstep(0.45, 0.75, n1) * 0.55);
+          // grass gathers in a fringe back from the lip, and the lip itself catches the sun
+          high = mix(high, grass * 1.05, (1.0 - smoothstep(0.3, 1.4, dLow)) * smoothstep(0.0, 0.25, dLow) * 0.55 * (0.5 + n2));
+          vec3 col = mix(low, high, level);
+          col *= 1.0 + 0.45 * (1.0 - smoothstep(0.0, 0.35, dLow));
+          // the shadow pooled at a wall's foot, cool
+          float pool = 1.0 - smoothstep(0.0, 1.6, max(dHigh - 0.3, 0.0));
+          col = mix(col, col * vec3(0.5, 0.52, 0.62), pool * 0.75);
+          diffuseColor.rgb = col;
+        } else if (vCue.w < 1.5) {
+          // the wall's axis: its facet's normal snapped to the run's (so every facet of a run shares the strata)
+          vec2 ax = abs(nn.x) > abs(nn.z) ? vec2(sign(nn.x), 0.0) : vec2(0.0, sign(nn.z));
+          vec2 wt = vec2(-ax.y, ax.x);
+          float hi = max(tierAt(vWP.xz - ax * 0.7), tierAt(vWP.xz - ax * 1.4));
+          float lo = tierAt(vWP.xz + ax * 0.9);
+          float drop = hi - lo;
+          vec3 st = texture2D(tStrata, vec2(dot(vWP.xz, wt) / 32.0, vWP.y / 16.0)).rgb;
+          vec3 col = st * vec3(1.3, 1.16, 1.0);
+          if (drop > 1.0) {
+            float y = vWP.y - lo;
+            float foot = 1.0 - smoothstep(0.0, 2.2, y);
+            float crown = smoothstep(drop - 0.8, drop - 0.1, y);
+            // broad vertical joints: columns a metre or two wide, darker in their seams (the painting's
+            // jointed cliffs), lighter on their round
+            float u = dot(vWP.xz, wt);
+            float cu = u / 1.6 + fbm(vec2(vWP.y / 4.0, u / 9.0)) * 0.9;
+            float cf = fract(cu) - 0.5;
+            float joint = exp(-cf * cf * 60.0) * step(0.3, rh(floor(cu) + 7.0));
+            col *= (1.0 - 0.35 * joint) * (0.94 + 0.12 * (0.5 - abs(cf)));
+            col *= mix(vec3(1.0), vec3(0.5, 0.5, 0.62), foot * 0.85);
+            col *= mix(vec3(1.0), vec3(1.3, 1.18, 0.96), crown);
+          } else {
+            col *= mix(vec3(1.0), vec3(0.7, 0.72, 0.8), vCue.y);
+          }
+          diffuseColor.rgb = col;
+        } else
+        #endif
+        if (vCue.w < 0.5) {
+          vec2 gp = vWP.xz / 16.0;
+          vec3 ga = texture2D(tTop1, gp).rgb;
+          vec3 gb = texture2D(tTop2, gp * 0.93 + 0.31).rgb;
+          vec3 gc = texture2D(tTop3, gp * 1.07 + 0.57).rgb;
+          vec3 g = mix(ga, gb, smoothstep(0.38, 0.62, fbm(vWP.xz / 19.0)));
+          g = mix(g, gc, smoothstep(0.42, 0.66, fbm(vWP.xz / 27.0 + 9.1)));
+          diffuseColor.rgb = g * mix(vec3(1.0), vec3(1.12, 1.06, 0.95), vCue.z);
+          float lowG = 1.0 - smoothstep(uMistBand.x, uMistBand.y, vWP.y);
+          float gl = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(gl) * uFloor * 1.15, lowG * 0.5);
+        } else if (vCue.w < 1.5) {
+          vec2 wt = normalize(vec2(-nn.z, nn.x) + 1e-5);
+          vec3 st = texture2D(tStrata, vec2(dot(vWP.xz, wt) / 32.0, vWP.y / 16.0)).rgb;
+          diffuseColor.rgb = st;
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(1.2, 1.12, 0.98), vCue.x);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.7, 0.72, 0.8), vCue.y);
+        } else
+        #endif
         if (vCue.w < 0.5) {
           // a top: the painted ground in two scales, so it doesn't tile at 16 m; a warm rim at the lip
           vec3 g1 = texture2D(tTop, vWP.xz / 16.0).rgb;
@@ -161,9 +299,23 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
+        #ifdef KIT
+        if (vCue.w > 0.5 && vCue.w < 1.5 && abs(normalize(vWN).y) < 0.6) {
+          // the painted height map's slope, at a low strength (done.md: an interpretation, not calibrated relief)
+          vec3 kn = normalize(vWN);
+          vec2 kt = normalize(vec2(-kn.z, kn.x) + 1e-5);
+          vec2 kuv = vec2(dot(vWP.xz, kt) / 32.0, vWP.y / 16.0);
+          float h0 = texture2D(tHeight, kuv).r;
+          float hu = texture2D(tHeight, kuv + vec2(2.0 / 2048.0, 0.0)).r;
+          float hv = texture2D(tHeight, kuv + vec2(0.0, 2.0 / 1024.0)).r;
+          vec3 kb = normalize(kn - (vec3(kt.x, 0.0, kt.y) * (hu - h0) + vec3(0.0, 1.0, 0.0) * (hv - h0)) * uBump);
+          normal = normalize((viewMatrix * vec4(kb, 0.0)).xyz);
+        }
+        #else
         if (vCue.w > 0.5 && vCue.w < 1.5 && abs(normalize(vWN).y) < 0.6) {
           normal = normalize((viewMatrix * vec4(relief(vWP, normalize(vWN)).xyz, 0.0)).xyz);
-        }`,
+        }
+        #endif`,
       )
       .replace(
         '#include <opaque_fragment>',
@@ -183,7 +335,11 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
           float low = 1.0 - smoothstep(uMistBand.x, uMistBand.y, vWP.y);
           vec2 p = vWP.xz / 14.0 + vec2(uTime * 0.02, uTime * 0.007);
           float wisp = smoothstep(0.45, 0.9, fbm(p + fbm(p * 0.5 + 3.0) * 1.3));
+          #ifdef KITA
+          float m = clamp(low * wisp * 0.32, 0.0, 0.32);
+          #else
           float m = clamp(low * wisp * 0.6, 0.0, 0.6);
+          #endif
           outgoingLight = mix(outgoingLight, uMist, m);
         }
         #endif

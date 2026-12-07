@@ -202,3 +202,19 @@ export const RT_FUEL: Record<RtGroundKind, number> = {
   village: 0.4,
   highlands: 0.3,
 };
+
+/**
+ * R5.10.1, the canyon kit (plan.md; docs/mockups/r5-10-1-kit-study.md; Jan's calls at its talk, 2026-12-05): the
+ * canyon's layout snapped to a grid of `cell`-metre cells with heights in tiers of `tier` metres, so the rules and
+ * the kit's pieces read one grid and a wall stands on a cell's edge. A patch of fewer than `patch` cells merges into
+ * its neighbours (no lone pillars or pits). No ramps (Jan: "the ramps dont even work. Just take them out"): a tier is
+ * leapt. The breakable
+ * mesas and stacks are blocks `block` cells square and a tier high, at most `blockLevels` stacked.
+ */
+export const RT_KIT = {
+  cell: 2,
+  tier: 4,
+  patch: 8,
+  block: 2,
+  blockLevels: 2,
+};

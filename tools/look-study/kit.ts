@@ -22,7 +22,7 @@ import { loadClips, retarget } from '../../src/ui/realtime/fig3d/clips.ts';
 import { relight } from '../../src/ui/realtime/fig3d/lit.ts';
 
 const DIR = '/docs/mockups/r5-10-look/';
-const KIT = '/tools/look-study/kit/';
+const KIT = '/kit/canyon/';
 const ART = '/art/terrain/To paint/canyon-190m/outputs/';
 const q = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
