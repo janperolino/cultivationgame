@@ -1,0 +1,135 @@
+{
+  "pixelsPerMetre": 49,
+  "rubble": [
+    {
+      "cell": 0,
+      "x": 316,
+      "y": 342,
+      "width": 392,
+      "height": 170,
+      "footY": 511
+    },
+    {
+      "cell": 1,
+      "x": 1364,
+      "y": 371,
+      "width": 343,
+      "height": 141,
+      "footY": 511
+    },
+    {
+      "cell": 2,
+      "x": 2413,
+      "y": 367,
+      "width": 294,
+      "height": 145,
+      "footY": 511
+    },
+    {
+      "cell": 3,
+      "x": 3461,
+      "y": 367,
+      "width": 245,
+      "height": 145,
+      "footY": 511
+    },
+    {
+      "cell": 4,
+      "x": 414,
+      "y": 901,
+      "width": 196,
+      "height": 123,
+      "footY": 1023
+    },
+    {
+      "cell": 5,
+      "x": 1438,
+      "y": 913,
+      "width": 196,
+      "height": 111,
+      "footY": 1023
+    },
+    {
+      "cell": 6,
+      "x": 2413,
+      "y": 916,
+      "width": 294,
+      "height": 108,
+      "footY": 1023
+    },
+    {
+      "cell": 7,
+      "x": 3461,
+      "y": 904,
+      "width": 245,
+      "height": 120,
+      "footY": 1023
+    }
+  ],
+  "scrub": [
+    {
+      "cell": 0,
+      "x": 243,
+      "y": 490,
+      "width": 25,
+      "height": 22,
+      "footY": 511
+    },
+    {
+      "cell": 1,
+      "x": 743,
+      "y": 473,
+      "width": 49,
+      "height": 39,
+      "footY": 511
+    },
+    {
+      "cell": 2,
+      "x": 1243,
+      "y": 460,
+      "width": 74,
+      "height": 52,
+      "footY": 511
+    },
+    {
+      "cell": 3,
+      "x": 1743,
+      "y": 451,
+      "width": 98,
+      "height": 61,
+      "footY": 511
+    },
+    {
+      "cell": 4,
+      "x": 219,
+      "y": 976,
+      "width": 74,
+      "height": 48,
+      "footY": 1023
+    },
+    {
+      "cell": 5,
+      "x": 719,
+      "y": 972,
+      "width": 98,
+      "height": 52,
+      "footY": 1023
+    },
+    {
+      "cell": 6,
+      "x": 1243,
+      "y": 974,
+      "width": 74,
+      "height": 50,
+      "footY": 1023
+    },
+    {
+      "cell": 7,
+      "x": 1743,
+      "y": 970,
+      "width": 98,
+      "height": 54,
+      "footY": 1023
+    }
+  ]
+}

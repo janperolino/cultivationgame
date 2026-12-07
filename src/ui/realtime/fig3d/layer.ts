@@ -34,6 +34,7 @@ import { applyShape, type Shape } from './shape.ts';
 import { wash } from './wash.ts';
 import { BODIES, carrySprings, fit, Models, offFor, pieceById, shapeKeys, wear } from './wardrobe.ts';
 import { FigurePaint, PAINT } from './paint.ts';
+import { UPRIGHT, uprightDepth } from '../world3d/upright.ts';
 
 /**
  * A pose over a clip (Jan, on the first rush: "its just tilting the model and not really positioning it properly"):
@@ -497,8 +498,13 @@ export interface SpotSource {
   figureSwing?(i: number): SwordLead | null;
   /** The fighter the player is (-1 none): its figure is drawn again first. */
   focus: number;
+  /** R5.10, live: where fighter i's figure stands in the world (metres: x, y on the ground, z its height), its size
+   *  (a fighter's metre in the world's), and how it shows. */
+  figurePlace?(i: number): { x: number; y: number; z: number; scale: number; alpha: number } | null;
 }
 
+/** R5.10: the scene's layer your own figure is drawn on again, faint, where rock hides it (world3d/world.ts GHOST). */
+const GHOST_LAYER = 2;
 /** A person to draw: its shape (shape.ts) and its look (look.ts); either null leaves the model as it is. */
 export interface Person {
   shape: Shape | null;
@@ -519,8 +525,14 @@ const SPRING_GAP = 0.25;
 
 export class Fig3dLayer {
   readonly canvas: HTMLCanvasElement;
-  private renderer: WebGLRenderer;
+  private renderer!: WebGLRenderer;
   private scene = new Scene();
+  /**
+   * R5.10: the fight's 3D scene's group the figures stand in (world3d/world.ts), when they are drawn live there: each
+   * figure posed every frame and placed where its fighter is, lit by the scene's sun and hidden by its rock, with
+   * no canvas or tiles of its own. Null: the tiles, as R5.6 made them.
+   */
+  private readonly live: Group | null;
   private cam = new OrthographicCamera(-1, 1, 1, -1, 1, 20000);
   private figs: (Fig | null)[] = [];
   /** The models, read once and shared between figures, with the materials a look recolours (wardrobe.ts, look.ts). */
@@ -563,7 +575,13 @@ export class Fig3dLayer {
   private changed = false;
 
   /** `tone` is the ground's colour (the light that bounces up off it). */
-  constructor(host: HTMLElement, tone?: number) {
+  constructor(host: HTMLElement, tone?: number, live: Group | null = null) {
+    this.live = live;
+    this.host = host;
+    if (live) {
+      this.canvas = document.createElement('canvas');
+      return;
+    }
     this.renderer = new WebGLRenderer({
       // (edges smoothed unless the figure is drawn small and stepped, as Dead Cells does: FIG_RES.px 0)
       antialias: GRAIN === 1 || FIG_RES.px > 0,
@@ -692,6 +710,11 @@ export class Fig3dLayer {
       if (root) for (const m of [vrm.springBoneManager, ...springs]) for (const j of m?.joints ?? []) j.center = root;
       if (person?.shape) applyShape(vrm, person.shape);
       if (person?.look?.build) shapeKeys(vrm, person.look.build);
+      // (its depth as if it stood upright: the lean is how it is shown, not where it is; world3d/upright.ts)
+      vrm.scene.traverse((o) => {
+        const mesh = o as Mesh;
+        if (mesh.isMesh) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) uprightDepth(m);
+      });
       vrm.scene.traverse((o) => {
         o.frustumCulled = false;
         if (DRAWN && (o as Mesh).isMesh) {
@@ -704,7 +727,7 @@ export class Fig3dLayer {
       inner.add(vrm.scene);
       spot.add(inner);
       spot.visible = false;
-      this.scene.add(spot);
+      (this.live ?? this.scene).add(spot);
       const mixer = new AnimationMixer(vrm.scene);
       const acts = new Map<string, AnimationAction>();
       for (const name of new Set([...GAITS.map((g) => g.clip), AIR.clip, 'Death01'])) {
@@ -739,7 +762,10 @@ export class Fig3dLayer {
     const px = FIG_RES.px > 0 ? FIG_RES.px : 96;
     const T = Math.max(24, Math.min(Math.round((px * TILES.across) / FIG_RES.tall), Math.floor(4096 / cols)));
     const lean = (-this.lean * Math.PI) / 180;
-    if (cols !== this.cols || rows !== this.rows || T !== this.tile) {
+    UPRIGHT.value = lean;
+    if (this.live) {
+      // (nothing to size: the figures are drawn in the scene)
+    } else if (cols !== this.cols || rows !== this.rows || T !== this.tile) {
       this.cols = cols;
       this.rows = rows;
       this.tile = T;
@@ -779,7 +805,10 @@ export class Fig3dLayer {
       // (one off the screen is not drawn, nor moved: it takes up where it was when it comes back on)
       const m = at ? at.ppm * FIG_SIZE * TILES.across : 0;
       const on = !!at && at.alpha > 0.02 && at.x > -m && at.x < W + m && at.y > -m && at.y - at.drop < H + m;
-      if (!on) continue;
+      if (!on) {
+        if (this.live && fig) fig.spot.visible = false;
+        continue;
+      }
       // the facing: the fight's angle runs from east toward south; the model faces south at rest
       const faced = view.figureFacing(f.index) ?? f.facing;
       const want = Math.PI / 2 - faced;
@@ -910,7 +939,7 @@ export class Fig3dLayer {
         Math.abs(fig.hand - fig.drawnHand) > HAND.redraw ||
         (fig.hand > 0.1 && Math.abs(fig.point - fig.drawnPoint) > HAND.redraw * 2) ||
         (fig.hand > 0.1 && Math.abs(fig.lift - fig.drawnLift) > HAND.redraw * 2);
-      if (due && (drew === 0 || performance.now() < until)) {
+      if (this.live || (due && (drew === 0 || performance.now() < until))) {
         drew++;
         if (f.index !== mine) this.next = (f.index + 1) % n;
         fig.inner.rotation.order = 'YXZ';
@@ -971,7 +1000,8 @@ export class Fig3dLayer {
         }
         fig.held = 0;
         fig.turned = fig.turn;
-        this.draw(fig, f.index);
+        if (this.live) this.place(fig, f.index, view);
+        else this.draw(fig, f.index);
         fig.fresh = true;
         this.changed = true;
       }
@@ -984,6 +1014,26 @@ export class Fig3dLayer {
     const changed = this.changed;
     this.changed = false;
     return { cols, rows, across: TILES.across, above: TILES.above, sun: SHADOW, size: FIG_SIZE, shown, changed, smooth: !!this.paint };
+  }
+
+  /**
+   * R5.10: figure i stood in the scene where its fighter is (the view's figurePlace), at its size, leaning back from
+   * the eye as the tiles did, seen through rock as a faint shape if it is yours.
+   */
+  private place(fig: Fig, i: number, view: SpotSource) {
+    const at = view.figurePlace?.(i);
+    if (!at || at.alpha <= 0.02) {
+      fig.spot.visible = false;
+      return;
+    }
+    fig.spot.visible = true;
+    fig.spot.position.set(at.x, at.z, at.y);
+    fig.spot.scale.setScalar(at.scale * FIG_SIZE);
+    const mine = i === view.focus;
+    if (mine !== (fig.spot.userData.mine === true)) {
+      fig.spot.userData.mine = mine;
+      fig.spot.traverse((o) => (mine ? o.layers.enable(GHOST_LAYER) : o.layers.disable(GHOST_LAYER)));
+    }
   }
 
   /** Figure i's two tiles, drawn again: its body, and its shadow (its shape laid on the ground along the sun). */
@@ -1019,8 +1069,9 @@ export class Fig3dLayer {
   destroy() {
     this.dead = true;
     this.control?.remove();
+    for (const fig of this.figs) if (fig) this.live?.remove(fig.spot);
     this.paint?.dispose();
-    this.renderer.dispose();
+    this.renderer?.dispose();
   }
 }
 

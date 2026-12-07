@@ -13,7 +13,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { CANYON_SHAPE } from '../../core/realtime/ground.ts';
 import { Application } from 'pixi.js';
 import { REALMS, type RealmId } from '../../content/realms.ts';
-import { RT_GROUNDS, type RtGroundKind } from '../../content/realtimeGround.ts';
+import { RT_GROUNDS, RT_KIT, type RtGroundKind } from '../../content/realtimeGround.ts';
 import {
   RT_ARENA_NAMES,
   RT_ARTS,
@@ -35,6 +35,7 @@ import {
   createFight,
   lineUp,
   rtCooldown,
+  rtRelayArena,
   rtTempo,
   stepFight,
   type RtControls,
@@ -60,16 +61,21 @@ import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
 import { RtScene } from './scene.ts';
 import { DIRS, HEADING } from './rig.ts';
 import { PAINT_TILT, VIEW } from './view.ts';
-import { PAINT } from './groundView.ts';
+import { KIT_VIEW, PAINT } from './groundView.ts';
 import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
+import type { World3d } from './world3d/world.ts';
 import { groundTone } from './groundView.ts';
 import { RigGallery } from './RigGallery.tsx';
 const Fig3dGallery = lazy(() =>
   import('./fig3d/Fig3dGallery.tsx').then((m) => ({ default: m.Fig3dGallery })),
 );
 import { useRtOpen } from './open.ts';
+import { ArenaEditor } from './arenaEditor.ts';
+import { ArenaPanel } from './ArenaPanel.tsx';
+import { loadArena, saveArena } from './arenas.ts';
+import type { RtArenaKind } from '../../core/realtime/arena.ts';
 import './realtime.css';
 
 const REALM_CHOICES = REALMS.slice(0, 4);
@@ -188,9 +194,25 @@ export function FightScreen() {
     const q = new URLSearchParams(location.search);
     // R5.7: &smooth=1 lays a canyon's cliff lines out smoothed into longer runs (CANYON_SHAPE, 0 to 1)
     CANYON_SHAPE.smooth = Number(q.get('smooth')) || 0;
+    // R5.10.1: the canyon is built from the kit (its cliffs on the rules' snapped grid); &cliffs=r57 lays it out and
+    // draws it as R5.7 did, for the two side by side; &kitgrid draws where the rules stop a body
+    CANYON_SHAPE.kit = q.get('cliffs') !== 'r57';
+    KIT_VIEW.grid = q.has('kitgrid');
+    KIT_VIEW.clay = q.has('clay');
+    // R5.10.1 look study (docs/mockups/r5-10-1-kit-look.md): &kitlook=a paints by the kit's tiers, b adds the column pieces
+    KIT_VIEW.look = q.get('kitlook') ?? '';
+    // (model sheets: &tripo stands Jan's Tripo set pieces in the canyon, solid in the rules)
+    CANYON_SHAPE.sets = q.has('tripo')
+      ? [
+          { name: 'butte_step', near: [-2, -18] },
+          { name: 'terrace_l', near: [-30, 4] },
+          { name: 'butte_peak', near: [8, 4] },
+        ]
+      : [];
     return {
       ...START,
-      tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,
+      // (the arena editor opens at the painted tilt, the fight's fixed 40°)
+      tilt: q.has('tilt') ? Number(q.get('tilt')) : q.has('edit') || q.has('level') ? PAINT_TILT : START.tilt,
       ground: (q.get('ground') as Setup['ground'] | null) ?? START.ground,
       crowd: Number(q.get('crowd')) || START.crowd,
       // (&foes=4&allies=2 a skirmish; &kit=random the kits of everyone but you)
@@ -205,9 +227,37 @@ export function FightScreen() {
   const [mode, setMode] = useState<Mode | null>(() => {
     const q = new URLSearchParams(location.search);
     if (Number(q.get('crowd')) > 1) return { kind: 'stress', count: Number(q.get('crowd')) };
-    return q.has('f3d') ? { kind: 'duel' } : null;
+    // (&level=<name> waits for its arena to load, below)
+    if (q.get('level')) return null;
+    return q.has('f3d') || q.has('edit') ? { kind: 'duel' } : null;
   });
   const [run, setRun] = useState(0);
+  // R5.10.6, the arena editor: ?rt&edit opens it on the seeded canyon, &level=<name> on a saved arena (and without
+  // &edit, a duel on it). The editor outlives the fights made on its arena, so its undo does too.
+  const [editor] = useState(() => new ArenaEditor());
+  const [editing, setEditing] = useState(() => new URLSearchParams(location.search).has('edit'));
+  useEffect(() => {
+    const level = new URLSearchParams(location.search).get('level');
+    if (!level) return;
+    let gone = false;
+    loadArena(level).then(
+      (a) => {
+        if (gone) return;
+        editor.load(a);
+        setSetup((s) => ({ ...s, arena: a, ground: a.kind, map: 'ground' }));
+        setMode({ kind: 'duel' });
+        setRun((r) => r + 1);
+      },
+      (e) => {
+        if (gone) return;
+        editor.setStatus(`No arena ${level}: ${String(e)}`);
+        setMode({ kind: 'duel' });
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, [editor]);
   // ?rt&look=ice-shard opens the look viewer straight away (with &at=seconds, paused there; &dist=metres)
   const [viewer, setViewer] = useState(() => new URLSearchParams(location.search).has('look'));
   // ?rt&rigs opens R4.2's rig gallery (the outfits in the reference sheet's poses)
@@ -229,6 +279,28 @@ export function FightScreen() {
           key={run}
           setup={setup}
           mode={mode}
+          editor={editing && mode.kind === 'duel' ? editor : null}
+          onPlay={() => {
+            const a = editor.arena();
+            if (a) setSetup((s) => ({ ...s, arena: a, ground: a.kind, map: 'ground' }));
+            setEditing(false);
+            setRun((r) => r + 1);
+          }}
+          onEdit={
+            editor.kit
+              ? () => {
+                  setEditing(true);
+                  setMode({ kind: 'duel' });
+                  setRun((r) => r + 1);
+                }
+              : undefined
+          }
+          onSeed={(kind: RtArenaKind, seed: number) => {
+            // (a new seeded layout: the fight is made again on it, and the editor takes its grid)
+            editor.clear();
+            setSetup((s) => ({ ...s, ground: kind, seed, arena: undefined, map: 'ground' }));
+            setRun((r) => r + 1);
+          }}
           onBack={() => setMode(null)}
           onAgain={() => {
             setSetup((s) => ({ ...s, seed: s.seed + 1 }));
@@ -1063,6 +1135,8 @@ const duelSetup = (s: Setup): RtDuelSetup => ({
       }
     : {}),
   ...(s.map === 'ground' && s.ground !== 'none' ? { ground: s.ground } : {}),
+  // (R5.10.6: an arena made by hand, whole, so the record replays on it)
+  ...(s.arena ? { arena: s.arena } : {}),
 });
 
 /** Hands a file to the player to keep (a duel record). */
@@ -1085,7 +1159,27 @@ function download(name: string, text: string) {
  */
 const IMPACT = { light: 3, heavyFrames: 8, heavy: 0.08 };
 
-function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(): void }) {
+function FightCanvas(props: {
+  setup: Setup;
+  mode: Mode;
+  onBack(): void;
+  onAgain(): void;
+  /** R5.10.6: the arena editor, while editing: the fight holds still and the canvas paints the kit's grid. */
+  editor?: ArenaEditor | null;
+  /** R5.10.6: a fight on the arena as it stands (from the editor), and back to the editor (from that fight). */
+  onPlay?(): void;
+  onEdit?(): void;
+  onSeed?(kind: RtArenaKind, seed: number): void;
+}) {
+  const editor = props.editor ?? null;
+  // (the panel's changes the scene must show: undo, a new floor, an arena opened)
+  const relayAsked = useRef(false);
+  const toPlay = useRef(props.onPlay);
+  const toEdit = useRef(props.onEdit);
+  useEffect(() => {
+    toPlay.current = props.onPlay;
+    toEdit.current = props.onEdit;
+  });
   const host = useRef<HTMLDivElement>(null);
   const hud = useRef<HTMLDivElement>(null);
   const [ended, setEnded] = useState<string | null>(null);
@@ -1122,6 +1216,9 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     // R5.6: the figures in 3D (fig3d/layer.ts), made the first time G asks for them (or ?rt&f3d); three.js loads then
     let fig3d: Fig3dLayer | null = null;
     let fig3dSize = 1;
+    // R5.10: the fight drawn in 3D (world3d/world.ts): a canyon's ground, rock and figures in one three.js scene on
+    // the canvas, Pixi's layer (effects, marks, the UI) over it on the same WebGL context. &no3d draws it as R5.7 did.
+    let world3d: World3d | null = null;
     let want3d = new URLSearchParams(location.search).has('f3d');
     const flip3d = (on = !want3d) => {
       want3d = on;
@@ -1129,7 +1226,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         void import('./fig3d/layer.ts').then((m) => {
           if (disposed || fig3d) return;
           fig3dSize = m.FIG_SIZE;
-          fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined);
+          fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined, world3d?.figures ?? null);
           (window as unknown as { __rtFigs?: unknown }).__rtFigs = fig3d;
           // (you stand as the model is; the rest are their own height, build and colours, and with &kids every
           // third a child)
@@ -1156,7 +1253,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
 
     };
     const controls = controlsFor(fight);
-    const me = mode.kind === 'stress' ? -1 : 0;
+    // (the editor has no one to follow: its camera moves free, as the stress test's does)
+    const me = mode.kind === 'stress' || editor ? -1 : 0;
     // R2: on your clock the world advances 1 ÷ your tempo of a second for each of yours, so you move as
     // ever and a realm below you crawls; still a fixed step a frame, so a seed replays. Your tempo is read
     // each step, as the slow-down (Alt, RT_FOCUS) quickens it.
@@ -1207,6 +1305,17 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       const k = keyName(e);
       if (down && k === 'escape') {
         back.current();
+        return;
+      }
+      // (typing in the editor's panel is the panel's)
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (down && k === 'tab' && !editor && toEdit.current) {
+        e.preventDefault();
+        toEdit.current();
+        return;
+      }
+      if (editor && down && editorKey(e, k)) {
+        e.preventDefault();
         return;
       }
       const slot = /^\d$/.test(k) ? hotbar[Number(k) - 1] : undefined;
@@ -1261,6 +1370,49 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         keys.add(k);
       } else keys.delete(k);
     };
+    /** R5.10.6: the editor's keys (its tools, brush size, undo, save, and Tab to fight); true when it took the key. */
+    const editorKey = (e: KeyboardEvent, k: string): boolean => {
+      if (!editor) return false;
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl && k === 'z') {
+        if (e.shiftKey ? editor.redo() : editor.undo()) relayAsked.current = true;
+        return true;
+      }
+      if (ctrl && k === 'y') {
+        if (editor.redo()) relayAsked.current = true;
+        return true;
+      }
+      if (ctrl && k === 's') {
+        const a = editor.arena();
+        if (a)
+          saveArena(a).then(
+            () => {
+              editor.dirty = false;
+              editor.setStatus(`Saved content/arenas/${a.name}.json`);
+            },
+            (err) => editor.setStatus(`Not saved: ${String(err)}`),
+          );
+        return true;
+      }
+      if (ctrl) return false;
+      if (k === 'tab') {
+        toPlay.current?.();
+        return true;
+      }
+      const tools: Record<string, ArenaEditor['tool']> = { r: 'raise', f: 'lower', p: 'plateau', m: 'mesa', x: 'erase' };
+      const tool = tools[k];
+      if (tool) {
+        editor.tool = tool;
+        editor.emit();
+        return true;
+      }
+      if (k === '[' || k === ']') {
+        editor.size = Math.max(1, Math.min(9, editor.size + (k === ']' ? 2 : -2)));
+        editor.emit();
+        return true;
+      }
+      return false;
+    };
     const down = onKey(true);
     const up = onKey(false);
     // A page that loses the keyboard (Alt can hand it to the browser's or app's menu) never hears the
@@ -1278,7 +1430,27 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       mouseY = ((e.clientY - rect.top) * app.screen.height) / rect.height;
       if (scene) scene.pointer = { x: mouseX, y: mouseY };
     };
+    /** R5.10.6: the kit cell under the cursor (the nearest ground showing there, walls' tops included). */
+    const cellAt = (): [number, number] | null => {
+      const k = fight.ground?.kit;
+      if (!k || !scene) return null;
+      const at = scene.toWorld(mouseX, mouseY);
+      return [Math.floor((at.x + k.half) / k.cell), Math.floor((at.y + k.half) / k.cell)];
+    };
+    let relayDue = false;
     const onMove = (e: MouseEvent) => {
+      if (editor) {
+        // (the middle button moves the view; a stroke goes on under the cursor)
+        if (scene && e.buttons & 4) {
+          const rect = app.canvas.getBoundingClientRect();
+          const k = app.screen.width / rect.width;
+          scene.pan(-e.movementX * k, -e.movementY * k);
+        }
+        toCanvas(e);
+        const c = editor.stroking ? cellAt() : null;
+        if (c && editor.drag(c[0], c[1])) relayDue = true;
+        return;
+      }
       // (with no one to play, the stress test, a drag moves the view)
       if (me < 0 && scene && e.buttons & 1) {
         const rect = app.canvas.getBoundingClientRect();
@@ -1290,8 +1462,20 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     // The left button plays the basic of the technique you hold (R2b).
     const onDown = (e: MouseEvent) => {
       toCanvas(e);
+      if (editor) {
+        if (e.button === 1) e.preventDefault();
+        const c = e.button === 0 || e.button === 2 ? cellAt() : null;
+        if (c && editor.begin(c[0], c[1], e.button === 2)) relayDue = true;
+        return;
+      }
       if (e.button === 0) pressed.basic = true;
     };
+    const onUp = () => {
+      if (!editor?.stroking) return;
+      editor.end();
+      relayDue = true;
+    };
+    window.addEventListener('mouseup', onUp);
     // The wheel cycles the movement arts (R2 playtest); Ctrl and the wheel zoom.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -1312,6 +1496,24 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       const tiles = scene.figures3d ? fig3d!.frame(dt, fight, scene) : null;
       scene.showFigures3d(tiles ? fig3d!.canvas : null, tiles);
     };
+    /** R5.10: the 3D scene first (under the camera the Pixi world has this frame), then Pixi's layer over it. */
+    const drawAll = (dt: number) => {
+      if (world3d && scene) {
+        world3d.view(scene.worldView());
+        world3d.render(dt);
+        app.renderer.resetState();
+      }
+      app.renderer.render(app.stage);
+      // (the dev fight's still: the canvas read right after it is drawn, while its picture is still there)
+      if (shot) {
+        const take = shot;
+        shot = null;
+        app.canvas.toBlob((blob) => take(blob));
+      }
+    };
+    let shot: ((b: Blob | null) => void) | null = null;
+    (window as unknown as { __rtShot?: () => Promise<Blob | null> }).__rtShot = () =>
+      new Promise((res) => (shot = res));
     const frameT = new Samples();
     let readoutAt = 0;
     let endedShown = false;
@@ -1321,7 +1523,28 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       const h = el.clientHeight;
       const rect = el.getBoundingClientRect();
       const resolution = Math.min(2, (rect.width / w) * (window.devicePixelRatio || 1));
+      const q3 = new URLSearchParams(location.search);
+      if (
+        mode.kind !== 'stress' &&
+        fight.ground?.kind === 'canyon' &&
+        (q3.get('paint') ?? 'rock') === 'rock' &&
+        !q3.has('no3d')
+      ) {
+        const m = await import('./world3d/world.ts');
+        if (disposed) return;
+        world3d = new m.World3d(0x07080b);
+        world3d.setSize(w, h, resolution);
+        // (the figures are the scene's own: drawn live in it)
+        want3d = true;
+      }
       await app.init({
+        ...(world3d
+          ? {
+              canvas: world3d.canvas,
+              context: world3d.renderer.getContext() as WebGL2RenderingContext,
+              clearBeforeRender: false,
+            }
+          : {}),
         width: w,
         height: h,
         background: 0x07080b,
@@ -1341,6 +1564,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       app.canvas.addEventListener('wheel', onWheel, { passive: false });
       app.canvas.addEventListener('contextmenu', noMenu);
       scene = new RtScene(app, mode.kind === 'stress' ? 12000 : 6000);
+      scene.world3d = world3d;
       await scene.init();
       if (disposed) return;
       scene.lookScale = lookScale;
@@ -1354,7 +1578,13 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       PAINT.study = new URLSearchParams(location.search).get('paint') === 'study';
       // R5.7: the rock built from the layout is the canyon's ground; any other &paint= opens on that view instead
       PAINT.rock = (new URLSearchParams(location.search).get('paint') ?? 'rock') === 'rock';
+      // R5.10.6: the editor draws the stop lines when it asks, and takes the ground's grid if it has none yet
+      if (editor) KIT_VIEW.grid = editor.grid;
       scene.load(fight, me);
+      if (editor && fight.ground?.kit) {
+        if (!editor.kit) editor.adopt(fight.ground.kit, fight.ground.kind as RtArenaKind, setup.seed);
+        else if (editor.kit.n !== fight.ground.kit.n) editor.setStatus('The arena and this fight’s ground differ in size.');
+      } else if (editor) editor.setStatus('This ground has no kit to edit: open it with &ground=canyon.');
       // R5.7: a painted arena opens at the tilt it was painted at, once its painting has loaded (unless &tilt= says)
       let tiltChosen = new URLSearchParams(location.search).has('tilt');
       const toPainted = () => {
@@ -1367,6 +1597,46 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       // A first camera pass, so the first mouse position maps to the arena.
       scene.frame(0);
       if (want3d) flip3d(true);
+
+      /** R5.10.6: the editor's frame: the ground laid again after a stroke (at most every 120 ms mid-stroke), the brush drawn. */
+      let relayAt = 0;
+      let building = false;
+      const editFrame = (now: number) => {
+        if (!editor) return;
+        if (relayAsked.current) {
+          relayAsked.current = false;
+          relayDue = true;
+        }
+        if (relayDue && !building && (!editor.stroking || now - relayAt > 120)) {
+          relayDue = false;
+          relayAt = now;
+          const a = editor.arena();
+          const t0 = performance.now();
+          if (a && rtRelayArena(fight, a)) {
+            const t1 = performance.now();
+            building = true;
+            KIT_VIEW.grid = editor.grid;
+            void (world3d?.rebuildKit(fight.ground!, editor.grid) ?? Promise.resolve()).then(() => {
+              building = false;
+              editor.status = `laid ${(t1 - t0).toFixed(0)} ms, built ${(performance.now() - t1).toFixed(0)} ms`;
+              editor.emit();
+            });
+          }
+        }
+        const c = cellAt();
+        const k = fight.ground?.kit;
+        if (!world3d) return;
+        if (!c || !k) {
+          world3d.cursor(null);
+          return;
+        }
+        const f = editor.footprint(c[0], c[1]);
+        const x0 = -k.half + f.i0 * k.cell;
+        const y0 = -k.half + f.j0 * k.cell;
+        const tier = Math.max(0, editor.tierOf(c[0], c[1]));
+        const colour = { raise: 0xffd27a, lower: 0x8ab8ff, plateau: 0x9be08a, mesa: 0xff9a5a, erase: 0xff6a5a }[editor.tool];
+        world3d.cursor([x0, y0, x0 + f.size * k.cell, y0 + f.size * k.cell], tier * RT_KIT.tier, colour);
+      };
 
       let acc = 0;
       let last = performance.now();
@@ -1396,6 +1666,15 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           // Frozen: the fight and its looks hold; the camera's shake runs on, and presses wait.
           stop -= frameDt;
           acc = 0;
+        }
+        if (editor) {
+          // R5.10.6: the fight holds still while its arena is edited; WASD moves the view
+          acc = 0;
+          const px = 900 * frameDt;
+          const dx = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
+          const dy = (keys.has('s') ? 1 : 0) - (keys.has('w') ? 1 : 0);
+          if (dx || dy) scene.pan(dx * px, dy * px);
+          editFrame(now);
         }
         while (acc >= RT_DT) {
           acc -= RT_DT;
@@ -1445,7 +1724,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         const t2 = performance.now();
         draw3d(stop > 0 ? 0 : frameDt * (worldDt / RT_DT));
         const t3 = performance.now();
-        app.renderer.render(app.stage);
+        drawAll(frameDt);
         // (R5.6: the figures in 3D are timed apart from the fight's own drawing)
         fig3dT.push(scene.figures3d ? t3 - t2 : 0);
         stepT.push(t1 - t0);
@@ -1460,7 +1739,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (perf)
             perf.textContent =
               `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · worst ${f.max.toFixed(1)}\n` +
-              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${scene.figures3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}\n` +
+              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${scene.figures3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.kitStats ? `   kit ${world3d.kitStats.placed} pieces ${Math.round(world3d.kitStats.tris / 1000)}k tris` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
               `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · G 3D figures · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
@@ -1519,7 +1798,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           scene.frame(worldDt, RT_DT);
           draw3d(worldDt);
         }
-        app.renderer.render(app.stage);
+        drawAll(RT_DT);
         return { time: fight.time, me: fight.fighters[0], foe: fight.fighters[1] };
       };
     })();
@@ -1529,17 +1808,32 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       cancelAnimationFrame(raf);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
+      window.removeEventListener('mouseup', onUp);
       window.removeEventListener('blur', letGo);
       document.removeEventListener('visibilitychange', letGo);
       fig3d?.destroy();
       scene?.destroy();
       if (app.renderer) app.destroy(true, { children: true });
+      world3d?.dispose();
     };
-  }, [fight, mode, lookScale, setup.clock, setup.impact, setup.figLean, atStart, hotbar, moves]);
+  }, [fight, mode, lookScale, setup.clock, setup.impact, setup.figLean, setup.seed, atStart, hotbar, moves, editor]);
 
   return (
     <div className="rt-fight">
       <div className="rt-canvas" ref={host} />
+      {editor && props.onPlay && props.onSeed && (
+        <ArenaPanel
+          editor={editor}
+          onChanged={() => (relayAsked.current = true)}
+          onPlay={props.onPlay}
+          onSeed={props.onSeed}
+        />
+      )}
+      {!editor && props.onEdit && (
+        <button type="button" className="button rt-arena-back" onClick={props.onEdit}>
+          Back to the editor <kbd>Tab</kbd>
+        </button>
+      )}
       <div className="rt-hud" ref={hud}>
         <div className="rt-title">{title}</div>
         <pre className="rt-perf" />

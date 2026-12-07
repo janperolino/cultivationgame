@@ -50,6 +50,7 @@ import { FINISH, RIG, Rig, auraRadius, realmIndex, type RigTier } from './rig.ts
 import { NEVER, syncRock } from './depth.ts';
 import { FigurePicture, type FigurePiece } from './figurePicture.ts';
 import type { FigureTiles } from './fig3d/layer.ts';
+import type { World3d } from './world3d/world.ts';
 import { FloatSwords } from './floatSword.ts';
 import { OUTFITS, outfitOf } from './outfits.ts';
 
@@ -251,6 +252,41 @@ export class RtScene implements LookWorld {
     const drop = (this.airOf[i] ?? 0) * this.lean * Math.cos(Math.atan(this.lean)) * this.figureLayer.worldTransform.d;
     return { x: p.x, y: p.y, ppm: Math.hypot(wt.a, wt.b), alpha: root.alpha, drop };
   }
+  /** R5.10: where fighter i's figure stands in the 3D scene (fig3d/layer.ts SpotSource.figurePlace). */
+  figurePlace(i: number): { x: number; y: number; z: number; scale: number; alpha: number } | null {
+    const fig = this.figures[i];
+    const f = this.fight?.fighters[i];
+    if (!fig || !f) return null;
+    const root = fig.rig.root;
+    const squash = Math.cos(Math.atan(this.lean));
+    const wt = root.worldTransform;
+    return {
+      x: root.position.x,
+      // (the root is drawn at y − z·k, squashed: its ground y back)
+      y: root.position.y / squash + f.z * this.lean,
+      z: f.z,
+      scale: Math.hypot(wt.a, wt.b) / (this.world.scale.x || 1),
+      alpha: root.alpha,
+    };
+  }
+  /** R5.10: how the world lies on the screen, for the 3D scene's camera (world3d/world.ts WorldView). */
+  worldView() {
+    return {
+      x: this.world.position.x,
+      y: this.world.position.y,
+      scale: this.world.scale.x,
+      lean: this.lean,
+      width: this.app.screen.width,
+      height: this.app.screen.height,
+    };
+  }
+  /** R5.10: the fight's 3D scene (world3d/world.ts), when the fight is drawn in 3D: set before load(). */
+  world3d: World3d | null = null;
+  /** R5.10: the ground is drawn in the 3D scene, so the fight's own drawing of it is hidden. */
+  set groundIn3d(on: boolean) {
+    this.floor.visible = !on;
+    this.groundLayer.visible = !on;
+  }
   private airOf: number[] = [];
   private readonly figurePicture = new FigurePicture();
   /**
@@ -261,6 +297,7 @@ export class RtScene implements LookWorld {
   showFigures3d(canvas: HTMLCanvasElement | null, tiles: FigureTiles | null) {
     const fight = this.fight;
     const pieces: FigurePiece[] = [];
+    // (R5.10: drawn live in the 3D scene, there is no canvas of tiles; only the swords follow below)
     if (canvas && fight && tiles) {
       const rock = !!fight.ground && this.withTerrain;
       const margin = this.figureMargin();
@@ -317,7 +354,7 @@ export class RtScene implements LookWorld {
     const dt = Math.min(0.1, Math.max(0, this.realNow - this.swordsAt));
     this.swordsAt = this.realNow;
     this.swords.frame(
-      canvas && tiles ? fight : null,
+      tiles ? fight : null,
       (i) => {
         if (!tiles?.shown[i]) return null;
         const at = this.figureSpot(i);
@@ -516,6 +553,7 @@ export class RtScene implements LookWorld {
       gr.clear();
     if (this.withTerrain && fight.ground) {
       this.groundView = new GroundView(fight.ground);
+      if (this.world3d) this.groundView.useLive(this.world3d);
       this.groundLayer.addChild(this.groundView.sprite, this.groundView.paint, this.groundView.rock);
       this.fireView = new FireView(fight.ground);
       this.fireLayer.addChild(this.fireView.stain);
@@ -800,6 +838,7 @@ export class RtScene implements LookWorld {
     if (!fight) return;
     this.now += dt;
     this.realNow += realDt;
+    this.groundIn3d = !!this.groundView?.drawnLive;
     for (const t of this.tells)
       t.t -= dt * (fight.fighters[fight.bodies[t.body]?.owner ?? 0]?.tempo ?? 1);
     this.tells = this.tells.filter((t) => t.t > 0);
@@ -842,7 +881,8 @@ export class RtScene implements LookWorld {
     FIGS.scale = this.figureScale();
     FIGS.stand = this.figures3d;
     // a metre up a standing figure against a metre of the ground's height: it leans back from the eye by its own
-    // angle on top of the view's, and is its own size
+    // angle on top of the view's, and is its own size, so what leaves its chest leaves the chest as drawn (Jan: "make
+    // it actually come out of the chest")
     const tilt = Math.atan(this.lean);
     FIGS.up =
       this.figures3d && this.lean > 0.05
@@ -1309,6 +1349,10 @@ export class RtScene implements LookWorld {
     const near = (x: number, y: number, r: number) =>
       fight.fighters.some((f) => f.alive && !f.fled && Math.hypot(f.x - x, (ty[f.index] ?? f.y) - y) < r);
     drawThings(g, this.thingShadows, this.things, this.crowns, this.warn, near, this.now, k, hidden, view.version);
+    // R5.10: drawn in 3D, the things are the scene's (world3d/things.ts); only their landing strips stay drawn here
+    const in3d = !!this.world3d && view.drawnLive;
+    this.things.visible = this.thingShadows.visible = this.crowns.visible = !in3d;
+    if (in3d) this.world3d!.syncThings(g);
     const fire = this.fireView;
     if (fire) {
       fire.sync(dt, this.now, k, (x, y) => y - view.height(x, y) * k, hidden, (x, y) => view.height(x, y), view.version);

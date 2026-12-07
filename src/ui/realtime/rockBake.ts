@@ -57,11 +57,22 @@ vec4 relief(vec3 wp, vec3 n) {
 }
 `;
 
+/**
+ * An image, loaded. (R5.10: by its load event, not decode(), which a hidden page can hold back for good: a fight
+ * opened in a background tab waited on its rock forever.)
+ */
+export function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error(`could not load ${url}`));
+    image.src = url;
+  });
+}
+
 /** The painted face strip with its broad light taken out (divided by itself blurred), so the planes carry the light. */
-async function detail(url: string, blur: number): Promise<THREE.Texture> {
-  const image = new Image();
-  image.src = url;
-  await image.decode();
+export async function detail(url: string, blur: number): Promise<THREE.Texture> {
+  const image = await loadImage(url);
   const cv = document.createElement('canvas');
   cv.width = image.width;
   cv.height = image.height;
@@ -201,9 +212,7 @@ export class RockBake {
   /** Makes a baker for a map `half` metres each side, its paint from the stand-in pictures at these urls. */
   static async make(half: number, faceUrl: string, topUrl: string): Promise<RockBake> {
     const face = await detail(faceUrl, 18);
-    const image = new Image();
-    image.src = topUrl;
-    await image.decode();
+    const image = await loadImage(topUrl);
     const top = new THREE.Texture(image);
     top.wrapS = top.wrapT = THREE.RepeatWrapping;
     top.colorSpace = THREE.SRGBColorSpace;
