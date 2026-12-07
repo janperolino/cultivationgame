@@ -270,8 +270,11 @@ def build(name, clips_glb):
             nrm = d.normalized()
             n0 = (A - H0).normalized()
             pole = (K0 - H0) - (K0 - H0).dot(n0) * n0
+            # (with a bias forward: a leg the clip holds nearly straight, just before it lands, gives no bend to
+            # follow, and the knee flipped in across the body; Jan, of the loop's first and last frames)
+            fwd = Vector((0, -1, 0)) - Vector((0, -1, 0)).dot(nrm) * nrm
+            pole = pole + fwd.normalized() * 0.08
             pole = pole - pole.dot(nrm) * nrm
-            if pole.length < 1e-4: pole = Vector((0, -1, 0)) - Vector((0, -1, 0)).dot(nrm) * nrm
             pole.normalize()
             a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist)
             K = H + nrm * a + pole * math.sqrt(max(0.0, L1 * L1 - a * a))
