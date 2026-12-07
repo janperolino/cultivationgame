@@ -128,7 +128,39 @@ this worktree's `public/fig3d/cultivator.vrm` (the one model every fighter loads
 the idle and the walk on it facing the eye, and the duel (`?rt&f3d`) stands her with her floating sword. The game
 taking the two bodies by name, and the builds, are R5.10's (`src/ui/realtime/` is theirs).
 
-Next: the builds as shape keys.
+## Thicker, and the resolution (2026-12-05)
+
+Jan, at fight size: "shes also too thin tbh". `base-build.py` pushes the skin out along the export's smooth normals
+by an amount per bone, blended by the skin weights (`thicker`: thighs 12 mm, upper arms 8, hips 9, the waist and
+chest 4 to 6, neck 4; head, hands and feet not at all), as a shape key or baked in. Shown at x1, x1.6 and x2.5,
+Jan took x1, baked into the female after `base-import.py`:
+`blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/base-build.py -- art/source/3d/base/female/basebody-f.blend thicker 1`,
+then her Stand, Walk_Loop and VRM made again. At 56 px a pixel is ~3 cm of her, so even 19 mm hardly shows; the
+fight's figure resolution (`FIG_RES.px` in `src/ui/realtime/fig3d/layer.ts`, the "3D figure ... px tall" slider)
+went from 56 to 112 at Jan's word ("increase the resolution"). Making her bigger on screen (`FIG_SIZE`) was tried
+and left at 0.8: Jan would rather change the arena.
+
+## basebody-f, take two: generated in a T-pose (2026-12-06)
+
+Jan made two more females in Tripo, both in a T-pose (arms 3 to 5 degrees below level; "the A pose was one of the
+reasons why it was weird"), `art/source/3d/base/female/basebody-f2.glb` and `basebody-f3.glb`. Through the same
+pipeline beside the first: f3's mesh is smooth in itself, with no normal map (its median bend between faces 7.1
+degrees against 9.5 and 11; the face 6.4 against 17; 51 bad edges against ~190), where f and f2 are bumpy meshes
+smoothed by a baked normal map. f2's face is noisy. The cost is ~19% more triangles (21,597). With the arms down,
+f3 creases a little where the armpit meets the chest (weights made for a T-pose); all three walk clean. Jan took
+f3: it is now `basebody-f.blend` (`base-import.py` on `basebody-f3.glb`, then `thicker` x1 baked, then Stand,
+Walk_Loop and the VRM, 609 KB), the first kept in `female/v1/`. Then Jan sculpts it a little in its T-pose rest
+(Sculpt Mode on `Body`, no Dyntopo or remesh, which would throw the weights away); after that, only the steps
+downstream of `base-import.py` are run again (it would overwrite the sculpt).
+
+**basebody-m, take two** (the same day): Jan's new male from Tripo, again without the normal-map bake
+(`male/basebody-m2.glb`), in an A-pose with the arms ~73 degrees down. Smooth like f3 (median bend 8.0 against 11.8,
+the face 8.1 against 17) with a clean manhua face; 10,608 vertices; 399 open edges, almost all on the head (he is in
+16 pieces: small shells there, not tears). The neck's two muscles stand out as sharp ridges. It is now
+`basebody-m.blend` (`base-import.py` at 1.75 m, no thickening), Stand and Walk_Loop with `straight` (he leaned 5.5
+degrees), the VRM 596 KB; the first male kept in `male/v1/`.
+
+Next: the other builds as shape keys (muscle, weight, bust, hips).
 
 ## Garments on the base bodies: the white dress (2026-12-05)
 
@@ -238,7 +270,7 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
     py -3 -I tools/blender/garment-compare.py art/source/3d/garments/black-gold-robe front,left,back,right
     blender -b art/source/3d/garments/black-gold-robe/black-gold-robe-draft.blend -P tools/blender/garment-texture.py -- \
       art/source/3d/garments/black-gold-robe art/source/3d/garments/black-gold-robe/black-gold-robe-textured.blend
-    blender -b art/source/3d/garments/black-gold-robe/black-gold-robe-textured.blend -P tools/blender/garment-springs.py -- \
+    blender -b art/source/3d/garments/black-gold-robe/black-gold-robe-textured.blend -P tools/blender/garment-springs-black-gold.py -- \
       art/source/3d/garments/black-gold-robe/black-gold-robe.blend BlackGoldRobe
     blender -b art/source/3d/garments/black-gold-robe/black-gold-robe.blend -P tools/blender/base-clip.py -- \
       public/fig3d/clips.glb Walk_Loop art/source/3d/garments/black-gold-robe/black-gold-robe-Walk_Loop.blend straight
@@ -260,7 +292,8 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
   row by row; the two front panels lapped 1.2 cm above it, parting over 6 cm); bells as rings round the posed arm line, fitted at the top,
   opening to an elliptic rim slanting down toward the body and back, pushed (smoothly) off the skirt; band and lapels
   laid over everything last, the band first, the lapels over its ends, the surface under them smoothed so they never
-  step where parts end. Pictures through the blueprint's camera in `checks/` (red skin, look, flat outline and parts).
+  step where parts end. Each bell is split at the front from the elbow down (its grid's seam left open, the edges
+  meeting at rest) for the forearm to come out (Jan). Pictures through the blueprint's camera in `checks/` (red skin, look, flat outline and parts).
 - **`garment-compare.py`**: the blueprint and our flat renders pixel for pixel (no scaling): outline and solid-gold
   IoU, widths every 40 px in cm with each edge, `compare-{outline,gold,blend}.png`; also writes the blueprint's dress
   masks (small holes filled) for the texture. A `<view>-open.png` beside the blueprint marks openings it paints over
@@ -271,15 +304,39 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
   is in front, never outside the blueprint's mask; the skirt takes gold only from the front view (gold seen from the
   sides is the blueprint's wider sleeves); a clean border tile (one period of the hem's motif, found by autocorrelation)
   laid along the hem and the cuffs, the strip above each cuff kept plain.
-- **`garment-springs.py`**: 16 skirt chains of 6 bones from the hips (the slit between the first and the last) and 4
-  chains of 3 in each bell hung from the upper arm (`J_Sec_<Name>_*`); the loose cloth weighted onto them; 35 collider
+- **`garment-springs-black-gold.py`**: 16 skirt chains of 6 bones from the hips (the slit between the first and the last) and 4
+  chains of 3 in each bell hung from the upper arm (`J_Sec_<Name>_*`), the bell's slit between its first and last
+  chain, the bell below the elbow on them and the upper arm only (never the forearm); the loose cloth weighted onto
+  them; 35 collider
   spheres; stored on the armature as `springs`, written by `garment-export.py` as `<glb>.springs.json`, which
   `fig3d-vrm.py` turns into `secondaryAnimation` (the hair branch's reader, with per-group colliders and hit radius).
   Skirt: stiffness 2.0, gravity 0.05, drag 0.4, hit 0.04; bells: 1.0, 0.2, 0.5, 0.03.
+- **Running first** (Jan, 2026-12-06: the robe looked good walking, but the legs came out the back running): the
+  checks run `Sprint_Loop` and `Jog_Fwd_Loop` before the walk and stand, and print where the legs come through
+  (front, back or side, by height). The robe running: 131-376 leg vertices through the sprint's frames (the knee
+  through the front panel 0.6-0.9 m up, the kicked heel through the back 0.3-0.4 m up), more in the jog. Tried and
+  dropped: part of the skirt following the thighs (`LEG_SHARE` 0.4: worse, the thigh drags the cloth into the leg);
+  24 chains (little better at the back, worse in front). Open: a bigger hit radius on the skirt's joints, or VRM 1.0's
+  capsule colliders (the whole thigh and shin, not points along them).
+  Variants (`garment-springs-black-gold.py ... <out> <Name> legs|colliders`, Jan: "try all of them and let me see each one"), on
+  the raw sprint: `legs` (VRoid's way, the skirt weighted to the nearer leg, the springs keeping a third of the hem):
+  worse, the knee flings the front far forward and the trailing leg comes out the back (the cloth between the legs
+  is split between them); `colliders` (the skirt's joints 7 cm off the legs, a second row of spheres inside each leg):
+  about the same as the current robe, a little better from behind. VRMs: `public/fig3d/basebody-f-black-gold-robe-
+  {legs,colliders}.vrm`.
 - **`garment-spring-check.py`**: VRM 0's spring update run over a clip (three loops to settle), keyed, then the leg
   and hip skin outside the skirt counted (the slit's direction apart) and red-skin pictures. Walk_Loop: 0 vertices through
   at frames 0, 8, 16, 24 (the leg steps out through the slit; the giant foot sphere flings the slit's edge panel out
-  in front on the stride); Stand 0.
+  in front on the stride); Stand 0. `bend` (on the Stand file): both forearms
+  raised forward to level come out through the bells' slits, the bells hanging on.
+- **In the game** (the R5.6 gallery, `?rt&fig3d`, her wearing it as `cultivator.vrm`): the springs must be reset
+  after `VRMUtils.rotateVRM0` (`vrm.springBoneManager?.reset()` once the model is placed). three-vrm keeps the
+  springs' tails from before the 180-degree turn, so every skirt chain starts mirrored across her body and the big
+  leg spheres trap it there (the skirt swept to one side). With the reset she stands right; on the game's Walk_Loop
+  the skirt swings wide and the slit opens on the stride. The two chains at the slit are their own spring group,
+  kept off the hips and thighs only (the foot spheres flung them up in front); the skirt keeps off no arm (the clip
+  starting from the T-pose swung the hands' spheres through it). The game's Idle_Loop is a wide stance with the feet
+  past the hem: the big spheres tent the hem over each foot and the slit gapes (open: Jan's call).
 - Checked in three-vrm 3.6.1 (the game's): `basebody-f-black-gold-robe.vrm` loads, 120 spring joints, textures and
   MToon right, the skirt swings with the legs. The VRMs are 5.4 MB (piece) and 6 MB (her wearing it), mostly the PNGs.
 
