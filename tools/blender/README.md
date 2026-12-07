@@ -318,6 +318,12 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
   dropped: part of the skirt following the thighs (`LEG_SHARE` 0.4: worse, the thigh drags the cloth into the leg);
   24 chains (little better at the back, worse in front). Open: a bigger hit radius on the skirt's joints, or VRM 1.0's
   capsule colliders (the whole thigh and shin, not points along them).
+  Variants (`garment-springs.py ... <out> <Name> legs|colliders`, Jan: "try all of them and let me see each one"), on
+  the raw sprint: `legs` (VRoid's way, the skirt weighted to the nearer leg, the springs keeping a third of the hem):
+  worse, the knee flings the front far forward and the trailing leg comes out the back (the cloth between the legs
+  is split between them); `colliders` (the skirt's joints 7 cm off the legs, a second row of spheres inside each leg):
+  about the same as the current robe, a little better from behind. VRMs: `public/fig3d/basebody-f-black-gold-robe-
+  {legs,colliders}.vrm`.
 - **`garment-spring-check.py`**: VRM 0's spring update run over a clip (three loops to settle), keyed, then the leg
   and hip skin outside the skirt counted (the slit's direction apart) and red-skin pictures. Walk_Loop: 0 vertices through
   at frames 0, 8, 16, 24 (the leg steps out through the slit; the giant foot sphere flings the slit's edge panel out

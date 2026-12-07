@@ -27,6 +27,13 @@ import garment_lib as gl
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT, NAME = os.path.abspath(argv[0]), argv[1]
+# Variants for a skirt the legs come through at a run (Jan, 2026-12-06: "try all of them and let me see each one"):
+#   (none)     springs and big leg spheres (VRMSkirtTool's way);
+#   legs       VRoid's own long skirts: from the hips down the skirt is weighted to the nearer leg (thigh, and shin below
+#              the knee, more behind the calf), only the hem's last third left to the springs;
+#   colliders  the VRM community's: the skirt's joints keep 7 cm off the legs (hit radius) and each leg gets a second
+#              row of spheres on its inner side (a leg rising inward)
+VARIANT = argv[2] if len(argv) > 2 else ''
 NSK, NB = 16, 6                    # skirt: chains, bones a chain (12 left the back centre between two: a leg went through; 24 changed little running)
 SK_TOP, SK_FREE = 1.00, 1.07       # the skirt chains start here; above SK_FREE the skirt keeps the body's weights
 LEG_SHARE = 0.0                    # how much of the skirt, from mid-thigh down, follows the nearer leg (0.4 tried: the sprint and walk clipped more, the thigh drags the cloth into the leg)
@@ -161,6 +168,8 @@ for i, v in enumerate(sk.data.vertices):
     # cloth behind the calf (the heel kick)
     c = sk.matrix_world @ v.co
     share = LEG_SHARE * float(gl.smoothstep((hz.z - 0.03 - c.z) / 0.35))
+    if VARIANT == 'legs':   # all of it on the legs by mid-thigh, the springs keeping a third of the hem's last 40 cm
+        share = float(gl.smoothstep((hz.z - 0.03 - c.z) / 0.30)) * (1 - 0.35 * float(gl.smoothstep((0.40 - c.z) / 0.30)))
     if share > 0:
         dL, dR = leg_d('L', c), leg_d('R', c); sL = dR ** 4 / (dL ** 4 + dR ** 4)
         behind = c.y > H('J_Bip_L_LowerLeg').y
@@ -224,16 +233,24 @@ for s in 'LR':
         for t in ts:
             c = H(n).lerp(T(n), t); cols.append((n, c, inside_r(c, 0.09)))
     c = H(f'J_Bip_{s}_Hand').lerp(H(f'J_Bip_{s}_Middle1'), 0.5); cols.append((f'J_Bip_{s}_Hand', c, inside_r(c, 0.04)))
+    if VARIANT == 'colliders':   # the inner row: 6 cm toward the other leg, along the thigh and the shin
+        inward = Vector((-0.06 if s == 'L' else 0.06, 0, 0))
+        for n, ts in ((f'J_Bip_{s}_UpperLeg', (0.3, 0.6, 0.9)), (f'J_Bip_{s}_LowerLeg', (0.2, 0.5, 0.8))):
+            for t in ts: cols.append((n + '#in', H(n).lerp(T(n), t) + inward, 0.07))
 # The legs' spheres are much bigger than the legs (VRM skirt tools' "giant colliders", VRMSkirtTool, AutoVRMCollider-
 # Group): a spring tests only its joints, so with spheres the size of the leg a stepping leg slips between two chains
 # and out through the back (16 chains of 6 bones still did); a big sphere pushes every chain near it out of the way
 # first. As big as the skirt's clearance at rest allows (no chain touched standing).
 BIG = {'UpperLeg': 0.085, 'LowerLeg': 0.09, 'Foot': 0.09, 'ToeBase': 0.08, 'LowerArm': 0.045, 'Hand': 0.05}   # (the forearm's and hand's part the sleeve's slit)
-cols = [(n, c, round(next((v for k, v in BIG.items() if k in n), max(r, 0.02)), 4)) for n, c, r in cols]
+cols = [(n.split('#')[0], c, round(r if '#' in n else next((v for k, v in BIG.items() if k in n), max(r, 0.02)), 4))
+        for n, c, r in cols]
+if VARIANT == 'colliders':
+    for g in ('skirt', 'slit'): SPRINGS[g] = {**SPRINGS[g], 'hit': 0.07}
 for n, c, r in cols: print(f'  collider {n}: r {r:.3f} at {tuple(round(x, 3) for x in c)}')
 spec = {'springs': [], 'colliders': [{'bone': n, 'center': list(c), 'radius': r} for n, c, r in cols]}
 for grp, prm in SPRINGS.items():
     roots = [f'{c[3]}_01' for c in chains if c[0] == grp]
+    prm = SPRINGS[grp]
     spec['springs'].append({'comment': f'{NAME} {grp}', 'roots': roots, **prm,
                             'colliders': [i for i, (n, _, _) in enumerate(cols)
                                           # (not the arms: in the game the clip starts from the T-pose, and the hands'
