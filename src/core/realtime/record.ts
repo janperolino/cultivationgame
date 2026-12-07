@@ -3,6 +3,7 @@
 // are seeded, and the rules step at a fixed rate. The end screen copies a short summary for Discord and saves the
 // whole record as a file; the launcher loads one to replay, and `npm run sim -- realtime` replays the records kept
 // in docs/playtests/realtime. No backend: nothing is sent anywhere by itself.
+import type { RtArena } from './arena.ts';
 import { rtScars, scarText, type RtScar } from './ground.ts';
 import {
   RT_ARTS,
@@ -75,6 +76,8 @@ export interface RtDuelSetup {
   bar?: (RtSlot | null)[];
   /** The ground it is fought on (R5a; the bare arena when unset, as in a record made before it). */
   ground?: RtGroundKind;
+  /** R5.10.6: the arena made by hand it is fought on, whole, so a record replays on it (the seeded ground when unset). */
+  arena?: RtArena;
   /**
    * More than one a side (unset in a record made before it: you against one foe with the library's bar): how many
    * foes, how many allies beside you with their realm and stage (yours when unset), and each side's kit.
@@ -129,6 +132,7 @@ export function createDuel(s: RtDuelSetup): RtFight {
     s.feel,
     RT_ARTS,
     s.ground ?? 'none',
+    s.arena,
   );
 }
 

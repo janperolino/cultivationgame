@@ -24,6 +24,7 @@ import { Things3d } from './things.ts';
 import type { Kit3d } from './kit.ts';
 import { uprightDepth } from './upright.ts';
 import type { RtGround } from '../../../core/realtime/ground.ts';
+import { CANYON_KIT, RT_TERRAIN_KITS } from '../../../content/realtimeKit.ts';
 
 /** The sun: the painter's (rockBake.ts's), warm and low from the front left; the sky cool; how dark its shadows are. */
 const SUN = {
@@ -170,7 +171,12 @@ export class World3d {
   async setKit(g: RtGround, grid = false, clay = false, look = '') {
     if (!this.rock || this.kit) return;
     const m = await import('./kit.ts');
-    const pieces = await m.loadKit(look.includes('b') ? (await import('../../../content/realtimeKit.ts')).CANYON_KIT_COLUMNS : undefined);
+    // (the ground kind's own kit, R5.10.6's registry; the canyon's stands in for a kind that has none yet; &kitlook=b
+    // the look study's jointed columns)
+    const set = look.includes('b')
+      ? (await import('../../../content/realtimeKit.ts')).CANYON_KIT_COLUMNS
+      : (RT_TERRAIN_KITS[g.kind as keyof typeof RT_TERRAIN_KITS] ?? CANYON_KIT);
+    const pieces = await m.loadKit(set);
     if (this.kit || !this.rock) return;
     // (clay: plain lit colour, the strata's tints and no painted textures or mist, to judge the shapes alone; painted:
     // the kit's own textures and doodads once they are painted, the rock's stand-ins until then)
@@ -202,9 +208,62 @@ export class World3d {
     // (the set pieces the rules stood: Jan's Tripo buttes and terraces, drawn from public/kit/tripo/)
     const sets = [...new Set(g.kit!.sets.map((s) => s.name))];
     const all = sets.length ? new Map([...pieces, ...(await m.loadPieces('kit/tripo/', sets))]) : pieces;
-    this.kit = new m.Kit3d(g, material, all, look.includes('b') ? (await import('../../../content/realtimeKit.ts')).CANYON_KIT_COLUMNS : undefined, grid);
+    this.kit = new m.Kit3d(g, material, all, set, grid);
+    this.kitMaterial = material;
+    this.kitPieces = all;
     this.addCards(this.kit.group, this.kit.dress);
     this.rocks.add(this.kit.group);
+  }
+
+  private kitMaterial: THREE.Material | null = null;
+  private kitPieces: Awaited<ReturnType<typeof import('./kit.ts').loadKit>> | null = null;
+
+  /**
+   * R5.10.6, the arena editor: builds the kit's cliffs again from the ground's grid as it now stands (after a stroke),
+   * with the same paint. Synchronous once the kit is up: the pieces and material are kept from setKit.
+   */
+  async rebuildKit(g: RtGround, grid = false) {
+    if (!this.kit || !this.kitMaterial || !this.kitPieces) return;
+    const m = await import('./kit.ts');
+    const set = RT_TERRAIN_KITS[g.kind as keyof typeof RT_TERRAIN_KITS] ?? CANYON_KIT;
+    const old = this.kit;
+    this.rocks.remove(old.group);
+    old.dispose();
+    this.kit = new m.Kit3d(g, this.kitMaterial, this.kitPieces, set, grid);
+    this.addCards(this.kit.group, this.kit.dress);
+    this.rocks.add(this.kit.group);
+  }
+
+  private cursorMesh: THREE.LineSegments | null = null;
+  /**
+   * R5.10.6, the arena editor's brush: an outline of the cells it paints, drawn over everything at the height it
+   * stands (x0, y0, x1, y1 in metres on the ground), or none.
+   */
+  cursor(box: readonly [number, number, number, number] | null, h = 0, color = 0xfff1c8) {
+    if (!box) {
+      if (this.cursorMesh) this.cursorMesh.visible = false;
+      return;
+    }
+    if (!this.cursorMesh) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(8 * 3 * 2), 3));
+      const mat = new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
+      this.cursorMesh = new THREE.LineSegments(geo, mat);
+      this.cursorMesh.renderOrder = 20;
+      this.cursorMesh.frustumCulled = false;
+      this.cursorMesh.layers.set(CARDS);
+      this.scene.add(this.cursorMesh);
+    }
+    const [x0, y0, x1, y1] = box;
+    const y = h + 0.05;
+    // (the square at its height, and its corners dropped to the floor so a raised brush reads)
+    const p = [x0, y, y0, x1, y, y0, x1, y, y0, x1, y, y1, x1, y, y1, x0, y, y1, x0, y, y1, x0, y, y0];
+    for (const [cx, cz] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as const) p.push(cx, y, cz, cx, 0, cz);
+    const attr = this.cursorMesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    (attr.array as Float32Array).set(p);
+    attr.needsUpdate = true;
+    (this.cursorMesh.material as THREE.LineBasicMaterial).color.setHex(color);
+    this.cursorMesh.visible = true;
   }
 
   /** R5.10.1: the kit's breakable blocks brought up to the rules' (whole, cracked, rubble). */

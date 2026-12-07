@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, normalizePath, type Connect, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -60,10 +60,58 @@ const saveLooks: Plugin = {
     }),
 };
 
+// The arena editor's files (plan.md, R5.10.6): GET /__arenas lists content/arenas/, GET /__arenas/<name> reads one,
+// POST /__arenas/<name> writes one. Only `npm run dev` has it, and only this machine's pages may use it: the published
+// build carries the saved arenas and no editor.
+const ARENA_FILE = /^[a-z0-9][a-z0-9-]{0,47}$/;
+const ARENA_DIR = fileURLToPath(new URL('./content/arenas/', import.meta.url));
+const saveArenas: Plugin = {
+  name: 'save-arenas',
+  configureServer: (server) =>
+    void server.middlewares.use('/__arenas', (req, res) => {
+      const reply = (code: number, text: string, type = 'text/plain') => {
+        res.statusCode = code;
+        res.setHeader('Content-Type', type);
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(text);
+      };
+      // (a page on another host, by DNS rebinding, may not write here)
+      const host = (req.headers.host ?? '').replace(/:\d+$/, '');
+      if (!['localhost', '127.0.0.1', '[::1]'].includes(host)) return reply(403, 'forbidden host');
+      const name = decodeURIComponent((req.url ?? '/').replace(/^\//, '').replace(/\?.*$/, ''));
+      if (req.method === 'GET' && !name) {
+        const names = existsSync(ARENA_DIR)
+          ? readdirSync(ARENA_DIR).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort()
+          : [];
+        return reply(200, JSON.stringify(names), 'application/json');
+      }
+      if (!ARENA_FILE.test(name)) return reply(400, 'bad arena name');
+      const file = ARENA_DIR + name + '.json';
+      if (req.method === 'GET')
+        return existsSync(file) ? reply(200, readFileSync(file, 'utf8'), 'application/json') : reply(404, 'no arena ' + name);
+      if (req.method !== 'POST') return reply(405, 'method not allowed');
+      let body = '';
+      req.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
+      req.on('end', () => {
+        try {
+          const a = JSON.parse(body) as { version?: unknown; n?: unknown; rows?: unknown };
+          if (typeof a.version !== 'number' || typeof a.n !== 'number' || !Array.isArray(a.rows) || a.rows.length !== a.n)
+            throw new Error('not an arena');
+          mkdirSync(ARENA_DIR, { recursive: true });
+          // (one row a line, so a file diffs a row at a time)
+          writeFileSync(file, JSON.stringify(a, null, 1) + '\n');
+          reply(200, 'saved');
+        } catch (e) {
+          reply(400, String(e));
+        }
+      });
+    }),
+};
+
 export default defineConfig({
-  plugins: [react(), isolateMapSpike, saveLooks],
-  // (a Save from the look viewer would otherwise reload the page under it)
-  server: { watch: { ignored: ['**/src/ui/realtime/ss/saved/**'] } },
+  plugins: [react(), isolateMapSpike, saveLooks, saveArenas],
+  // (a Save from the look viewer or the arena editor would otherwise reload the page under it)
+  server: { watch: { ignored: ['**/src/ui/realtime/ss/saved/**', '**/content/arenas/**'] } },
   // Module workers, so the map spike's workers can import PixiJS and split chunks.
   worker: { format: 'es' },
   // Relative asset paths, so the build also works under a GitHub Pages subpath.

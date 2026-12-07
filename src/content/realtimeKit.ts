@@ -3,6 +3,8 @@
 // geometry only (the look's material paints them); the stand-ins come from tools/kit-blender.py, and Jan's replace
 // them one for one, keeping their names, sizes and pivots. A new piece is a name added to its list.
 
+import type { RtGroundKind } from './realtimeGround.ts';
+
 export interface RtKitPieces {
   /** Where the pieces are served, under the site's base. */
   dir: string;
@@ -49,3 +51,11 @@ export const CANYON_KIT: RtKitPieces = {
  *  (tools/look-study/kit-columns.py), the painting's cliffs' shape: broad rounded columns, a worn crown. */
 // (no lips: the columns' bevelled crowns are the rim, and rounded plates on top read as sandbags)
 export const CANYON_KIT_COLUMNS: RtKitPieces = { ...CANYON_KIT, dir: 'kit/canyon-columns/', lip: [], topInset: 0.7 };
+
+/**
+ * R5.10.6: the terrain kinds that have a kit to build them from, and so may be made by hand in the arena editor. The
+ * canyon's is the only one until R5.10.2 on add theirs; a new kit is an entry here.
+ */
+export const RT_TERRAIN_KITS: Partial<Record<Exclude<RtGroundKind, 'none'>, RtKitPieces>> = {
+  canyon: CANYON_KIT,
+};
