@@ -26,7 +26,7 @@ The rules live in `docs/design.md` and the world in `content/atlas/entries.json`
 
 ## Status
 
-**Where things stand** (the plan audit, 2026-12-07). Three lines. Only the real-time line has moved since 2026-12-01: the fight went from a flat drawing to one 3D scene, and its boxes had piled up out of order, some finished with their whole spec still in the list, some superseded, one living only on a branch. They are drawn below as a map (Jan, 2026-12-07: "more like tree or a map rather than a drop down list"): four streams (the arena, outfits and hair, motion, effects and techniques) that lead into the look and then the gate into R6, each box saying what it needs. Every phase keeps its number. The core line's next phase is ST1; the art line opens on A13. What the audit closed, parked and boxed is in the Log (Main line, 2026-12-07), and the calls it made that are Jan's to confirm are under Open questions, The real-time line.
+**Where things stand** (the plan audit, 2026-12-07). Three lines. Only the real-time line has moved since 2026-12-01: the fight went from a flat drawing to one 3D scene, and its boxes had piled up out of order, some finished with their whole spec still in the list, some superseded, one living only on a branch. They are drawn below as a map (Jan, 2026-12-07: "more like tree or a map rather than a drop down list"): four streams (the arena, outfits and hair, motion, effects and techniques) that lead into the look and then the gate into R6, each box saying what it needs. Every phase keeps its number. The core line's next phase is ST1; the art line opens on A13. Each line has its own map under its heading, and the overall map comes first. What the audit closed, parked and boxed is in the Log (Main line, 2026-12-07), and the calls it made that are Jan's to confirm are under Open questions, The real-time line.
 
 **The lines at a glance.** Read down a column for a line's order; rows aren't dates. Bold is a design session. The tables as they stood before are in `docs/plan-archive.md` (Status, the lines as they stood on 2026-12-01, and Moved on 2026-12-07).
 
@@ -48,7 +48,7 @@ The rules live in `docs/design.md` and the world in `content/atlas/entries.json`
 
 ¹ The arena, outfits and hair, motion, and effects and techniques, which lead into the look (the map under The real-time line, below). ² R6 needs the real-time line's gate (below), the stats checkpoint and the busy map, whose contacts open a fight; the real-time line joins the core line there. ³ Its design session can be held any time, as docs, after How time passes; its phases wait for the stats checkpoint. ⁴ Needs People and ties, Guild trade and the atlas fill. ⁵ Once the Border Wilds are solid. ⁶ Needs Core Formation. After the busy map's checkpoint the order of People, P3.10 to P3.12, Guild trade and Core Formation's phases is Jan's pick at the time; the table gives the default.
 
-**What waits on what, among the lines.** An arrow reads "is needed by"; a dotted one is a soft need. The three lines run beside each other; on the core line everything is one phase at a time.
+**The overall map: the three lines, and what waits on what among them.** An arrow reads "is needed by"; a dotted one is a soft need. The three lines run beside each other. Each line's own map is under its heading below.
 
 ```mermaid
 flowchart LR
@@ -66,6 +66,8 @@ flowchart LR
   CFD["Design: Core Formation"] --> CF["Core Formation's phases"] --> M7["M7 Big moments"]
   LW --> M8["M8 Rebirth and friends"]
   A13["A13 The art rework"] -.-> LOOK["R5.10.7 The look, on the real-time line"]
+  A13 --> ART["The art backlog: screens and trickles"]
+  P313["P3.13 Tone pass, the AI expansion's"]
   LOOK --> RT
 ```
 
@@ -192,6 +194,27 @@ R5.10.9 and R5.4 are independent of each other, and so are the kits R5.10.3 to R
 
 *The core line* (the game's rules and the save; one phase at a time, in this order unless a footnote above says otherwise):
 
+**The map.** The core line builds one phase at a time whatever the map allows; the map says which orders are possible. After the busy map, People, Guild trade and Core Formation's phases are independent of each other, and which comes first is Jan's pick at the time. A design session is docs and can be held ahead of its phases. Rounded boxes belong to another line; a dotted arrow leads to work with no phases yet.
+
+```mermaid
+flowchart LR
+  ST["ST1 to ST8 The stats overhaul"] --> STC["The stats play checkpoint"] --> BMP["The busy map: phases and checkpoint"]
+  TP["Design: how time passes"] --> BMD["Design: the busy map"] --> BMP
+  BMP --> R6["R6 and on, Real-time in the game"]
+  GATE(["The real-time line's gate"]) --> R6
+  R6 -.-> BIG["Big battles"]
+  BMP --> N["N4 to N8 People and ties"] --> NC["The people and ties checkpoint"]
+  NC --> P310["P3.10 The Ways"] --> P311["P3.11 Ruins and inheritances"] --> P312["P3.12 The decks and rebirth"]
+  GTD["Design: Guild trade"] --> GT["Guild trade: phases and checkpoint"]
+  BMP --> GT
+  NC --> LW["The living world: design, then phases"]
+  GT --> LW
+  ATLAS(["The atlas fill"]) --> LW
+  CFD(["Design: Core Formation"]) --> CF["Core Formation's phases"] --> M7["M7 Big moments"]
+  LW --> M8["M8 Rebirth and friends"] -.-> V1["After v1: multiplayer"]
+  EXE["The desktop .exe"]
+```
+
 - [ ] The stats overhaul, built: ST1 to ST8 and a play checkpoint, before R6 (specs under The layers, The stats overhaul). One at a time, in order; each migrates the save and re-baselines the sims it touches.
   - [ ] ST1 The model as the game's own functions
   - [ ] ST2 One cultivation bar and the lean
@@ -225,6 +248,24 @@ R5.10.9 and R5.4 are independent of each other, and so are the kits R5.10.3 to R
 - [ ] M8 Rebirth and friends: expanded into phases at its design session (last)
 
 *Docs and art* (beside both lines):
+
+**The map.** The two designs and the tone pass stand alone. On the art line the rework comes first and the screens wait for its style; the trickles and the intros can go on beside it, and its talk says what of them is kept or repainted. F2 is UI and waits on nothing. A8 uses A11's portraits.
+
+```mermaid
+flowchart LR
+  CFD["Design: Core Formation"] --> CF(["Core Formation's phases, on the core line"])
+  ATLAS["The atlas fill"] --> LW(["The living world, on the core line"])
+  P313["P3.13 Tone and reliability pass"]
+  F2["F2 The haul"]
+  A13["A13 The art rework"] --> A31["A3.1 The cave repainted"]
+  A13 --> A9["A9 Chronicle, Settings, creation and Combat"]
+  A13 --> A7["A7 The Trees"]
+  A13 --> A8["A8 Bag, Character and People"]
+  A13 --> A10["A10 Crafts"]
+  A13 -.-> TR["The trickles: A5.5, A11, A5.4"]
+  A13 -.-> A12["A12 The intros"]
+  A13 -.-> LOOK(["R5.10.7 The look, on the real-time line"])
+```
 
 - [ ] Design: Core Formation, its own layer (Jan's call in D4; design § Still to design, Before crafts: tier 3 chapters, the Core-Forming Pill brewed, and breakthrough pills as supplements a genius can do without; after the opening's design, since its pacing continues the new clock)
 - [ ] The atlas fill: the other continents, on A5.2's pattern (after K6, which writes `crafts` on the atlas's guilds; one session on `entries.json` at a time)
@@ -579,7 +620,7 @@ Since the three lines (2026-10-20), each line adds its entries under its own hea
 
 ### Main line
 
-- 2026-12-07, planning, after the audit (Jan: "i dont like the way you did the lines. It should show what depends on what and what can run independently of each other ... More like tree or a map rather than a drop down list"). The real-time line's four ordered tracks redrawn as a map in Status: four streams (the arena, outfits and hair, motion, effects and techniques) lead into the look, and the look and RA5's playtest into the gate; every box says what it needs, and what can trail is dotted. Jan's shape: "animation matters, outfits matter, hair, the arena/terrain generation, then shaders after all of it", so R5.10.7 moved from next to last (after R5.10.9, R5.14 and the hair), and the motion clips joined the gate. A second map shows what waits on what among the three lines. Rigging waits (Jan), so R5.20 is not next. `docs/roadmap.html` draws the same map.
+- 2026-12-07, planning, after the audit (Jan: "i dont like the way you did the lines. It should show what depends on what and what can run independently of each other ... More like tree or a map rather than a drop down list"). The real-time line's four ordered tracks redrawn as a map in Status: four streams (the arena, outfits and hair, motion, effects and techniques) lead into the look, and the look and RA5's playtest into the gate; every box says what it needs, and what can trail is dotted. Jan's shape: "animation matters, outfits matter, hair, the arena/terrain generation, then shaders after all of it", so R5.10.7 moved from next to last (after R5.10.9, R5.14 and the hair), and the motion clips joined the gate. A second map shows what waits on what among the three lines. Rigging waits (Jan), so R5.20 is not next. `docs/roadmap.html` draws the same map. Then, at Jan's next ask ("the other lines should have something similar. And at the top of the three maps is the overall one"): a map for the core line and one for docs and art, under the overall map, here and on the page, whose lists and "Where the core line ends" strip the maps replace.
 - 2026-12-07, planning: the plan audit (Jan: "right now its all over the place"). Status regrouped: the fight line is the real-time line again, in four tracks (the arena, the look, the figures, techniques), each with its next phase and what it waits on, and a proposed gate into R6; every phase keeps its number, and the open phases' specs sit under their own heading, The real-time line. Closed: R5.5, never built (R5.6's 3D figure replaced the drawn rig). Parked: R5.13, half-built on `r5-13-cloth-solver` as the fallback, and R5.16, boxed and begun on `r5-16-skirt-bones` only, its box and Log line brought over (R5.20's baked bones replace it). Boxed from `docs/mockups/r5-10-open.md`: R5.10.8 (the 3D fight looked at and measured), R5.10.9 (the kit's shapes), R5.10.10 (the layout as terrace bands) and R5.10.11 (the editor's leftovers). R5.1 keeps fire, water and marks, after R5.11; R5.14 is re-scoped at its talk; RA2's looks now wait on R5.11, not R3 and R4. Compacted, 428 KB to 177 KB: the finished boxes and specs (RA1, R3 to R5.17, N1 to N3, the friends' line's phases, A6, A6.1, S1, S1.1, F1), Done so far, the built layers and the Log through R5.8, the friends' line and the side line moved verbatim to `docs/plan-archive.md` (Moved on 2026-12-07), and TP1 to TP8's specs to `docs/technique-port.md`. `docs/paused-work.md` corrected (R5.12 is in main). The audit's own calls are under Open questions, The real-time line, for Jan to confirm.
 - 2026-12-07, planning (Jan's asks after the cloth day): three boxes. **A13 The art rework**, first on the art line: 2D painterly toward Tale of Immortal and Warm Snow, turning R3's note on Tale of Immortal around. **Design: how time passes**, on the core line before the busy map's design: "Maybe less as an idle game". **The busy map's reach:** Jan's note to widen what can be detected and how far, on its Status line and in its sketch. **R5.10.7 The terrain shader and textures**, ahead of the other kits ("for something actually more relevant"): a shader and textures that make the 3D arena read as 2D painting. Nothing built.
 - 2026-12-01, planning: the lines redrawn (Jan: the busy map belongs under trade and people, not at the end; "I feel a little messy"). Three lines in place of five: the fight line (RA1 to RA7, R3 to R5, in the dev screen), the core line (everything that changes the rules or the save, one phase at a time: the stats overhaul, the busy map, R6, People and ties, P3.10 to P3.12, Guild trade, Core Formation's phases, the living world, M7, M8) and docs and art beside them. The busy map is its own early layer with a design session of its own, sketched under The layers; the living world keeps the calendar, the powers' events, rumors and lasting changes, as things groups do. P3.13 is the AI expansion's and holds nothing up. Status's finished phases became one line each, their specs moved verbatim to `docs/plan-archive.md`. `docs/roadmap.html` still shows the old lines. Nothing was built.

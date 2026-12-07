@@ -4,8 +4,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <!--
-  Severed Heaven roadmap. Hand-written from plan.md, docs/design.md, docs/small-calls.md and a read of src/ on 2026-11-30; refreshed 2026-12-01 for R2, RS, R2b, R2c, the stats overhaul and techniques as parts. Refreshed 2026-12-07 after the plan audit: the fight in 3D, and the real-time line drawn as a map (the RT_N and RT_E arrays: nodes and what needs what).
-  No generator: the data is the ROAD, JOIN, DONE, UNPLACED and SYSTEMS arrays in the script below (the "At a glance" strip is computed from ROAD).
+  Severed Heaven roadmap. Hand-written from plan.md, docs/design.md, docs/small-calls.md and a read of src/ on 2026-11-30; refreshed 2026-12-01 for R2, RS, R2b, R2c, the stats overhaul and techniques as parts. Refreshed 2026-12-07 after the plan audit: the fight in 3D, and every line drawn as a map under one overall map (the ALL_, RT_, CORE_ and DOCS_ arrays: N is the boxes, E is what needs what).
+  No generator: the data is the ROAD, DONE, UNPLACED and SYSTEMS arrays in the script below (the "At a glance" strip is computed from ROAD).
   To refresh: ask a Claude session to re-read plan.md Status/Open questions, design.md "Still to design",
   and small-calls.md, then edit those arrays and republish (Artifact tool, same file path).
 -->
@@ -146,8 +146,9 @@ details.ms[open] summary::before{content:"▾"}
 .diagram .lbl{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;fill:var(--muted)}
 .lane.wide{grid-column:1/-1}
 .lane.wide .diagram{border:0;border-radius:0;background:none}
-.lane.wide .diagram svg{min-width:1100px}
-.maplegend{font-size:.82rem;color:var(--muted);padding:0 14px 12px}
+.diagram g.flash rect{stroke:var(--gold);stroke-width:3}
+.maplegend{font-size:.9rem;color:var(--muted);max-width:110ch;margin:-4px 0 12px}
+.lane.wide{margin-bottom:14px}
 
 /* unplaced */
 .unplaced{border:2px dashed var(--seal);border-radius:12px;padding:18px;background:color-mix(in srgb,var(--seal-soft) 45%,var(--bg))}
@@ -181,7 +182,7 @@ details.ms[open] summary::before{content:"▾"}
 <header class="top">
   <div class="titlerow">
     <h1>Severed Heaven Roadmap</h1>
-    <span class="asof">as of 2026-12-07, the plan audit: the real-time line drawn as a map of what needs what · from plan.md, design.md, small-calls.md and src/</span>
+    <span class="asof">as of 2026-12-07, the plan audit: every line drawn as a map of what needs what, under one overall map · from plan.md, design.md, small-calls.md and src/</span>
   </div>
   <nav class="tabs" role="tablist">
     <button class="tab" role="tab" id="tab-roadmap" aria-controls="roadmap" data-view="roadmap">The road ahead</button>
@@ -253,18 +254,10 @@ details.ms[open] summary::before{content:"▾"}
   </section>
 
   <section>
-    <div class="sec-head"><h2>The lines, in order</h2><p>Three lines since 2026-12-01, in place of five. The real-time line stays in the dev screen, and is drawn as a map since 2026-12-07: what needs what, and what can run side by side; the core line takes everything that changes the rules or the save, one phase at a time; docs and art run beside both. Read down a column for its order; rows aren't dates. Source: <span class="src">plan.md › Status</span>.</p></div>
+    <div class="sec-head"><h2>The lines, as maps</h2><p>Three lines since 2026-12-01. The first map is the overall one: the three lines and what waits on what among them. Under it is a map for each line. The real-time line stays in the dev screen; the core line takes everything that changes the rules or the save, and builds one phase at a time whatever its map allows; docs and art run beside both. Source: <span class="src">plan.md › Status</span>.</p></div>
+    <p class="maplegend">An arrow reads "is needed by"; a dotted arrow is a soft need, or leads to work that can trail. Green can start now. Gold is where things join. A dashed box can trail or has no phases yet. Grey belongs to another line, or is Jan's own work. Two boxes with no path between them are independent. Hover a box for what it is.</p>
+    <div class="lane wide"><div class="lane-h"><h3>The three lines</h3><p>What waits on what among them. Each line's own map is below</p></div><div class="diagram" id="deps"></div></div>
     <div class="lanes" id="lanes"></div>
-  </section>
-
-  <section>
-    <div class="sec-head"><h2>Where the core line ends</h2><p>The real-time line joins the core line at R6, through its gate. The living world stands on the busy map and waits on People and ties, Guild trade and the atlas fill. M7 waits only on Core Formation; M8 comes last. Source: <span class="src">plan.md › Status, the table's footnotes</span>.</p></div>
-    <div class="join" id="join"></div>
-  </section>
-
-  <section>
-    <div class="sec-head"><h2>What waits on what</h2><p>The "needs" notes from Status, drawn among the three lines. Gold is the busy map, the layer the rest of the core line stands on. RS settled that the web can carry it.</p></div>
-    <div class="diagram" id="deps"></div>
   </section>
 
   <section class="unplaced" id="unplaced-sec">
@@ -346,62 +339,85 @@ const RT_N = {
  gate:[1020,180,"The gate","the dev fight holds up","key","Proposed by the audit, for Jan to confirm: the look done and the playtest played, with everything they stand on."],
  stc:[1220,30,"Stats checkpoint","the core line","out","ST1–ST8 built and played."],
  bm:[1220,105,"The busy map","the core line","out","Its contacts open a fight."],
- r6:[1220,180,"R6","Real-time in the game","key","The real-time fight replaces or sits beside the turn-based one. On the core line."],
+ r6:[1220,180,"R6","Real-time in the game","out","The real-time fight replaces or sits beside the turn-based one. On the core line."],
 };
 // [from, to, soft]: soft = leads to work that can trail, or a soft need
 const RT_E = [["r8","r10"],["r10","r9"],["r10","r4"],["r9","kits",1],["kits","ed",1],["r9","look"],["redo","r20"],["r20","r14"],["r14","look"],["hair","look"],["a13","look",1],["look","gate"],["r18","r19"],["r19","ra2"],["r11","ra2"],["r11","r1",1],["ra2","ra3"],["r4","ra3"],["ra3","ra45"],["ra45","gate"],["ra45","ra67",1],["gate","r6"],["stc","bm"],["bm","r6"]];
 const RT_LABELS = [[20,20,"The arena"],[20,170,"Outfits and hair"],[20,300,"Motion"],[20,372,"Effects and techniques"],[620,172,"The look"],[1220,20,"The core line"]];
 
-// s: next | later ; tags: emergent / busymap
+/* The core line as a map (plan.md › Status, The core line). It builds one phase at a time whatever the map allows. */
+const CORE_N = {
+ st:[20,30,"ST1–ST8","the stats overhaul, built","next","The model as functions · one cultivation bar and the lean · the half-step · the sheet and the auto-resolve on it · grade and quality · arts, mastery, Focus and traits · one tree and the Daos in flat points · statuses that react. Each migrates the save."],
+ stc:[220,30,"Stats checkpoint","Jan plays a life and fights","","Jan plays a life to Foundation and a set of fights on the dev console; the sliders are moved there."],
+ tp:[20,105,"How time passes","design, docs only","next","The clock reworked to lean less on idling (Jan, 2026-12-07): what the player does with time instead of waiting it out, whether time away still pays, what the busy map's groups do while you skip."],
+ bm:[220,105,"Design: the busy map","its own layer","","Groups you can see on the map, each with a goal, a route and a strength, built thin: the cast's notables, patrols, beasts and the caravans a town already runs. Docs, so it can be held any time after How time passes."],
+ bmp:[420,30,"The busy map","phases and checkpoint","key","Expanded at its design session. RS proved the web can carry it. Trade, people and the fights in the game all stand on it."],
+ gate:[420,105,"The real-time gate","from the real-time line","out","The real-time line's gate: the look done and the playtest played."],
+ r6:[620,30,"R6 and on","real-time in the game","","Where real-time fights replace or sit beside turn-based ones, the hotbar with two bars, the camera, and the fight map: a window on the place sized by the strongest fighter. A contact on the busy map opens one."],
+ rtbig:[820,30,"Big battles","no phases yet","trail","Many fighters at once; the stress test already runs 100 at about 0.3 ms a step."],
+ n:[620,105,"N4–N8","People and ties","","N4 ties by kind and the person's page · N5 courting and the dao companion · N6 sworn siblings, master and disciple · N7 gifts, letters and the people deck · N8 writing a manual · then the design talk on how people carry themselves."],
+ nc:[820,105,"People checkpoint","a life through Foundation","","A life through Foundation in the Border Wilds touching every act."],
+ p310:[1020,105,"P3.10–P3.12","Ways, ruins, rebirth","","P3.10 deeds earn Way points, so it needs People's deeds · P3.11 ruins, inheritances and the Realm of Mingled Blood · P3.12 the seclusion deck rewritten and the next life. In that order. AI expansion: with a key, cards are rewritten from what actually happened."],
+ gt:[420,255,"Design: Guild trade","guilds, caravans, raids","","Guilds trading between markets and regions, caravans, the black market's raids and heat, auctions, taming and spirit fishing, hired hands, the other three origins."],
+ gtp:[620,255,"Guild trade","phases and checkpoint","","Expanded at its design session. Its caravans and raiders are groups on the busy map."],
+ atlasx:[820,330,"The atlas fill","from docs and art","out","The other continents, written on the docs and art line."],
+ lw:[1020,255,"The living world","design, then phases","key","On the busy map: the events calendar, powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power. All of them things groups do."],
+ m8:[1220,255,"M8","Rebirth and friends","","Lifespan's end, rebirth and legacy with children as heirs; friends' access, hosting and polish. AI expansion: friends play the base game with no key; the sign-in unlocks the expansion."],
+ v1:[1220,330,"After v1","multiplayer","trail","Friends as NPCs from exported snapshots, then co-op go-in sessions for 2–4 through a small room server. No shared world."],
+ cfdx:[420,405,"Design: Core Formation","from docs and art","out","Held on the docs and art line."],
+ cfp:[620,405,"Core Formation","its phases","","Expanded at its design session."],
+ m7:[820,405,"M7","Big moments","","Nascent Soul, tribulations, heart demons. AI expansion: heart demons are planned as a go-in scene; the base game needs its own way through them."],
+ exe:[20,405,"Desktop .exe","no phases yet","trail","An Electron wrapper with a main menu. The save layer is already kept swappable for it."],
+};
+const CORE_E = [["st","stc"],["stc","bmp"],["tp","bm"],["bm","bmp"],["bmp","r6"],["gate","r6"],["r6","rtbig",1],["bmp","n"],["n","nc"],["nc","p310"],["gt","gtp"],["bmp","gtp"],["nc","lw"],["gtp","lw"],["atlasx","lw"],["lw","m8"],["m8","v1",1],["cfdx","cfp"],["cfp","m7"]];
+
+/* Docs and art as a map (plan.md › Status, Docs and art; Backlog). */
+const DOCS_N = {
+ cf:[20,30,"Design: Core Formation","tier 3, the Core pill","next","Its own layer: tier 3 method chapters (no qi method reaches Core today), the Core-Forming Pill brewed, Core's breakthrough."],
+ cfpx:[220,30,"Core Formation","its phases, core line","out","Built on the core line."],
+ atlas:[20,105,"The atlas fill","the other continents","","The rest of Severed Heaven on the Morning Star Continent's pattern, a region at a time. Once the Border Wilds are solid."],
+ lwx:[220,105,"The living world","the core line","out","Its long travel reads the other continents."],
+ p313:[20,180,"P3.13 Tone pass","the AI expansion's","","Dark scenes rerun, the JSON failure rate measured, a sameness check, the playbook played through. It holds nothing up."],
+ lookx:[220,180,"R5.10.7 The look","the real-time line","out","Its talk asks whether A13's style is picked first."],
+ f2:[20,255,"F2 The haul","coming back, counted up","","Coming back counted up with a reveal: pills flipping to rarity, herbs aged, mastery reached. UI only, independent of the art."],
+ a13:[20,423,"A13 The art rework","2D painterly, first","next","The screens, portraits and map moved from the gilded void look toward 2D painterly, with Tale of Immortal and Warm Snow as the references. First on the art line (Jan, 2026-12-07)."],
+ a31:[220,255,"A3.1 The cave repainted","Cultivate and Routine","","Warmer light and godrays on Cultivate, Routine's own painting, orbs from the stage's true edge."],
+ a9:[220,311,"A9 The first screens","Chronicle, creation, Combat","","Chronicle, Settings, the creation screens, the journal and guides, and a light pass on Combat."],
+ a7:[220,367,"A7 The Trees","backdrop, inspector, shelves","","Backdrop, inspector and bookcase; branches that read apart at a glance."],
+ a8:[220,423,"A8 The sheet screens","Bag, Character, People","","Gear squares, the sheet, the People web and the person page, with A11's portraits."],
+ a10:[220,479,"A10 Crafts","the eight crafts screens","","The crafts screens painted round what their minigames draw."],
+ trick:[220,535,"A5.5, A11, A5.4","the trickles, any time","","A5.5 the wild land (38 paintings) · A11 content art (items, beasts, faces, vignettes) · A5.4 the seeded sites' pieces and the Border Wilds' places. They trickle beside anything; A13's talk says what is kept and what is repainted."],
+ a12:[220,591,"A12 The intros","a voiced intro, six starts","","One voiced 90-second world intro and still-image intros for each of the six starts."],
+};
+const DOCS_E = [["cf","cfpx"],["atlas","lwx"],["a13","lookx",1],["a13","a31"],["a13","a9"],["a13","a7"],["a13","a8"],["a13","a10"],["a13","trick",1],["a13","a12",1]];
+
+/* The overall map: the three lines, and what waits on what among them. */
+const ALL_N = {
+ rt:[220,30,"The real-time line","streams, the look, the gate","next"],
+ st:[20,120,"ST1–ST8","the stats overhaul","next"], tp:[20,190,"How time passes","design","next"],
+ bm:[220,120,"The busy map","design + phases","key"], r6:[420,120,"R6","Real-time in the game"],
+ n:[420,190,"N4–N8","People and ties"], gt:[420,260,"Guild trade","design + phases"],
+ cfp:[620,120,"Core Formation","its phases"], m7:[820,120,"M7","Big moments"],
+ p310:[620,190,"P3.10–P3.12","Ways, ruins, rebirth"], lw:[620,260,"The living world","on the busy map","key"],
+ m8:[820,260,"M8","Rebirth, friends"], v1:[1020,260,"After v1","multiplayer","trail"],
+ a13:[20,340,"A13 The art rework","2D painterly","next"], art:[220,340,"The art backlog","screens and trickles"],
+ cfd:[420,340,"Design: Core Formation","tier 3, the Core pill","next"], atlas:[420,410,"The atlas fill","other continents"],
+ p313:[20,410,"P3.13 Tone pass","the AI expansion's"],
+};
+const ALL_E = [["rt","r6"],["st","bm"],["tp","bm"],["bm","r6"],["bm","n"],["bm","gt"],["n","p310"],["n","lw"],["gt","lw"],["atlas","lw"],["cfd","cfp"],["cfp","m7"],["lw","m8"],["m8","v1",1],["a13","rt",1],["a13","art"]];
+const ALL_LABELS = [[20,20,"The real-time line"],[20,110,"The core line"],[20,330,"Docs and art"]];
+
+// a lane's boxes as glance items; "out" boxes belong to another line
+const lane = N => Object.values(N).filter(n => n[4] !== "out").map(n => ({s: n[4] === "next" ? "next" : "later", t: n[2]}));
 const ROAD = [
  {id:"fight", name:"The real-time line", sub:"The real-time fight in the dev screen, with placeholder numbers and no save change. Four streams lead into the look, and the look into the gate, where the line joins the core line at R6", src:"plan.md › Status, The real-time line",
-  items: Object.entries(RT_N).filter(([k,n]) => n[4] !== "out" && k !== "r6").map(([k,n]) => ({s: n[4] === "next" ? "next" : "later", t: n[2]}))},
- {id:"core", name:"The core line", sub:"Everything that changes the game's rules or the save, strictly one phase at a time. After the busy map, the order of People, P3.10 to P3.12, Guild trade and Core Formation's phases is Jan's pick at the time", items:[
-  {id:"st", s:"next", t:"ST1–ST8 The stats overhaul, built", d:"The model as functions · one cultivation bar and the lean · the half-step · the sheet and the auto-resolve on it · grade and quality · arts, mastery, Focus and traits · one tree and the Daos in flat points · statuses that react. Then a play checkpoint. Each migrates the save.", src:"plan.md › The layers, The stats overhaul"},
-  {s:"next", t:"Design: how time passes", d:"The clock reworked to lean less on idling (Jan, 2026-12-07): what the player does with time instead of waiting it out, whether time away still pays, and what the busy map's groups do while you skip. Docs only; before the busy map's design.", src:"plan.md › Status, The core line"},
-  {id:"bm", s:"next", t:"Design: the busy map, its own layer", d:"Pulled out of the living world (Jan, 2026-12-01), since trade, people and the fights in the game all stand on it. Groups you can see on the map, each with a goal, a route and a strength, built thin: the cast's notables, patrols, beasts and the caravans a town already runs. The design is docs, so it can be held any time; its phases wait for the stats checkpoint.", src:"plan.md › The layers, The busy map; design.md › Decisions, World map", tags:["busymap","emergent"]},
-  {s:"later", t:"The busy map: phases and play checkpoint", d:"Expanded at its design session. RS proved the web can carry it.", src:"plan.md › Status, The core line", needs:["ST checkpoint"], tags:["busymap"]},
-  {id:"r6", s:"later", t:"R6 and on: real-time in the game", d:"Where real-time fights replace or sit beside turn-based ones, the hotbar with two bars, the camera, and the fight map: a window on the place sized by the strongest fighter, a street at Qi Condensation and the whole city at a realm high enough. A contact on the busy map opens one. Expanded at its talk.", src:"plan.md › Status, The core line, R6; design.md › The fight map at scale", needs:["ST checkpoint","The real-time line's gate","The busy map"], tags:["busymap"]},
-  {s:"later", t:"N4 Ties by kind and the person's page", d:"A tie is one record whose kind is a row of data, opening its own acts: rivals, enemies, breaking a tie.", src:"plan.md › The layers, People and ties, N4", tags:["emergent"]},
-  {s:"later", t:"N5 Courting and the dao companion", d:"Confess, propose, wed; dual cultivation; children who exist from birth; lending and debts.", src:"plan.md › The layers, People and ties, N5"},
-  {s:"later", t:"N6 Sworn siblings, master and disciple", d:"Oaths, the sibling's call, kowtowing to an elder, lessons and lectures, your own disciple.", src:"plan.md › The layers, People and ties, N6"},
-  {s:"later", t:"N7 Gifts, letters and the people deck", d:"Gifts weighed by realm and tie, letters by courier, a deck of about 30 people cards.", src:"plan.md › The layers, People and ties, N7"},
-  {s:"later", t:"N8 Writing a manual", d:"Turn what you know into a book or slip to teach, sell or leak.", src:"plan.md › The layers, People and ties, N8"},
-  {s:"later", t:"People and ties play checkpoint", d:"A life through Foundation in the Border Wilds touching every act.", src:"plan.md › The layers, People and ties"},
-  {id:"p310", s:"later", t:"P3.10 The Ways", d:"Deeds earn Way points (Orthodox, Demonic, Buddhist) that buy tier 1–2 nodes.", src:"plan.md › M3's AI half, P3.10", needs:["N1–N8 deeds"]},
-  {s:"later", t:"P3.11 Ruins, inheritances, the Realm of Mingled Blood", d:"Layered ruins, one-heir inheritances, a remnant soul's bait, a secret realm on a clock.", src:"plan.md › M3's AI half, P3.11"},
-  {s:"later", t:"P3.12 The decks and rebirth", d:"The seclusion deck rewritten around real people and places; the next life at 12, remembering.", src:"plan.md › M3's AI half, P3.12", tags:["emergent"], ai:"The deck itself is base game. With a key, the AI rewrites cards from what actually happened."},
-  {id:"gt", s:"later", t:"Design: Guild trade", d:"Guilds trading between markets and regions, caravans, the black market's raids and heat, auctions, taming and spirit fishing, hired hands, the other three origins. Its caravans and raiders are groups on the busy map.", src:"plan.md › Status, The core line", needs:["The busy map"], tags:["emergent","busymap"]},
-  {s:"later", t:"Guild trade phases and play checkpoint", d:"Expanded at its design session.", src:"plan.md › Status, The core line", tags:["busymap"]},
-  {s:"later", t:"Core Formation's phases", d:"Expanded at its design session, which is under Docs and art.", src:"plan.md › Status, The core line"},
-  {id:"m7", s:"later", t:"M7 Big moments", d:"Nascent Soul, tribulations, heart demons as a go-in scene. Expanded at its design session.", src:"plan.md › Status, The core line; design.md › Roadmap", needs:["Core Formation"], ai:"Heart demons are planned as a go-in scene, which is now the expansion. The base game needs its own way through them."},
-  {id:"rtbig", s:"later", t:"Big battles", d:"Many fighters at once; the stress test already runs 100 at about 0.3 ms a step. No phases yet.", src:"plan.md › Status, The real-time line (intro); design.md › Decisions, World map", tags:["busymap"]},
-  {id:"exe", s:"later", t:"Desktop .exe with a main menu", d:"An Electron wrapper. The save layer is already kept swappable for it; the busy map's SharedArrayBuffer needs a custom protocol there. No phases yet.", src:"plan.md › Status, The real-time line (intro); Log, RS"},
- ]},
- {id:"docs", name:"Docs and art", sub:"Beside both lines: design sessions one at a time on main, one session on the atlas at a time, and the art backlog whenever Jan takes it up", items:[
-  {id:"cf", s:"next", t:"Design: Core Formation", d:"Its own layer: tier 3 method chapters (no qi method reaches Core today), the Core-Forming Pill brewed, Core's breakthrough, maybe pills as optional for a genius.", src:"plan.md › Status, Docs and art; design.md › Still to design, Before crafts"},
-  {id:"atlas", s:"later", t:"The atlas fill: the other continents", d:"The rest of Severed Heaven on the Morning Star Continent's pattern, a region at a time.", src:"plan.md › Status, Docs and art; content/atlas/README.md", needs:["Border Wilds solid"]},
-  {id:"p313", s:"later", t:"P3.13 Tone and reliability pass", d:"Dark scenes rerun, JSON failure rate measured, a sameness check, the playbook played through.", src:"plan.md › M3's AI half, P3.13", ai:"This pass tests the AI, so it polishes the expansion. It holds nothing up and can run whenever Jan wants it."},
-  {s:"next", t:"A13 The art rework", d:"The screens, portraits and map moved from the gilded void look toward 2D painterly, with Tale of Immortal and Warm Snow as the references. First on the art line (Jan, 2026-12-07).", src:"plan.md › Backlog, A13"},
-  {s:"next", t:"A5.5 The wild land painted (trickle)", d:"38 paintings of the Border Wilds' wild ground for road scenes.", src:"plan.md › Backlog, A5.5"},
-  {s:"next", t:"A3.1 The cave repainted", d:"Warmer light and godrays on Cultivate, Routine's own painting, orbs from the stage's true edge.", src:"plan.md › Backlog, A3.1"},
-  {s:"later", t:"A9 Chronicle, Settings, creation, Combat", d:"The first impression screens, the journal and guides, a light pass on Combat.", src:"plan.md › Backlog, A9"},
-  {s:"later", t:"A12 The intros", d:"One voiced 90-second world intro and still-image intros for each of the six starts.", src:"plan.md › Backlog, A12"},
-  {s:"later", t:"F2 The haul", d:"Coming back counted up with a reveal: pills flipping to rarity, herbs aged, mastery reached.", src:"plan.md › Backlog, F2"},
-  {s:"later", t:"A11 Content art (trickle)", d:"About 290 item icons, 35 beast busts, 48 portraits by type, 40 shared vignettes.", src:"plan.md › Backlog, A11"},
-  {s:"later", t:"A5.4 Seeded sites' pieces, Border Wilds places painted in", d:"Site sprites and the region's remaining places on the map.", src:"plan.md › Backlog, A5.4"},
-  {s:"later", t:"A7 The Trees", d:"Backdrop, inspector and bookcase; branches that read apart.", src:"plan.md › Backlog, A7"},
-  {s:"later", t:"A8 Bag, Character and People", d:"Gear squares, the sheet, the People web and person page with portraits.", src:"plan.md › Backlog, A8"},
-  {s:"later", t:"A10 Crafts", d:"The eight crafts screens painted round their minigames.", src:"plan.md › Backlog, A10"},
- ]},
+  N:RT_N, E:RT_E, o:{W:164, vw:1404, vh:510, labels:RT_LABELS, label:"The real-time line as a map: the arena, outfits and hair, motion, and effects and techniques lead into the look, then the gate, then R6"}},
+ {id:"core", name:"The core line", sub:"Everything that changes the game's rules or the save, strictly one phase at a time. The map says which orders are possible: after the busy map, People, Guild trade and Core Formation's phases are independent, and which comes first is Jan's pick at the time", src:"plan.md › Status, The core line; The layers",
+  N:CORE_N, E:CORE_E, o:{W:164, vw:1404, vh:473, ids:true, label:"The core line as a map: the stats overhaul and the busy map first, then real-time in the game, people, trade, Core Formation, the living world, M7 and M8"}},
+ {id:"docs", name:"Docs and art", sub:"Beside both lines: design sessions one at a time on main, one session on the atlas at a time, and the art backlog whenever Jan takes it up. The art rework comes first and the screens wait for its style", src:"plan.md › Status, Docs and art; Backlog",
+  N:DOCS_N, E:DOCS_E, o:{W:164, vw:404, vh:659, ids:true, labels:[[20,247,"Art"]], label:"Docs and art as a map: Core Formation's design, the atlas fill and the tone pass stand alone; the art rework comes before the screens"}},
 ];
-
-const JOIN = [
- {id:"lw", key:true, s:"later", t:"Design: the living world, then its phases", d:"On the busy map, built earlier: the events calendar, powers' events and sect wars, rumors and headlines, the world deck, lasting changes to places, map tiers and long travel, founding your own power. All of them things groups do.", src:"plan.md › Status, The core line; design.md › Still to design, Before the living world", needs:["People and ties","Guild trade","Atlas fill"], tags:["emergent","busymap"]},
- {id:"m8", s:"later", t:"M8 Rebirth and friends", d:"Lifespan's end, rebirth and legacy with children as heirs; friends' access through OpenRouter sign-in, hosting and polish.", src:"plan.md › Status, The core line; design.md › Roadmap", needs:["The living world"], ai:"Friends now play the base game with no key. The OpenRouter sign-in unlocks the expansion."},
- {id:"v1", s:"later", t:"After v1: multiplayer", d:"Friends as NPCs from exported snapshots, then co-op go-in sessions for 2–4 through a small room server. No shared world.", src:"plan.md › The outline, After v1", ai:"Co-op going in is part of the expansion; friends as NPCs isn't."},
-];
-
+ROAD.forEach(l => l.items = lane(l.N));
 const UNPLACED = [
  {g:"Sketches and parked ideas · design.md › Still to design", items:[
   {t:"Branches in every tree", d:"Qi, Body, Soul and combat Dao trees split into branches with their own capstones, like the craft trees' Hand, Line and Lore.", w:"No home. Its note says its own phase after the crafts checkpoint, but none is in Status.", src:"design.md › Still to design, Before crafts"},
@@ -471,13 +487,6 @@ const LANDS = {
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const label = {now:"in progress", next:"next", later:"later", done:"done", idea:"not placed"};
-const diamond = it => (it.tags && it.tags.length) ? ' <span class="flag" title="Touches emergent play or the busy map">◆</span>' : "";
-function itemHTML(it, tag="li"){
-  const needs = it.needs ? `<div class="needs">${it.needs.map(n=>`<span>needs <b>${esc(n)}</b></span>`).join("")}</div>` : "";
-  return `<${tag} class="item" ${it.id?`id="${it.id}"`:""}>
-    <div class="item-top"><span class="t">${esc(it.t)}${diamond(it)}</span><span class="pill s-${it.s}">${label[it.s]}</span></div>
-    <p class="d">${esc(it.d)}</p>${needs}${it.ai?`<div class="ainote"><b>AI expansion:</b> ${esc(it.ai)}</div>`:""}<span class="src">${esc(it.src)}</span></${tag}>`;
-}
 $("#done").innerHTML = DONE.map(m => `<details class="ms"><summary><span class="ms-name">${esc(m.n)}</span><span class="ms-count">${esc(m.c)}</span></summary>
   <div class="ms-body"><ul>${m.items.map(i=>`<li>${esc(i)}</li>`).join("")}</ul><div class="src" style="margin-top:6px">${esc(m.src)}</div></div></details>`).join("");
 $("#glance").innerHTML = ROAD.map(l => {
@@ -494,9 +503,7 @@ document.querySelectorAll(".gl").forEach(b => b.addEventListener("click", () => 
   const t = document.getElementById("lane-" + b.dataset.lane);
   t?.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block:"start"});
 }));
-$("#lanes").innerHTML = ROAD.map(l => l.id === "fight" ? `<div class="lane wide" id="lane-fight" style="scroll-margin-top:140px"><div class="lane-h"><h3>${esc(l.name)}</h3><p>${esc(l.sub)}</p></div><div class="diagram" id="rtmap"></div><p class="maplegend">An arrow reads "is needed by". Green can start now, and the green boxes are independent of each other. Gold is where streams join. A dashed box can trail the gate. Grey is Jan's own work or another line's. Hover a box for what it is. <span class="src">${esc(l.src)}</span></p></div>` : `<div class="lane" id="lane-${l.id}" style="scroll-margin-top:140px"><div class="lane-h"><h3>${esc(l.name)}</h3><p>${esc(l.sub)}</p></div><ol>${l.items.map(i=>itemHTML(i)).join("")}</ol></div>`).join("");
-$("#join").innerHTML = JOIN.map((j,i) => (i?'<span class="arrow" aria-hidden="true">→</span>':"") +
-  `<div class="step ${j.key?"key":""}">${itemHTML(j,"div")}</div>`).join("");
+$("#lanes").innerHTML = ROAD.map(l => `<div class="lane wide" id="lane-${l.id}" style="scroll-margin-top:140px"><div class="lane-h"><h3>${esc(l.name)}</h3><p>${esc(l.sub)}</p></div><div class="diagram" id="map-${l.id}"></div><p class="src" style="padding:0 14px 10px">${esc(l.src)}</p></div>`).join("");
 $("#unplaced").innerHTML = UNPLACED.map(g => `<div class="ugroup"><h3>${esc(g.g)}</h3><div class="ulist">${g.items.map(u =>
   `<div class="u" ${u.id?`id="${u.id}"`:""}><span class="t">${esc(u.t)}</span><p class="d">${esc(u.d)}</p><span class="wait ${/^No home|^Anytime|^Parked\. No/.test(u.w)?"none":""}">${esc(u.w)}</span><span class="src">${esc(u.src)}</span></div>`).join("")}</div></div>`).join("") +
   `<div class="ugroup"><h3>Balance questions, not features · plan.md › Open questions</h3><details class="ms"><summary><span class="ms-name">${BALANCE.length} rules and numbers waiting for a design session or a play checkpoint</span></summary><div class="ms-body"><ul>${BALANCE.map(b=>`<li>${esc(b)}</li>`).join("")}</ul></div></details></div>`;
@@ -517,7 +524,7 @@ document.addEventListener("click", e => {
 const KIND = {key:["var(--gold-soft)","var(--gold)",2,""], next:["var(--jade-soft)","var(--jade)",1.8,""], trail:["var(--bg)","var(--muted)",1.2,"5 4"], out:["var(--later-soft)","var(--line)",1.2,""], "":["var(--bg)","var(--line)",1.2,""]};
 function graph(sel, N, E, o){
   const W=o.W, H=48, ah="ah-"+sel.slice(1);
-  let s = `<svg viewBox="0 0 ${o.vw} ${o.vh}" role="img" aria-label="${esc(o.label)}"><defs><marker id="${ah}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>`;
+  let s = `<svg viewBox="0 0 ${o.vw} ${o.vh}" style="max-width:${o.vw}px;min-width:${Math.min(o.vw,760)}px" role="img" aria-label="${esc(o.label)}"><defs><marker id="${ah}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>`;
   (o.labels||[]).forEach(([x,y,t])=>{ s+=`<text class="lbl" x="${x}" y="${y}">${esc(t)}</text>`; });
   E.forEach(([a,b,soft])=>{const [x1,y1]=N[a],[x2,y2]=N[b];
     const sx = x2>x1 ? x1+W : x1+W/2, sy = x2>x1 ? y1+H/2 : y1+H;
@@ -527,22 +534,12 @@ function graph(sel, N, E, o){
               : `<path d="M${sx},${sy} L${tx},${ty-2}" ${st}/>`;});
   Object.entries(N).forEach(([k,[x,y,t,sub,kind,tip]])=>{
     const [fill,stroke,sw,dash]=KIND[kind||""];
-    s+=`<g>${tip?`<title>${esc(tip)}</title>`:""}<rect x="${x}" y="${y}" width="${W}" height="${H}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" ${dash?`stroke-dasharray="${dash}"`:""}/>
+    s+=`<g ${o.ids?`id="${k}"`:""}>${tip?`<title>${esc(tip)}</title>`:""}<rect x="${x}" y="${y}" width="${W}" height="${H}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" ${dash?`stroke-dasharray="${dash}"`:""}/>
         <text x="${x+10}" y="${y+20}">${esc(t)}</text><text class="sub" x="${x+10}" y="${y+37}">${esc(sub)}</text></g>`;});
   $(sel).innerHTML = s + `</svg>`;
 }
-graph("#rtmap", RT_N, RT_E, {W:164, vw:1404, vh:510, labels:RT_LABELS, label:"The real-time line as a map: the arena, outfits and hair, motion, and effects and techniques lead into the look, then the gate, then R6"});
-graph("#deps", {
-    st:[20,30,"ST1–ST8","The stats overhaul"], ra:[20,110,"The real-time line","its map is above"],
-    tp:[20,200,"How time passes","design"],
-    cf:[20,290,"Core Formation","design + phases"], atlas:[400,200,"Atlas fill","other continents"],
-    bm:[200,30,"The busy map","design + phases","key"], r6:[200,110,"R6","Real-time in the game"],
-    n3:[400,30,"N4–N8","People and ties"], gt:[400,110,"Guild trade","design + phases"],
-    m7:[200,290,"M7","Big moments"],
-    p310:[600,30,"P3.10–P3.12","Ways, ruins, rebirth"], lw:[600,110,"The living world","on the busy map"],
-    m8:[600,200,"M8","Rebirth, friends"], v1:[600,290,"After v1","multiplayer"],
-  }, [["st","bm"],["st","r6"],["ra","r6"],["tp","bm"],["bm","r6"],["bm","n3"],["bm","gt"],["n3","p310"],["n3","lw"],["gt","lw"],["atlas","lw"],["cf","m7"],["lw","m8"],["m8","v1"]],
-  {W:150, vw:770, vh:350, label:"Dependency graph among the lines: the stats overhaul and the busy map first, then real-time in the game, people, trade, the living world, M7 and M8"});
+graph("#deps", ALL_N, ALL_E, {W:164, vw:1204, vh:478, labels:ALL_LABELS, label:"The overall map: the real-time line joins the core line at R6; the stats overhaul and the busy map come first on the core line; docs and art feed both"});
+ROAD.forEach(l => graph("#map-" + l.id, l.N, l.E, l.o));
 /* ---------- VIEW 2 DATA: checked against src/ on 2026-11-30 ---------- */
 const SYSTEMS = [
  {c:"The seat", p:"Seclusion turns time into power. This is the idle half: the figure on Cultivate, the day wheel on Routine, the trees.", items:[
