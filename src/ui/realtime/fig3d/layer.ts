@@ -27,6 +27,7 @@ import {
 import type { RtFight } from '../../../core/realtime/fight.ts';
 import { loadClips, retarget } from './clips.ts';
 import type { SwordLead } from '../floatSword.ts';
+import { findHair, type Hair, moveHair } from './hair.ts';
 import { relight, sunlight } from './lit.ts';
 import { dress, type Look, setRamps } from './look.ts';
 import { applyShape, type Shape } from './shape.ts';
@@ -275,11 +276,12 @@ const POSES = DRAWN ? Math.max(1, Number(Q3.get('poses')) || 12) : 240;
  * figure's height.
  */
 export const FIG_RES = {
-  // (Jan, 2026-12-05, on his own base bodies: "increase the resolution", from 56)
-  px: Q3.has('figpx') ? Number(Q3.get('figpx')) : 112,
+  // (Jan, 2026-12-05, on his own base bodies: "increase the resolution", from 56 to 112; 2026-12-06, with hair on
+  // them: "increase the res even more", to 224)
+  px: Q3.has('figpx') ? Number(Q3.get('figpx')) : 224,
   tall: 1.8,
   min: 16,
-  max: 240,
+  max: 1024, // (Jan: "increase the slider way more")
 };
 
 /** How fast a figure comes round to its facing (a second). */
@@ -338,6 +340,8 @@ interface Fig {
   flip: number;
   /** Its own colours and what it has on (look.ts), or null as the model was painted. */
   look: Look | null;
+  /** Its long hair's chains and how they are turned (hair.ts). */
+  hair: Hair;
   /** Seconds since its pose last changed (the pose is held between). */
   held: number;
   /** Whether its tiles show it as the view is now, and the turn they were drawn at. */
@@ -553,7 +557,8 @@ export class Fig3dLayer {
   /** `tone` is the ground's colour (the light that bounces up off it). */
   constructor(host: HTMLElement, tone?: number) {
     this.renderer = new WebGLRenderer({
-      antialias: GRAIN === 1,
+      // (edges smoothed unless the figure is drawn small and stepped, as Dead Cells does: FIG_RES.px 0)
+      antialias: GRAIN === 1 || FIG_RES.px > 0,
       alpha: true,
       stencil: true,
       premultipliedAlpha: true,
@@ -696,7 +701,7 @@ export class Fig3dLayer {
       for (const [name, act] of acts) act.play().setEffectiveWeight(name === 'Idle_Loop' ? 1 : 0);
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1, look: person?.look ?? null };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1, look: person?.look ?? null, hair: findHair(vrm) };
     }
   }
 
@@ -931,6 +936,7 @@ export class Fig3dLayer {
           steady(fig);
           bendBody(fig);
         }
+        moveHair(fig.hair, speed, stride, up, fig.turn ?? 0, fig.held);
         fig.vrm.update(fig.held);
         fig.held = 0;
         fig.turned = fig.turn;

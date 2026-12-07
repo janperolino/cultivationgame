@@ -203,6 +203,196 @@ this worktree's `public/fig3d/cultivator.vrm` (the one model every fighter loads
 the idle and the walk on it facing the eye, and the duel (`?rt&f3d`) stands her with her floating sword. The game
 taking the two bodies by name, and the builds, are R5.10's (`src/ui/realtime/` is theirs).
 
+Next: the builds as shape keys.
+
+## Hair, built by script (2026-12-05)
+
+Jan's calls: the **half-up bun** first (the upper hair gathered to a coiled bun on the crown, held by a long gold pin
+with a jade bead; the rest hanging down the back to the hips; two loose locks each side of the face), on the female
+first, **built in Blender by Claude** rather than generated in Tripo ("if it looks decent then you can keep doing it.
+if not then tripo"), then "Bigger bun". Nothing is sculpted: `hair-build.py` casts every lock onto the head from
+inside it, so one style fits any body, and a style is an entry in its `STYLES`.
+
+- **One solid mass, not loose locks.** Tubes laid over a cap (three tries) read as bowl-cut bangs and then as petals,
+  and crossed each other in jagged shards. Anime-style game hair is a monolithic mesh with clumps shaped into it
+  (CHARM, arXiv 2509.21114; 80.lv's game hair techniques), so the gathered hair is one shell from the hairline to the
+  bun's rim, a soft ridge every clump with grooves running into the bun, and the long hair one thick sheet, clumped
+  the same way, ending in the clumps' points, the middle longest. Loose ribbons only at the temples. About 7k
+  triangles, 3,590 vertices; plain materials by region for now (`HalfUpBun_HAIR`, `_Pin_ACC`, `_Jade_ACC`).
+- **Rig.** Everything on `J_Bip_C_Head` but the long hair: five chains of five bones under the head,
+  `J_Sec_Hair1` (the middle) to `J_Sec_Hair5`, numbered as VRoid numbers them (outwards, the body's left first). A
+  vertex takes the two chains either side of it and the two bones round it, blended at the joints.
+- **Hanging.** `base-clip.py` leaves the chains as the head holds them, so the hair swings stiffly with the head; with
+  the `straight` posture the head comes ~6 cm forward and the ends went into the hips. `hair-hang.py` settles each
+  chain every frame as spring bones would: falling from the head down the back, each joint pushed **backwards** off
+  whatever is in front of it (the back, the seat, an arm swung behind) to 36 mm. (Pushing along the nearest normal
+  shoved the outer chains sideways off the shoulders and down into the arms.)
+- **Checked.** `hair-check.py` tests every hair vertex against the posed body every frame (inside by ray parity:
+  Tripo's mesh has faces turned the wrong way round the temples, so the nearest normal alone gave false hits). Stand
+  (straight): clear. Walk_Loop (straight): nothing outside the hair pokes through; a few vertices of the long hair's
+  hidden inner face graze the shoulder blades by up to ~4 mm on two frames. The hairline meets the skin by design.
+
+```
+blender -b art/source/3d/base/female/basebody-f-hair.blend -P tools/blender/hair-build.py -- half-up-bun art/source/3d/base/female/basebody-f-hair.blend
+blender -b art/source/3d/base/female/basebody-f-hair.blend -P tools/blender/base-clip.py -- public/fig3d/clips.glb Walk_Loop art/source/3d/base/female/basebody-f-hair-walk.blend straight
+blender -b art/source/3d/base/female/basebody-f-hair-walk.blend -P tools/blender/hair-hang.py
+blender -b art/source/3d/base/female/basebody-f-hair-walk.blend -P tools/blender/hair-check.py
+```
+
+(`basebody-f-hair.blend` starts as a copy of `basebody-f.blend`; the build replaces the hair and its chains each run.)
+
+**Export.** `hair-export.py` writes the hair alone on the body's skeleton (a wardrobe piece) or, with `body`, the
+body wearing it, plus `<out>.springs.json`: the chains as spring bones and 19 sphere colliders fitted to the body
+(head, neck, back, seat, arms, thighs). `fig3d-vrm.py` now writes those into the VRM 0's `secondaryAnimation` when
+the json lies beside the glb (stiffness 0.6, gravity 0.4, drag 0.4: VRoid's hair, softer and heavier to hang).
+
+```
+blender -b art/source/3d/base/female/basebody-f-hair.blend -P tools/blender/hair-export.py -- art/source/3d/base/female/hair-half-up-bun-f-export.glb
+python tools/fig3d-vrm.py art/source/3d/base/female/hair-half-up-bun-f-export.glb art/source/3d/vroid/female.vrm public/fig3d/hair-half-up-bun-f.vrm hair-half-up-bun-f
+```
+
+`public/fig3d/hair-half-up-bun-f.vrm` (the piece, 223 KB) and `basebody-f-half-up-bun.vrm` (the body wearing it,
+1.3 MB), gitignored like every VRM there.
+
+**Then Tripo (2026-12-05, Jan's call).** Jan, of the scripted bun in the game: "it looks bad". He started a hand-made
+one (`art/source/3d/base/female/hair-hand.blend`: curve locks with a lens profile and a taper, his reference beside
+her) and then settled it: "for the hair i think ill just get tripo to do it. With how small the characters are on the
+screen theres no point trying too hard making it. Its fine if its rigid tbh. Especially for short hair. and for the
+long ones, we can add like one or two bones to big chunks and make it move with movement". So: hair is generated in
+Tripo, fitted to the head and weighted to `J_Bip_C_Head`, rigid; a long style gets one or two bones on each big
+chunk. `hair-check.py`, `hair-hang.py` and `hair-export.py` take any mesh named `Hair` on a base body's skeleton, so
+they serve Tripo's hair too; `hair-build.py` and its half-up bun stay as a fallback.
+
+### hair1, Tripo's high ponytail (2026-12-06)
+
+Jan's first Tripo hair (`art/source/3d/base/hair/hair1.glb`, from his Downloads: a high ponytail with long locks at
+the face, ~1M triangles, untextured, 1 m tall, facing -Y as the bodies do). On basebody-f:
+
+1. `hair-fit.py`: Decimate to 16k triangles; a search over scale and height for the cap's inside sitting just off
+   the scalp; every vertex inside the head pushed out, the push spread so strands bend; a dark scalp layer under it
+   (the head's skin above the hairline, 2 mm off) so gaps between Tripo's locks show hair. Rigid on the head.
+2. Jan adjusted it by hand in Blender (wider, 1.33 across; his version kept as `basebody-f-hair1-jan.blend`).
+3. `hair-clear.py`: the same push-out over the whole body (his wider locks went through the collarbones and the
+   shoulders), run twice: ~1,400 vertices inside the body at rest down to a handful.
+4. `hair-chunks.py`: two bones on each big hanging chunk (Jan's call): the ponytail and long back hair
+   (`J_Sec_Hair1`), the long locks either side of the face (`2` her left, `3` her right). The rest on the head.
+5. `hair-hang.py` (chains in front now pushed forward off the chest), `hair-check.py`: Stand clear; Walk_Loop clean
+   to look at, the check still counting hidden inner faces of the back hair inside the back on a few frames.
+6. `hair-export.py` + `fig3d-vrm.py`: `public/fig3d/hair1-f.vrm` (the piece, 469 KB, material `Hair1_HAIR`) and
+   `basebody-f-hair1.vrm` (the body wearing it, 1.6 MB).
+
+```
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-fit.py -- art/source/3d/base/hair/hair1.glb Hair1 art/source/3d/base/female/basebody-f-hair1.blend 16000
+blender -b art/source/3d/base/female/basebody-f-hair1.blend -P tools/blender/hair-clear.py
+blender -b art/source/3d/base/female/basebody-f-hair1.blend -P tools/blender/hair-chunks.py
+```
+
+Left: the locks at the face pressed flat on the base of the neck read as a thin dark collar; the thinnest strands
+broke into bits in the Decimate.
+Jan in the duel (2026-12-06): "the hair should stream back by A LOT more. especially the back chunks. also, the bones
+for the two lockes in front dont even show so its irrelevant". So `hair-chunks.py` gives bones to the back chunk only
+(`1,2,3` as its second argument brings the face locks back), and `fig3d-vrm.py`'s springs are soft: stiffness 0.12,
+gravity 0.08, drag 0.12 (from 0.6, 0.4, 0.4), so the hair trails a figure that moves. The fight's figures went to
+224 px tall and the slider to 1024 ("increase the res even more", "increase the slider way more").
+
+Then (same day): "maybe give it an inherent bend backwards?", "why does it still look so small and pixelly", "the hair
+is pink in the duel". `hair-bend.py` turns the back chunk's bones back (25 then 20 degrees) and bakes that as the
+hair's rest, so the springs hold it streamed back (`basebody-f-hair1-unbent.blend` is before). The pink was VRoid's:
+`fig3d-vrm.py` copied the donor hair's MToon whole, its pink glow (`_EmissionColor`) and teal line with it; both are
+now ours (no glow, an ink line). The pixels were the fight's own: R5.6 draws a figure hard-edged (no anti-aliasing)
+and scales it unsmoothed, a Dead Cells look for a small figure; at 224 px and up the figure is drawn anti-aliased and
+scaled down smoothly with mipmaps (`figurePicture.ts`, `layer.ts`). How big she stands is `FIG_SIZE` (0.8).
+
+**Hair in two pieces (2026-12-06, Jan's call).** A ponytail's chain starting at its tie (Jan: "The bones should start
+from the pony tail") can't be weighted cleanly on Tripo's hair: it comes as one welded mesh, so a hard split of the
+tail tore it, and weights faded by distance from the scalp stretched a web between the tail and the head when it bent
+(two tries; `hair-chunks.py` keeps the tie root and the faded weights). Games build hair in parts for this reason.
+So Jan generates two pieces in Tripo: the scalp and bangs (with the tie) as one, rigid on the head, and the back
+part (the ponytail) as another, wholly on its own chain from the tie. The push-out (`hair-clear.py`) is what laid
+locks flat on the skin ("why is it doing that sticky shit to the body"); a separate tail hangs off the back on its
+own and needs far less of it.
+
+Jan's hair1 in parts (2026-12-06, `art/source/3d/base/hair/hair1-parts.fbx`: Tripo's 17 parts in hair1's own space;
+part 1 the scalp, bangs and tie, 8 and 9 the locks at the face, the rest the ponytail):
+
+```
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-fit.py -- art/source/3d/base/hair/hair1-parts.fbx Hair1 art/source/3d/base/female/basebody-f-hair1p.blend 16000 --fit 0.678,-0.01,0.042,1.02,1.33 --tail 0,2,3,4,5,6,7,10,11,12,13,14,15,16
+blender -b art/source/3d/base/female/basebody-f-hair1p.blend -P tools/blender/hair-chunks.py
+blender -b art/source/3d/base/female/basebody-f-hair1p.blend -P tools/blender/hair-bend.py -- 25 20
+blender -b art/source/3d/base/female/basebody-f-hair1p.blend -P tools/blender/hair-clear.py
+```
+
+The push-outs leave a ponytail of its own alone, and the body's clear runs after the bend: run before it, they
+flattened the tail's strands that sat inside her back, and the bend carried the flattened bit out as a slab (Jan:
+"why is it doing that weird stuff? isnt it a separate mass now?").
+
+The fit is hair1's (the search's, then Jan's widening by hand), the parts being in the same space. The tail swings
+whole from the tie, no web. Exported over `public/fig3d/hair1-f.vrm` and `basebody-f-hair1.vrm`.
+
+Trimmed by hand in the live Blender (Jan: "can you completely tear this part off? its not even connected anymore"):
+the scalp piece's lowest strands, hanging behind her neck and pressed flat on her upper back by the push-out, cut
+off (the scalp part's vertices below 1.46 m and behind the head's middle, and what joins them below 1.48 m; never
+the locks at the face, which reach back over the shoulders). `basebody-f-hair1p-before-cut.blend` is before.
+Re-running the steps above brings the strands back.
+
+**The hair's motion is the fight's own (2026-12-06).** Jan: "the hair shouldnt be able to flop down. it should only be
+able to flop up. and even only to a certain limit", "add an x range of motion as a cone. maybe like 20 degrees left
+and 20 degrees right", "it also shouldnt be able to turn". VRM 0 spring bones have no limits, so `hair-export.py` no
+longer writes them (`springs` brings them back) and `src/ui/realtime/fig3d/hair.ts` turns any `J_Sec_Hair` chain each
+pose: lifted back from its rest (already bent back) with the figure's speed, all of it at a sprint or in the air, up
+to 46 degrees and never below rest; swung against a turn, at most 20 degrees either way; never twisted. Numbers in
+`HAIR`. Why VRM and not a plain glb: a VRM is a glb with a humanoid bone map (the clips play through it), MToon and
+springs on top; only the map is needed now, and the game's loader reads VRM.
+
+### hair2 and hair3 (2026-12-06, Jan's Tripo parts: `art/source/3d/base/hair/hair2-parts.fbx`, `hair3-parts.fbx`)
+
+```
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-fit.py -- art/source/3d/base/hair/hair2-parts.fbx Hair2 art/source/3d/base/female/basebody-f-hair2.blend 16000 --tail 0 --drop 3 --fit 0.678,0,0.03,0.965
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-fit.py -- art/source/3d/base/hair/hair3-parts.fbx Hair3 art/source/3d/base/female/basebody-f-hair3.blend 16000 --tail 1,2,3,4
+```
+
+then `hair-chunks.py`, `hair-bend.py -- 25 20`, `hair-clear.py` on each. hair2: a scalp with a side-swept fringe and two
+side buns (rigid), the long back hair (part 0) on its chain from its top behind the head; part 3 was a flat plate in
+front of the face (`--drop`). Its search fit landed at the edge of its range (0.42, the hair sitting small under a
+helmet of the scalp layer), so it takes hair1's scale, its top just over the head. hair3: wide wavy side locks fused
+into the scalp (part 0), the back layers (1 to 4) on the chain; the search fit holds. Its side locks hang to the
+thighs, rigid, and the push-out presses bits of them on her chest: they want to come off the scalp as parts of their
+own. A tail's chain now starts at the top of its own parts, a ponytail's tie or the back of the head.
+
+### A new body under finished hair (2026-12-06)
+
+The body-modelling session swapped basebody-f for a new Tripo body (same 55 bones, 1.62 m; the head the same width
+and top, the face 6 mm further forward, the head bone 1.3 cm higher; the old body and the hair made on it are in
+`art/source/3d/base/female/v1/`). Refitting from the Tripo parts would lose the hand edits (hair1p's trimmed patch), so
+`hair-move.py` carries the finished `Hair` mesh, as it is, and its J_Sec_Hair chains (bend and all) onto a copy of the
+new body; `hair-clear.py` then pushes it off the new skin. Run again after any reshaping of the body:
+
+```
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-move.py -- <abs path>/v1/basebody-f-hair2.blend <abs path>/basebody-f-hair2.blend
+blender -b art/source/3d/base/female/basebody-f-hair2.blend -P tools/blender/hair-clear.py
+```
+
+(the paths absolute: Blender reads a relative one against its own folder), then `hair-export.py` and `fig3d-vrm.py`,
+with and without `body`, as above.
+
+### hair3 again (2026-12-06, Jan's re-split: `art/source/3d/base/hair/hair3-parts.glb`)
+
+Four parts now: the long back hair (0), the side locks (1, 3) and the scalp (2). Fitted to the new body (search fit
+0.843). The side locks hang free of the scalp but still straight down through her chest (Tripo made them for a flatter
+one), and the push-out flattened them onto it. So `hair-swing.py` turns each long rigid lock whole about its top,
+forward and out, by the least angle that clears the body (15 and 18 degrees forward, a few out), before
+`hair-clear.py`; the locks keep their shape. They stay rigid on the head.
+
+```
+blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/hair-fit.py -- art/source/3d/base/hair/hair3-parts.glb Hair3 art/source/3d/base/female/basebody-f-hair3.blend 16000 --tail 0
+blender -b art/source/3d/base/female/basebody-f-hair3.blend -P tools/blender/hair-chunks.py
+blender -b art/source/3d/base/female/basebody-f-hair3.blend -P tools/blender/hair-bend.py -- 25 20
+blender -b art/source/3d/base/female/basebody-f-hair3.blend -P tools/blender/hair-swing.py
+blender -b art/source/3d/base/female/basebody-f-hair3.blend -P tools/blender/hair-clear.py
+```
+
+(the first split, side locks fused into the scalp, is `basebody-f-hair3-split1.blend` and `v1/`)
+
 ## Thicker, and the resolution (2026-12-05)
 
 Jan, at fight size: "shes also too thin tbh". `base-build.py` pushes the skin out along the export's smooth normals
