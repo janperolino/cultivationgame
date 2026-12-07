@@ -90,6 +90,19 @@ max-speed run's high knees suit slit robes over trousers; the glide (R5.18) is t
   reads. Each segment of the back is turned to the lean on its mean through the loop.
 - Steady a run's wobble about the bone's mean through the loop, not toward rest: toward rest also takes out the
   clip's own lean.
+- Keep the head in line with the back, the eyes up: a head held level (the neck bent back against the lean) stands
+  upright over the chest, and the whole figure reads upright however far the back leans.
+- Aim a limb from its rest pose, never by the least turn from where the source has it: a forward-swung arm turned
+  back the least way flips over and the shoulder bulges out in front.
+- Change the feet only off the ground: the planted frames are the pace. Reach, knee height and loft are drawn in while
+  a foot is up, eased out over the last frames before it lands; a planted foot is only set down onto the ground.
+- Float comes from time, not height: slow the source's clock at the top of each flight (by the flight's height,
+  squared) and keep it while a foot is planted. Height alone reads as a bounce.
+- A two-bone solve takes its knee plane from the source's bend: bias it forward, or a nearly straight leg flips its
+  knee across the body.
+- Read the numbers and the picture both: a 50° back read as upright from the side until the head came into line.
+- Check in the game with the browser pane on screen (a hidden pane draws nothing); headless Chrome over CDP captures
+  the gallery, but the duel needs Jan's own screen.
 
 - A clip never stretches a bone (Jan dropped the longer arms, 2026-12-07). Reach comes from the shoulders and
   straight elbows.

@@ -898,8 +898,8 @@ The figures' motion moves out of `layer.ts` into clips keyed on the J_Bip skelet
   rest: turned the least way from the clip's swing, a forward-swung arm flipped over and the shoulder bulged out in
   front, which Jan caught on the male). It writes `Rush_Loop` (back 50°) and `Run_Loop` (40°, half the arms,
   Jan's pick for the 5.4 m/s run) and keeps each
-  as `<clip> (scripted)` for `anim-read.py`. It prints each clip's pace: a planted toe goes back at 9.0 m/s on
-  basebody-f (9.9 on basebody-m), steady through the contact; in the game that is 9.0 × FIG_SIZE = 7.2.
+  as `<clip> (scripted)` for `anim-read.py`. It prints each clip's pace off a planted toe; in the game that times
+  FIG_SIZE (0.8) is the gait's `pace`.
 - `Sprint_Loop` already leans ~32° hips to neck on its own, its chest ~40 (the old code's pitch, hinge and slant
   were on top of that). Jan's 30° taken from upright stood the chest *up*, and the male read upright with a
   swayback. What reads as a lean is the back past the clip's own and the head kept in line with it: held level
@@ -918,4 +918,19 @@ The figures' motion moves out of `layer.ts` into clips keyed on the J_Bip skelet
   (deselect before, put back after); an action assigned by script plays only through its slot
   (`animation_data.action_slot = action.slots[0]`); and `Quaternion(Vector)` / `Vector(Quaternion)` don't round-trip
   as w, x, y, z (build a mean quaternion by components).
-- The scene runs at 24 fps (the library's import), so `Sprint_Loop` is frames 0-16, 0.67 s; the clips keep that.
+- The scene runs at 24 fps (the library's import), so `Sprint_Loop` is frames 0-16, 0.67 s.
+- Jan's passes after the first look (2026-12-07), each a number in `CLIPS`: the planted soles set on the ground
+  (`GROUND`; the library's sit 1-3 cm up); the forward reach in the air drawn in (`reach` 0.5, easing out to the
+  landing over `REACH_EASE` frames, or the foot jumped 15 cm in one frame), the backswing kept; the hips `forward`
+  6 cm; each flight lofted (`loft` 10 cm) and surging into its landing (`surge`); the flights made floaty by
+  retiming the source (`float` 2.5: its time slowed by the flight's height squared, most at the top, so the legs
+  hang and then drive down fast; planted frames keep their speed, so the pace holds; the rush is now 23 frames);
+  the knees drawn in both ways in the air (`knee` 0.35 past 15° forward, `heel` 0.5 past 30° back). The landing
+  leg still folds ~62° like a lunge: lowering it means landing closer. Moving the hips far forward to open it
+  overstretched the legs (pace fell to 6.8: the feet would slide).
+- The leg solve's knee plane comes from the clip's own bend; a leg the clip holds nearly straight (just before it
+  lands) gave none, and the knee flipped in across the body on the loop's ends. It is biased forward now.
+- The pace measured on each clip: rush 9.0 m/s, run 10.0 (the library's sprint is lopsided, so the run's two feet
+  differ); `layer.ts` takes 7.2 and 8.0.
+- Checking in the game with the session's browser pane hidden draws nothing; headless Chrome over CDP (Node's own
+  WebSocket, no installs) captures the gallery, but runs the duel at ~2 fps, so the duel is Jan's to look at.
