@@ -34,9 +34,10 @@ the pink robe's branch, or ask Jan which to merge first.
 
 **Status: paused until VRM 1.0** (Jan, 2026-12-06). VRM 0's springs can't keep legs inside a long skirt at a run (no
 capsules, no angle limits), so the three garments are "finished for now" with known problems (see "Open problems" at
-the end). Moving to VRM 1.0 (capsule colliders, per-joint settings, constraints) is its own session. (2026-12-06:
-superseded by the cloth solver plan, R5.12 to R5.14; R5.14 rebinds the three garments on the solver.) The figures moved to VRM 1.0 the same evening (like for like: the garments' springs are the same
-springs, now carried by the wardrobe); capsules, per-joint settings and joint limits are there to use, untried.
+the end). Moving to VRM 1.0 (capsule colliders, per-joint settings, constraints) is its own session. (2026-12-06: still
+happening, the figures move to VRM 1.0; what flutters moves to the cloth solver, R5.12 to R5.14, which uses VRM 1.0's
+capsule colliders, and R5.14 rebinds the three garments on it.) The figures moved to VRM
+1.0 that evening (R5.15, like for like: the garments' springs are the same springs, now carried by the wardrobe).
 
 ## The workflow
 

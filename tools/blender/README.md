@@ -139,7 +139,7 @@ are paintings and carry the detail.
 
 **What the game needs** (from `src/content/enemies.ts` and `beasts.ts`, 2026-12-05): the two bodies; outfits for
 the player's cultivator and the foes' tiers (rogue, small sect, great sect, sacred land, chosen of heaven), from the
-six sheets in `art/outfits/`; hair. Later, if R5.10 shows them in 3D: the 11 beasts (cave bat, stone-skin boar,
+six sheets in `art/source/3d/garments/designs/`; hair. Later, if R5.10 shows them in 3D: the 11 beasts (cave bat, stone-skin boar,
 tide crab, karst python, reef ape, strait shark, Vast Wilds raider beast, ridge wolf, thunder deer, marsh
 crocodile, stone ape), each with its own motions; the other races (Sea Clans, Half-bloods, Outer Demons, Ghosts);
 props such as the flying sword.

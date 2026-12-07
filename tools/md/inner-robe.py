@@ -1,4 +1,4 @@
-# Marvelous Designer script: the navy-jade sheet's white inner robe (art/outfits/navy-jade-robe, step 1), cut as hanfu is
+# Marvelous Designer script: the navy-jade sheet's white inner robe (art/source/3d/garments/designs/navy-jade-robe, step 1), cut as hanfu is
 # cut, from near-rectangles, sized to basebody-f (tools/blender/garment-avatar.py measured her), sewn and draped.
 # In MD: File > Import > Python Script File, pick this file, press Run Script in the Python editor. It prints each step.
 #   1. imports the avatar (basebody-f, posed with Tripo's arms out, in mm) with automatic arrangement points;

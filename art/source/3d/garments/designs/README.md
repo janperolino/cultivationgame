@@ -12,3 +12,9 @@ Current sets:
 - `teal-grey-open-robe/turnaround.png`
 - `white-split-gown/turnaround.png`
 - `silver-yin-yang-robe/turnaround.png`
+
+`references/` holds Jan's reference photos the sheets were made from (seven outfits, four views each, some with
+blueprints). Keep them: they are also the reference for designing the character and NPC portraits.
+
+This folder sits with the 3D garments in `art/source/3d/garments/`, but unlike the rest of `art/source/` it is
+committed (see `.gitignore`).
