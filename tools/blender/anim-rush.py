@@ -43,20 +43,22 @@ SWAY = 0.3
 # then they speed up again when they descend"): slowed by the flight's height, most at its top and not at all while a
 # foot is planted, so the legs hang at the top and drive down into the landing, the planted foot still goes back at
 # the clip's pace, and a bound covers more ground at the same speed; `knee`, the share a thigh in the air keeps of its
-# lift past KNEE_FREE degrees forward (Jan: "draw back the knees. Its too high").
+# lift past KNEE_FREE degrees forward (Jan: "draw back the knees. Its too high"), and `heel` of its swing past
+# HEEL_FREE degrees back (Jan: "Both legs": in the flight the trailing knee rose higher than the leading one).
 CLIPS = {
     'Rush_Loop': {'lean': 50, 'neck': 0.9, 'drop': 0.12, 'look': 0.55, 'shoulders': 10, 'trail': 1.0, 'down': 22, 'out': 14,
                   'swing': 0.35, 'elbow': 0.85, 'reach': 0.5,
-                  'forward': 0.06, 'loft': 0.1, 'surge': 0.05, 'float': 2.5, 'knee': 0.35},
+                  'forward': 0.06, 'loft': 0.1, 'surge': 0.05, 'float': 2.5, 'knee': 0.35, 'heel': 0.5},
     'Run_Loop': {'lean': 40, 'neck': 0.9, 'drop': 0.06, 'look': 0.6, 'shoulders': 5, 'trail': 0.5, 'down': 22, 'out': 14,
                  'swing': 0.35, 'elbow': 0.85, 'reach': 0.5, 'forward': 0.04, 'loft': 0.05,
-                 'surge': 0.03, 'float': 1.6, 'knee': 0.5},
+                 'surge': 0.03, 'float': 1.6, 'knee': 0.5, 'heel': 0.6},
 }
 # (and a planted foot is set on the ground: the library's sprint plants its soles 1-3 cm up. Under `GROUND` metres
 # a foot is on the ground, and over twice that it is off it.)
 GROUND = 0.04
 REACH_EASE = 4
 KNEE_FREE = 15
+HEEL_FREE = 30
 # The back's joints, each to the next: turned about the world's X, one after the other from the hips up.
 BACK = [('J_Bip_C_Spine', 'J_Bip_C_Chest'), ('J_Bip_C_Chest', 'J_Bip_C_UpperChest'),
         ('J_Bip_C_UpperChest', 'J_Bip_C_Neck'), ('J_Bip_C_Neck', 'J_Bip_C_Head'), ('J_Bip_C_Head', None)]
@@ -283,6 +285,9 @@ def build(name, clips_glb):
             ang = math.atan2(-d.y, -d.z) - math.radians(KNEE_FREE)
             if ang > 0 and c.get('knee', 1) < 1:
                 turn(f'J_Bip_{s}_UpperLeg', Quaternion((1, 0, 0), ang * (1 - c['knee']) * up_))
+            back = -math.atan2(-d.y, -d.z) - math.radians(HEEL_FREE)
+            if back > 0 and c.get('heel', 1) < 1:
+                turn(f'J_Bip_{s}_UpperLeg', Quaternion((1, 0, 0), -back * (1 - c['heel']) * (1 - planted)))
         # the collarbones drawn back, about the trunk
         up = (wpos('J_Bip_C_Neck') - wpos('J_Bip_C_Hips')).normalized()
         for s, x in (('L', 1), ('R', -1)):
