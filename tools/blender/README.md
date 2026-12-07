@@ -786,3 +786,34 @@ slit falls midway between two, and below a slit's top the cloth either side of i
 (the 'grid' vertex attribute keeps every vertex's place in the grid for the rig). Running, the legs now come out
 through the slits (`springs-slits-*.png`); walking, a knee sometimes presses through beside the front slit; standing
 the slits stay closed. The gown-wearer's gliding run (Jan liked it) is noted for R5.10 in the hand-over.
+
+## The garment bind (R5.12, 2026-12-06): Chaos Clothing's Blender half
+
+Jan's route for a garment, after Stefan 3D AI's video (Unreal's Chaos Clothing: fit by hand, then the engine skins
+and simulates it): the outfit designed on her body, each garment its own Tripo model (in a T-pose, Jan's call, so
+its sleeves come straight like hers at rest), **fitted to her by hand** in Blender (Sculpt Mode's Elastic Grab, Edit
+Mode), saved in her base file with nothing else added. Then one command and the usual export:
+```
+blender -b <fitted.blend> -P tools/blender/garment-bind.py -- <garment.blend> <Name> [settings.json]
+blender -b <garment.blend> -P tools/blender/garment-export.py -- <garment-export.glb> [body]
+python tools/fig3d-vrm.py <garment-export.glb> public/fig3d/<garment>.vrm <garment>
+```
+`garment-bind.py` (its header has the details): pushes the cloth out where her skin pokes through (smoothed-body
+normals, the move spread over the cloth's edges), copies her skin weights (`garment-rig.py`'s rules, with each vertex
+told trunk or arm by the skin nearest it, or by a part named SleeveL / SleeveR), paints the **swing map** `cloth`
+(0 follows the skin, 1 swings freely; pinned where cloth lies on her skin above the hips, freer along the cloth from
+there, free at 25 cm, and freer the farther it hangs off her skin, free at 12 cm), builds `<Name>_SIM`, a coarse
+copy of about 400 points for the solver, and brings everything back to the T-pose rest. The fitting pose is whatever
+pose her armature is saved in, so an arms-down fit works too. Jan touches the map up in Weight Paint (the `cloth`
+group); `garment-export.py` reads it again from the group, writes it into the glb as the vertex attribute `_CLOTH`
+(which `fig3d-vrm.py` carries into the VRM untouched), and writes the coarse copy beside the glb as `.sim.json`
+(points at rest in glTF's terms, triangles, four bones and weights a point, swing, `maxDistanceCm`) for R5.13's
+solver. A settings JSON overrides the defaults (`margin`, `anchorGap`, `freeAt`, `offFreeAt`, `simVerts`,
+`maxDistanceCm`). In the gallery, `?rt&fig3d&vrm=<file>.vrm&cloth` wears it with plain skinning and tints it by the map.
+
+Tried on robe1 (Blender MCP's four parts, already fitted): 14,470 vertices, 12 s; the top and waistband pinned, the
+skirt free from mid-thigh, the bell sleeves free from about halfway down (the off-skin term; along the cloth alone
+they stayed pinned, their tops lying on the arm). The same robe shrunk 7 % to poke into her: 1,490 vertices inside
+her skin before the push-out, 13 after. The posed check (skin through the cloth at the clips' frames) stays with
+`base-clip.py` and `garment-spring-check.py`; the bind pushes out only in the fitting pose, since the solver, not
+the skinning, carries a garment through a sprint.

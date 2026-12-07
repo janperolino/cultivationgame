@@ -8,6 +8,8 @@ import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import { useEffect, useRef, useState } from 'react';
 import {
   AmbientLight,
+  BufferAttribute,
+  type Object3D,
   AnimationMixer,
   CanvasTexture,
   CircleGeometry,
@@ -63,6 +65,22 @@ const FACES: [string, number][] = [
 ];
 /** Metres of ground across one cell of the sheet, and across the single view. */
 const SPAN = { sheet: 3.4, single: 4.2 };
+
+/** The swing map R5.12's bind stores on a garment (glTF's _CLOTH, loaded as `_cloth`) shown as colour. */
+function showCloth(root: Object3D) {
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    const c = mesh.isMesh ? mesh.geometry.getAttribute('_cloth') : undefined;
+    if (!c) return;
+    const col = new Float32Array(c.count * 3);
+    for (let i = 0; i < c.count; i++) {
+      const t = c.getX(i);
+      col.set([0.15 + 0.85 * t, 0.25 * (1 - Math.abs(2 * t - 1)), 0.9 * (1 - t)], i * 3);
+    }
+    mesh.geometry.setAttribute('color', new BufferAttribute(col, 3));
+    mesh.material = new MeshBasicMaterial({ vertexColors: true });
+  });
+}
 
 /** A paved ground: 1 m flags, each a little off the next, with moss in the joints. */
 function paving(): CanvasTexture {
@@ -197,6 +215,8 @@ export function Fig3dGallery(props: { onBack(): void }) {
         });
         // (&look=<anyone> that person's colours, as a fight rolls them: look.ts)
         if (Q.has('look')) setRamps(rampable(vrm.scene), lookOf(Q.get('look') ?? ''));
+        // (&cloth tints a bound garment by its swing map, R5.12: blue follows the skin, red swings freely)
+        if (Q.has('cloth')) showCloth(vrm.scene);
         spot.add(vrm.scene);
         // (its spring bones set at rest where it stands, not where it loaded)
         spot.updateMatrixWorld(true);

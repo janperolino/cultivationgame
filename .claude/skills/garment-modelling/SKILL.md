@@ -15,7 +15,9 @@ fits it to the body by hand in Blender) or **the scripted draft** below. Either 
 (0 follows the skin, 1 swings freely) that Jan touches up, build a coarse copy for the solver, and export. Then the
 game's own cloth solver (R5.13) swings it within that painted max distance, with limb capsules and a backstop.
 Spring-bone chains (below) are the old route for what flutters, until R5.14 moves the robes over. Hair keeps its
-springs unless R5.13's talk moves it. Until R5.12 is built, the steps below are how it works.
+springs unless R5.13's talk moves it. R5.12 is built (2026-12-06): `tools/blender/README.md`, "The garment bind",
+has the commands; until R5.13's solver runs in the game, a bound garment wears with plain skinning, and the spring
+steps below are still how what flutters is rigged.
 
 Worked examples: `tools/blender/garment-draft-pink-robe.py` (layers, an open coat, lined petal sleeves; README "The pink
 robe"), `tools/blender/garment-draft-black-gold-robe.py` (the black-and-gold robe: the whole pipeline,
