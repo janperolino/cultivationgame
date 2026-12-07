@@ -45,6 +45,8 @@ const CLIPS = [
   'Walk_Formal_Loop',
   'Jog_Fwd_Loop',
   'Sprint_Loop',
+  'Run_Loop',
+  'Rush_Loop',
   'Sword_Idle',
   'Sword_Attack',
   'Punch_Jab',

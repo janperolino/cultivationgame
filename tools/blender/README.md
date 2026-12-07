@@ -879,3 +879,58 @@ there's no unposing.
   read the pictures.
 - In three-vrm 3.6.1 (Node): `robe1.vrm` (364 KB, 5 MToon materials `Robe1_{Bodice,Sleeve,Cuff,Underskirt,Wrap}_CLOTH`)
   and `basebody-f-robe1.vrm` (958 KB) parse. 132 spring joints, 39 colliders, 120 steps with a raised thigh, no NaN.
+
+## The animation bench (R5.17, 2026-12-07): clips made in Blender
+
+The figures' motion moves out of `layer.ts` into clips keyed on the J_Bip skeleton both bases share
+(`.claude/skills/animation/SKILL.md`). The first: the run and the max-speed rush.
+
+    blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/anim-rush.py -- public/fig3d/clips.glb art/source/3d/base/anim/rush-f.blend
+    blender -b art/source/3d/base/anim/rush-f.blend -P tools/blender/anim-strip.py -- Rush_Loop art/source/3d/base/anim/Rush_Loop-f.png
+    blender -b art/source/3d/base/anim/rush-f.blend -P tools/blender/moves.py -- public/fig3d/moves.glb
+
+- `anim-rush.py` bakes `Sprint_Loop` (base-clip.py's `bake`, now importable) and lays the rush on as data (`CLIPS`):
+  the run's wobble steadied about its own mean (layer.ts's old `STEADY` shares), the hips dropped, the back leaned
+  joint by joint to `lean` degrees (spine, chest and upper chest each, so it is one straight line; the pelvis as the
+  clip tips it), the neck and head lifted to look ahead, the legs worked back onto the clip's own footfalls by a
+  two-bone solve in the plane the clip bent each knee (so the feet keep the clip's ground and pace), the collarbones
+  drawn back, and the arms streamed back with some of their swing and the elbows nearly open (aimed from the arm at
+  rest: turned the least way from the clip's swing, a forward-swung arm flipped over and the shoulder bulged out in
+  front, which Jan caught on the male). It writes `Rush_Loop` (back 50°) and `Run_Loop` (40°, half the arms,
+  Jan's pick for the 5.4 m/s run) and keeps each
+  as `<clip> (scripted)` for `anim-read.py`. It prints each clip's pace off a planted toe; in the game that times
+  FIG_SIZE (0.8) is the gait's `pace`.
+- `Sprint_Loop` already leans ~32° hips to neck on its own, its chest ~40 (the old code's pitch, hinge and slant
+  were on top of that). Jan's 30° taken from upright stood the chest *up*, and the male read upright with a
+  swayback. What reads as a lean is the back past the clip's own and the head kept in line with it: held level
+  (the neck bent back against the lean), the head stood upright over the chest and the whole figure read upright
+  even at a 60° back. So `neck` 0.9 of the lean and the head keeping `look` 0.55 of it.
+- `anim-read.py` reads Jan's hand fixes: he turns bones in `Rush_Loop` on the frames that are wrong (live over the
+  MCP, or a saved copy), and it writes each bone's own world turn against `Rush_Loop (scripted)` into the script's
+  `FIXES` (only the fixed frames and the zero frames that bound them); the script eases between them round the loop.
+  Round trip checked: a 20° arm fix at frame 4 rebuilds to the same hand position, frames 3 and 5 untouched.
+- `anim-strip.py` renders a strip from the side and from the game's camera (workbench, any frames, tilt, facing, size).
+- `moves.py` exports the armature and every authored action (not `(scripted)`, `(retargeted)` or `Stand`) to
+  `public/fig3d/moves.glb` (106 KB, 24 fps, committed); `clips.ts` loads it before `clips.glb`.
+- Blender 5.3 traps, all handled in `base-clip.py`'s `bake`: `basebody-f.blend` is saved with the body in Edit mode
+  (its armature then shows no pose: set Object mode first); the glTF import, with a mesh active, adds its
+  bone-shape icosphere into that mesh, and moves what was there into its hidden `glTF_not_exported` collection
+  (deselect before, put back after); an action assigned by script plays only through its slot
+  (`animation_data.action_slot = action.slots[0]`); and `Quaternion(Vector)` / `Vector(Quaternion)` don't round-trip
+  as w, x, y, z (build a mean quaternion by components).
+- The scene runs at 24 fps (the library's import), so `Sprint_Loop` is frames 0-16, 0.67 s.
+- Jan's passes after the first look (2026-12-07), each a number in `CLIPS`: the planted soles set on the ground
+  (`GROUND`; the library's sit 1-3 cm up); the forward reach in the air drawn in (`reach` 0.5, easing out to the
+  landing over `REACH_EASE` frames, or the foot jumped 15 cm in one frame), the backswing kept; the hips `forward`
+  6 cm; each flight lofted (`loft` 10 cm) and surging into its landing (`surge`); the flights made floaty by
+  retiming the source (`float` 2.5: its time slowed by the flight's height squared, most at the top, so the legs
+  hang and then drive down fast; planted frames keep their speed, so the pace holds; the rush is now 23 frames);
+  the knees drawn in both ways in the air (`knee` 0.35 past 15° forward, `heel` 0.5 past 30° back). The landing
+  leg still folds ~62° like a lunge: lowering it means landing closer. Moving the hips far forward to open it
+  overstretched the legs (pace fell to 6.8: the feet would slide).
+- The leg solve's knee plane comes from the clip's own bend; a leg the clip holds nearly straight (just before it
+  lands) gave none, and the knee flipped in across the body on the loop's ends. It is biased forward now.
+- The pace measured on each clip: rush 9.0 m/s, run 10.0 (the library's sprint is lopsided, so the run's two feet
+  differ); `layer.ts` takes 7.2 and 8.0.
+- Checking in the game with the session's browser pane hidden draws nothing; headless Chrome over CDP (Node's own
+  WebSocket, no installs) captures the gallery, but runs the duel at ~2 fps, so the duel is Jan's to look at.

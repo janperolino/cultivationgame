@@ -8,6 +8,8 @@ relearn them. Keep each one short and practical; history goes in `tools/*/README
 
 - [garment-modelling](garment-modelling/SKILL.md): clothes for the base bodies from blueprint pictures: scripted
   draft, the overlay checks, the shaping lessons, loose sleeves built with the arms down, rigging and VRM export.
+- [animation](animation/SKILL.md): the figures' clips made in Blender (scripted keys, Jan's fixes in live Blender),
+  motions that suit robes, and getting a clip into `moves.glb` and the game.
 
 ## Vendored from EL4CTEO/blender-skills
 
@@ -38,6 +40,6 @@ vertices poking through the red gown at rest. Its count leaves out body hidden b
 - hair: hair meshes for the base bodies, cards or shells, spring bones for strands.
 - vrm-export: from a rigged Blender file to a game VRM (facing, humanoid map, MToon donor, spring bones and
   colliders, `secondaryAnimation`), and checking it in the game.
-- clips-and-poses: animation clips (Stand, Walk_Loop) and the poses used for fitting and checks.
+- clips-and-poses: the poses used for fitting and checks (Stand); the clips themselves are the animation skill's.
 - environment-kit-look: finding and locking the look of a modular environment kit (the canyon kit), references first.
 - level-editor: building levels from the kit's pieces.
