@@ -343,3 +343,5 @@ strips, the sash, the lining shell. Texture: the peonies and diamonds, as decals
   front view's six places on the skirt. Spec in `blueprint/decals.json`; the textured faces get their own material
   (`PinkRobe_Wrap_CLOTH`, `PinkRobe_Skirt_CLOTH`), everything else stays flat. `garment-texture.py`'s rasteriser and
   bleed moved into `garment_lib.py` (`raster`, `bleed`); the black robe's texture runs the same. VRM 2.35 MB.
+- Running (Sprint_Loop, Jog_Fwd_Loop, 2026-12-06): fails. Legs come through at every checked frame (100-790 leg
+  vertices): the raised thigh tears out the skirt's front, the trailing leg goes out the back. Not fixed yet.
