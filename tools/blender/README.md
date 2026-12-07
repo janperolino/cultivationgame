@@ -224,3 +224,133 @@ The lessons from the dress are in the project skill `.claude/skills/garment-mode
 Blueprint check (2026-12-06): `blueprint-body-check.py` lays her silhouette over a new blueprint before any cloth
 (red = body outside the dress). The black-and-gold robe passed: only head, neck and upper chest above its
 off-shoulder neckline show.
+
+## The black-and-gold robe (2026-12-06): drafted in the blueprint's pose, painted from it, sprung
+
+Jan's second garment, the first on a blueprint drawn on her own underlays: a black robe with an off-shoulder neckline
+under a wide gold band (straight across the back, over the upper arms, two crossed lapels in front), a gold-embroidered
+waistband, wide bell sleeves with gold cuffs, a full gathered floor-length skirt open in a real slit down the front from
+the thigh (z 0.81, her right of centre; her legs show and step through it: no underskirt, Jan's call), peonies and gold borders. Geometry: band, lapels, waistband,
+slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panels and gold lines.
+
+    blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-draft-black-gold-robe.py -- \
+      art/source/3d/garments/black-gold-robe/black-gold-robe-draft.blend art/source/3d/garments/black-gold-robe
+    py -3 -I tools/blender/garment-compare.py art/source/3d/garments/black-gold-robe front,left,back,right
+    blender -b art/source/3d/garments/black-gold-robe/black-gold-robe-draft.blend -P tools/blender/garment-texture.py -- \
+      art/source/3d/garments/black-gold-robe art/source/3d/garments/black-gold-robe/black-gold-robe-textured.blend
+    blender -b art/source/3d/garments/black-gold-robe/black-gold-robe-textured.blend -P tools/blender/garment-springs.py -- \
+      art/source/3d/garments/black-gold-robe/black-gold-robe.blend BlackGoldRobe
+    blender -b art/source/3d/garments/black-gold-robe/black-gold-robe.blend -P tools/blender/base-clip.py -- \
+      public/fig3d/clips.glb Walk_Loop art/source/3d/garments/black-gold-robe/black-gold-robe-Walk_Loop.blend straight
+    blender -b art/source/3d/garments/black-gold-robe/black-gold-robe-Walk_Loop.blend -P tools/blender/garment-spring-check.py -- \
+      art/source/3d/garments/black-gold-robe walk 0,8,16,24
+    blender -b art/source/3d/garments/black-gold-robe/black-gold-robe.blend -P tools/blender/garment-export.py -- \
+      art/source/3d/garments/black-gold-robe/black-gold-robe-export.glb            # add `body` for her wearing it
+    py -3 -I tools/fig3d-vrm.py art/source/3d/garments/black-gold-robe/black-gold-robe-export.glb \
+      art/source/3d/vroid/female.vrm public/fig3d/black-gold-robe.vrm black-gold-robe
+
+- **`garment_lib.py`**: the drafts' shared parts, lifted from the bell dress (which keeps its own copy): the body's
+  skin as BVH trees by bone, sections and convex hulls, ring smoothing, quad grids with UVs, the blueprint pose and
+  camera, weights carried from the skin and `unpose` (back to rest through the inverse of each vertex's blend).
+- **`garment-draft-black-gold-robe.py`**: every part built on the body posed as the blueprint (arms 18/16/14 degrees
+  out), then weighted from the posed skin and carried back to the T-pose rest; posing the arms down again gives the
+  built shape exactly. Bodice: her trunk's hulls (her waist kept), taking the upper arms in above the armpits
+  (off the shoulder); waistband a straight band; skirt gathered, falling straight over the hips, flaring to an
+  elliptic hem, split down the front where the blueprint's `front-open.png` marks the opening (its centre and width
+  row by row; the two front panels lapped 1.2 cm above it, parting over 6 cm); bells as rings round the posed arm line, fitted at the top,
+  opening to an elliptic rim slanting down toward the body and back, pushed (smoothly) off the skirt; band and lapels
+  laid over everything last, the band first, the lapels over its ends, the surface under them smoothed so they never
+  step where parts end. Pictures through the blueprint's camera in `checks/` (red skin, look, flat outline and parts).
+- **`garment-compare.py`**: the blueprint and our flat renders pixel for pixel (no scaling): outline and solid-gold
+  IoU, widths every 40 px in cm with each edge, `compare-{outline,gold,blend}.png`; also writes the blueprint's dress
+  masks (small holes filled) for the texture. A `<view>-open.png` beside the blueprint marks openings it paints over
+  (the slit's inside, ghost-mannequin style): not dress, and the outline is scored outside them.
+  Fit: outline IoU front 0.960, left 0.944, back 0.962, right 0.905 (the GPT views disagree among themselves a little).
+- **`garment-texture.py`**: the four views projected onto the posed robe and baked into each part's UVs (one PNG per
+  part, ~1 mm a texel on the hem), each texel from the view facing it squarest (facing^8), never where something else
+  is in front, never outside the blueprint's mask; the skirt takes gold only from the front view (gold seen from the
+  sides is the blueprint's wider sleeves); a clean border tile (one period of the hem's motif, found by autocorrelation)
+  laid along the hem and the cuffs, the strip above each cuff kept plain.
+- **`garment-springs.py`**: 16 skirt chains of 6 bones from the hips (the slit between the first and the last) and 4
+  chains of 3 in each bell hung from the upper arm (`J_Sec_<Name>_*`); the loose cloth weighted onto them; 35 collider
+  spheres; stored on the armature as `springs`, written by `garment-export.py` as `<glb>.springs.json`, which
+  `fig3d-vrm.py` turns into `secondaryAnimation` (the hair branch's reader, with per-group colliders and hit radius).
+  Skirt: stiffness 2.0, gravity 0.05, drag 0.4, hit 0.04; bells: 1.0, 0.2, 0.5, 0.03.
+- **`garment-spring-check.py`**: VRM 0's spring update run over a clip (three loops to settle), keyed, then the leg
+  and hip skin outside the skirt counted (the slit's direction apart) and red-skin pictures. Walk_Loop: 0 vertices through
+  at frames 0, 8, 16, 24 (the leg steps out through the slit; the giant foot sphere flings the slit's edge panel out
+  in front on the stride); Stand 0.
+- Checked in three-vrm 3.6.1 (the game's): `basebody-f-black-gold-robe.vrm` loads, 120 spring joints, textures and
+  MToon right, the skirt swings with the legs. The VRMs are 5.4 MB (piece) and 6 MB (her wearing it), mostly the PNGs.
+
+## The pink robe (2026-12-06): layers, petal sleeves with a lining, a coat riding the skirt's springs
+
+Jan's third garment, on a blueprint drawn on her underlays: a high-waisted ruqun-style ensemble. Inside out: a pink
+inner layer under the collar's V, a cream chest wrap edged in raspberry, a grey-teal sash with a raspberry stripe, a
+full gathered raspberry skirt to the floor, an open pink coat to the floor with grey-teal fronts and a low stand collar
+(the back closed and plain, the sash under the coat: Jan's calls, though the blueprint's back shows otherwise), and
+huge petal sleeves with a teal band round the upper arm and a dark plum lining. Geometry: the layers, trims as material
+strips, the sash, the lining shell. Texture: the peonies and diamonds, as decals (`garment-decals.py`, below).
+
+    blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-draft-pink-robe.py -- \
+      art/source/3d/garments/pink-robe/pink-robe-draft.blend art/source/3d/garments/pink-robe
+    py -3 -I tools/blender/garment-compare.py art/source/3d/garments/pink-robe front,left,back
+    blender -b art/source/3d/garments/pink-robe/pink-robe-draft.blend -P tools/blender/garment-decals.py -- \
+      art/source/3d/garments/pink-robe art/source/3d/garments/pink-robe/pink-robe-textured.blend
+    blender -b art/source/3d/garments/pink-robe/pink-robe-textured.blend -P tools/blender/garment-springs.py -- \
+      art/source/3d/garments/pink-robe/pink-robe.blend PinkRobe ride=Coat copy=LiningL:SleeveL,LiningR:SleeveR bells=6x4 \
+      legroot=1.0 slit=270:0.80,90:0.62 shin=0.6
+    blender -b art/source/3d/garments/pink-robe/pink-robe.blend -P tools/blender/base-clip.py -- \
+      public/fig3d/clips.glb Walk_Loop art/source/3d/garments/pink-robe/pink-robe-Walk_Loop.blend straight
+    blender -b art/source/3d/garments/pink-robe/pink-robe-Walk_Loop.blend -P tools/blender/garment-spring-check.py -- \
+      art/source/3d/garments/pink-robe walk 0,4,8,12,16,20,24
+    blender -b art/source/3d/garments/pink-robe/pink-robe.blend -P tools/blender/garment-export.py -- \
+      art/source/3d/garments/pink-robe/pink-robe-export.glb
+    py -3 -I tools/fig3d-vrm.py art/source/3d/garments/pink-robe/pink-robe-export.glb \
+      art/source/3d/vroid/female.vrm art/source/3d/garments/pink-robe/pink-robe.vrm pink-robe
+
+- **`garment-draft-pink-robe.py`** (on `garment_lib.py`, in the blueprint's pose like the black-and-gold robe): Inner,
+  Wrap and Sash are tubes on her trunk's hulls (her waist kept; a margin by height so the inner layer tucks under the
+  wrap); the skirt as the black robe's, closed, its front flaring at once under the sash; the coat's radius at each
+  height is the hull of her trunk, the layers and the skirt's envelope (its folds' crests, so the coat doesn't copy each
+  fold) plus a margin, falling straight from the bust in front, fitted to her waist behind, flaring to its own elliptic
+  hem; its axis is the spine's, held fixed below the hips (the spine's centre line wobbles with her thighs and calves
+  there and rippled the coat); each row cut open at the front where the blueprint's edge is (`EDGE`, x by height), with
+  exact columns across the teal strips so their edges run clean. Sleeves: rings round the posed arm, then a drape line
+  from the wrist slanting down and out along the coat's flare (straight down, the coat pushed the bell's inner wall
+  through its own axis); the rim's height round the arm from points (`RIM_Z`: an opening out and a little in front
+  where the lining shows, lowest out and behind), its outline an ellipse lying along the coat's side, widest at the
+  opening; the band's rows at one distance down the arm all round; the lining the same grid 3 mm in, joined by a rim
+  row. Measures: outline IoU front 0.911, side 0.927, back 0.918 (the blueprint's front and back disagree about the
+  sleeves' top).
+- **`garment-compare.py`**: with `blueprint/palette.json` (classes with shade variants, in the draft's flat colours'
+  order, plus columns to read down) it prints a per-colour IoU and the colours met down each column, and writes
+  `compare-colours.png` (the blueprint classified | ours).
+- **`garment_lib.py`**: `smooth_weights` renormalises after dropping small weights and `unpose` divides by the weights'
+  sum. Before, weights summing to 0.98 scaled each vertex about the origin (up to 3 cm off when posed again); the
+  draft now prints `REPOSED <part>`: posing the rest shape again against the built one, 0.0 mm.
+- **`garment-springs.py`** options: `ride=` parts hung on the skirt's chains by their angle round the hips (the coat),
+  `copy=` parts taking another's weights vertex for vertex (the linings), `bells=` the sleeves' chains, `big=` the leg
+  colliders, `skirt=`/`sleeves=` a group's settings, `legroot=` thigh twins for front and back chains (tried, not used);
+  a skirt closed all round gets chains evenly round it. Materials several parts share are named by the material
+  (`PinkRobe_Teal_CLOTH`). 144 spring bones, 35 colliders.
+- Checked: Stand clean; Walk_Loop 0 leg vertices outside at frames 0-24 every 4 (the front lifts toward the knee in the
+  stride, the fists swing out of the sleeves' fronts). VRM 2.2 MB (piece), 2.8 MB (her wearing it), in the garment folder.
+- **`garment-decals.py`** (the peonies and diamonds, 2026-12-06): this blueprint can't be projected whole as the
+  black robe's was (it draws a raspberry back panel and the sash over the coat, which Jan didn't want, and its folds
+  aren't ours), so each motif is cut once from the blueprint, keyed off its ground, and stamped through that view's
+  camera where the blueprint shows one, on the part's flat colour: the peony panel projected onto the wrap's front,
+  one clean diamond (flat colour, clipped to its diamond so the drawing's fold highlights stay out) stamped at the
+  front view's six places on the skirt. Spec in `blueprint/decals.json`; the textured faces get their own material
+  (`PinkRobe_Wrap_CLOTH`, `PinkRobe_Skirt_CLOTH`), everything else stays flat. `garment-texture.py`'s rasteriser and
+  bleed moved into `garment_lib.py` (`raster`, `bleed`); the black robe's texture runs the same. VRM 2.35 MB.
+- **Running (Sprint_Loop, Jog_Fwd_Loop; checked first since 2026-12-06)**. With the walking rig the legs came through
+  at every frame (100-790 leg vertices): a rising thigh lands under the chains' joints and the spheres push them
+  further under it. Tried: half and then all of the cloth in front and behind on chains hung from the thighs (better,
+  but the thigh came through at the centre front and the heel out the back). Kept, Jan's choice: **slits**, as a
+  ruqun wrap skirt has (`slit=270:0.80,90:0.62`: the skirt cut at the front and back centre, the coat's back vented),
+  each half on chains following its own thigh (`legroot=1.0`), behind the legs below the knee 60 % on the shin
+  (`shin=0.6`). Standing the slits are closed; walking the front opens to above the knee; at a run the legs come out
+  through the slits, the front panels fling up high at a full sprint and the trailing shin shows under the coat's back
+  at one jog frame. Walk and Stand: 0 leg vertices through. 264 spring bones (twins on both thighs), VRM 2.5 MB.
+  The forearms come out of the sleeves at a run: left open until Jan's own run clip (arms swept back).

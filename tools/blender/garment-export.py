@@ -2,19 +2,26 @@
 # turned to face as VRM 0 does, as base-export.py does a body, for tools/fig3d-vrm.py to make a VRM the wardrobe
 # reads (R5.8's wardrobe.ts binds a piece's meshes to the wearer's bones of the same names and picks a piece by
 # fragments of its materials' names: <Name>_<Part>_CLOTH).
-#   blender -b <garment.blend> -P tools/blender/garment-export.py -- <out.glb>
+#   blender -b <garment.blend> -P tools/blender/garment-export.py -- <out.glb> [body]
 #   python tools/fig3d-vrm.py <out.glb> art/source/3d/vroid/female.vrm public/fig3d/<garment>.vrm <garment>
-import bpy, sys, math
-from mathutils import Matrix
+# A garment with spring bones (garment-springs.py stores them on the armature as `springs`) gets <out>.springs.json
+# beside the glb: its chains' roots and settings, and the collider spheres as offsets from their bones in glTF's terms
+# (+Y up, -Z forward; fig3d-vrm.py leaves every bone unturned at rest), which fig3d-vrm.py writes into the VRM.
+import bpy, sys, math, json, os
+from mathutils import Matrix, Vector
 
-out = sys.argv[sys.argv.index('--') + 1]
+argv = sys.argv[sys.argv.index('--') + 1:]
+out = argv[0]
+with_body = 'body' in argv[1:]          # `body`: the body wearing it, one file to look at
 arm = bpy.data.objects['Armature']
 if arm.animation_data:
     arm.animation_data.action = None
 for pb in arm.pose.bones:
     pb.matrix_basis.identity()
-bpy.data.objects.remove(bpy.data.objects['Body'])
-worn = [o for o in bpy.data.objects if o.type == 'MESH' and o.parent is arm]
+if not with_body: bpy.data.objects.remove(bpy.data.objects['Body'])
+worn = [o for o in bpy.data.objects if o.type == 'MESH' and (o.parent is arm or o.name == 'Body')]
+spec = json.loads(arm['springs']) if 'springs' in arm else None
+rest_heads = {b.name: arm.matrix_world @ b.head_local for b in arm.data.bones}
 for o in worn:  # parented with the armature's inverse: keep where they are, then turn all together
     mw = o.matrix_world.copy(); o.parent = None; o.matrix_world = mw
 for o in [arm] + worn:
@@ -30,3 +37,13 @@ bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', export_animations=F
                           export_morph=True, export_yup=True, export_cameras=False, export_lights=False,
                           use_selection=True)
 print('exported', out, [o.name for o in worn])
+sp_path = out.rsplit('.', 1)[0] + '.springs.json'
+if spec:
+    turn = Matrix.Rotation(math.pi, 4, 'Z')
+    gl = lambda v: [round(v.x, 5), round(v.z, 5), round(-v.y, 5)]   # Blender's world (turned) to glTF's
+    cols = [{'bone': c['bone'], 'offset': gl(turn @ (Vector(c['center']) - rest_heads[c['bone']])), 'radius': c['radius']}
+            for c in spec['colliders']]
+    json.dump({'springs': spec['springs'], 'colliders': cols}, open(sp_path, 'w'), indent=1)
+    print('springs:', sp_path, len(spec['springs']), 'groups,', len(cols), 'colliders')
+elif os.path.exists(sp_path):
+    os.remove(sp_path)
