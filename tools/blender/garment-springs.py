@@ -213,7 +213,9 @@ for grp, prm in SPRINGS.items():
     roots = [f'{c[3]}_01' for c in chains if c[0] == grp]
     spec['springs'].append({'comment': f'{NAME} {grp}', 'roots': roots, **prm,
                             'colliders': [i for i, (n, _, _) in enumerate(cols)
-                                          if grp == 'skirt' and any(k in n for k in ('Leg', 'Hips', 'Foot', 'Toe', 'LowerArm', 'Hand'))
+                                          # (not the arms: in the game the clip starts from the T-pose, and the hands'
+                                          # spheres swinging down past the hips scooped the skirt's chains and kept them)
+                                          if grp == 'skirt' and any(k in n for k in ('Leg', 'Hips', 'Foot', 'Toe'))
                                           or grp == 'slit' and any(k in n for k in ('Hips', 'UpperLeg'))
                                           or grp == 'sleeves' and not any(k in n for k in ('LowerLeg', 'Foot', 'Toe'))]})
 arm['springs'] = json.dumps(spec)

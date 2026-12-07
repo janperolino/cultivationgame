@@ -321,6 +321,8 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
   springs' tails from before the 180-degree turn, so every skirt chain starts mirrored across her body and the big
   leg spheres trap it there (the skirt swept to one side). With the reset she stands right; on the game's Walk_Loop
   the skirt swings wide and the slit opens on the stride. The two chains at the slit are their own spring group,
-  kept off the hips and thighs only (the foot spheres flung them up in front).
+  kept off the hips and thighs only (the foot spheres flung them up in front); the skirt keeps off no arm (the clip
+  starting from the T-pose swung the hands' spheres through it). The game's Idle_Loop is a wide stance with the feet
+  past the hem: the big spheres tent the hem over each foot and the slit gapes (open: Jan's call).
 - Checked in three-vrm 3.6.1 (the game's): `basebody-f-black-gold-robe.vrm` loads, 120 spring joints, textures and
   MToon right, the skirt swings with the legs. The VRMs are 5.4 MB (piece) and 6 MB (her wearing it), mostly the PNGs.
