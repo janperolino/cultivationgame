@@ -175,6 +175,10 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
   did as well as 12. VRM 0 lets each spring group keep off its own collider groups: the bells keep off spheres just
   outside the skirt, and the arms and fists.
 - `base-clip.py` keys every bone, chains too: drop the chains' keys before simulating, or each update resets them.
+- At a run (Sprint_Loop, Jog_Fwd_Loop: the knee lifted nearly level, a stride of over a metre) no chains close a
+  floor-length skirt: the knee pushes between two chains and they part sideways. Slit it where the legs go, front and
+  back up to the hips (side slits did nothing), the edges split but closed at rest, the chains turned so each slit
+  falls between two and each side of it on its own chain: the legs then come out through the openings.
 - Some leg will still show while walking: the trailing ankle under the back hem, a fist leading out of a bell. Those
   are how long skirts and hanging sleeves move; say so rather than tuning them away.
 

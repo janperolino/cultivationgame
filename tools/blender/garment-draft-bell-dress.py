@@ -64,6 +64,12 @@ HEM = dict(rx=0.333, ry_front=0.26, ry_back=0.30, z=0.01)   # blueprint: 68 cm a
 FLARE_P = (1.3, 0.85)      # how late the skirt flares (front and sides, back): 1 a straight A-line, more keeps it close until low
 GATHER = 0.012            # the skirt puffs out this far under the band's edge, then falls
 FOLDS = 20
+# slits (Jan, 2026-12-06, after the run checks: a floor-length skirt can't close round a running stride): one at the
+# front and one at the back, from SLIT_TOP of the way from her knees up to her hips down to the hem, cut but closed at
+# rest. Below them the skirt is a left and a right half, each riding its own leg: a running knee carries its half
+# forward, the trailing leg its half back (side slits didn't help: the knee went through the front)
+SLIT_TOP = 1.0            # (at her hips: a sprinting thigh lifts nearly level, its knee above a lower slit)
+SLITS = (270.0, 90.0)       # degrees round from her left (+X): her front, her back
 # sleeves, posed (lengths along the arm from the shoulder joint; TE is the elbow's distance, TW the wrist's)
 ARMS_OUT = {'UpperArm': 18, 'LowerArm': 16, 'Hand': 14}   # degrees out from straight down, as the underlays
 ARMS_STAND = {'UpperArm': (8, 3), 'LowerArm': (6, 13), 'Hand': (4, 13)}   # base-clip.py's Stand: (out, forward)
@@ -400,6 +406,24 @@ for i in range(NRS):
     S[i] = np.stack([AX[0] + r * np.cos(TS), AX[1] + r * np.sin(TS), z], 1)
 SKIRT = grid('Skirt', S, True, ('Cloth',), None, lambda c: Vector((AX[0], AX[1], c.z)))
 SKIRT['grid'] = (NRS, NCS)                  # rows from the band down, columns round from her left (for the rig)
+# the slits: the vertical edges at each slit's column, below the slit's top, split (each panel keeps its own copy of
+# the edge's vertices, in the same place: closed at rest). Every vertex keeps its grid index for the rig ('grid' attribute)
+SLIT_Z = LM['knee'] + SLIT_TOP * (LM['hips'] - LM['knee'])
+bm = bmesh.new(); bm.from_mesh(SKIRT.data)
+gl = bm.verts.layers.int.new('grid')
+for v in bm.verts: v[gl] = v.index
+bm.verts.ensure_lookup_table()
+cut = []
+for deg in SLITS:
+    js = int(round(deg / 360 * NCS)) % NCS
+    for i in range(NRS - 1):
+        a, b = bm.verts[i * NCS + js], bm.verts[(i + 1) * NCS + js]
+        if a.co.z < SLIT_Z and b.co.z < SLIT_Z:
+            cut += [e for e in a.link_edges if e.other_vert(a) is b]
+bmesh.ops.split_edges(bm, edges=cut)
+bm.to_mesh(SKIRT.data); bm.free(); SKIRT.data.update()
+SKIRT['slits'] = [int(round(d / 360 * NCS)) % NCS for d in SLITS]; SKIRT['slit_z'] = SLIT_Z
+print(f'Skirt: side slits from z {SLIT_Z:.3f} down, {len(cut)} edges cut, {len(SKIRT.data.vertices)} vertices')
 SR = np.linalg.norm(S[:, :, :2] - np.array(AX), axis=2)         # the skirt's radius by row and column
 
 

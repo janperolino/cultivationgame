@@ -72,10 +72,12 @@ def along(s, levels):
 
 # --- chains: joints on the cloth, bones added to the skeleton
 chains = []      # (group, [bone names], [joint positions])
-sk = parts['Skirt']; nr, nc = sk['grid']; P = co(sk).reshape(nr, nc, 3)
+sk = parts['Skirt']; nr, nc = sk['grid']; P = co(sk)[:nr * nc].reshape(nr, nc, 3)   # (a slit's copies come after)
+# the chains turned round so the first slit falls midway between two (its edges then go separate ways)
+PH_ = ((list(sk['slits'])[0] / nc * SKIRT_CHAINS) - 0.5) % 1.0 if 'slits' in sk else 0.0
 hip_row = lambda j: ROOT_ROW                     # the chains hang from just under the band, as VRoid's from the waist
 for c in range(SKIRT_CHAINS):
-    j = c * nc // SKIRT_CHAINS; r0 = hip_row(j)
+    j = int((c + PH_) * nc / SKIRT_CHAINS) % nc; r0 = hip_row(j)   # turned round so the slits fall between chains
     rows = np.linspace(r0, nr - 1, SKIRT_BONES + 1).round().astype(int)
     chains.append(('Skirt', [f'J_Sec_Skirt{c + 1}_{k + 1}' for k in range(SKIRT_BONES)], [P[r, j] for r in rows]))
 for s in 'LR':
@@ -103,12 +105,28 @@ print('chains:', ', '.join(f'{g} {len(n)} bones' for g, n, _ in chains))
 # --- weights: the skirt below her hips and the bells below their seam blend into their chains
 skirt_chains = [n for g, n, _ in chains if g == 'Skirt']
 w = weights(sk)
-for i in range(nr):
-    for j in range(nc):
+# each vertex's place in the grid (a slit's copies share their original's), and for the vertices on a slit, which
+# panel they belong to: below the slit's top a panel follows only its own side's chain, so the slit can open
+gattr = sk.data.attributes['grid'].data
+slits = set(sk['slits']); slit_z = sk['slit_z']
+slit_iv = {int((js / nc * SKIRT_CHAINS - PH_) % SKIRT_CHAINS) for js in slits}   # the chain intervals holding a slit
+vfaces = [[] for _ in sk.data.vertices]
+for f in sk.data.polygons:
+    for v in f.vertices: vfaces[v].append(f.index)
+fcol = [min(gattr[v].value % nc for v in f.vertices) if max(gattr[v].value % nc for v in f.vertices) - min(gattr[v].value % nc for v in f.vertices) < 2
+        else nc - 1 for f in sk.data.polygons]   # each face's first column (the one wrapping round: the last)
+for k, vtx in enumerate(sk.data.vertices):
+    i, j = divmod(gattr[k].value, nc)
+    if True:
         r0 = hip_row(j); s = (i - r0) / (nr - 1 - r0)
         if s <= 0: continue
-        a = j / nc * SKIRT_CHAINS; c0 = int(a) % SKIRT_CHAINS; t = a - int(a)
-        k = i * nc + j; acc = {}
+        a = (j / nc * SKIRT_CHAINS - PH_) % SKIRT_CHAINS; c0 = int(a) % SKIRT_CHAINS; t = a - int(a)
+        if c0 in slit_iv:  # between the two chains either side of a slit: all on its own side's, fading in from its top
+            if j in slits: on = 1.0 if any(fcol[f] == j for f in vfaces[k]) else 0.0   # faces after it: the next chain
+            else: on = 1.0 if t > 0.5 else 0.0
+            f_ = min(max((slit_z - vtx.co.z) / 0.06, 0), 1)
+            t = t + (on - t) * f_
+        acc = {}
         for c, f in ((c0, 1 - t), ((c0 + 1) % SKIRT_CHAINS, t)):
             for b_, x in along(s, ['base'] + skirt_chains[c]).items():
                 for g, y in (w[k].items() if b_ == 'base' else ((b_, 1.0),)): acc[g] = acc.get(g, 0) + f * x * y

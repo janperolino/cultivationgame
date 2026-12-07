@@ -305,3 +305,14 @@ binds a piece's meshes but not its spring bones, so the test wears `basebody-f-b
 the Blender checks never did: the bells stood out like wings (stiffness 0.6 over gravity 0.25, and leg spheres sized
 to the skirt moving out with the stance). Now the bells are soft (stiffness 0.2, gravity 0.6) and keep off her arms,
 fists and hips only. Left open: in that wide idle the skirt parts round her legs (the black-gold robe's too).
+
+The running clips (Jan's rule: Sprint_Loop, then Jog_Fwd_Loop, before Walk_Loop and Stand): unslit, the lifted knee
+split the front between two chains and the trailing leg left by the back (`springs-sprint.png`, `springs-jog.png`). No
+set of chains and colliders closes a floor-length skirt round a stride of over a metre. Jan chose slits: side slits
+didn't help (the knee goes through the front, not the sides), so the skirt is cut at the front and the back from her
+hips' line (`SLIT_TOP`, `SLITS`) to the hem, closed at rest (the vertical edges split, each panel keeping its own
+copy). Below the hips the skirt is a left and a right half, each riding its own leg: the rig turns the chains so each
+slit falls midway between two, and below a slit's top the cloth either side of it follows only its own side's chain
+(the 'grid' vertex attribute keeps every vertex's place in the grid for the rig). Running, the legs now come out
+through the slits (`springs-slits-*.png`); walking, a knee sometimes presses through beside the front slit; standing
+the slits stay closed. The gown-wearer's gliding run (Jan liked it) is noted for R5.10 in the hand-over.
