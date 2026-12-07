@@ -32,13 +32,18 @@ SWAY = 0.3
 # bending to keep the feet's ground;
 # `shoulders`, degrees each collarbone is drawn back about the trunk (Jan: "about 10"); `trail`, how far the arms go
 # to streamed back (1 whole, 0 the clip's): the upper arm `down` degrees under level behind and `out` degrees out to
-# its side, with `swing` of the clip's own swing in it, and `elbow` of the elbow's bend opened.
+# its side, with `swing` of the clip's own swing in it, and `elbow` of the elbow's bend opened; `reach`, the share of
+# its reach ahead of the hips a foot keeps while it is off the ground (Jan: "reduce the forward stride. The backward is
+# fine"; where it lands and every planted frame are the clip's, so the pace holds).
 CLIPS = {
     'Rush_Loop': {'lean': 50, 'neck': 0.9, 'drop': 0.12, 'look': 0.55, 'shoulders': 10, 'trail': 1.0, 'down': 22, 'out': 14,
-                  'swing': 0.35, 'elbow': 0.85},
+                  'swing': 0.35, 'elbow': 0.85, 'reach': 0.7},
     'Run_Loop': {'lean': 40, 'neck': 0.9, 'drop': 0.06, 'look': 0.6, 'shoulders': 5, 'trail': 0.5, 'down': 22, 'out': 14,
-                 'swing': 0.35, 'elbow': 0.85},
+                 'swing': 0.35, 'elbow': 0.85, 'reach': 0.7},
 }
+# (and a planted foot is set on the ground: the library's sprint plants its soles 1-3 cm up. Under `GROUND` metres
+# a foot is on the ground, and over twice that it is off it.)
+GROUND = 0.04
 # The back's joints, each to the next: turned about the world's X, one after the other from the hips up.
 BACK = [('J_Bip_C_Spine', 'J_Bip_C_Chest'), ('J_Bip_C_Chest', 'J_Bip_C_UpperChest'),
         ('J_Bip_C_UpperChest', 'J_Bip_C_Neck'), ('J_Bip_C_Neck', 'J_Bip_C_Head'), ('J_Bip_C_Head', None)]
@@ -64,12 +69,14 @@ def main():
     frames = range(f0, f1 + 1)
     # the clip as baked: each bone's own turn, the hips' place, and where its feet and knees are in the world
     raw, rawloc, feet = {}, {}, {}
+    def wpos0(b): return (W @ pbs[b].matrix).translation.copy()
     for f in frames:
         sc.frame_set(f)
         raw[f] = {b: pbs[b].rotation_quaternion.copy() for b in KEYED}
         rawloc[f] = pbs['J_Bip_C_Hips'].location.copy()
-        feet[f] = {s: {k: (W @ pbs[f'J_Bip_{s}_{k}'].matrix) for k in ('UpperLeg', 'LowerLeg', 'Foot')}
+        feet[f] = {s: {k: (W @ pbs[f'J_Bip_{s}_{k}'].matrix) for k in ('UpperLeg', 'LowerLeg', 'Foot', 'ToeBase')}
                    for s in 'LR'}
+        feet[f]['hips'] = wpos0('J_Bip_C_Hips')
     arm.animation_data.action = None
     for b in KEYED: pbs[b].rotation_mode = 'QUATERNION'
 
@@ -109,6 +116,28 @@ def main():
     rest_head = forward(W @ rest['J_Bip_C_Head'].head_local, W @ rest['J_Bip_C_Head'].tail_local)
     knee_len = {s: ((rest[f'J_Bip_{s}_LowerLeg'].head_local - rest[f'J_Bip_{s}_UpperLeg'].head_local).length,
                     (rest[f'J_Bip_{s}_Foot'].head_local - rest[f'J_Bip_{s}_LowerLeg'].head_local).length) for s in 'LR'}
+
+    # each sole's lowest point in each frame of the clip: the body's own sole (its lowest skin under each foot at rest)
+    # carried by the foot and toe bones; and each ankle's lowest, to tell a foot up off the ground
+    body = next(o for o in bpy.data.objects if o.type == 'MESH' and o.find_armature() == arm)
+    bw = body.matrix_world
+    sole = {}
+    for s in 'LR':
+        ids = {body.vertex_groups[f'J_Bip_{s}_{k}'].index: k for k in ('Foot', 'ToeBase')
+               if f'J_Bip_{s}_{k}' in body.vertex_groups}
+        pts = []
+        for v in body.data.vertices:
+            g = max((g for g in v.groups if g.group in ids), key=lambda g: g.weight, default=None)
+            p = bw @ v.co
+            if g and g.weight > 0.5 and p.z < 0.03: pts.append((ids[g.group], p))
+        sole[s] = pts
+    rest_m = {s: {k: W @ rest[f'J_Bip_{s}_{k}'].matrix_local for k in ('Foot', 'ToeBase')} for s in 'LR'}
+    low = {f: {s: min((feet[f][s][k] @ rest_m[s][k].inverted() @ p).z for k, p in sole[s]) for s in 'LR'}
+           for f in frames}
+    ankle0 = {s: min(feet[f][s]['Foot'].translation.z for f in frames) for s in 'LR'}
+    def ease(u):
+        u = max(0.0, min(1.0, u))
+        return u * u * (3 - 2 * u)
 
     def fixes_at(fx, f):
         """FIXES for one clip at frame f: bone -> turn (and the hips' shift), eased round the loop between keys."""
@@ -155,7 +184,12 @@ def main():
         if not full: return
         # the legs worked back onto the clip's footfalls: the knee kept in the plane the clip bent it in
         for s in 'LR':
-            H0, K0, A = (feet[f][s][k].translation for k in ('UpperLeg', 'LowerLeg', 'Foot'))
+            H0, K0, A = (feet[f][s][k].translation.copy() for k in ('UpperLeg', 'LowerLeg', 'Foot'))
+            # set on the ground while planted, and drawn in ahead of the hips while up
+            A.z -= low[f][s] * (1 - ease((low[f][s] - GROUND) / GROUND))
+            up_ = ease((A.z - ankle0[s] - 0.03) / 0.1)
+            ahead = A.y - feet[f]['hips'].y
+            if ahead < 0: A.y = feet[f]['hips'].y + ahead * (1 - (1 - c['reach']) * up_)
             L1, L2 = knee_len[s]
             H = wpos(f'J_Bip_{s}_UpperLeg')
             d = A - H
