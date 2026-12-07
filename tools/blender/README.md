@@ -411,3 +411,98 @@ strips, the sash, the lining shell. Texture: the peonies and diamonds, as decals
   through the slits, the front panels fling up high at a full sprint and the trailing shin shows under the coat's back
   at one jog frame. Walk and Stand: 0 leg vertices through. 264 spring bones (twins on both thighs), VRM 2.5 MB.
   The forearms come out of the sleeves at a run: left open until Jan's own run clip (arms swept back).
+## The bell-sleeve dress refit (2026-12-06, blueprint v2, rigged and exported)
+
+Jan's bell dress refitted to the new basebody-f (Tripo, T-pose, saved 2026-12-06 14:30) and a new blueprint the image
+model drew on her own underlays, so it shares their camera (ortho 1.95 m, 1024x1536, centred at z 0.84, arms 18/16/14
+degrees out). Before/after: `art/source/3d/garments/bell-dress/before-after.png`; the old draft's pictures are in
+`v1-old-blueprint/`.
+
+    blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-draft-bell-dress.py -- \
+      art/source/3d/garments/bell-dress/bell-dress-draft.blend art/source/3d/garments/bell-dress
+    python -I tools/blender/garment-overlay.py art/source/3d/garments/bell-dress
+    blender -b art/source/3d/garments/bell-dress/bell-dress-draft.blend -P tools/blender/garment-rig-bell-dress.py -- \
+      art/source/3d/garments/bell-dress/bell-dress.blend BellDress
+    blender -b art/source/3d/garments/bell-dress/bell-dress.blend -P tools/blender/base-clip.py -- public/fig3d/clips.glb \
+      Walk_Loop art/source/3d/garments/bell-dress/bell-dress-walk.blend straight
+    blender -b art/source/3d/garments/bell-dress/bell-dress-walk.blend -P tools/blender/garment-spring-check-bell-dress.py -- \
+      art/source/3d/garments/bell-dress/checks walk
+    blender -b art/source/3d/garments/bell-dress/bell-dress.blend -P tools/blender/garment-export.py -- \
+      art/source/3d/garments/bell-dress/bell-dress-export.glb
+    python tools/fig3d-vrm.py art/source/3d/garments/bell-dress/bell-dress-export.glb art/source/3d/vroid/female.vrm \
+      art/source/3d/garments/bell-dress/bell-dress.vrm bell-dress
+
+- **Draft** (`garment-draft-bell-dress.py`): heights from `landmarks.json` (the band from the underbust to as far
+  again past her waist; the chest bar at bust + 31 % of the way to the shoulder); the opening's trim lines measured
+  off the blueprint's front, in its rows. New parts: a closed stand collar, a bodice up to the collar (the new
+  blueprint has no bare neckline). Above the bust the front spans collar to bust in a straight line (the profile's
+  outer hull), as the blueprint's side view.
+- **Sleeves built with the arms posed** like the blueprint, then carried back to the T-pose rest by the inverse of each
+  vertex's blend of bone turns (weights from the posed arm's skin; posed again they land within 0.00 mm). The bell is
+  a flounce sewn on at mid-forearm: each column falls at 18 degrees out from straight down for its own length (39 cm
+  outside, 58 cm at its long point, inside and behind), kept off the forearm's sleeve and the hand's skin, and pushed
+  sideways off the skirt (pushed straight out from the skirt's middle it wrapped round her hips). The sleeve head
+  reaches over the top of the shoulder and tucks under the overlay (the tuck tests the overlay's facing against the
+  probing ray: with the arm down, the arm's line can't tell the shoulder's top from the armhole wall).
+- **Posed clearance**: the overlay, bodice and collar are pushed off her posed skin in the blueprint's pose and in the
+  game's stand (base-clip.py's Stand), then carried back; her shoulder's skin follows the arm and rises through a
+  trunk-weighted layer otherwise. The overlay follows the arm only out from the shoulder joint.
+- **Checks** (`garment-overlay.py`, the same camera, pixel for pixel): outline IoU front 0.946, side 0.937, back
+  0.934; dark parts front 0.69 (the band and bar within 2-5 mm), back 0.60, side 0.37. `EXPOSED` arms down 9 (five
+  under the skirt, four on top of the shoulders), T-pose 11.
+  Left, explained: her elbows stand out past the blueprint's sleeve (+1-2 cm a side at z 1.08-1.18); the bells' rim
+  within 2 cm but for 3-4 cm just above the long point; the blueprint draws the collar's foot as a funnel and its
+  trim standing 3 cm off her upper chest (side view, and the side's low dark-part score); a thin strip at the hem
+  where the blueprint looks down on it.
+- **Rig** (`garment-rig-bell-dress.py`): the draft's weights kept; the skirt 8 chains of 4 from just under the band,
+  each bell 3 chains of 3 from the flounce's seam (Jan: "medium"); joined into one mesh, `BellDress`, materials
+  `BellDress_{Cloth,Trim,Corset}_CLOTH`. Colliders in two sets: the skirt's chains keep off spheres on the hips,
+  thighs and shins as big as the skirt's clearance round each leg (never smaller than the leg); the bells keep off her
+  arms and hands (fists) and off spheres reaching just past the skirt. Settings: skirt stiffness 0.75, gravity 0.15,
+  drag 0.4, hit 4 cm; bells 0.6, 0.25, 0.35, 3 cm.
+- **Spring check** (`garment-spring-check-bell-dress.py`): plays the springs as three-vrm does (VRM 0, bones unturned at rest)
+  over a baked clip (drops the clip's keys on the chains first: base-clip.py keys every bone) and renders red-skin
+  frames: `springs-stand-walk.png`. Stand: 12 exposed (under the skirt). Walk_Loop: 68-169, the trailing ankle under
+  the back hem and fists leading out of the bells on the forward swing. Chains from her hips' line, or leg-sized
+  colliders, let her thigh straight through the skirt; 12 chains did no better than 8 once the chains hung from the
+  waist.
+- **Export**: `garment-export.py` now writes `<glb>.springs.json` (chains, settings, colliders in glTF's terms);
+  `fig3d-vrm.py` turns it into `secondaryAnimation`, one collider group per bone and set, each spring group keeping
+  off its own sets (the hair branch's springs.json, without sets, still works). `bell-dress.vrm`: 933 KB, 54 humanoid
+  bones, 50 spring joints, 35 colliders; three-vrm loads and steps it.
+
+Then to Jan's original reference (2026-12-06, "It sucks. Fix it. The front should be open"; the blueprint had
+covered the reference's open front by accident; the reference picture is Jan's, not in the repo): no collar; the
+over-robe's lapels go round the back of the neck, just up it, and sweep wide round the outside of the bust down to
+the band (`W`, half-widths at her landmarks); the strapless bodice stops at its dark top edge across the lower bust
+(`NECKLINE`), cleavage bare above it. Jan then: "her bust is popping out. It should be only the top half of the bust
+showing": the edge moved to just over the bust's fullest line (bust + 12 % of the way to the shoulder), and the bodice
+wraps further round the bust's sides (to 97 % of the body's width, not 85 %), well under the lapels. Lapels keep the
+blueprint's dark trim (Jan). The sleeves are sewn on 2 cm past the
+shoulder joint (`SLEEVE_TOP`, halfway down the shoulder), the over-robe covering the shoulder's top; the bell keeps
+its long drape, its opening at the forearm. With no collar to stay joined to, the overlay's shoulders follow her
+skin's own weights, and it is pushed off her skin at rest too (her trapezius bumped up through its flat top rows
+once the collar's foot no longer hid them). The checks skip skin inside the opening (`arm['open_front']`, at rest).
+The blueprint's scores no longer apply to the neckline (outline front 0.944, side 0.932, back 0.932). EXPOSED arms down
+38: 20 under the bust and 7 under the skirt are rays running down inside the dress and out of the hem, 11 on the
+shoulders. `refit2-vs-reference.png` sets the draft beside the reference. VRM rebuilt: 768 KB, same chains.
+
+Tried in the game (2026-12-06, Jan: "test it on the duel"), on a scratch copy of main, not committed: the wardrobe
+binds a piece's meshes but not its spring bones, so the test wears `basebody-f-bell-dress.vrm` (`garment-export.py
+... body`: her body and the dress in one file, springs and all) as each fighter's body, with
+`vrm.springBoneManager.reset()` after `rotateVRM0` (the black-gold-robe hand-over's line) and the springs stepped in
+1/60 s. In the gallery (`?rt&fig3d&clip=Idle_Loop`) the game's idle bends her elbows and stands her feet wide, which
+the Blender checks never did: the bells stood out like wings (stiffness 0.6 over gravity 0.25, and leg spheres sized
+to the skirt moving out with the stance). Now the bells are soft (stiffness 0.2, gravity 0.6) and keep off her arms,
+fists and hips only. Left open: in that wide idle the skirt parts round her legs (the black-gold robe's too).
+
+The running clips (Jan's rule: Sprint_Loop, then Jog_Fwd_Loop, before Walk_Loop and Stand): unslit, the lifted knee
+split the front between two chains and the trailing leg left by the back (`springs-sprint.png`, `springs-jog.png`). No
+set of chains and colliders closes a floor-length skirt round a stride of over a metre. Jan chose slits: side slits
+didn't help (the knee goes through the front, not the sides), so the skirt is cut at the front and the back from her
+hips' line (`SLIT_TOP`, `SLITS`) to the hem, closed at rest (the vertical edges split, each panel keeping its own
+copy). Below the hips the skirt is a left and a right half, each riding its own leg: the rig turns the chains so each
+slit falls midway between two, and below a slit's top the cloth either side of it follows only its own side's chain
+(the 'grid' vertex attribute keeps every vertex's place in the grid for the rig). Running, the legs now come out
+through the slits (`springs-slits-*.png`); walking, a knee sometimes presses through beside the front slit; standing
+the slits stay closed. The gown-wearer's gliding run (Jan liked it) is noted for R5.10 in the hand-over.

@@ -12,7 +12,7 @@
 #   - the meta (the donor's), the first-person bone (the head), and no expressions;
 #   - no spring bones, unless a <src>.springs.json lies beside the glb (tools/blender/hair-export.py writes one for a
 #     hairstyle, garment-export.py for a garment): its chains become spring bone groups, each kept off the colliders
-#     it lists (all, if it lists none: spheres on the body's bones);
+#     it lists (all, if it lists none: spheres on the body's bones), by index or by named sets;
 #   - cloth (..._CLOTH) drawn on both sides (MToon's cull off): a robe's inside shows at its hems and slits.
 #   python tools/fig3d-vrm.py <body.glb> <donor VRoid .vrm> <out.vrm> [title]
 # A garment alone on the skeleton (tools/blender/garment-export.py) goes the same way.
@@ -165,7 +165,10 @@ missing = [b['bone'] for b in dv['humanoid']['humanBones'] if donor['nodes'][b['
 head = byname['J_Bip_C_Head']
 meta = {k: v for k, v in dv['meta'].items() if k != 'texture'}
 meta['title'] = sys.argv[4] if len(sys.argv) > 4 else (meta.get('title') or 'base')
-# --- spring bones, from <src>.springs.json if there is one
+# --- spring bones, from <src>.springs.json if there is one (a hairstyle's, tools/blender/hair-export.py, or a
+# garment's, tools/blender/garment-export.py): its chains become spring bone groups kept off its colliders (spheres
+# on the body's bones). A collider may belong to named sets and a group keep off only its own sets (a skirt's chains
+# off garment-sized leg spheres, a sleeve's off the arms); without sets every group keeps off every collider.
 import os
 secondary = {'boneGroups': [], 'colliderGroups': []}
 sp_path = src.rsplit('.', 1)[0] + '.springs.json'
@@ -175,19 +178,26 @@ if os.path.exists(sp_path):
     for c in sp['colliders']:
         # VRM 0 colliders sit in the node's own space in Unity's terms: z turned round (three-vrm turns it back)
         o = c['offset']
-        groups.setdefault(c['bone'], []).append({'offset': {'x': o[0], 'y': o[1], 'z': -o[2]}, 'radius': c['radius']})
-        where.append(c['bone'])
-    names = [b for b in groups if b in byname]
-    secondary['colliderGroups'] = [{'node': byname[b], 'colliders': groups[b]} for b in names]
+        key = (c['bone'], tuple(c.get('sets', ['all'])))
+        groups.setdefault(key, []).append({'offset': {'x': o[0], 'y': o[1], 'z': -o[2]}, 'radius': c['radius']})
+        where.append(key)
+    keys = [k for k in groups if k[0] in byname]
+    secondary['colliderGroups'] = [{'node': byname[b], 'colliders': groups[(b, s)]} for b, s in keys]
     for s_ in sp['springs']:
-        # a group keeps off the collider groups (one per bone) holding the colliders it lists, or all of them
-        cg = sorted({names.index(where[i]) for i in s_['colliders'] if where[i] in names}) if s_.get('colliders')             else list(range(len(names)))
+        # a group keeps off the colliders it lists: by index into the json's colliders (garment-springs.py,
+        # hair-export.py), or by named sets (garment-rig-bell-dress.py); listing none, it keeps off all of them
+        want = s_.get('colliders') or []
+        if want and all(isinstance(x, int) for x in want):
+            mine = sorted({keys.index(where[i]) for i in want if where[i] in keys})
+        else:
+            want = set(want or ['all'])
+            mine = [i for i, (b, s) in enumerate(keys) if 'all' in s or 'all' in want or want & set(s)]
         # soft by default, so long hair streams behind a figure that moves (Jan); the json may set its own
         secondary['boneGroups'].append({'comment': s_['comment'], 'stiffiness': s_.get('stiffness', 0.12),
                                         'gravityPower': s_.get('gravity', 0.08),
                                         'gravityDir': {'x': 0, 'y': -1, 'z': 0}, 'dragForce': s_.get('drag', 0.12),
                                         'center': -1, 'hitRadius': s_.get('hit', 0.02),
-                                        'bones': [byname[r] for r in s_['roots']], 'colliderGroups': cg})
+                                        'bones': [byname[r] for r in s_['roots']], 'colliderGroups': mine})
 g.setdefault('extensions', {})['VRM'] = {
     'exporterVersion': 'fig3d-vrm.py',
     'specVersion': '0.0',
