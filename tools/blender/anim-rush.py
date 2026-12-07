@@ -39,21 +39,24 @@ SWAY = 0.3
 # top of each flight between steps, the foot in the air rising with them (Jan: "each step should give the cultivator
 # forward airtime"), shaped by how high both soles are off the ground in the clip; `surge`, metres the hips go on
 # ahead through each flight and come back down into the landing (Jan: "forward to and then landing"); `float`, how much
-# longer each flight lasts (Jan: "more floaty"): the clip's time is slowed by that while both feet are off the ground
-# and kept while a foot is planted, so the planted foot still goes back at the clip's pace and a bound covers more
-# ground at the same speed.
+# slower the clip's time runs at the top of each flight (Jan: "more floaty", and "the legs go back, but slow down and
+# then they speed up again when they descend"): slowed by the flight's height, most at its top and not at all while a
+# foot is planted, so the legs hang at the top and drive down into the landing, the planted foot still goes back at
+# the clip's pace, and a bound covers more ground at the same speed; `knee`, the share a thigh in the air keeps of its
+# lift past KNEE_FREE degrees forward (Jan: "draw back the knees. Its too high").
 CLIPS = {
     'Rush_Loop': {'lean': 50, 'neck': 0.9, 'drop': 0.12, 'look': 0.55, 'shoulders': 10, 'trail': 1.0, 'down': 22, 'out': 14,
                   'swing': 0.35, 'elbow': 0.85, 'reach': 0.5,
-                  'forward': 0.06, 'loft': 0.1, 'surge': 0.05, 'float': 1.6},
+                  'forward': 0.06, 'loft': 0.1, 'surge': 0.05, 'float': 2.5, 'knee': 0.6},
     'Run_Loop': {'lean': 40, 'neck': 0.9, 'drop': 0.06, 'look': 0.6, 'shoulders': 5, 'trail': 0.5, 'down': 22, 'out': 14,
                  'swing': 0.35, 'elbow': 0.85, 'reach': 0.5, 'forward': 0.04, 'loft': 0.05,
-                 'surge': 0.03, 'float': 1.25},
+                 'surge': 0.03, 'float': 1.6, 'knee': 0.7},
 }
 # (and a planted foot is set on the ground: the library's sprint plants its soles 1-3 cm up. Under `GROUND` metres
 # a foot is on the ground, and over twice that it is off it.)
 GROUND = 0.04
 REACH_EASE = 4
+KNEE_FREE = 15
 # The back's joints, each to the next: turned about the world's X, one after the other from the hips up.
 BACK = [('J_Bip_C_Spine', 'J_Bip_C_Chest'), ('J_Bip_C_Chest', 'J_Bip_C_UpperChest'),
         ('J_Bip_C_UpperChest', 'J_Bip_C_Neck'), ('J_Bip_C_Neck', 'J_Bip_C_Head'), ('J_Bip_C_Head', None)]
@@ -75,8 +78,9 @@ def retime(arm, act, f0, f1, k):
         sc.frame_set(f)
         for s in 'LR':
             lows[s].append(min((W @ pbs[f'J_Bip_{s}_{b}'].matrix).translation.z for b in ('Foot', 'ToeBase')))
-    up = [min(lows[s][i] - min(lows[s]) for s in 'LR') for i in range(n + 1)]
-    fly = [max(0.0, min(1.0, (u - 0.02) / 0.04)) for u in up]
+    up = [max(0.0, min(lows[s][i] - min(lows[s]) for s in 'LR') - 0.02) for i in range(n + 1)]
+    top = max(up) or 1
+    fly = [(u / top) ** 2 for u in up]  # (squared: the slowing gathers at the top, and the descent runs fast)
     def slow(t):  # output frames per source frame at source time t
         i = min(int(t), n - 1); u = t - i
         return 1 + (k - 1) * (fly[i] * (1 - u) + fly[i + 1] * u)
@@ -274,6 +278,11 @@ def build(name, clips_glb):
             m = feet[f][s]['Foot']
             pbs[f'J_Bip_{s}_Foot'].matrix = Wi @ Matrix.LocRotScale(wpos(f'J_Bip_{s}_Foot'), m.to_quaternion(), None)
             upd()
+            # the knee drawn back: a thigh in the air swung forward past KNEE_FREE keeps `knee` of the rest
+            d = wpos(f'J_Bip_{s}_LowerLeg') - wpos(f'J_Bip_{s}_UpperLeg')
+            ang = math.atan2(-d.y, -d.z) - math.radians(KNEE_FREE)
+            if ang > 0 and c.get('knee', 1) < 1:
+                turn(f'J_Bip_{s}_UpperLeg', Quaternion((1, 0, 0), ang * (1 - c['knee']) * up_))
         # the collarbones drawn back, about the trunk
         up = (wpos('J_Bip_C_Neck') - wpos('J_Bip_C_Hips')).normalized()
         for s, x in (('L', 1), ('R', -1)):
