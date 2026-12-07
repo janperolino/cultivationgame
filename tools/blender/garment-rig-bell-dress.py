@@ -28,7 +28,9 @@ BELL_CHAINS, BELL_BONES = 3, 3
 # spring settings (VRM 0, as three-vrm reads them): stiffness pulls a bone back to its rest turn, gravity pulls it
 # down, drag damps it; hit radius is each joint's sphere against the colliders
 SPRING = {'Skirt': dict(stiffness=0.75, gravity=0.15, drag=0.4, hit=0.04),
-          'Bell': dict(stiffness=0.6, gravity=0.25, drag=0.35, hit=0.03)}
+          # bells soft, gravity over stiffness: they hang from wherever the forearm points (in the game's idle the
+          # elbows bend and stiffer bells, 0.6 against gravity 0.25, stood out like wings)
+          'Bell': dict(stiffness=0.2, gravity=0.6, drag=0.35, hit=0.03)}
 
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']
 if arm.animation_data: arm.animation_data.action = None
@@ -178,13 +180,16 @@ def skirt_spheres(bone, zs):
         d = float(np.linalg.norm(near[:, :2] - c[:2], axis=1).min())
         rb = bone_spheres(bone, (min(max(f, 0), 1),), 1.0)[0]['radius']       # never smaller than her leg there
         cols.append({'bone': bone, 'center': list(c), 'radius': round(max(d - hit - 0.01, rb * 1.05), 4), 'sets': ['skirt']})
-        cols.append({'bone': bone, 'center': list(c), 'radius': round(d + 0.012, 4), 'sets': ['bell']})
 
 
 hz = LM['hips']; kz = LM['knee']
+# (the bells keep off her hips only: leg spheres sized to the skirt moved out with the game's wide idle stance and
+# shoved the bells out sideways)
 cols.append({'bone': 'J_Bip_C_Hips', 'center': [0.003, float(np.mean(SP[np.abs(SP[:, 2] - hz) < 0.03][:, 1])), hz],
              'radius': round(float(np.min(np.linalg.norm(SP[np.abs(SP[:, 2] - hz) < 0.03][:, :2] - [0.003, np.mean(
                  SP[np.abs(SP[:, 2] - hz) < 0.03][:, 1])], axis=1))) - hit - 0.01, 4), 'sets': ['skirt']})
+# (her hips' own size: sized to the skirt, it flung the bells out where the game's idle holds the forearms by the hips)
+cols.append(dict(cols[-1], sets=['bell']))
 for s in 'LR':
     skirt_spheres(f'J_Bip_{s}_UpperLeg', np.linspace(hz - 0.05, kz + 0.05, 3))
     skirt_spheres(f'J_Bip_{s}_LowerLeg', np.linspace(kz - 0.1, 0.12, 3))

@@ -4,19 +4,21 @@
 # picks a piece by fragments of its materials' names: <Name>_<Part>_CLOTH).
 # A garment with spring bones (its armature's 'springs': chains and colliders, from garment-rig-<name>.py) also gets
 # <out>.springs.json beside the glb, in glTF's terms, which fig3d-vrm.py writes into the VRM's secondaryAnimation.
-#   blender -b <garment.blend> -P tools/blender/garment-export.py -- <out.glb>
+#   blender -b <garment.blend> -P tools/blender/garment-export.py -- <out.glb> [body]
+# (`body`: the body wearing it, one file, to look at and to try in the game with its springs running)
 #   python tools/fig3d-vrm.py <out.glb> art/source/3d/vroid/female.vrm public/fig3d/<garment>.vrm <garment>
 import bpy, sys, math, json, os
 from mathutils import Matrix, Vector
 
-out = os.path.abspath(sys.argv[sys.argv.index('--') + 1])
+argv = sys.argv[sys.argv.index('--') + 1:]
+out = os.path.abspath(argv[0]); with_body = 'body' in argv[1:]
 arm = bpy.data.objects['Armature']
 if arm.animation_data:
     arm.animation_data.action = None
 for pb in arm.pose.bones:
     pb.matrix_basis.identity()
 springs = json.loads(arm['springs']) if 'springs' in arm.keys() else None
-bpy.data.objects.remove(bpy.data.objects['Body'])
+if not with_body: bpy.data.objects.remove(bpy.data.objects['Body'])
 worn = [o for o in bpy.data.objects if o.type == 'MESH' and o.parent is arm]
 for o in worn:  # parented with the armature's inverse: keep where they are, then turn all together
     mw = o.matrix_world.copy(); o.parent = None; o.matrix_world = mw

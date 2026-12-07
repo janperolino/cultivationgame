@@ -296,3 +296,12 @@ once the collar's foot no longer hid them). The checks skip skin inside the open
 The blueprint's scores no longer apply to the neckline (outline front 0.944, side 0.932, back 0.932). EXPOSED arms down
 38: 20 under the bust and 7 under the skirt are rays running down inside the dress and out of the hem, 11 on the
 shoulders. `refit2-vs-reference.png` sets the draft beside the reference. VRM rebuilt: 768 KB, same chains.
+
+Tried in the game (2026-12-06, Jan: "test it on the duel"), on a scratch copy of main, not committed: the wardrobe
+binds a piece's meshes but not its spring bones, so the test wears `basebody-f-bell-dress.vrm` (`garment-export.py
+... body`: her body and the dress in one file, springs and all) as each fighter's body, with
+`vrm.springBoneManager.reset()` after `rotateVRM0` (the black-gold-robe hand-over's line) and the springs stepped in
+1/60 s. In the gallery (`?rt&fig3d&clip=Idle_Loop`) the game's idle bends her elbows and stands her feet wide, which
+the Blender checks never did: the bells stood out like wings (stiffness 0.6 over gravity 0.25, and leg spheres sized
+to the skirt moving out with the stance). Now the bells are soft (stiffness 0.2, gravity 0.6) and keep off her arms,
+fists and hips only. Left open: in that wide idle the skirt parts round her legs (the black-gold robe's too).
