@@ -50,8 +50,8 @@ NECK, SHOULDER, BUST, UB, WAIST = LM['neck'], LM['shoulder'], LM['bust'], LM['un
 CORSET = (WAIST - 1.35 * (UB - WAIST), UB + 0.002)   # blueprint y490-553: from the underbust, about her waist
 # Jan's original reference (2026-12-06; the blueprint had covered its open front by accident): no collar, the
 # over-robe's lapels lie round the back of the neck and sweep wide round the bust down to the band, and the strapless
-# bodice's dark top edge runs across the lower bust, her cleavage bare above it
-NECKLINE = (UB + 0.45 * (BUST - UB), 0.009)   # the bodice's dark top edge: height (across the lower bust), width
+# bodice's dark top edge runs just over the bust's fullest line, the top half of her bust bare above it
+NECKLINE = (BUST + 0.12 * (SHOULDER - BUST), 0.009)   # the bodice's dark top edge, just over the bust's fullest line: only its top half shows (Jan); width
 ZLOW = CORSET[0] + 0.02                     # overlay and bodice go down under the band to here
 SKIRT_TOP = CORSET[0] + 0.012
 # the overlay's opening: half-width at each height (from the reference, scaled by her shoulders): round the neck,
@@ -252,7 +252,7 @@ wz = lambda z: float(np.interp(z, [a for a, _ in W], [b for _, b in W]))
 JF = NT * 3 // 4  # front centre
 
 
-def crossings(Q, wf):
+def crossings(Q, wf, lim_f=0.85):
     """Where a ring crosses the opening's edge on each side of the front: the first point out from the front centre
     whose |x| passes wf at that point's own height (rows climbing the shoulder aren't level)."""
     x = Q[:, 0] - CX
@@ -267,8 +267,8 @@ def crossings(Q, wf):
                 xa, xb = abs(x[a]), abs(x[b]); f = (ww - xa) / max(xb - xa, 1e-9) if x[a] * step > 0 else 0.0
                 return b, Q[a] + (Q[b] - Q[a]) * min(max(f, 0), 1)
         raise RuntimeError('no crossing')
-    kL, pL = scan(1, 0.85 * mx)
-    kR, pR = scan(-1, -0.85 * mn)
+    kL, pL = scan(1, lim_f * mx)
+    kR, pR = scan(-1, -lim_f * mn)
     return kL, pL, kR, pR
 
 
@@ -345,7 +345,7 @@ zb = sorted(set(np.round(np.r_[zs, NECKLINE[0] - NECKLINE[1] / 2,
 rows = []
 for z in zb:
     r = np.array([np.interp(z, zs, R[:, j]) for j in range(NT)])
-    Q = ring_pts(z, r); kL, pL, kR, pR = crossings(Q, lambda zz: wz(zz) + 0.035)
+    Q = ring_pts(z, r); kL, pL, kR, pR = crossings(Q, lambda zz: wz(zz) + 0.035, 0.97)   # well under the lapels
     rows.append(resample([pR] + arc(Q, kR + 1, kL - 1) + [pL], 32))
 bar = lambda i: abs((zb[i] + zb[i + 1]) / 2 - NECKLINE[0]) < NECKLINE[1] / 2
 grid('Bodice', np.array(rows), False, ('Cloth', 'Trim'), lambda i, j: 1 if bar(i) else 0, spine)

@@ -285,7 +285,10 @@ Then to Jan's original reference (2026-12-06, "It sucks. Fix it. The front shoul
 covered the reference's open front by accident; the reference picture is Jan's, not in the repo): no collar; the
 over-robe's lapels go round the back of the neck, just up it, and sweep wide round the outside of the bust down to
 the band (`W`, half-widths at her landmarks); the strapless bodice stops at its dark top edge across the lower bust
-(`NECKLINE`, underbust + 45 % of the way to the bust), cleavage bare above it. The sleeves are sewn on 2 cm past the
+(`NECKLINE`), cleavage bare above it. Jan then: "her bust is popping out. It should be only the top half of the bust
+showing": the edge moved to just over the bust's fullest line (bust + 12 % of the way to the shoulder), and the bodice
+wraps further round the bust's sides (to 97 % of the body's width, not 85 %), well under the lapels. Lapels keep the
+blueprint's dark trim (Jan). The sleeves are sewn on 2 cm past the
 shoulder joint (`SLEEVE_TOP`, halfway down the shoulder), the over-robe covering the shoulder's top; the bell keeps
 its long drape, its opening at the forearm. With no collar to stay joined to, the overlay's shoulders follow her
 skin's own weights, and it is pushed off her skin at rest too (her trapezius bumped up through its flat top rows
