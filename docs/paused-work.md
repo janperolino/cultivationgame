@@ -2,7 +2,8 @@
 
 On 2026-12-07 the hub archived its sessions: the terrain line (R5.10), the base body, the clothes and the hair. Their
 work is in main, except the one branch named below. This page says what each left unfinished, so a fresh session
-can pick it up. Read it with `plan.md`, which keeps the phases.
+can pick it up. Read it with `plan.md`, which keeps the phases: since the plan audit (2026-12-07) every item below
+has a box or a line there, under Status, The real-time line.
 
 ## Terrain: the fight drawn in 3D (R5.10)
 
@@ -31,6 +32,9 @@ look study and model sheets, the arena editor (R5.10.6) and the terrace study. I
   - The ground smears at the duel's zoom.
   - A warmer, grassier top tile and a cooler floor tile were asked for.
 - **R5.10.2 to R5.10.5** (highlands, forest, field, pass, village) wait on all of the above.
+- **Boxed since** (the plan audit, 2026-12-07): the look in a visible window and the frame time are R5.10.8, the
+  kit's shapes R5.10.9, the terrace layout R5.10.10 and the editor's leftovers R5.10.11; the paint and the light are
+  R5.10.7's.
 
 ## The base body (Blender)
 
@@ -52,8 +56,10 @@ hairstyles plus the half-up bun, all VRM 1.0 in `public/fig3d/`. The outfit shee
   back), and its hem bunches over her feet in the wide stance. Two spring fixes failed. The clothes session
   recommended weighting each skirt panel to the thigh and shin like wide trousers, with springs only on the hem (how
   VRoid builds long skirts). VRM 1.0's capsules, per-joint settings and joint limits are now possible but untried.
-  The planned cloth solver (R5.12 to R5.14) may make all of this moot.
-- **R5.12, the garment bind, is open** on `r5-12-garment-bind` (kept, not merged).
+  Since then (2026-12-07) Jan's call is skirt bones baked into the clips (R5.20), after he redoes the outfits for
+  them; the cloth solver (R5.13) is parked half-built as the fallback.
+- **R5.12, the garment bind, is in main and ticked.** `r5-12-garment-bind` holds one commit past main (6fccb2d:
+  garment-fit sizes a sleeveless gown by its collar; garment-export unhides what it exports).
 - **The Blender spring check (`tools/blender/garment-spring-check.py`) still predicts VRM 0 springs.** It only
   matters if clothes stay on spring bones rather than the solver.
 - **Robe 1 isn't in the game's wardrobe**, so the fight doesn't load it. It exists only as a file.
@@ -64,7 +70,10 @@ hairstyles plus the half-up bun, all VRM 1.0 in `public/fig3d/`. The outfit shee
 
 ## Branches kept
 
-- `r5-12-garment-bind`: the open R5.12 phase.
+- `r5-12-garment-bind`: R5.12, in main but for its last commit (6fccb2d).
+- `r5-13-cloth-solver`: R5.13, half-built (the solver runs on the red gown in the gallery). Parked as the fallback.
+- `r5-16-skirt-bones`: R5.16, begun (skirt chains on thigh constraints, a headless skirt check, and the garment
+  skill's notes on how anime games rig long skirts). Parked: R5.20 bakes the same bones into the clips.
 - `experimental/clothes-figure-menu`: the gallery's Figure menu.
 - `experimental/r5-8-base-figure`: the MakeHuman/MPFB bases (superseded by the Tripo bases).
 - `exp/canyon-terrain-gen`: the terrace study's branch (its work is in main).
