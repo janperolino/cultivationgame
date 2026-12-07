@@ -298,7 +298,8 @@ strips, the sash, the lining shell. Texture: the peonies and diamonds, as decals
     blender -b art/source/3d/garments/pink-robe/pink-robe-draft.blend -P tools/blender/garment-decals.py -- \
       art/source/3d/garments/pink-robe art/source/3d/garments/pink-robe/pink-robe-textured.blend
     blender -b art/source/3d/garments/pink-robe/pink-robe-textured.blend -P tools/blender/garment-springs.py -- \
-      art/source/3d/garments/pink-robe/pink-robe.blend PinkRobe ride=Coat copy=LiningL:SleeveL,LiningR:SleeveR bells=6x4
+      art/source/3d/garments/pink-robe/pink-robe.blend PinkRobe ride=Coat copy=LiningL:SleeveL,LiningR:SleeveR bells=6x4 \
+      legroot=1.0 slit=270:0.80,90:0.62 shin=0.6
     blender -b art/source/3d/garments/pink-robe/pink-robe.blend -P tools/blender/base-clip.py -- \
       public/fig3d/clips.glb Walk_Loop art/source/3d/garments/pink-robe/pink-robe-Walk_Loop.blend straight
     blender -b art/source/3d/garments/pink-robe/pink-robe-Walk_Loop.blend -P tools/blender/garment-spring-check.py -- \
@@ -343,5 +344,13 @@ strips, the sash, the lining shell. Texture: the peonies and diamonds, as decals
   front view's six places on the skirt. Spec in `blueprint/decals.json`; the textured faces get their own material
   (`PinkRobe_Wrap_CLOTH`, `PinkRobe_Skirt_CLOTH`), everything else stays flat. `garment-texture.py`'s rasteriser and
   bleed moved into `garment_lib.py` (`raster`, `bleed`); the black robe's texture runs the same. VRM 2.35 MB.
-- Running (Sprint_Loop, Jog_Fwd_Loop, 2026-12-06): fails. Legs come through at every checked frame (100-790 leg
-  vertices): the raised thigh tears out the skirt's front, the trailing leg goes out the back. Not fixed yet.
+- **Running (Sprint_Loop, Jog_Fwd_Loop; checked first since 2026-12-06)**. With the walking rig the legs came through
+  at every frame (100-790 leg vertices): a rising thigh lands under the chains' joints and the spheres push them
+  further under it. Tried: half and then all of the cloth in front and behind on chains hung from the thighs (better,
+  but the thigh came through at the centre front and the heel out the back). Kept, Jan's choice: **slits**, as a
+  ruqun wrap skirt has (`slit=270:0.80,90:0.62`: the skirt cut at the front and back centre, the coat's back vented),
+  each half on chains following its own thigh (`legroot=1.0`), behind the legs below the knee 60 % on the shin
+  (`shin=0.6`). Standing the slits are closed; walking the front opens to above the knee; at a run the legs come out
+  through the slits, the front panels fling up high at a full sprint and the trailing shin shows under the coat's back
+  at one jog frame. Walk and Stand: 0 leg vertices through. 264 spring bones (twins on both thighs), VRM 2.5 MB.
+  The forearms come out of the sleeves at a run: left open until Jan's own run clip (arms swept back).

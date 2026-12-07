@@ -23,8 +23,10 @@
 #   bells=<chains>x<bones>  the bells' chains (default 4x3).
 #   big=<Bone:r,...>      the giant leg colliders' radii (default UpperLeg 0.085, LowerLeg, Foot 0.09, ToeBase 0.08)
 #   skirt=<key:value,...>, sleeves=<key:value,...>  a spring group's settings (stiffness, gravity, drag, hit)
-#   legroot=<share>       the skirt's chains in front and behind (not the centre ones, not the sides) get a twin on the nearer
-#                         thigh sharing their cloth (share on the twin): the panels follow the stride part of the way
+#   slit=<deg:top z,...>  cuts in the skirt and the parts riding it, from the hem up (270 the front, 90 the back)
+#   shin=<share>          behind the legs, below the knee, that share of the cloth on the shin (with legroot and slits)
+#   legroot=<share>       the skirt's chains in front and behind (not the sides) get twins on both thighs, sharing
+#                         their cloth (share on the twins, leaning to the nearer leg): the panels follow the legs part way
 # A skirt closed all round (no slit) gets its chains evenly round it, one at the back centre.
 import bpy, sys, os, math, json
 import numpy as np
@@ -82,6 +84,8 @@ axis = np.array([H('J_Bip_C_Hips').x, H('J_Bip_C_Hips').y])
 hem_row = nrow - 2                                                 # the last row is the hem rolled under
 zj = [SK_TOP, 0.82, 0.64, 0.46, 0.30, 0.15]     # a joint every 15-18 cm: springs test only the joints (the feet)
 LEGSHARE = float(OPT.get('legroot', 0)); TWIN, twins = {}, []
+SHIN = float(OPT.get('shin', 0)); KNEEZ = H('J_Bip_L_LowerLeg').z
+LEGXY = {s: (H(f'J_Bip_{s}_UpperLeg').x, H(f'J_Bip_{s}_UpperLeg').y) for s in 'LR'}   # the legs' lines at rest
 for k in range(NSK):
     j = int(round(k / NSK * ncol)) % ncol if CLOSED else int(round((k + 0.5) / NSK * (ncol - 1)))
     col = G[:hem_row + 1, j]
@@ -93,13 +97,16 @@ for k in range(NSK):
                    p[1] - 0.015 * (p[1] - axis[1]) / max(np.hypot(p[0] - axis[0], p[1] - axis[1]), 1e-6), p[2]))
            for p in pts]                                            # 1.5 cm inside the cloth
     chains.append(('skirt', 'J_Bip_C_Hips', pts, f'J_Sec_{NAME}_Skirt{k + 1:02d}', ('skirt', k)))
-    # legroot=<share>: a chain in front or behind (not at the centre, not at the sides) gets a twin hanging from the
-    # nearer thigh, and the cloth is shared between the two (share on the twin): the panel follows the stride part of the
-    # way, the springs add the sway. (All the way, on the thigh alone, tore the front open between the legs.)
+    # legroot=<share>: a chain in front or behind (the centre ones too, not the sides) gets twins hanging from both
+    # thighs, and the cloth is shared: <share> on the twins, each vertex leaning to its nearer leg, the rest on the hips'
+    # chain. The panels in front of and behind each leg go with it part of the way (a raised thigh at a run carries the
+    # skirt up instead of pushing the chains' joints under it), the centre follows the legs' average, the springs add
+    # the sway. (Twins on one leg only, the centre chains left on the hips, tore the front open between the legs.)
     ph = math.atan2(pts[0].y - axis[1], pts[0].x - axis[0])
-    if LEGSHARE and abs(math.sin(ph)) > 0.5 and abs(math.cos(ph)) > 0.2:
-        TWIN[k] = f'J_Sec_{NAME}_Skirt{k + 1:02d}{"L" if math.cos(ph) > 0 else "R"}'
-        twins.append(('skirt', f'J_Bip_{TWIN[k][-1]}_UpperLeg', [p.copy() for p in pts], TWIN[k], ('twin', k)))
+    if LEGSHARE and abs(math.sin(ph)) > 0.5:
+        TWIN[k] = f'J_Sec_{NAME}_Skirt{k + 1:02d}'
+        for s in 'LR':
+            twins.append(('skirt', f'J_Bip_{s}_UpperLeg', [p.copy() for p in pts], TWIN[k] + s, ('twin', k, s)))
 chains += twins
 SLV = {}
 for s in 'LR':
@@ -151,6 +158,50 @@ def write_w(o, ws):
             if x / t > 0.005: o.vertex_groups[k].add([i], x / t, 'REPLACE')
 
 
+# --- slits (slit=<deg>:<top z>,...): the skirt and the parts riding it cut along the column at that angle round the
+# hips (270 the front, 90 the back) from the hem up to <top z>. The edges touch at rest, so standing it looks closed;
+# at a run each side follows its own leg (legroot) and the slit opens instead of the leg tearing through the cloth.
+SLITS = [tuple(map(float, x.split(':'))) for x in OPT.get('slit', '').split(',') if x]
+
+
+def cut(o, wrap):
+    if not SLITS: return
+    import bmesh
+    us_, _ = grid_of(o); nc = ncols(us_, wrap); n = len(o.data.vertices); nr = n // nc
+    Pw = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices]).reshape(nr, nc, 3)
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table()
+    edges = []
+    for deg, zt in SLITS:
+        ang = np.arctan2(Pw[..., 1] - axis[1], Pw[..., 0] - axis[0])
+        dif = np.abs((ang - math.radians(deg) + math.pi) % (2 * math.pi) - math.pi)
+        j = int(np.argmin(dif[nr // 2]))                           # the column at that angle (half way down)
+        if dif[nr // 2, j] > 2 * math.pi / nc * 1.5: print(f'  {o.name}: no cloth at {deg:.0f} degrees'); continue
+        k = 0
+        for i in range(nr - 1):
+            a, b = bm.verts[i * nc + j], bm.verts[(i + 1) * nc + j]
+            e = next((e for e in a.link_edges if e.other_vert(a) is b), None)
+            if e and (o.matrix_world @ ((a.co + b.co) / 2)).z < zt: edges.append(e); k += 1
+        print(f'  {o.name}: slit at {deg:.0f} degrees, column {j}, {k} edges up to z {zt}')
+    bmesh.ops.split_edges(bm, edges=edges)
+    bm.to_mesh(o.data); bm.free(); o.data.update()
+
+
+cut(sk, CLOSED)
+for nm in RIDE: cut(parts[nm], False)
+
+
+def side_x(o):
+    """Each vertex's side of the body: the mean x of the faces round it (a slit's two edges, at the same place, get
+    their own sides)."""
+    acc = np.zeros(len(o.data.vertices)); cnt = np.zeros(len(o.data.vertices))
+    for p in o.data.polygons:
+        cx = (o.matrix_world @ p.center).x
+        for vi in p.vertices: acc[vi] += cx; cnt[vi] += 1
+    return acc / np.maximum(cnt, 1)
+
+
+
+
 # --- the skirt onto its chains (and parts riding them, by their angle round the hips)
 PHI = np.array([math.atan2(c[2][0].y - axis[1], c[2][0].x - axis[0]) for c in chains[:NSK]])
 
@@ -173,6 +224,7 @@ def between_phi(c):
 
 
 def onto_skirt(o, where):
+    xs = side_x(o)
     ws = read_w(o)
     for i, v in enumerate(o.data.vertices):
         c = o.matrix_world @ v.co; z = c.z
@@ -184,10 +236,23 @@ def onto_skirt(o, where):
             if wk <= 0: continue
             zz = [p.z for p in chains[k][2]]
             x = float(np.interp(-z, [-q for q in zz], range(len(zz))))    # 0 at the chain's top joint, NB at the hem
+            sh = LEGSHARE if k in TWIN else 0.0
+            if sh:
+                if SLITS:   # each side of a slit to its own leg, by the side its faces are on
+                    sL = float(gl.smoothstep((xs[i] - axis[0] + 0.02) / 0.04))
+                else:
+                    dL, dR = (max(math.hypot(c.x - LEGXY[s][0], c.y - LEGXY[s][1]), 1e-4) for s in 'LR')
+                    sL = dR ** 4 / (dL ** 4 + dR ** 4)
             for b, wb in tent(x, NB).items():
-                sh = LEGSHARE if k in TWIN else 0.0
-                for pre, sw in ((chains[k][3], 1 - sh), (TWIN.get(k), sh)):
+                for pre, sw in ((chains[k][3], 1 - sh), (TWIN.get(k, '') + 'L', sh * sL if sh else 0),
+                                (TWIN.get(k, '') + 'R', sh * (1 - sL) if sh else 0)):
                     if sw > 0: nm = f'{pre}_{b + 1:02d}'; acc[nm] = acc.get(nm, 0) + wk * wb * sw
+        if SHIN and LEGSHARE and math.sin(math.atan2(c.y - axis[1], c.x - axis[0])) > 0.3 and z < KNEEZ + 0.05:
+            # shin=<share>: behind the legs, below the knee, the cloth follows the shin too, so a heel kicking up
+            # behind at a run lifts the hem instead of coming through it
+            lb = SHIN * min((KNEEZ + 0.05 - z) / (KNEEZ - 0.08), 1.0)
+            sd = 'L' if float(gl.smoothstep((xs[i] - axis[0] + 0.02) / 0.04)) > 0.5 else 'R'
+            acc = {g: x * (1 - lb) for g, x in acc.items()}; acc[f'J_Bip_{sd}_LowerLeg'] = acc.get(f'J_Bip_{sd}_LowerLeg', 0) + lb
         keep = {g: x for g, x in ws[i].items() if not any(p in g for p in ('Leg', 'Foot', 'Toe'))} or {'J_Bip_C_Hips': 1.0}
         t = sum(keep.values())
         ws[i] = {**{g: x / t * (1 - f) for g, x in keep.items()}, **{g: x * f for g, x in acc.items()}}

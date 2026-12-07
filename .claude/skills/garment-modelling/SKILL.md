@@ -166,6 +166,13 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
 - A closed floor-length skirt in Walk_Loop: the giant leg spheres keep every leg in but kick the front panel toward the
   knee; smaller shin spheres let the trailing shin out the back; chains rooted on the thighs tore the front open, half on
   the thighs did both. Kept the giant spheres. The rest is the stride: a dress walk with shorter steps.
+- At a run (Sprint_Loop, Jog_Fwd_Loop) no sphere setup keeps legs in a closed floor-length skirt: a rising thigh lands
+  under the chains' joints and the spheres push them further under it (VRM 0 has no angle limits or capsules, which
+  avatar tools use for this). Chains hung from the thighs (twins on both thighs, each vertex leaning to its leg) carry
+  the cloth with the leg, but a closed skirt then tears through at the centre and the folding shin kicks out behind.
+  What worked: slits at the front and back centre (a wrap skirt's openings; `slit=`), each half on its own thigh's
+  chains, and the cloth behind the shin partly on the shin (`shin=`). Cut the slits in the rig (split the column's
+  edges), not the draft, and lean each vertex by the side its faces are on: a slit's two edges share a position.
 
 **Texture from the blueprint**
 - Project the whole blueprint (`garment-texture.py`) only when the garment is what it draws. When Jan changed the design
