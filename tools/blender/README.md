@@ -290,12 +290,14 @@ inner layer under the collar's V, a cream chest wrap edged in raspberry, a grey-
 full gathered raspberry skirt to the floor, an open pink coat to the floor with grey-teal fronts and a low stand collar
 (the back closed and plain, the sash under the coat: Jan's calls, though the blueprint's back shows otherwise), and
 huge petal sleeves with a teal band round the upper arm and a dark plum lining. Geometry: the layers, trims as material
-strips, the sash, the lining shell. Texture (later, with `garment-texture.py`): the peonies and diamonds.
+strips, the sash, the lining shell. Texture: the peonies and diamonds, as decals (`garment-decals.py`, below).
 
     blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-draft-pink-robe.py -- \
       art/source/3d/garments/pink-robe/pink-robe-draft.blend art/source/3d/garments/pink-robe
     py -3 -I tools/blender/garment-compare.py art/source/3d/garments/pink-robe front,left,back
-    blender -b art/source/3d/garments/pink-robe/pink-robe-draft.blend -P tools/blender/garment-springs.py -- \
+    blender -b art/source/3d/garments/pink-robe/pink-robe-draft.blend -P tools/blender/garment-decals.py -- \
+      art/source/3d/garments/pink-robe art/source/3d/garments/pink-robe/pink-robe-textured.blend
+    blender -b art/source/3d/garments/pink-robe/pink-robe-textured.blend -P tools/blender/garment-springs.py -- \
       art/source/3d/garments/pink-robe/pink-robe.blend PinkRobe ride=Coat copy=LiningL:SleeveL,LiningR:SleeveR bells=6x4
     blender -b art/source/3d/garments/pink-robe/pink-robe.blend -P tools/blender/base-clip.py -- \
       public/fig3d/clips.glb Walk_Loop art/source/3d/garments/pink-robe/pink-robe-Walk_Loop.blend straight
@@ -333,3 +335,11 @@ strips, the sash, the lining shell. Texture (later, with `garment-texture.py`): 
   (`PinkRobe_Teal_CLOTH`). 144 spring bones, 35 colliders.
 - Checked: Stand clean; Walk_Loop 0 leg vertices outside at frames 0-24 every 4 (the front lifts toward the knee in the
   stride, the fists swing out of the sleeves' fronts). VRM 2.2 MB (piece), 2.8 MB (her wearing it), in the garment folder.
+- **`garment-decals.py`** (the peonies and diamonds, 2026-12-06): this blueprint can't be projected whole as the
+  black robe's was (it draws a raspberry back panel and the sash over the coat, which Jan didn't want, and its folds
+  aren't ours), so each motif is cut once from the blueprint, keyed off its ground, and stamped through that view's
+  camera where the blueprint shows one, on the part's flat colour: the peony panel projected onto the wrap's front,
+  one clean diamond (flat colour, clipped to its diamond so the drawing's fold highlights stay out) stamped at the
+  front view's six places on the skirt. Spec in `blueprint/decals.json`; the textured faces get their own material
+  (`PinkRobe_Wrap_CLOTH`, `PinkRobe_Skirt_CLOTH`), everything else stays flat. `garment-texture.py`'s rasteriser and
+  bleed moved into `garment_lib.py` (`raster`, `bleed`); the black robe's texture runs the same. VRM 2.35 MB.

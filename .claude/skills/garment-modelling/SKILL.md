@@ -168,6 +168,11 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
   the thighs did both. Kept the giant spheres. The rest is the stride: a dress walk with shorter steps.
 
 **Texture from the blueprint**
+- Project the whole blueprint (`garment-texture.py`) only when the garment is what it draws. When Jan changed the design
+  (the pink robe's plain back, sash under the coat) or its drawn folds would land on different folds, cut each motif
+  once and stamp it where the blueprint shows it (`garment-decals.py`, `blueprint/decals.json`): clean, and the rest
+  stays flat for MToon to shade. Key a pale print by lightness and clip it to its outline, or the drawing's fold
+  highlights come along as streaks.
 - Mask the blueprint with small holes filled (scipy, `garment-compare.py` writes `mask-<view>.png`). Light prints on
   dark cloth (grey peonies) are close to the grey backdrop and fell out of a plain colour-difference mask.
 - Pick each texel from the view that faces it squarest (facing^8). facing^3 averaged neighbouring views and washed

@@ -278,3 +278,50 @@ def workbench(sc):
     except TypeError as e: print(e)
     if sc.world is None: sc.world = bpy.data.worlds.new('W')
     return sc.display.shading
+
+
+# --- painting textures (garment-texture.py, garment-decals.py)
+def raster(o, W, H, dg):
+    """Each texel's posed position and normal, from the part's UVs (v stretched to fill the texture), the part as
+    evaluated in dg (posed): positions, normals, painted mask, texture coordinates."""
+    m = o.evaluated_get(dg).to_mesh(); mw = o.matrix_world; n3 = mw.to_3x3()
+    assert len(m.loops) == len(o.data.loops)
+    pos = np.array([(mw @ v.co)[:] for v in m.vertices]); nrm = np.array([(n3 @ v.normal).normalized()[:] for v in m.vertices])
+    uvl = m.uv_layers.active.data; uv = np.array([d.uv[:] for d in uvl])
+    vmin, vmax = uv[:, 1].min(), uv[:, 1].max()
+    P = np.zeros((H, W, 3)); N = np.zeros((H, W, 3)); F = np.zeros((H, W), bool); UV = np.zeros((H, W, 2))
+    for p in m.polygons:
+        li, vi = list(p.loop_indices), list(p.vertices)
+        for k in range(1, len(li) - 1):
+            a, b_, c = (0, k, k + 1)
+            t = np.array([[uv[li[x], 0] * W, (uv[li[x], 1] - vmin) / (vmax - vmin) * (H - 1)] for x in (a, b_, c)])
+            x0, x1 = int(math.floor(t[:, 0].min())), int(math.ceil(t[:, 0].max()))
+            y0_, y1_ = int(math.floor(t[:, 1].min())), int(math.ceil(t[:, 1].max()))
+            xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0_, y1_ + 1) + 0.5)
+            d = (t[1, 1] - t[2, 1]) * (t[0, 0] - t[2, 0]) + (t[2, 0] - t[1, 0]) * (t[0, 1] - t[2, 1])
+            if abs(d) < 1e-12: continue
+            l0 = ((t[1, 1] - t[2, 1]) * (xs - t[2, 0]) + (t[2, 0] - t[1, 0]) * (ys - t[2, 1])) / d
+            l1 = ((t[2, 1] - t[0, 1]) * (xs - t[2, 0]) + (t[0, 0] - t[2, 0]) * (ys - t[2, 1])) / d
+            l2 = 1 - l0 - l1; ins = (l0 > -0.02) & (l1 > -0.02) & (l2 > -0.02)
+            if not ins.any(): continue
+            px = (xs[ins].astype(int)) % W; py = np.clip(ys[ins].astype(int), 0, H - 1)
+            L = np.stack([l0[ins], l1[ins], l2[ins]], 1)
+            P[py, px] = L @ pos[[vi[a], vi[b_], vi[c]]]
+            N[py, px] = L @ nrm[[vi[a], vi[b_], vi[c]]]
+            UV[py, px] = L @ np.array([[uv[li[x], 0], (uv[li[x], 1] - vmin) / (vmax - vmin)] for x in (a, b_, c)])
+            F[py, px] = True
+    N /= np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-9)
+    for d in o.data.uv_layers.active.data: d.uv = (d.uv[0], (d.uv[1] - vmin) / (vmax - vmin))   # fill the texture
+    return P, N, F, UV
+
+
+def bleed(img, F, n=12):
+    """Spreads the painted texels into the empty ones round them, so UV seams don't show black."""
+    img = img.copy(); F = F.copy()
+    for _ in range(n):
+        acc = np.zeros_like(img); cnt = np.zeros(F.shape)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            acc += np.roll(np.roll(img * F[..., None], dy, 0), dx, 1); cnt += np.roll(np.roll(F, dy, 0), dx, 1)
+        new = ~F & (cnt > 0); img[new] = acc[new] / cnt[new][:, None]; F |= new
+    return img
+
