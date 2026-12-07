@@ -91,6 +91,10 @@ const SWING = {
  * running and dash? Maybe we can add something in between"): the clip, the least speed it plays from (m/s, at a
  * reach of 1), the speed it was made at, and its pose. A walk upright, a jog as a run starts, the run bent low, and
  * near a run's built-up top speed (RT_BODY.runTop) the rush, folded right over with the arms trailing.
+ * R5.17: the run and the rush are clips made in Blender (tools/blender/anim-rush.py, public/fig3d/moves.glb), the
+ * lean, the drop and the arms streamed back all in them, so no pose is laid over them here (Jan: "it should be
+ * completely blender now instead of code"). Their pace is the speed a planted foot goes back in the clip (9.0 m/s on
+ * the 1.62 m body, measured by anim-rush.py) at the figure's size (FIG_SIZE), so the feet don't slide.
  */
 const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = [
   { clip: 'Idle_Loop', from: 0, pace: 0, pitch: 0, bend: 0, trail: 0, sink: 0 },
@@ -102,8 +106,8 @@ const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = 
   // (and much of the lean is the slant: the whole figure sheared into its way, which stretches it forward without
   // lifting the feet or folding the back)
   { clip: 'Jog_Fwd_Loop', from: 2.6, pace: 3.8, pitch: 0.05, hinge: 0.04, slant: 0.08, bend: 0.03, trail: 0, sink: 0.03 },
-  { clip: 'Sprint_Loop', from: 5.4, pace: 6.2, pitch: 0.1, hinge: 0.12, slant: 0.22, bend: 0.05, trail: 0.85, sink: 0.08 },
-  { clip: 'Sprint_Loop', from: 6.9, pace: 6.6, pitch: 0.16, hinge: 0.22, slant: 0.4, bend: 0.08, trail: 1, sink: 0.14 },
+  { clip: 'Run_Loop', from: 5.4, pace: 7.2, pitch: 0, bend: 0, trail: 0, sink: 0 },
+  { clip: 'Rush_Loop', from: 6.9, pace: 7.2, pitch: 0, bend: 0, trail: 0, sink: 0 },
 ];
 /**
  * Backing away (Jan: "there should be backpedalling on the gruond, slow, and a little faster. We dont need a strafe
@@ -194,12 +198,13 @@ const SLANT = new Matrix4();
  * trunk and sway the hips from side to side with every step, which from above, on a leaning body, reads as the
  * whole figure wobbling. Of what the clip gives, the hips keep `hips` of their turn, the three joints of the trunk
  * `trunk` each, the head `head`, and the hips `sway` of their way sideways; the legs and arms are the clip's whole.
- * By how much of the pose is the jog's or the sprint's (the walk and the rest are left as they are).
+ * By how much of the pose is the jog's (the walk and the rest are left as they are; the run and the rush have it baked
+ * into their clips, R5.17).
  */
 const STEADY = { hips: 0.45, trunk: 0.4, head: 0.5, sway: 0.3 };
 const STILL = new Quaternion();
 function steady(fig: Fig) {
-  const run = (fig.mix.get('Jog_Fwd_Loop') ?? 0) + (fig.mix.get('Sprint_Loop') ?? 0);
+  const run = fig.mix.get('Jog_Fwd_Loop') ?? 0;
   if (run < 0.01) return;
   const b = fig.bones;
   b.hips?.quaternion.slerp(STILL, (1 - STEADY.hips) * run);
@@ -208,7 +213,7 @@ function steady(fig: Fig) {
   for (const name of ['neck', 'head'] as const) b[name]?.quaternion.slerp(STILL, (1 - STEADY.head) * run);
   if (b.hips) b.hips.position.x = fig.hipX + (b.hips.position.x - fig.hipX) * (1 - (1 - STEADY.sway) * run);
 }
-const STRIDE = { clips: new Set(['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop']), fade: 0.07, keep: 0.86 };
+const STRIDE = { clips: new Set(['Walk_Loop', 'Jog_Fwd_Loop', 'Run_Loop', 'Rush_Loop']), fade: 0.07, keep: 0.86 };
 /**
  * The hand that casts (Jan: "can you make his hand swing? when casting spells?"): the sword swings by itself, and
  * casting anything else the right arm starts `wind` radians out to the right and
@@ -228,8 +233,8 @@ const HAND = { wind: 1.2, least: -0.7, most: 2.3, up: 16, down: 5, ease: 20, red
 const STROKE = { across: 0.6, high: 0.95, low: -0.35, drawn: 0.55, ease: 26 };
 /** The spine's share of a bend each, the head's lift against it, and where a trailing arm points. */
 const BEND = { spine: 0.4, chest: 0.35, upper: 0.25, neck: -0.35, head: -0.3 };
-// (`stretch`: how much longer a trailing arm is drawn. Jan: "extend the arms further back. Like longer I mean")
-const ARM = { down: 1.45, level: 1.35, clip: 0.15, least: 0.35, ahead: 0.95, stretch: 0.4 };
+// (no arm is ever drawn longer: the stretch went with R5.17, Jan: "then dont bother, maybe just a slight lean")
+const ARM = { down: 1.45, level: 1.35, clip: 0.15, least: 0.35, ahead: 0.95 };
 const X_AXIS = new Vector3(1, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
 const qA = new Quaternion();
@@ -332,8 +337,6 @@ interface Fig {
   bones: Partial<Record<(typeof POSED)[number], Object3D>>;
   /** Each posed bone as the clip last left it, before the pose was laid over it. */
   clipped: Partial<Record<(typeof POSED)[number], Quaternion>>;
-  /** The model's own upper arm bones (not the normalized ones the clips turn), which a trailing arm lengthens. */
-  arms: (Object3D | null)[];
   /** The hips' place sideways standing, and as the clip last left it (STEADY). */
   hipX: number;
   hipClip: number | null;
@@ -430,8 +433,6 @@ function bendBody(fig: Fig) {
       bone.quaternion.premultiply(qA);
     }
   const w = Math.min(1, Math.abs(trail));
-  // (the model's own arm bones lie along x, and their scale is no clip's: the whole arm lengthens from the shoulder)
-  for (const arm of fig.arms) if (arm) arm.scale.x = 1 + (trail > 0 ? ARM.stretch * w : 0);
   if (w >= 0.01) {
     // (at rest an arm points straight out to its side: down by a turn about z, then back or ahead by one about x)
     // (the sweep back is measured from the trunk, and the trunk leans: with a fixed sweep a leaning runner's arms
@@ -742,7 +743,7 @@ export class Fig3dLayer {
       for (const [name, act] of acts) act.play().setEffectiveWeight(name === 'Idle_Loop' ? 1 : 0);
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, arms: [vrm.humanoid.getRawBoneNode('leftUpperArm'), vrm.humanoid.getRawBoneNode('rightUpperArm')], flip: vrm.meta.metaVersion === '0' ? -1 : 1, springs, look, hair: findHair(vrm) };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, flip: vrm.meta.metaVersion === '0' ? -1 : 1, springs, look, hair: findHair(vrm) };
     }
   }
 
@@ -926,7 +927,8 @@ export class Fig3dLayer {
       }
       const act = fig.acts.get(fig.now);
       if (act && f.alive && pace > 0) {
-        const beat = rate * Math.min(rate < 0 ? 2.2 : 1.6, Math.max(0.6, speed / (pace * stride)));
+        const legs = (act.getClip().userData as { legs?: number }).legs ?? 1;
+        const beat = rate * Math.min(rate < 0 ? 2.2 : 1.6, Math.max(0.6, speed / (pace * legs * stride)));
         fig.phase = (((fig.phase + (dt * beat) / act.getClip().duration) % 1) + 1) % 1;
       }
       // (a swing is over in a few poses' time: the figure is drawn again as its body moves with one)

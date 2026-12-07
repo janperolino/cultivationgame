@@ -879,3 +879,39 @@ there's no unposing.
   read the pictures.
 - In three-vrm 3.6.1 (Node): `robe1.vrm` (364 KB, 5 MToon materials `Robe1_{Bodice,Sleeve,Cuff,Underskirt,Wrap}_CLOTH`)
   and `basebody-f-robe1.vrm` (958 KB) parse. 132 spring joints, 39 colliders, 120 steps with a raised thigh, no NaN.
+
+## The animation bench (R5.17, 2026-12-07): clips made in Blender
+
+The figures' motion moves out of `layer.ts` into clips keyed on the J_Bip skeleton both bases share
+(`.claude/skills/animation/SKILL.md`). The first: the run and the max-speed rush.
+
+    blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/anim-rush.py -- public/fig3d/clips.glb art/source/3d/base/anim/rush-f.blend
+    blender -b art/source/3d/base/anim/rush-f.blend -P tools/blender/anim-strip.py -- Rush_Loop art/source/3d/base/anim/Rush_Loop-f.png
+    blender -b art/source/3d/base/anim/rush-f.blend -P tools/blender/moves.py -- public/fig3d/moves.glb
+
+- `anim-rush.py` bakes `Sprint_Loop` (base-clip.py's `bake`, now importable) and lays the rush on as data (`CLIPS`):
+  the run's wobble steadied about its own mean (layer.ts's old `STEADY` shares), the hips dropped, the back leaned
+  joint by joint to `lean` degrees (spine, chest and upper chest each, so it is one straight line; the pelvis as the
+  clip tips it), the neck and head lifted to look ahead, the legs worked back onto the clip's own footfalls by a
+  two-bone solve in the plane the clip bent each knee (so the feet keep the clip's ground and pace), the collarbones
+  drawn back, and the arms streamed back with some of their swing and the elbows nearly open. It writes
+  `Rush_Loop` (lean 30) and `Run_Loop` (lean 20, half the arms, Jan's pick for the 5.4 m/s run) and keeps each
+  as `<clip> (scripted)` for `anim-read.py`. It prints each clip's pace: a planted toe goes back at 9.0 m/s on
+  basebody-f (9.9 on basebody-m), steady through the contact; in the game that is 9.0 × FIG_SIZE = 7.2.
+- `Sprint_Loop` already leans ~32° hips to neck on its own (the old code's pitch, hinge and slant were on top of
+  that), so a 30° rush changes the back's line more than its angle; 40° reads only a little steeper on the
+  body's mesh (`anim/rush-lean-30-vs-40.png`).
+- `anim-read.py` reads Jan's hand fixes: he turns bones in `Rush_Loop` on the frames that are wrong (live over the
+  MCP, or a saved copy), and it writes each bone's own world turn against `Rush_Loop (scripted)` into the script's
+  `FIXES` (only the fixed frames and the zero frames that bound them); the script eases between them round the loop.
+  Round trip checked: a 20° arm fix at frame 4 rebuilds to the same hand position, frames 3 and 5 untouched.
+- `anim-strip.py` renders a strip from the side and from the game's camera (workbench, any frames, tilt, facing, size).
+- `moves.py` exports the armature and every authored action (not `(scripted)`, `(retargeted)` or `Stand`) to
+  `public/fig3d/moves.glb` (106 KB, 24 fps, committed); `clips.ts` loads it before `clips.glb`.
+- Blender 5.3 traps, all handled in `base-clip.py`'s `bake`: `basebody-f.blend` is saved with the body in Edit mode
+  (its armature then shows no pose: set Object mode first); the glTF import, with a mesh active, adds its
+  bone-shape icosphere into that mesh, and moves what was there into its hidden `glTF_not_exported` collection
+  (deselect before, put back after); an action assigned by script plays only through its slot
+  (`animation_data.action_slot = action.slots[0]`); and `Quaternion(Vector)` / `Vector(Quaternion)` don't round-trip
+  as w, x, y, z (build a mean quaternion by components).
+- The scene runs at 24 fps (the library's import), so `Sprint_Loop` is frames 0-16, 0.67 s; the clips keep that.

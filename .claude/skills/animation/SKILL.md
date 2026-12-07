@@ -7,8 +7,9 @@ description: Making the figures' animation clips in Blender (the max-speed run, 
 
 The figures move by clips made in Blender. **No motion is faked in code** (Jan, 2026-12-07: "it should be completely
 blender now instead of code"): the game picks a clip, sets its speed and blends between clips, and that is all.
-`layer.ts` still poses the figure in code (`GAITS`, `BACK`, `AIR`, `bendBody`, `steady`) until R5.17 to R5.19 move
-each pose into a clip; don't add new poses there.
+`layer.ts` still poses the figure in code (`BACK`, `AIR`, the jog in `GAITS`, `bendBody`, `steady`) until R5.18 and
+R5.19 move each pose into a clip; don't add new poses there. Since R5.17 the run (`Run_Loop`, from 5.4 m/s) and the
+rush (`Rush_Loop`, from 6.9) are clips with no pose over them, and no arm is drawn longer anywhere.
 
 Planned 2026-12-07 as `plan.md` R5.17 (the max-speed run), R5.18 (the qinggong glide run) and R5.19 (the rest).
 
@@ -45,13 +46,17 @@ max-speed run's high knees suit slit robes over trousers; the glide (R5.18) is t
   game by `src/ui/realtime/fig3d/clips.ts` (`retarget`, the library-to-humanoid `BONES` map).
 - `tools/blender/base-clip.py`: plays a library clip on a base body, baked into an action on its J_Bip armature
   (the same retarget, by VRoid's names in `MAP`). Every authored clip that starts from a library clip starts here.
-- `tools/blender/anim-<clip>.py` (from R5.17): builds one clip. Its keyed offsets are data at the top of the
-  script: per bone, per frame, a turn in degrees about the world's axes (the body faces -Y in Blender; about X,
-  under 0 leans back), plus the hips' place.
+- `tools/blender/anim-<clip>.py` (from R5.17; `anim-rush.py` is the model): builds one or more clips. Its shape is
+  data at the top (`CLIPS`: lean, drop, look, arms...), and Jan's fixes are `FIXES`: per bone, per frame, a turn in
+  degrees about the world's axes (the body faces -Y in Blender; about X, over 0 leans forward), plus the hips'
+  shift. It keeps each clip as `<clip> (scripted)` too, the reference `anim-read.py` measures fixes from.
+- `tools/blender/anim-strip.py`: a clip's frame strip from the side and from the game's camera.
 - `tools/blender/anim-read.py` (from R5.17): reads Jan's hand fixes from the live or saved Blender back into a
   script's data, as the difference from the scripted pose.
 - `tools/blender/moves.py` (from R5.17): exports every authored clip with the J_Bip armature to
-  `public/fig3d/moves.glb`. `clips.ts` loads it as a second source with a J_Bip-to-humanoid map.
+  `public/fig3d/moves.glb`. `clips.ts` loads it as a second source with a J_Bip-to-humanoid map (`J_BIP`), played
+  before the library's clip of the same name, and marks each clip with `legs` (this figure's hips over the base's)
+  so the pace scales with leg length.
 
 ## Making a clip, step by step
 
@@ -65,8 +70,10 @@ max-speed run's high knees suit slit robes over trousers; the glide (R5.18) is t
    `ToeBase` and fingers. Never `J_Sec_*`, hair or skirt bones: they are springs, and R5.16's constraints drive the
    skirt chains off the thighs.
 4. **In place**: take the hips' forward travel out (the game moves the figure), keep their bob and sway.
-5. **Pace**: measure how fast a planted foot moves backward under the hips; that is the speed the clip is made
-   for (`pace` in `GAITS`), so the feet don't slide.
+5. **Pace**: measure how fast a planted foot moves backward under the hips (the script prints it, off the toe while
+   it is on the ground); that times `FIG_SIZE` (0.8: the figure stands in game metres at 0.8 of its body) is the
+   clip's `pace` in `GAITS`, so the feet don't slide. Keep the clip's feet where the source put them (a two-bone
+   solve back onto the source's footfalls after the hips and back change) and the pace stays the source's.
 6. **Look**: a frame strip from the side and from the game's camera, on both bases (the male too: same bones,
    other proportions, so check hands meet thighs and feet don't cross).
 7. **Jan's pass**: open it in live Blender over the MCP; Jan grabs bones where it's wrong; `anim-read.py` folds the
@@ -77,6 +84,12 @@ max-speed run's high knees suit slit robes over trousers; the glide (R5.18) is t
    stand.
 
 ## Rules
+
+- A lean is set joint by joint, not by one turn at the hips: the library's sprint already leans ~32° hips to neck,
+  mostly in a tipped pelvis under an upright chest, so measuring one line and turning the hips moves nothing that
+  reads. Each segment of the back is turned to the lean on its mean through the loop.
+- Steady a run's wobble about the bone's mean through the loop, not toward rest: toward rest also takes out the
+  clip's own lean.
 
 - A clip never stretches a bone (Jan dropped the longer arms, 2026-12-07). Reach comes from the shoulders and
   straight elbows.
