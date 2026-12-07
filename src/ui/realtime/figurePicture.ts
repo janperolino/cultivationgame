@@ -131,13 +131,13 @@ export class FigurePicture {
       // (drawn small, a figure is scaled up unsmoothed, its edge stepping like the terrain's; drawn large, as Jan
       // wants his own bodies, "why does it still look so small and pixelly", it is scaled down smoothly, its mipmaps
       // made each time it is sent, so it neither steps nor shimmers)
-      const smooth = canvas.height / 2 >= SMOOTH_TILE;
+      const soft = smooth || canvas.height / 2 >= SMOOTH_TILE;
       this.source = new CanvasSource({
         resource: canvas,
         alphaMode: 'premultiplied-alpha',
-        scaleMode: smooth ? 'linear' : 'nearest',
-        mipmapFilter: smooth ? 'linear' : 'nearest',
-        autoGenerateMipmaps: smooth,
+        scaleMode: soft ? 'linear' : 'nearest',
+        mipmapFilter: soft ? 'linear' : 'nearest',
+        autoGenerateMipmaps: soft,
       });
       if (this.mesh) this.mesh.shader!.resources.uTexture = this.source;
       changed = true;
