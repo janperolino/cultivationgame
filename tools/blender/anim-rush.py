@@ -47,10 +47,10 @@ SWAY = 0.3
 CLIPS = {
     'Rush_Loop': {'lean': 50, 'neck': 0.9, 'drop': 0.12, 'look': 0.55, 'shoulders': 10, 'trail': 1.0, 'down': 22, 'out': 14,
                   'swing': 0.35, 'elbow': 0.85, 'reach': 0.5,
-                  'forward': 0.06, 'loft': 0.1, 'surge': 0.05, 'float': 2.5, 'knee': 0.6},
+                  'forward': 0.06, 'loft': 0.1, 'surge': 0.05, 'float': 2.5, 'knee': 0.35},
     'Run_Loop': {'lean': 40, 'neck': 0.9, 'drop': 0.06, 'look': 0.6, 'shoulders': 5, 'trail': 0.5, 'down': 22, 'out': 14,
                  'swing': 0.35, 'elbow': 0.85, 'reach': 0.5, 'forward': 0.04, 'loft': 0.05,
-                 'surge': 0.03, 'float': 1.6, 'knee': 0.7},
+                 'surge': 0.03, 'float': 1.6, 'knee': 0.5},
 }
 # (and a planted foot is set on the ground: the library's sprint plants its soles 1-3 cm up. Under `GROUND` metres
 # a foot is on the ground, and over twice that it is off it.)
