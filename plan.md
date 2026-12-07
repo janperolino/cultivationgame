@@ -26,13 +26,13 @@ The rules live in `docs/design.md` and the world in `content/atlas/entries.json`
 
 ## Status
 
-**Where things stand** (the plan audit, 2026-12-07). Three lines. Only the real-time line has moved since 2026-12-01: the fight went from a flat drawing to one 3D scene, and its boxes had piled up out of order, some finished with their whole spec still in the list, some superseded, one living only on a branch. They are regrouped below into four tracks (the arena, the look, the figures, techniques), each with its next phase and what it waits on. Every phase keeps its number. The core line's next phase is ST1; the art line opens on A13. What the audit closed, parked and boxed is in the Log (Main line, 2026-12-07), and the calls it made that are Jan's to confirm are under Open questions, The real-time line.
+**Where things stand** (the plan audit, 2026-12-07). Three lines. Only the real-time line has moved since 2026-12-01: the fight went from a flat drawing to one 3D scene, and its boxes had piled up out of order, some finished with their whole spec still in the list, some superseded, one living only on a branch. They are drawn below as a map (Jan, 2026-12-07: "more like tree or a map rather than a drop down list"): four streams (the arena, outfits and hair, motion, effects and techniques) that lead into the look and then the gate into R6, each box saying what it needs. Every phase keeps its number. The core line's next phase is ST1; the art line opens on A13. What the audit closed, parked and boxed is in the Log (Main line, 2026-12-07), and the calls it made that are Jan's to confirm are under Open questions, The real-time line.
 
 **The lines at a glance.** Read down a column for a line's order; rows aren't dates. Bold is a design session. The tables as they stood before are in `docs/plan-archive.md` (Status, the lines as they stood on 2026-12-01, and Moved on 2026-12-07).
 
 | The real-time line (the dev screen) | The core line (the game)            | Docs and art               |
 | ----------------------------------- | ----------------------------------- | -------------------------- |
-| Four tracks, side by side ¹         | ST1–ST8 The stats overhaul          | **Core Formation**         |
+| Four streams into the look ¹        | ST1–ST8 The stats overhaul          | **Core Formation**         |
 | The gate into R6 ²                  | Stats checkpoint                    | Atlas fill ⁵               |
 | →                                   | **How time passes**                 | A13 The art rework         |
 |                                     | **The busy map** ³                  | A5.5, A3.1, A9, A12        |
@@ -46,11 +46,32 @@ The rules live in `docs/design.md` and the world in `content/atlas/entries.json`
 |                                     | **M7** Big moments ⁶                |                            |
 |                                     | **M8** Rebirth, friends             |                            |
 
-¹ The arena, the look, the figures and techniques (The real-time line, below). ² R6 needs the real-time line's gate (below), the stats checkpoint and the busy map, whose contacts open a fight; the real-time line joins the core line there. ³ Its design session can be held any time, as docs, after How time passes; its phases wait for the stats checkpoint. ⁴ Needs People and ties, Guild trade and the atlas fill. ⁵ Once the Border Wilds are solid. ⁶ Needs Core Formation. After the busy map's checkpoint the order of People, P3.10 to P3.12, Guild trade and Core Formation's phases is Jan's pick at the time; the table gives the default.
+¹ The arena, outfits and hair, motion, and effects and techniques, which lead into the look (the map under The real-time line, below). ² R6 needs the real-time line's gate (below), the stats checkpoint and the busy map, whose contacts open a fight; the real-time line joins the core line there. ³ Its design session can be held any time, as docs, after How time passes; its phases wait for the stats checkpoint. ⁴ Needs People and ties, Guild trade and the atlas fill. ⁵ Once the Border Wilds are solid. ⁶ Needs Core Formation. After the busy map's checkpoint the order of People, P3.10 to P3.12, Guild trade and Core Formation's phases is Jan's pick at the time; the table gives the default.
 
-**How the lines run** (planning, 2026-12-01; the real-time line's tracks from the plan audit, 2026-12-07).
+**What waits on what, among the lines.** An arrow reads "is needed by"; a dotted one is a soft need. The three lines run beside each other; on the core line everything is one phase at a time.
 
-- **The real-time line** (called the fight line from 2026-12-01 to 2026-12-07; the Log's heading was always Real-time line) is the real-time fight in the dev screen (`?rt`), with placeholder numbers and no save change. Inside a track, one phase at a time, in the track's order. Tracks can run beside each other, each in its own worktree, where their phases touch different files; a session says in its talk which files it will touch.
+```mermaid
+flowchart LR
+  ST["ST1 to ST8 and the stats checkpoint"] --> BMP["The busy map: phases"]
+  TP["Design: how time passes"] --> BMD["Design: the busy map"] --> BMP
+  RT["The real-time line's gate"] --> R6["R6 Real-time in the game"]
+  ST --> R6
+  BMP --> R6
+  BMP --> N["N4 to N8 People and ties"]
+  BMP --> GT["Guild trade"]
+  N --> P["P3.10 to P3.12"]
+  N --> LW["The living world"]
+  GT --> LW
+  ATLAS["The atlas fill"] --> LW
+  CFD["Design: Core Formation"] --> CF["Core Formation's phases"] --> M7["M7 Big moments"]
+  LW --> M8["M8 Rebirth and friends"]
+  A13["A13 The art rework"] -.-> LOOK["R5.10.7 The look, on the real-time line"]
+  LOOK --> RT
+```
+
+**How the lines run** (planning, 2026-12-01; the real-time line's map from the plan audit, 2026-12-07).
+
+- **The real-time line** (called the fight line from 2026-12-01 to 2026-12-07; the Log's heading was always Real-time line) is the real-time fight in the dev screen (`?rt`), with placeholder numbers and no save change. A phase can start once the boxes its Status line names as needs are ticked. Two phases with no path between them on the map can run beside each other, each in its own worktree, where they touch different files; a session says in its talk which files it will touch.
 - **The core line** is everything that changes the game's rules or the save. Strictly one phase at a time, so save migrations number in order and no sim is re-baselined twice.
 - **Docs and art** run beside both: design sessions one at a time on `main`, since they all edit `docs/design.md`; one session on `entries.json` at a time; the art backlog whenever Jan takes it up.
 - A worktree session edits only its own phase's lines here (its Status tick, its spec, its Log entry); whoever merges second pulls `main` first and reconciles Status.
@@ -83,54 +104,91 @@ The rules live in `docs/design.md` and the world in `content/atlas/entries.json`
 
 **What is built** (2026-12-07). A duel or a 16-fighter skirmish at `?rt&f3d`, drawn as one three.js scene under a fixed 40° camera, with Pixi's effects and UI over it. The canyon is laid from a kit of pieces on a grid of 2 m cells and 4 m tiers, with mesas that break and an arena editor (`?rt&edit`). The figures are two base bodies on VRM 1.0 (`basebody-f`, `basebody-m`) dressed from a wardrobe of garments and hair, moving on the library's clips with the run and the rush made in Blender. The arts are parts (RA1), with RA2's three melee kinds built in the rules and their looks parked. What these left unfinished is in `docs/paused-work.md` and `docs/mockups/r5-10-open.md`; every item there has a box or a line below.
 
-| Track | Next | Then | Waits on |
-| --- | --- | --- | --- |
-| 1. The arena | R5.10.8 The 3D fight, looked at and measured | R5.10.10, R5.4, R5.10.9, R5.9, R5.10.2 to R5.10.5, R5.10.11 | Jan at a visible window; Jan's call on the kit's look study |
-| 2. The look | R5.10.7 The painterly shader and textures | R5.11, R5.1 | Jan's textures, by a brief; whether A13's style is picked first |
-| 3. The figures | R5.18 The qinggong glide run | R5.19; R5.20, R5.14 | Jan's outfit redo, for R5.20 and R5.14 |
-| 4. Techniques | RA2's looks | RA3 to RA7 | R5.11, and a body that performs the cast |
+**The map** (Jan's shape, 2026-12-07: "its obviously multiple things that lead into the final one, like animation matters, outfits matter, hair, the arena/terrain generation, then shaders after all of it"; the edges are the audit's reading of the specs). An arrow reads "is needed by". A dotted arrow leads to work that can trail the gate. Rounded boxes are Jan's own work or another line's.
 
-**1. The arena** (the terrain: the kits, the layout, moving over it). In this order, the gate's three first.
+```mermaid
+flowchart LR
+  subgraph arena["The arena"]
+    R8["R5.10.8 The 3D fight, looked at and measured"] --> R10["R5.10.10 Terrace bands, with slopes"]
+    R10 --> R9["R5.10.9 The kit's shapes"]
+    R10 --> R4["R5.4 Moving over terrain, shots with height"]
+    R9 -.-> KITS["R5.9 and R5.10.2 to R5.10.5: terrain past the canyon"]
+    KITS -.-> ED["R5.10.11 The editor's leftovers"]
+  end
+  subgraph outfits["Outfits and hair"]
+    REDO(["Jan's outfit redo"]) --> R20["R5.20 Long skirts on baked skirt bones"] --> R14["R5.14 Cloth in the fight"]
+    HAIR(["Hair: the male's, Hair 3 (not boxed)"])
+  end
+  subgraph motion["Motion"]
+    R18["R5.18 The glide run"] --> R19["R5.19 The rest of the motion into clips"]
+  end
+  subgraph tech["Effects and techniques"]
+    R11["R5.11 Effects into 3D"] --> RA2["RA2 The melee kinds: its looks"]
+    RA2 --> RA3["RA3 The spell kinds"] --> RA45["RA4 The AI reads the kit, RA5 the playtest"]
+    R11 -.-> R1["R5.1 Fire, water and marks"]
+    RA45 -.-> RA67["RA6 and RA7, the spikes"]
+  end
+  R19 --> RA2
+  R4 --> RA3
+  R9 --> LOOK["R5.10.7 The look: shader and textures, last"]
+  R14 --> LOOK
+  HAIR --> LOOK
+  A13(["A13 The art rework's style"]) -.-> LOOK
+  LOOK --> GATE{{"The gate"}}
+  RA45 --> GATE
+  GATE --> R6["R6 Real-time in the game"]
+  STC(["The stats checkpoint"]) --> BM(["The busy map"]) --> R6
+```
 
-- [ ] R5.10.8 The 3D fight, looked at and measured (next; needs Jan at a visible window)
-- [ ] R5.10.10 The layout as terrace bands, with slopes (a rules change in `src/core`)
-- [ ] R5.4 Moving over terrain, and shots with height (rules; after the slopes, before RA3's shots)
-- [ ] R5.10.9 The kit's shapes: columns, diagonals, ledges and dressing by rule (opens on Jan's call on the kit's look study)
-- [ ] R5.9 Rock-block doodads (rock beyond the canyon, and R5.10.2's stand-ins)
-- [ ] R5.10.2 The highlands kit
-- [ ] R5.10.3 The forest kit
-- [ ] R5.10.4 The field kit
-- [ ] R5.10.5 The pass and village kits
-- [ ] R5.10.11 The arena editor's leftovers (after the doodads and the terraces)
+**Free to start now**, and independent of each other: R5.10.8 (the arena), R5.18 (motion), R5.11 (effects), Jan's outfit redo, and the rules of RA3 and RA4, built unticked as RA2 was. Rigging waits (Jan, 2026-12-07: "its gonna have to wait"), so R5.20 and what follows it are not next.
 
-**2. The look** (the scene as one painting). In this order.
+**The arena** (the terrain: the layout, the kits, moving over it).
 
-- [ ] R5.10.7 The painterly shader and textures, for the terrain and the figures (next; ahead of the other kits by Jan's call)
-- [ ] R5.11 Spells and effects into 3D
-- [ ] R5.1 Fire, water and the marks a fight leaves (what is left of the terrain look pass; after R5.11)
+- [ ] R5.10.8 The 3D fight, looked at and measured (needs nothing built; needs Jan at a visible window)
+- [ ] R5.10.10 The layout as terrace bands, with slopes (needs R5.10.8; a rules change in `src/core`)
+- [ ] R5.10.9 The kit's shapes: columns, diagonals, ledges and dressing by rule (needs R5.10.10, and Jan's call on the kit's look study)
+- [ ] R5.4 Moving over terrain, and shots with height (needs R5.10.10; rules; RA3 needs it)
+- [ ] R5.9 Rock-block doodads (needs R5.10.9; can trail the gate)
+- [ ] R5.10.2 The highlands kit (needs R5.9, whose blocks are its stand-ins, and R5.10.10's slopes; can trail)
+- [ ] R5.10.3 The forest kit (needs R5.10.9; can trail)
+- [ ] R5.10.4 The field kit (needs R5.10.9; can trail)
+- [ ] R5.10.5 The pass and village kits (needs R5.10.9; can trail)
+- [ ] R5.10.11 The arena editor's leftovers (needs R5.10.10 and R5.9; can trail)
 
-**3. The figures** (clothes and motion). The animation bench and the clothes can run beside each other.
+R5.10.9 and R5.4 are independent of each other, and so are the kits R5.10.3 to R5.10.5.
 
-- [ ] R5.18 The qinggong glide run (next on the bench)
-- [ ] R5.19 The rest of the motion into clips
-- Waits on Jan: the outfit redo (2026-12-07: every outfit redesigned for skirt bones before any is rigged; his own work, a garment a session from the clothes hub, not a phase)
-- [ ] R5.20 Long skirts on baked skirt bones (waits on the outfit redo; the first garment is the first redone outfit)
-- [ ] R5.14 Cloth in the fight (after R5.20; re-scoped at its talk to baked bones)
+**Outfits and hair.**
+
+- Jan's own work, not a phase: the outfit redo (2026-12-07: every outfit redesigned for skirt bones before any is rigged; a garment a session from the clothes hub)
+- [ ] R5.20 Long skirts on baked skirt bones (needs the first redone outfit; bakes again for each clip the bench adds)
+- [ ] R5.14 Cloth in the fight (needs R5.20; re-scoped at its talk to baked bones)
+- Not boxed, the hair: the male base has none, and Hair 3's side locks press into her chest
 - Parked: R5.13 The cloth solver (half-built on `r5-13-cloth-solver`, kept as the fallback for what bones can't do), and R5.16 Long skirts on bones run live (begun on `r5-16-skirt-bones`; R5.20's baked bones replace it)
-- Not boxed, from `docs/paused-work.md` (small, or Jan's own work): the male base has nothing to wear and no hair; Robe 1 isn't in the game's wardrobe; Hair 3's side locks press into her chest; the build sliders (muscle, weight, bust and hips as shape keys) were offered and never made; the gallery's Figure menu sits unmerged on `experimental/clothes-figure-menu` (Jan's choice); `r5-12-garment-bind` holds one commit past main (6fccb2d, garment-fit sizing a sleeveless gown by its collar)
+- Not boxed, from `docs/paused-work.md` (small, or Jan's own work): the male base has nothing to wear; Robe 1 isn't in the game's wardrobe; the build sliders (muscle, weight, bust and hips as shape keys) were offered and never made; the gallery's Figure menu sits unmerged on `experimental/clothes-figure-menu` (Jan's choice); `r5-12-garment-bind` holds one commit past main (6fccb2d, garment-fit sizing a sleeveless gown by its collar)
 
-**4. Techniques** (design § Techniques as parts). In order. A technique is ticked only when Jan is satisfied with its parts and with the cultivator performing it (the bar since the rig).
+**Motion** (the animation bench). Independent of the arena and of the outfits.
 
+- [ ] R5.18 The qinggong glide run (needs nothing; checked on a closed robe)
+- [ ] R5.19 The rest of the motion into clips (needs R5.18)
+
+**Effects and techniques** (design § Techniques as parts). A technique is ticked only when Jan is satisfied with its parts and with the cultivator performing it (the bar since the rig).
+
+- [ ] R5.11 Spells and effects into 3D (needs nothing)
+- [ ] R5.1 Fire, water and the marks a fight leaves (needs R5.11; what is left of the terrain look pass; can trail)
 - [x] RA1 The parts shape
-- [ ] RA2 The melee kinds (rules built 2026-12-01 and left unticked; its looks wait on R5.11 and a body that performs them)
-- [ ] RA3 The spell kinds (RA3a shots and beams, RA3b what stays; after R5.4)
-- [ ] RA4 The AI reads the kit
-- [ ] RA5 Loadouts, and Jan's playtest
-- [ ] RA6 The generator and the workshop, a spike
-- [ ] RA7 The flying-sword spike
+- [ ] RA2 The melee kinds (rules built 2026-12-01 and left unticked; its looks need R5.11, and R5.19 for a body that performs them)
+- [ ] RA3 The spell kinds (RA3a shots and beams, RA3b what stays; needs RA2 and R5.4)
+- [ ] RA4 The AI reads the kit (needs RA3)
+- [ ] RA5 Loadouts, and Jan's playtest (needs RA4)
+- [ ] RA6 The generator and the workshop, a spike (needs RA5; can trail)
+- [ ] RA7 The flying-sword spike (needs RA5; can trail)
 - Parked: TP1 to TP8, the port of the mod's whole library (Jan, 2026-12-01; specs in `docs/technique-port.md`, The phases, parked)
 
-**The gate into R6** (the audit's proposal, for Jan to confirm; Open questions). The real-time line joins the core line at R6 once a canyon duel and a 16-fighter skirmish hold up as the game's fight: measured and inside the frame budget (R5.10.8); read as a painting, the ground and the dressed figures alike (R5.10.7); with the arts' effects in the scene (R5.11); laid out in terraces and crossed without stopping dead (R5.10.10, R5.4); in outfits that hold at a sprint (R5.20, R5.14); and with a technique of every kind, which the AI reads and Jan has played with friends (RA2 to RA5). What can trail behind R6 or run beside the core line: the kit's shapes (R5.10.9), the terrain past the canyon (R5.9, R5.10.2 to R5.10.5), the editor's leftovers (R5.10.11), R5.1, the rest of the animation bench (R5.18, R5.19), RA6, RA7 and the port. R6 also needs the stats checkpoint and the busy map, on the core line.
+**The look, last** (Jan, 2026-12-07: "then shaders after all of it").
+
+- [ ] R5.10.7 The painterly shader and textures, for the terrain and the figures (needs R5.10.9, R5.14 and the hair, since it paints what they make; A13's style if that is picked first; still ahead of the other terrain kits)
+
+**The gate into R6** (the list is the audit's, for Jan to confirm; Open questions). The real-time line joins the core line at R6 once two boxes are ticked: R5.10.7, which stands on the canyon's layout and shapes, the outfits in the fight and the hair; and RA5, Jan's playtest, which stands on the effects in the scene (R5.11), the motion in clips (R5.18, R5.19), moving over terrain (R5.4) and a technique of every kind that the AI reads (RA2 to RA4). The 3D fight is measured first of all (R5.10.8). What can trail the gate or run beside the core line is dotted on the map: the terrain past the canyon (R5.9, R5.10.2 to R5.10.5), the editor's leftovers (R5.10.11), R5.1, RA6, RA7 and the port. R6 also needs the stats checkpoint and the busy map, on the core line.
 
 *The core line* (the game's rules and the save; one phase at a time, in this order unless a footnote above says otherwise):
 
@@ -192,9 +250,9 @@ In this order (planning, 2026-10-21, Jan's call: the first hour's art, sound and
 
 ## The real-time line
 
-The open phases' specs, by track and in each track's order; Status has the ticks. Every phase here is in the dev screen (`?rt`), with placeholder numbers and no save change, and is view only unless it says rules. The finished phases' boxes are in `docs/plan-archive.md` (Moved on 2026-12-07). A line marked as the audit's note was added on 2026-12-07 where a spec's own words had gone stale; the spec above it stands as it was written. Where a spec points at a Log entry from before R5.10 (R5's, R5.6's rounds, R5.7's studies), the full entry is in the archive too (Log, the real-time line: R5.7 back to R3).
+The open phases' specs, grouped as the map in Status groups them; Status has the ticks and what each phase needs. Every phase here is in the dev screen (`?rt`), with placeholder numbers and no save change, and is view only unless it says rules. The finished phases' boxes are in `docs/plan-archive.md` (Moved on 2026-12-07). A line marked as the audit's note was added on 2026-12-07 where a spec's own words had gone stale; the spec above it stands as it was written. Where a spec points at a Log entry from before R5.10 (R5's, R5.6's rounds, R5.7's studies), the full entry is in the archive too (Log, the real-time line: R5.7 back to R3).
 
-### 1. The arena
+### The arena
 
 - **R5.10.8 The 3D fight, looked at and measured** (boxed 2026-12-07 by the plan audit, from `docs/mockups/r5-10-open.md` items 3 and 7 and R5.10's own "Left": nobody has looked at the merged fight in a visible window, and its frame time was never measured). Jan opens `?rt&f3d&dummy&ground=canyon&foes=8&allies=7` and a duel. The session checks that the figures (R5.8's, on VRM 1.0 since the merge) stand right on the kit and that the merged fight still reads; reads the fight's counter (`world`, `kit` and `3D`) against R5.6's budget of about 9 ms for 16 figures; and profiles the two things never profiled, the lag zoomed in and the hitch on steps. With it, how a live figure reads beside the tiled ones, since the live figures skip R5.8's paint filter. What is cheap is fixed here; anything larger is boxed. Done when the numbers are in the Log against the budget, what is over it is fixed or boxed, and Jan has seen the merged fight and said what reads wrong.
 - **R5.10.10 The layout as terrace bands** (boxed 2026-12-07 by the plan audit, from the terrace study, `docs/mockups/r5-10-terraces.md` and `src/core/realtime/terraces.ts`, which is in main and not wired into the ground; `r5-10-open.md` item 2). Slope cells in the rules, slope pieces (Jan's Tripo references), and `terraceLayout` in place of the canyon plan, the old plan kept behind a switch. Rules: walking on a slope is a `src/core` change. Talk through first: a tier of 3 m or 4 m, the stumps' shape, and a butte on the upland. Done when a seeded canyon duel is laid as terrace bands with slopes a fighter walks up, the old plan still loads behind its switch, and `npm test`, `npm run lint` and `npm run build` pass.
@@ -209,9 +267,10 @@ The open phases' specs, by track and in each track's order; Status has the ticks
 - **R5.10.5 The pass and village kits** (boxed 2026-12-05 with the terrain line, the rules' other ground kinds). The pass's narrow walls on the canyon kit's pieces, and the village's walls, houses and lanes as built pieces (Jan's to make with image generation and Tripo or Meshy, judged from the fight's view). After R5.10.1. Talk through first: which comes first, and how much of the village breaks. Done when a duel in each stands on kit ground, and frame time holds.
 - **R5.10.11 The arena editor's leftovers** (boxed 2026-12-07 by the plan audit, from R5.10.6's "Left" and `r5-10-open.md` item 4). Rebuild only the sectors a stroke touched (a stroke rebuilds the whole kit today, about 350 ms, so a long drag steps); keep the fighters' start spots clear on a hand-made arena; brushes for scrub and rubble once the doodads exist (R5.9, R5.10.9); the kit picker listing each kit as R5.10.2 on land; a new arena seeded from the terrace layout once R5.10.10 is in. Done when a long drag paints without stepping, a hand-made arena starts its fighters in the open, and Jan has dressed an arena with the brushes.
 
-### 2. The look
+### The look, and the effects
 
 - **R5.10.7 The painterly shader and textures, for the terrain and the figures: 3D that reads as 2D painting** (boxed 2026-12-07, ahead of the other kits by Jan's call, "for something actually more relevant"; Jan: "we need an actual shader and proper textures for the terrain to make it look 2d despite being 3d"). A shader of our own for the arena's ground, rock and kit pieces, with textures made for it, so the 3D canyon reads as a painting from the fight's camera. Jan, on what "2D" means: "2d as in painterly instead of just high quality 3d. And obviously we gotta avoid looking like low poly 3d": the target is painted, not polished-realistic 3D, and never low-poly 3D. Starts from R5.10's look (`docs/mockups/r5-10-look.md`: the depth study's light curves, textures projected from three sides, strata by height) and the anchors (the painted canyon in `art/terrain/To paint/canyon-190m/outputs/`, the travel map's painting, the places' pictures), toward A13's 2D painterly style (Tale of Immortal, Warm Snow). Before building, look online at how stylized 3D games paint their ground and recommend a way, per CLAUDE.md: light painted into the textures; a stepped light ramp with warm light and coloured shadows; world-space (triplanar) brush-stroke textures, so stretched faces never smear; ink or paper edges on silhouettes and tier lips; a light painterly screen pass (paper grain, a Kuwahara-style smoothing) only if it holds the frame budget. Textures are Jan's to make with image generation (tileable, by a brief Claude writes), per material: rock faces, tops, rubble, scrub, soil. **The figures too** (Jan, 2026-12-07: "I also meant the robes and shi like that. Cuz obviously although they look decent, its not even quite high poly 3d NOR painterly yet"): bodies, robes and hair take the same painterly shader as the ground, so a figure and the rock it stands on read as one painting. Garments get painted textures (Tripo's smart meshes come uncoloured, so the purple gown renders white), and the look carries the fabric: silk, brocade, fur, embroidery. Today's figure look is `src/ui/realtime/fig3d/lit.ts` and `look.ts` (R5.6, R5.8). Talk through first: which of those first; ground or figures first; and whether A13's style direction is picked before this or here. View only. Done when a canyon duel, judged beside the painted canyon at the fight's camera, reads as a painting rather than 3D, the ground and the dressed figures alike, and frame time holds R5.6's ~9 ms for 16 figures.
+  - *Jan, 2026-12-07 (the map):* "then shaders after all of it". The look comes after what it paints: the canyon's layout and shapes (R5.10.10, R5.10.9), the outfits in the fight (R5.14) and the hair. It stays ahead of the other terrain kits, which are painted by it.
 - **R5.11 Spells and effects into 3D** (the transition box, after R5.10; Jan: "the spell effects can stay 2d for now. they would be part of the transition box"). The arts' looks, particles, fire, water, smoke and marks moved from the 2D layer into the 3D scene one at a time, as sprites and particles placed in 3D, so they sort and hide with the rock and figures. Talk through first: which go first. Done when the 2D layer carries only the UI.
   - *The audit's note, 2026-12-07:* RA2's three parked looks, and every art's look after them, are judged in the scene this box makes, so they are the first candidates to move.
 - **R5.1 The terrain look pass: the ground, fire, water and what a fight does to it** (last of R5's boxes, after R5.2 to R5.4, Jan's call 2026-12-03: "If we cant even sell depth well through code then theres really no point", so depth is sold in flat tones first and the paint comes on top; Jan, at R5's end: "should get its own box cuz they look terrible rn. Cool, but terrible"). View only: R5's rules stay. Fire, embers and smoke, ash and scorched ground, a stream's and a pond's water, steam where water meets fire, wet ground, charred wood and the splinters of flattened dressing are flat marks on the fire grid's squares today (`FireView` in `src/ui/realtime/groundView.ts`); this phase gives them the finish of the map and the rig, never cartoony, with no live blur or looping paint on big panels. Opens with mockups to pick from, and a look at how top-down games draw spreading fire and water. The ground itself is in this pass too: the fight map brought to the three canyon references (`docs/terrain-materials/concepts/` 04, 05 and 06, which Jan liked), their paint (the materials of `docs/terrain-materials/README.md`) and their shapes (broad fractured blocks, terraces, rubble piled at cliff bases, long shadows), which flat tiling textures alone won't give. (Hub's note, 2026-12-04: if R5.7's painted ground lands, the ground's part of this pass is R5.7's, and this box keeps fire, water and the marks a fight leaves, drawn to sit on the painting.)
@@ -223,7 +282,7 @@ The open phases' specs, by track and in each track's order; Status has the ticks
     - **Big drops.** A few metres read by shadow and size; past that, a tier far below scrolls slower than the camera as you move (parallax, slower the deeper), is drawn paler and tinted by the place's haze (thicker with depth, a flat tint, never overdone), a little smaller, and may sit under a layer of cloud or mist (a peak above the clouds).
     - **Toppling, from above.** A tall thing reads by its shadow sweeping across the ground and its footprint unrolling (a pillar's top, a dot, growing into its fallen length), as R3's stone does. A fall is warned (cracks, a lean, chips) and its landing marked by a shadow on the ground, so it is a hazard to dodge; it lands with dust along its length and a shake by its size, dust and debris weighted so they don't steal the fight's eye, and the swap to rubble is hidden in the dust. A building mostly comes down on itself: the roof cracks, sinks (smaller and darker, the drawn height in reverse), a ring of dust rolls out from its walls and the rubble spreads past them; a tower or pagoda can topple and break at its floors. The big one comes after smaller breaks. A mountain is the tier model at its largest: a glowing crack splits the peak's tier, the broken part slides off as a landslide (its parallax and haze changing as it drops toward you), a wall of dust crosses the map with a long low shake, and where it lands becomes a new tier of rubble; on the world map the scar stays. What a fight map shows of it is by scale: at Qi Condensation the map is a crumb of the mountain and it is boulders raining down; at Nascent Soul the mountain is in the frame.
 
-### 3. The figures
+### Motion, outfits and hair
 
 - **R5.18 The qinggong glide run** (planned 2026-12-07, after R5.17; Jan picked it as the second clip). A run for robes that cover the legs, where a sprint's knees split or clip the skirt: anime games give long-dress characters shorter, lighter strides and a flatter run, and wuxia's qinggong is the light step that barely lifts the knees, the body floating forward between steps. `Glide_Loop` on R5.17's bench: the knees low and the steps short and quick, a long float between footfalls (the hips nearly level, no bounce), the trunk upright to a slight lean, the arms held low and trailing or one hand behind the back, so a closed robe hangs and streams instead of being kicked. Built from scratch on the bench (the library's walks and jogs lift the knees too high to start from), or from `Walk_Formal_Loop` if it reads close enough. Checked on the closed black-and-gold robe (the hard case) and Jan's red gown, with R5.16's chains, in the gallery and the duel. View only. Talk through first: who glides and when (robe wearers in place of the run, a movement art, or every cultivator from a realm up), whether the feet skim a few centimetres off the ground at top speed, the arms' hold, and the speed it is made for. Done when a closed robe stays closed and unclipped at the glide's top speed, and Jan says it reads as qinggong, not a jog.
   - *The audit's note, 2026-12-07:* "R5.16's chains" are parked (R5.20). The glide is checked on whichever closed robe exists when it is built: one of the redone outfits on R5.20's bones if they have landed, else the black-and-gold robe on plain skinning.
@@ -240,7 +299,7 @@ Parked:
 - **R5.16 Long skirts on bones** (planned 2026-12-07, after R5.13; Jan: "ESPECIALLY with robes like ours tht cover the legs. Shorts or whatever would definitely be much easier tbh."). The way HoYoverse's and Kuro's anime games move long skirts: spring-bone chains, not a cloth solver (the garment skill's "How anime games rig long skirts"). Bones are far cheaper than R5.13's solver (about 2.6 ms a garment against its 0.1 ms target) with 16 fighters on screen, so **bones first, the solver kept** as the fallback for what bones can't do (Jan's call). A Blender tool, or an extension of `garment-springs.py` and `garment-bind.py`, places the chains on a bound garment by itself: chains down each panel, a slit edge always between two chains, each chain's **top bone driven by a share of its thigh's rotation** (about half; cloth between two panels or across a closed back by share of both), springs riding on top, and **VRM 1.0 capsule colliders** on thighs and shins. The thigh drive lives **in the garment's VRM** as `VRMC_node_constraint` rotation constraints with a weight (Jan's call; three-vrm runs constraints before springs), so the wardrobe, which carries a piece's springs onto the wearer, carries its constraints too and runs them before the piece's springs. Exported through `garment-export.py` and `tools/fig3d-vrm.py`. Hair keeps its springs; sleeves wait. Garments (Jan's call): **Jan's red gown** (two panels, slit to the hip; Jan's fit in `art/source/3d/garments/red-gown/red-gown-fit.blend`, gitignored) first, then **the black-and-gold robe** (no slits, the hard case; VRM 0 on unmerged `c-/black-gold-robe-48d4fa`, rebound through R5.12's bind). Checked in the gallery (`?rt&fig3d&vrm=<file>.vrm&clip=Sprint_Loop&face=80&tilt=80&span=2.2`) on `Sprint_Loop`, `Jog_Fwd_Loop`, `Idle_Loop`, then `Walk_Loop` (Jan's order). View only. Talk through first: the thigh share and how stiff each garment's chains are (silk light, brocade heavy), how many chains a panel gets, whether the black-and-gold robe may gain a slit if bones can't hold it closed, and what R5.14's talk takes from this (bones in the fight, the solver for the garments bones fail). Done when, in Jan's words for the gown, the back fabric flows backwards and the front doesn't clip the legs, at all four clips, and the black-and-gold robe either holds the same or has Jan's call on a slit.
   - *The audit's note, 2026-12-07:* boxed on `r5-16-skirt-bones` and never merged, so main had no box for it; restored here as written. Begun on that branch (a7b49a8: skirt chains on thigh constraints, knee drivers, slits and a headless skirt check; the garment skill's "How anime games rig long skirts" is there too, not in main). Parked by R5.20: the same skirt bones, baked into the clips in Blender instead of run live as constraints and springs.
 
-### 4. Techniques
+### Techniques
 
 - **RA1 to RA7 and TP1 to TP8, Techniques as parts and the port of the mod's library** (planned 2026-12-01 after R2c's playtest, the port after RA1; design § Techniques as parts, which every one of these reads first. Jan: more techniques are needed to judge the feel, the AI must read whatever kit it has, and making techniques should be a big part of the game. In the dev screen with placeholder numbers, like R2; ST6 sets the real ones. One at a time, in order; R3 can run beside them, since it touches the view and not the rules.) The parts were read off the Starsector mod's library (`C:\Program Files (x86)\Fractal Softworks\Starsector\mods\jlaxionships-main`: `data/config/jlax/techniques.json`, `arts.json`, `tech_budget.json`, and each look in `docs/atlas/fam_*.js`), and every technique has a row in `docs/technique-port.md`, the port's ledger. RA2 and RA3 build the kinds still missing, one of the mod's techniques for each (Jan's compromise, 2026-12-01, below); TP1 to TP8 are the port of the whole library, planned the same day and parked. Every TP phase reads design § Techniques as parts, Porting the mod's library, and follows its recipe row by row. A TP phase is done at Core Formation; its rows from Nascent Soul up are TP8's. It may take more than one session (TP4a, TP4b), each ending with the checks passing and its rows ticked.
   - **The port is parked** (Jan, 2026-12-01, the same day it was planned: "lets just not bother with them for now"). TP1 to TP8 stay written below and in the ledger and are not run. Why: R3 tests an angled view and every Studio look is drawn flat from above, ST6 redoes every number, and if creation is the big feature most arts a player meets are generated, so the mod's library matters as a source of parts and a few signature looks more than as 146 arts carried over one by one. Looked at again once R3 has settled the view. The kinds those phases would have built come in RA2 and RA3 instead, one technique for each, so the AI, the playtest and the generator have every kind to work with. The next phase here is RA2.
@@ -348,8 +407,8 @@ Write questions here when a phase hits something the design doesn't cover, with 
 
 The audit regrouped Status without a talk, so these are its calls, each the simplest reading of what the plan already said. Jan confirms or changes them, and a confirmed one leaves this list.
 
-- **The order inside each track.** Read off what waits on what, not a call of Jan's: the fight looked at and measured before anything more is judged in it (R5.10.8 first); the terraces and R5.4 ahead of the kit's shapes, since both change the rules and the gate into R6 needs them; R5.4 after the terraces' slopes and before RA3's shots; R5.9 before the highlands kit, whose stand-ins it makes; R5.1 after R5.11. R5.10.7 ahead of the other kits is Jan's own call.
-- **The gate into R6.** Status proposes what R6 needs from the real-time line and what can trail it. The open part is the trailing list: whether R6 can open on the canyon kit alone, with fights elsewhere drawn on it until the other kits land, and whether the kit's shapes (R5.10.9) are part of "reads as a painting".
+- **The map's edges.** The shape is Jan's (the streams lead into the look, the look into the gate). Which box needs which is the audit's reading of the specs: the terraces before the kit's shapes and before R5.4; R5.4 before RA3's shots; R5.9 before the highlands kit; R5.11 and R5.19 before RA2's looks; R5.10.9, R5.14 and the hair before R5.10.7. A phase's talk corrects an edge that is wrong.
+- **The gate into R6.** Status proposes that the gate is R5.10.7 and RA5 with everything they stand on, and that the dotted boxes can trail. The open part is the trailing list: whether R6 can open on the canyon kit alone, with fights elsewhere drawn on it until the other kits land.
 - **RA's rules ahead of its looks.** RA2 was built and left unticked for its looks. The audit reads that as the way on: RA3's and RA4's rules can be built beside the 3D work, each ticked only once Jan has judged the technique on the figure. The other reading is that the whole RA line waits for R5.11.
 - **The cloth solver.** R5.13 is parked half-built on its branch as the fallback, and R5.14 is re-scoped at its talk to baked skirt bones. If the redone outfits hold on bones alone, R5.13 can be dropped and its branch deleted; R5.16's branch likewise once R5.20 has taken what it needs from it.
 - **R5.5 closed.** Counted as never built, since it was to be built only if R5.6 was dropped and R5.6 became the fight's figure. Its spec is in the archive.
@@ -520,6 +579,7 @@ Since the three lines (2026-10-20), each line adds its entries under its own hea
 
 ### Main line
 
+- 2026-12-07, planning, after the audit (Jan: "i dont like the way you did the lines. It should show what depends on what and what can run independently of each other ... More like tree or a map rather than a drop down list"). The real-time line's four ordered tracks redrawn as a map in Status: four streams (the arena, outfits and hair, motion, effects and techniques) lead into the look, and the look and RA5's playtest into the gate; every box says what it needs, and what can trail is dotted. Jan's shape: "animation matters, outfits matter, hair, the arena/terrain generation, then shaders after all of it", so R5.10.7 moved from next to last (after R5.10.9, R5.14 and the hair), and the motion clips joined the gate. A second map shows what waits on what among the three lines. Rigging waits (Jan), so R5.20 is not next. `docs/roadmap.html` draws the same map.
 - 2026-12-07, planning: the plan audit (Jan: "right now its all over the place"). Status regrouped: the fight line is the real-time line again, in four tracks (the arena, the look, the figures, techniques), each with its next phase and what it waits on, and a proposed gate into R6; every phase keeps its number, and the open phases' specs sit under their own heading, The real-time line. Closed: R5.5, never built (R5.6's 3D figure replaced the drawn rig). Parked: R5.13, half-built on `r5-13-cloth-solver` as the fallback, and R5.16, boxed and begun on `r5-16-skirt-bones` only, its box and Log line brought over (R5.20's baked bones replace it). Boxed from `docs/mockups/r5-10-open.md`: R5.10.8 (the 3D fight looked at and measured), R5.10.9 (the kit's shapes), R5.10.10 (the layout as terrace bands) and R5.10.11 (the editor's leftovers). R5.1 keeps fire, water and marks, after R5.11; R5.14 is re-scoped at its talk; RA2's looks now wait on R5.11, not R3 and R4. Compacted, 428 KB to 177 KB: the finished boxes and specs (RA1, R3 to R5.17, N1 to N3, the friends' line's phases, A6, A6.1, S1, S1.1, F1), Done so far, the built layers and the Log through R5.8, the friends' line and the side line moved verbatim to `docs/plan-archive.md` (Moved on 2026-12-07), and TP1 to TP8's specs to `docs/technique-port.md`. `docs/paused-work.md` corrected (R5.12 is in main). The audit's own calls are under Open questions, The real-time line, for Jan to confirm.
 - 2026-12-07, planning (Jan's asks after the cloth day): three boxes. **A13 The art rework**, first on the art line: 2D painterly toward Tale of Immortal and Warm Snow, turning R3's note on Tale of Immortal around. **Design: how time passes**, on the core line before the busy map's design: "Maybe less as an idle game". **The busy map's reach:** Jan's note to widen what can be detected and how far, on its Status line and in its sketch. **R5.10.7 The terrain shader and textures**, ahead of the other kits ("for something actually more relevant"): a shader and textures that make the 3D arena read as 2D painting. Nothing built.
 - 2026-12-01, planning: the lines redrawn (Jan: the busy map belongs under trade and people, not at the end; "I feel a little messy"). Three lines in place of five: the fight line (RA1 to RA7, R3 to R5, in the dev screen), the core line (everything that changes the rules or the save, one phase at a time: the stats overhaul, the busy map, R6, People and ties, P3.10 to P3.12, Guild trade, Core Formation's phases, the living world, M7, M8) and docs and art beside them. The busy map is its own early layer with a design session of its own, sketched under The layers; the living world keeps the calendar, the powers' events, rumors and lasting changes, as things groups do. P3.13 is the AI expansion's and holds nothing up. Status's finished phases became one line each, their specs moved verbatim to `docs/plan-archive.md`. `docs/roadmap.html` still shows the old lines. Nothing was built.

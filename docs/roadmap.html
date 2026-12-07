@@ -1,9 +1,10 @@
 <title>Severed Heaven Roadmap</title>
+<meta name="claude:search" content="The roadmap of Severed Heaven, a cultivation game in development. It shows three lines of work, a dependency map of the real-time fight line with what needs what and what can run side by side, the finished milestones, and a second tab listing what the game has today. A light paper-toned page of status pills, lanes and hand-placed diagrams.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <!--
-  Severed Heaven roadmap. Hand-written from plan.md, docs/design.md, docs/small-calls.md and a read of src/ on 2026-11-30; refreshed 2026-12-01 for R2, RS, R2b, R2c, the stats overhaul and techniques as parts. Refreshed 2026-12-07 after the plan audit: the real-time line in four tracks, the fight in 3D.
+  Severed Heaven roadmap. Hand-written from plan.md, docs/design.md, docs/small-calls.md and a read of src/ on 2026-11-30; refreshed 2026-12-01 for R2, RS, R2b, R2c, the stats overhaul and techniques as parts. Refreshed 2026-12-07 after the plan audit: the fight in 3D, and the real-time line drawn as a map (the RT_N and RT_E arrays: nodes and what needs what).
   No generator: the data is the ROAD, JOIN, DONE, UNPLACED and SYSTEMS arrays in the script below (the "At a glance" strip is computed from ROAD).
   To refresh: ask a Claude session to re-read plan.md Status/Open questions, design.md "Still to design",
   and small-calls.md, then edit those arrays and republish (Artifact tool, same file path).
@@ -142,6 +143,11 @@ details.ms[open] summary::before{content:"▾"}
 .diagram svg{display:block;min-width:760px;width:100%;height:auto}
 .diagram text{font-family:var(--f-body);font-size:13px;fill:var(--ink)}
 .diagram .sub{font-size:11px;fill:var(--muted)}
+.diagram .lbl{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;fill:var(--muted)}
+.lane.wide{grid-column:1/-1}
+.lane.wide .diagram{border:0;border-radius:0;background:none}
+.lane.wide .diagram svg{min-width:1100px}
+.maplegend{font-size:.82rem;color:var(--muted);padding:0 14px 12px}
 
 /* unplaced */
 .unplaced{border:2px dashed var(--seal);border-radius:12px;padding:18px;background:color-mix(in srgb,var(--seal-soft) 45%,var(--bg))}
@@ -175,7 +181,7 @@ details.ms[open] summary::before{content:"▾"}
 <header class="top">
   <div class="titlerow">
     <h1>Severed Heaven Roadmap</h1>
-    <span class="asof">as of 2026-12-07, the plan audit (2663858): the real-time line in four tracks, with a gate into R6 · from plan.md, design.md, small-calls.md and src/</span>
+    <span class="asof">as of 2026-12-07, the plan audit: the real-time line drawn as a map of what needs what · from plan.md, design.md, small-calls.md and src/</span>
   </div>
   <nav class="tabs" role="tablist">
     <button class="tab" role="tab" id="tab-roadmap" aria-controls="roadmap" data-view="roadmap">The road ahead</button>
@@ -247,7 +253,7 @@ details.ms[open] summary::before{content:"▾"}
   </section>
 
   <section>
-    <div class="sec-head"><h2>The lines, in order</h2><p>Three lines since 2026-12-01, in place of five. The real-time line stays in the dev screen, in four tracks since 2026-12-07; the core line takes everything that changes the rules or the save, one phase at a time; docs and art run beside both. Read down a column for its order; rows aren't dates. Source: <span class="src">plan.md › Status</span>.</p></div>
+    <div class="sec-head"><h2>The lines, in order</h2><p>Three lines since 2026-12-01, in place of five. The real-time line stays in the dev screen, and is drawn as a map since 2026-12-07: what needs what, and what can run side by side; the core line takes everything that changes the rules or the save, one phase at a time; docs and art run beside both. Read down a column for its order; rows aren't dates. Source: <span class="src">plan.md › Status</span>.</p></div>
     <div class="lanes" id="lanes"></div>
   </section>
 
@@ -257,7 +263,7 @@ details.ms[open] summary::before{content:"▾"}
   </section>
 
   <section>
-    <div class="sec-head"><h2>What waits on what</h2><p>The "needs" notes from Status, drawn. Gold is the busy map, the layer the rest of the core line stands on. RS settled that the web can carry it.</p></div>
+    <div class="sec-head"><h2>What waits on what</h2><p>The "needs" notes from Status, drawn among the three lines. Gold is the busy map, the layer the rest of the core line stands on. RS settled that the web can carry it.</p></div>
     <div class="diagram" id="deps"></div>
   </section>
 
@@ -314,15 +320,42 @@ const DONE = [
   "The stats overhaul (expanded into ST1–ST8)","Techniques as parts (expanded into RA1–RA7)"]},
 ];
 
+/* The real-time line as a map (plan.md › Status, The real-time line). id: [x, y, title, sub, kind, tip]
+   kind: next = free to start now · key = where streams join · trail = can trail the gate · out = Jan's own work or another line's */
+const RT_N = {
+ r8:[20,30,"R5.10.8 The 3D fight","looked at and measured","next","Nobody has looked at the merged 3D fight in a visible window, and its frame time was never measured. Needs Jan at the window."],
+ r10:[220,30,"R5.10.10 Terrace bands","slopes, in the rules","","The canyon laid out as terrace bands with slopes a fighter walks up. A rules change in src/core."],
+ r9:[420,30,"R5.10.9 The kit's shapes","columns, diagonals, ledges","","Column-shaped wall pieces, diagonal edges, ledges and dressing by rule. Opens on Jan's call on the kit's look study."],
+ r4:[420,92,"R5.4 Moving over terrain","and shots with height","","Crossing an arena without stopping dead, and shots that fly at a height. Rules. RA3's shots read it."],
+ kits:[620,30,"R5.9, R5.10.2–R5.10.5","terrain past the canyon","trail","Rock-block doodads, then the highlands, forest, field, pass and village kits. The kits are independent of each other."],
+ ed:[820,30,"R5.10.11 The editor","its leftovers","trail","Strokes that rebuild only what they touch, start spots kept clear, brushes for scrub and rubble."],
+ redo:[20,180,"Jan's outfit redo","every outfit, for skirt bones","out","Jan redesigns every outfit for skirt bones before any is rigged. His own work, a garment a session."],
+ r20:[220,180,"R5.20 Long skirts","skirt bones baked into clips","","One skirt skeleton hung from the hips, never weighted to the legs, baked into every clip. Rigging waits (Jan, 2026-12-07)."],
+ r14:[420,180,"R5.14 Cloth in the fight","the wardrobe on 16 fighters","","Every figure in the fight wears the baked skirts inside the frame budget. Re-scoped at its talk."],
+ hair:[420,242,"Hair","the male's, and Hair 3","out","Not boxed: the male base has no hair, and Hair 3's side locks press into her chest."],
+ a13:[620,100,"A13 The art rework","the style, from the art line","out","Docs and art: the 2D painterly direction. R5.10.7's talk asks whether it is picked first."],
+ look:[620,180,"R5.10.7 The look","shader and textures, last","key","A shader of our own and textures made for it, so the ground and the dressed figures read as one painting. After all it paints (Jan, 2026-12-07)."],
+ r18:[20,310,"R5.18 The glide run","the animation bench","next","The qinggong run for robes that cover the legs: short quick steps and a long float."],
+ r19:[220,310,"R5.19 Motion into clips","nothing posed in code","","The jog and run leans, backpedalling, flight, the dash, the swing's step and the commanding hand, as clips or keyed poses."],
+ r11:[20,380,"R5.11 Effects into 3D","spells sort with the rock","next","The arts' looks, particles, fire, water, smoke and marks moved from the 2D layer into the 3D scene."],
+ r1:[220,442,"R5.1 Fire, water, marks","their look, after R5.11","trail","What is left of the terrain look pass."],
+ ra2:[420,380,"RA2 The melee kinds","rules built, looks to judge","","The strike, the wave and a dash that hits. Ticked when Jan is satisfied with the look and with the body performing it."],
+ ra3:[620,380,"RA3 The spell kinds","shots, beams, what stays","","Eight of the mod's techniques in two sessions. Its rules can be built ahead and left unticked."],
+ ra45:[820,380,"RA4, RA5","the kit's AI, Jan's playtest","","RA4: the AI reads whatever kit it has. RA5: loadouts, then Jan plays with friends."],
+ ra67:[1020,380,"RA6, RA7","generator, flying swords","trail","Two spikes: the technique generator and workshop, and flying swords."],
+ gate:[1020,180,"The gate","the dev fight holds up","key","Proposed by the audit, for Jan to confirm: the look done and the playtest played, with everything they stand on."],
+ stc:[1220,30,"Stats checkpoint","the core line","out","ST1–ST8 built and played."],
+ bm:[1220,105,"The busy map","the core line","out","Its contacts open a fight."],
+ r6:[1220,180,"R6","Real-time in the game","key","The real-time fight replaces or sits beside the turn-based one. On the core line."],
+};
+// [from, to, soft]: soft = leads to work that can trail, or a soft need
+const RT_E = [["r8","r10"],["r10","r9"],["r10","r4"],["r9","kits",1],["kits","ed",1],["r9","look"],["redo","r20"],["r20","r14"],["r14","look"],["hair","look"],["a13","look",1],["look","gate"],["r18","r19"],["r19","ra2"],["r11","ra2"],["r11","r1",1],["ra2","ra3"],["r4","ra3"],["ra3","ra45"],["ra45","gate"],["ra45","ra67",1],["gate","r6"],["stc","bm"],["bm","r6"]];
+const RT_LABELS = [[20,20,"The arena"],[20,170,"Outfits and hair"],[20,300,"Motion"],[20,372,"Effects and techniques"],[620,172,"The look"],[1220,20,"The core line"]];
+
 // s: next | later ; tags: emergent / busymap
 const ROAD = [
- {id:"fight", name:"The real-time line", sub:"The real-time fight in the dev screen, with placeholder numbers and no save change. Four tracks side by side since the plan audit (2026-12-07); it joins the core line at R6 through a gate", items:[
-  {id:"arena", s:"next", t:"1. The arena: R5.10.8 The 3D fight, looked at and measured", d:"Nobody has looked at the merged 3D fight in a visible window, and its frame time was never measured. Then, in order: R5.10.10 the layout as terrace bands with slopes · R5.4 moving over terrain, and shots with height · R5.10.9 the kit's shapes (columns, diagonals, ledges, dressing by rule) · R5.9 rock-block doodads · R5.10.2 to R5.10.5 the highlands, forest, field, pass and village kits · R5.10.11 the arena editor's leftovers.", src:"plan.md › Status, The real-time line, 1. The arena", needs:["Jan at a visible window","Jan's call on the kit's look"]},
-  {id:"look", s:"next", t:"2. The look: R5.10.7 The painterly shader and textures", d:"A shader of our own and textures made for it, so the 3D canyon and the dressed figures read as one painting and never as low-poly 3D. Then R5.11 spells and effects moved into the 3D scene, and R5.1 fire, water and the marks a fight leaves.", src:"plan.md › Status, The real-time line, 2. The look", needs:["Jan's textures"]},
-  {id:"figs", s:"next", t:"3. The figures: R5.18 The qinggong glide run", d:"The animation bench's second clip, a run for robes that cover the legs, then R5.19 the rest of the motion out of code and into clips. Beside it the clothes: R5.20 long skirts on skirt bones baked into the clips, then R5.14 cloth in the fight. Parked: R5.13 the cloth solver (half-built, the fallback) and R5.16 skirt bones run live.", src:"plan.md › Status, The real-time line, 3. The figures", needs:["Jan's outfit redo, for R5.20 and R5.14"]},
-  {id:"ra", s:"later", t:"4. Techniques: RA2–RA7", d:"RA1 is done and RA2's rules are built: the strike, the wave and a dash that hits. Its looks wait for R5.11 and a body that performs the cast. Then RA3 the spell kinds · RA4 the AI reads the kit · RA5 loadouts and Jan's playtest · RA6 the generator and workshop, a spike · RA7 the flying-sword spike. The port of the mod's whole library (TP1–TP8) is parked.", src:"plan.md › Status, The real-time line, 4. Techniques; design.md › Techniques as parts", needs:["R5.11"]},
-  {id:"gate", s:"later", t:"The gate into R6", d:"Proposed by the audit, for Jan to confirm. A canyon duel and a 16-fighter skirmish that are measured (R5.10.8), read as a painting (R5.10.7), carry the arts' effects in the scene (R5.11), are laid out in terraces and crossed without stopping dead (R5.10.10, R5.4), wear outfits that hold at a sprint (R5.20, R5.14), and have a technique of every kind that the AI reads (RA2–RA5). The other kits, the kit's shapes, R5.18, R5.19, RA6 and RA7 can trail.", src:"plan.md › Status, The gate into R6; Open questions"},
- ]},
+ {id:"fight", name:"The real-time line", sub:"The real-time fight in the dev screen, with placeholder numbers and no save change. Four streams lead into the look, and the look into the gate, where the line joins the core line at R6", src:"plan.md › Status, The real-time line",
+  items: Object.entries(RT_N).filter(([k,n]) => n[4] !== "out" && k !== "r6").map(([k,n]) => ({s: n[4] === "next" ? "next" : "later", t: n[2]}))},
  {id:"core", name:"The core line", sub:"Everything that changes the game's rules or the save, strictly one phase at a time. After the busy map, the order of People, P3.10 to P3.12, Guild trade and Core Formation's phases is Jan's pick at the time", items:[
   {id:"st", s:"next", t:"ST1–ST8 The stats overhaul, built", d:"The model as functions · one cultivation bar and the lean · the half-step · the sheet and the auto-resolve on it · grade and quality · arts, mastery, Focus and traits · one tree and the Daos in flat points · statuses that react. Then a play checkpoint. Each migrates the save.", src:"plan.md › The layers, The stats overhaul"},
   {s:"next", t:"Design: how time passes", d:"The clock reworked to lean less on idling (Jan, 2026-12-07): what the player does with time instead of waiting it out, whether time away still pays, and what the busy map's groups do while you skip. Docs only; before the busy map's design.", src:"plan.md › Status, The core line"},
@@ -431,7 +464,7 @@ const LANDS = {
  ai:[["u-base","The base game's way to do what going in does (unplaced)"],["p313","P3.13 Tone pass"],["m7","M7 heart demons"],["m8","M8 friends' access"],["v1","Co-op going in"],["sys-goin","Today: going in (Tab 2)"]],
  engine:[["exe","The desktop .exe"],["bm","The busy map"],["rtbig","Big battles"]],
  stats:[["st","ST1–ST8"],["r6","R6 real-time in the game"]],
- parts:[["ra","RA2–RA7"],["sys-rt","Today: the real-time fight (Tab 2)"]],
+ parts:[["lane-fight","RA2–RA7, on the map"],["sys-rt","Today: the real-time fight (Tab 2)"]],
 };
 
 /* ---------- RENDER VIEW 1 ---------- */
@@ -461,7 +494,7 @@ document.querySelectorAll(".gl").forEach(b => b.addEventListener("click", () => 
   const t = document.getElementById("lane-" + b.dataset.lane);
   t?.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block:"start"});
 }));
-$("#lanes").innerHTML = ROAD.map(l => `<div class="lane" id="lane-${l.id}" style="scroll-margin-top:140px"><div class="lane-h"><h3>${esc(l.name)}</h3><p>${esc(l.sub)}</p></div><ol>${l.items.map(i=>itemHTML(i)).join("")}</ol></div>`).join("");
+$("#lanes").innerHTML = ROAD.map(l => l.id === "fight" ? `<div class="lane wide" id="lane-fight" style="scroll-margin-top:140px"><div class="lane-h"><h3>${esc(l.name)}</h3><p>${esc(l.sub)}</p></div><div class="diagram" id="rtmap"></div><p class="maplegend">An arrow reads "is needed by". Green can start now, and the green boxes are independent of each other. Gold is where streams join. A dashed box can trail the gate. Grey is Jan's own work or another line's. Hover a box for what it is. <span class="src">${esc(l.src)}</span></p></div>` : `<div class="lane" id="lane-${l.id}" style="scroll-margin-top:140px"><div class="lane-h"><h3>${esc(l.name)}</h3><p>${esc(l.sub)}</p></div><ol>${l.items.map(i=>itemHTML(i)).join("")}</ol></div>`).join("");
 $("#join").innerHTML = JOIN.map((j,i) => (i?'<span class="arrow" aria-hidden="true">→</span>':"") +
   `<div class="step ${j.key?"key":""}">${itemHTML(j,"div")}</div>`).join("");
 $("#unplaced").innerHTML = UNPLACED.map(g => `<div class="ugroup"><h3>${esc(g.g)}</h3><div class="ulist">${g.items.map(u =>
@@ -480,34 +513,36 @@ document.addEventListener("click", e => {
   t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash");
 });
 
-/* dependency diagram: hand-placed SVG, columns = rough order */
-(function(){
-  const N = {
-    st:[20,30,"ST1–ST8","The stats overhaul"], ra:[20,110,"The real-time line","four tracks, then the gate"],
+/* dependency diagrams: hand-placed SVG, columns = rough order. N: id -> [x, y, title, sub, kind, tip]; E: [from, to, soft] */
+const KIND = {key:["var(--gold-soft)","var(--gold)",2,""], next:["var(--jade-soft)","var(--jade)",1.8,""], trail:["var(--bg)","var(--muted)",1.2,"5 4"], out:["var(--later-soft)","var(--line)",1.2,""], "":["var(--bg)","var(--line)",1.2,""]};
+function graph(sel, N, E, o){
+  const W=o.W, H=48, ah="ah-"+sel.slice(1);
+  let s = `<svg viewBox="0 0 ${o.vw} ${o.vh}" role="img" aria-label="${esc(o.label)}"><defs><marker id="${ah}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>`;
+  (o.labels||[]).forEach(([x,y,t])=>{ s+=`<text class="lbl" x="${x}" y="${y}">${esc(t)}</text>`; });
+  E.forEach(([a,b,soft])=>{const [x1,y1]=N[a],[x2,y2]=N[b];
+    const sx = x2>x1 ? x1+W : x1+W/2, sy = x2>x1 ? y1+H/2 : y1+H;
+    const tx = x2>x1 ? x2 : x2+W/2, ty = x2>x1 ? y2+H/2 : y2;
+    const mx=(sx+tx)/2, st=`fill="none" stroke="var(--muted)" stroke-width="1.4" ${soft?'stroke-dasharray="4 4"':""} marker-end="url(#${ah})"`;
+    s+= x2>x1 ? `<path d="M${sx},${sy} C${mx},${sy} ${mx},${ty} ${tx-2},${ty}" ${st}/>`
+              : `<path d="M${sx},${sy} L${tx},${ty-2}" ${st}/>`;});
+  Object.entries(N).forEach(([k,[x,y,t,sub,kind,tip]])=>{
+    const [fill,stroke,sw,dash]=KIND[kind||""];
+    s+=`<g>${tip?`<title>${esc(tip)}</title>`:""}<rect x="${x}" y="${y}" width="${W}" height="${H}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" ${dash?`stroke-dasharray="${dash}"`:""}/>
+        <text x="${x+10}" y="${y+20}">${esc(t)}</text><text class="sub" x="${x+10}" y="${y+37}">${esc(sub)}</text></g>`;});
+  $(sel).innerHTML = s + `</svg>`;
+}
+graph("#rtmap", RT_N, RT_E, {W:164, vw:1404, vh:510, labels:RT_LABELS, label:"The real-time line as a map: the arena, outfits and hair, motion, and effects and techniques lead into the look, then the gate, then R6"});
+graph("#deps", {
+    st:[20,30,"ST1–ST8","The stats overhaul"], ra:[20,110,"The real-time line","its map is above"],
+    tp:[20,200,"How time passes","design"],
     cf:[20,290,"Core Formation","design + phases"], atlas:[400,200,"Atlas fill","other continents"],
-    bm:[200,30,"The busy map","design + phases"], r6:[200,110,"R6","Real-time in the game"],
+    bm:[200,30,"The busy map","design + phases","key"], r6:[200,110,"R6","Real-time in the game"],
     n3:[400,30,"N4–N8","People and ties"], gt:[400,110,"Guild trade","design + phases"],
     m7:[200,290,"M7","Big moments"],
     p310:[600,30,"P3.10–P3.12","Ways, ruins, rebirth"], lw:[600,110,"The living world","on the busy map"],
     m8:[600,200,"M8","Rebirth, friends"], v1:[600,290,"After v1","multiplayer"],
-  };
-  const E = [["st","bm"],["st","r6"],["ra","r6"],["bm","r6"],["bm","n3"],["bm","gt"],["n3","p310"],["n3","lw"],["gt","lw"],["atlas","lw"],["cf","m7"],["lw","m8"],["m8","v1"]];
-  const W=150,H=48;
-  let s = `<svg viewBox="0 0 770 350" role="img" aria-label="Dependency graph: the stats overhaul and the busy map first, then real-time in the game, people, trade, the living world, M7 and M8"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>`;
-  E.forEach(([a,b])=>{const [x1,y1]=N[a],[x2,y2]=N[b];
-    const sx = x2>x1 ? x1+W : x1+W/2, sy = x2>x1 ? y1+H/2 : y1+H;
-    const tx = x2>x1 ? x2 : x2+W/2, ty = x2>x1 ? y2+H/2 : y2;
-    const mx=(sx+tx)/2;
-    s+= x2>x1 ? `<path d="M${sx},${sy} C${mx},${sy} ${mx},${ty} ${tx-2},${ty}" fill="none" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#ah)"/>`
-              : `<path d="M${sx},${sy} L${tx},${ty-2}" fill="none" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#ah)"/>`;});
-  Object.entries(N).forEach(([k,[x,y,t,sub]])=>{
-    const key=k==="bm", dashed=false;
-    s+=`<rect x="${x}" y="${y}" width="${W}" height="${H}" rx="7" fill="${key?"var(--gold-soft)":"var(--bg)"}" stroke="${key?"var(--gold)":"var(--line)"}" stroke-width="${key?2:1.2}" ${dashed?'stroke-dasharray="5 4"':""}/>
-        <text x="${x+10}" y="${y+20}">${t}</text><text class="sub" x="${x+10}" y="${y+37}">${sub}</text>`;});
-  s+=`</svg>`;
-  $("#deps").innerHTML = s;
-})();
-
+  }, [["st","bm"],["st","r6"],["ra","r6"],["tp","bm"],["bm","r6"],["bm","n3"],["bm","gt"],["n3","p310"],["n3","lw"],["gt","lw"],["atlas","lw"],["cf","m7"],["lw","m8"],["m8","v1"]],
+  {W:150, vw:770, vh:350, label:"Dependency graph among the lines: the stats overhaul and the busy map first, then real-time in the game, people, trade, the living world, M7 and M8"});
 /* ---------- VIEW 2 DATA: checked against src/ on 2026-11-30 ---------- */
 const SYSTEMS = [
  {c:"The seat", p:"Seclusion turns time into power. This is the idle half: the figure on Cultivate, the day wheel on Routine, the trees.", items:[
