@@ -5,6 +5,11 @@ description: Making, fitting, checking or rigging clothes for the base bodies (b
 
 # Garment modelling
 
+**Tools from blender-clothing (vendored, `.claude/skills/blender-clothing/`):** tights and other fitted layers
+under the gowns come from `garment.py` (the body's own faces pushed out 2–8 mm, weights copied from the body, the
+body hidden under them), not from Tripo. `garment.py --check <Garment> --body Body` measures poke-through in the
+current pose for any garment, Tripo ones included: pose the rig (a Sprint frame) and run it before and after a fix.
+
 Garments are separate meshes on the base body's own skeleton, made in Blender by script, rigged by script, and
 exported as VRMs the game's wardrobe can put on. No Marvelous Designer (dropped 2026-12-06).
 
