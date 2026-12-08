@@ -152,6 +152,13 @@ const AIR = {
   back: { pitch: -0.32, slant: -0.15, bend: -0.05, trail: -0.75, sink: 0 },
 };
 /**
+ * R5.10.7's flight, the glide (Jan: "Make it actually feel like gliding instead of just hovering"): in the air the
+ * figure leans into how its way is changing, as a rider or a bird does. It banks into a turn by the push toward the
+ * turn's middle, atan(push ÷ g) (the airplane's bank), and tips forward thrusting and back braking (the flare),
+ * both eased over `ease` seconds so a change of keys never flips it, and no further than `most` radians.
+ */
+const GLIDE = { g: 9.8, bank: 1, tip: 0.6, most: 0.6, ease: 0.15, smooth: 0.08 };
+/**
  * The sword-finger (剑指): index and middle out together, ring and little curled into the palm, the thumb folded
  * over them. Posed on the cultivator in Blender (R5.8): each bone's turn about the model's z (the curl) or y (the
  * thumb's fold), degrees, for the right hand of a VRM 0 model, whose arm lies along +x; mirrored for VRM 1.
@@ -344,6 +351,13 @@ interface Fig {
   phase: number;
   gait: number;
   backing: boolean;
+  /** In the air: its velocity last frame, how hard it is speeding, slowing and turning (m/s², eased), and the bank and
+   *  lean that come of it (GLIDE). */
+  was: { vx: number; vy: number } | null;
+  ax: number;
+  ay: number;
+  bank: number;
+  tip: number;
   /** The facing drawn, eased toward the fighter's. */
   turn: number | null;
   /** Its pose over its clip, eased toward the gait's (Pose), and the bones it is made in. */
@@ -858,7 +872,7 @@ export class Fig3dLayer {
       for (const [name, act] of acts) act.play().setEffectiveWeight(name === 'Idle_Loop' ? 1 : 0);
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, flip: vrm.meta.metaVersion === '0' ? -1 : 1, springs, look, hair: findHair(vrm) };
+      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, was: null, ax: 0, ay: 0, bank: 0, tip: 0, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, flip: vrm.meta.metaVersion === '0' ? -1 : 1, springs, look, hair: findHair(vrm) };
     }
   }
 
@@ -952,10 +966,23 @@ export class Fig3dLayer {
         to = AIR.dash;
       } else if (up) {
         name = AIR.clip;
+        // (the push: how its velocity changes, eased, in metres a second squared; GLIDE)
+        if (fig.was && dt > 0) {
+          const s = 1 - Math.exp(-dt / GLIDE.smooth);
+          fig.ax += ((f.vx - fig.was.vx) / dt - fig.ax) * s;
+          fig.ay += ((f.vy - fig.was.vy) / dt - fig.ay) * s;
+        }
+        // (as the figure faces: its right is a quarter turn on from its facing, the fight's y running south)
+        const right = fig.ax * -Math.sin(faced) + fig.ay * Math.cos(faced);
+        const ahead = fig.ax * Math.cos(faced) + fig.ay * Math.sin(faced);
+        const lim = (v: number) => Math.max(-GLIDE.most, Math.min(GLIDE.most, v));
+        const e = 1 - Math.exp(-dt / GLIDE.ease);
+        fig.bank += (lim(Math.atan(right / GLIDE.g) * GLIDE.bank) - fig.bank) * e;
+        fig.tip += (lim(Math.atan(ahead / GLIDE.g) * GLIDE.tip) - fig.tip) * e;
         const k = Math.min(1, speed / (AIR.full * stride));
         const way = along >= 0 ? AIR.fore : AIR.back;
         const by = k * Math.min(1, Math.abs(along) * 1.5);
-        to = { pitch: way.pitch * by, hinge: 0, slant: way.slant * by, bend: way.bend * by, trail: way.trail * by, sink: 0 };
+        to = { pitch: way.pitch * by + fig.tip, hinge: 0, slant: way.slant * by, bend: way.bend * by, trail: way.trail * by, sink: 0 };
       } else if (along < (fig.backing ? BACK.from * 0.2 : BACK.from) && speed > 0.3) {
         const g =
           speed >= BACK.fast * stride * (fig.now === BACK.quick.clip ? STRIDE.keep : 1) ? BACK.quick : BACK.slow;
@@ -973,6 +1000,12 @@ export class Fig3dLayer {
         to = gait;
       }
       fig.backing = rate < 0;
+      fig.was = up && !f.dash ? { vx: f.vx, vy: f.vy } : null;
+      if (!fig.was) {
+        fig.ax = fig.ay = 0;
+        fig.bank *= Math.exp(-dt / GLIDE.ease);
+        fig.tip *= Math.exp(-dt / GLIDE.ease);
+      }
       const ease = 1 - Math.exp(-10 * dt);
       const ps = fig.pose;
       ps.pitch += (to.pitch - ps.pitch) * ease;
@@ -1060,7 +1093,8 @@ export class Fig3dLayer {
         drew++;
         if (f.index !== mine) this.next = (f.index + 1) % n;
         fig.inner.rotation.order = 'YXZ';
-        fig.inner.rotation.set(ps.pitch + SWING.pitch * fig.step, fig.turn, 0);
+        // (the bank about its own forward: a positive turn about its z lays its head over to its right)
+        fig.inner.rotation.set(ps.pitch + SWING.pitch * fig.step, fig.turn, fig.bank * fig.flip);
         fig.inner.position.y = -ps.sink - SWING.sink * fig.step;
         // (the slant: sheared in its own frame, before it is turned to its facing, forward a share of the height)
         fig.inner.matrixAutoUpdate = false;

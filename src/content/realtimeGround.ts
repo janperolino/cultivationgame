@@ -98,14 +98,32 @@ export const RT_GROUND = {
   /** Metres a second squared a fighter falls at (× reach), on its own clock. */
   gravity: 34,
   /**
-   * Flight (placeholders for Jan's hands): metres it hovers over the ground (× reach); its speed as a share of the
-   * feet's; seconds it takes to come up to speed or shed it (the glide: feet take RT_BODY.accel, a tenth of this);
-   * metres a second it climbs or sinks at most (× reach), how hard it pulls to its height (a second), and seconds
-   * of its course it looks ahead for higher ground.
+   * Flight (placeholders for Jan's hands): metres it hovers over the ground (× reach); its cruise as a share of the
+   * feet's; metres a second it climbs or sinks at most (× reach), how hard it pulls to its height (a second), and
+   * seconds of its course it looks ahead for higher ground.
+   *
+   * How it glides (Jan: "Give flight momentum and inertia. Make it actually feel like gliding instead of just
+   * hovering"; the shape is Asteroids' and Mario's, Game Feel ch. 12, and GMTK's three rates): a flyer has a heading
+   * and a speed, and its way follows its heading a little behind, so a turn slides wide.
+   * - `flyThrust`: seconds the keys take it from still to cruise along its heading.
+   * - `flyCoast`: seconds its speed takes to fall to a third with the keys let go (it glides on).
+   * - `flyBrake`: seconds a key held against its way takes to stop it from cruise (stronger than thrust, so it is
+   *   never icy), after which it turns and goes.
+   * - `flyTurn`: how hard it can turn, metres a second squared (× reach): its turn rate is this over its speed, so
+   *   slow it pivots and fast it carves (about 3 m of radius at cruise).
+   * - `flySnap`: below this share of cruise its heading swings straight to the keys.
+   * - `flyDrift`: seconds its way takes to come round to its heading (the slide in a turn).
+   * - `flyFlare`: metres (× reach) it rises braking and sinks thrusting, a glider trading speed for height.
    */
   flyHover: 2.2,
   flySpeed: 1.3,
-  flyGlide: 0.4,
+  flyThrust: 0.6,
+  flyCoast: 2,
+  flyBrake: 0.22,
+  flyTurn: 22,
+  flySnap: 0.3,
+  flyDrift: 0.18,
+  flyFlare: 0.35,
   flyClimb: 14,
   flyEase: 5,
   flyLook: 0.45,

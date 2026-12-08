@@ -281,6 +281,57 @@ describe('height', () => {
     expect(f.shield + f.hp).toBeCloseTo(before);
   });
 
+  /** Fighter 0 taken off on a flat field and flown east until it cruises; its speed then. */
+  const cruising = () => {
+    const fight = duel('field');
+    cliff(fight.ground!, 1e9, 0);
+    put(fight, 0, -22, 0);
+    put(fight, 1, 20, 20);
+    run(fight, 120, (i) => [{ moveX: 1, fly: i === 0 }, {}]);
+    const f = fight.fighters[0]!;
+    return { fight, f, cruise: Math.hypot(f.vx, f.vy) };
+  };
+
+  it('glides: let go at cruise, it carries on for metres, slowing, where feet stop', () => {
+    const { fight, f, cruise } = cruising();
+    expect(cruise).toBeGreaterThan(RT_GROUND.flySpeed * 5);
+    const x = f.x;
+    run(fight, 60, () => [{}, {}]);
+    // a second's coast: most of RT_GROUND.flyCoast's glide, still moving at the end of it
+    expect(f.x - x).toBeGreaterThan(cruise * 0.6);
+    expect(f.vx).toBeGreaterThan(cruise * 0.4);
+    expect(f.vx).toBeLessThan(cruise * 0.7);
+  });
+
+  it('brakes against its way before it turns back, and does not take as long as a coast', () => {
+    const { fight, f } = cruising();
+    run(fight, 4, () => [{ moveX: -1 }, {}]);
+    // still going east, slowing (no snap round)
+    expect(f.vx).toBeGreaterThan(0);
+    run(fight, 50, () => [{ moveX: -1 }, {}]);
+    expect(f.vx).toBeLessThan(0);
+  });
+
+  it('carves a turn at speed and pivots from slow', () => {
+    const { fight, f, cruise } = cruising();
+    run(fight, 6, () => [{ moveY: 1 }, {}]);
+    // a tenth of a second into a right-angle turn it is still going mostly east, on an arc
+    expect(f.vy).toBeGreaterThan(0.3);
+    expect(f.vx).toBeGreaterThan(cruise * 0.6);
+    run(fight, 60, () => [{ moveY: 1 }, {}]);
+    expect(f.vy).toBeGreaterThan(Math.abs(f.vx) * 3);
+    // from a hover it swings at once to the keys
+    const still = duel('field');
+    cliff(still.ground!, 1e9, 0);
+    put(still, 0, 0, 0);
+    put(still, 1, 20, 20);
+    run(still, 30, (i) => [{ fly: i === 0 }, {}]);
+    run(still, 6, () => [{ moveY: -1 }, {}]);
+    const g = still.fighters[0]!;
+    expect(g.vy).toBeLessThan(-0.5);
+    expect(Math.abs(g.vx)).toBeLessThan(0.05);
+  });
+
   it('R5.6: a slope too steep is a wall to feet, and a gentle one is walked', () => {
     const steep = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
     ramp(steep.ground!, 1.4);

@@ -333,6 +333,10 @@ export interface RtFighter {
    */
   flying: boolean;
   landing: boolean;
+  /** Flying: where it heads (radians; its way follows a little behind: RT_GROUND.flyDrift), and its flare, −1 thrusting
+   *  (it sinks a little) to 1 braking (it rises), eased. */
+  flyHead: number;
+  flare: number;
   /** How far a run has built toward its top speed, 0 to 1 (RtFeel.momentum). */
   run: number;
   /** Who last knocked it, for what it breaks when hurled into a thing (−1 none). */
@@ -668,6 +672,8 @@ export function createFight(
       leaping: false,
       flying: false,
       landing: false,
+      flyHead: 0,
+      flare: 0,
       run: 0,
       kBy: -1,
       leaps: 0,
@@ -1605,12 +1611,8 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     (g && f.air ? RT_GROUND.airSteer : 1);
   const ox = f.x;
   const oy = f.y;
-  if (g && f.flying) {
-    // flight glides: it comes up to speed and bleeds it off slowly, so a turn carries wide
-    const glide = 1 - Math.exp(-dt / RT_GROUND.flyGlide);
-    f.vx += (mx * top * RT_GROUND.flySpeed - f.vx) * glide;
-    f.vy += (my * top * RT_GROUND.flySpeed - f.vy) * glide;
-  } else if (g && f.air && f.leaping) {
+  if (g && f.flying) glideStep(f, mx, my, top * RT_GROUND.flySpeed, dt);
+  else if (g && f.air && f.leaping) {
     // a leap flies as it was sent
   } else if (g && f.air) {
     // the drift keeps, and the feet add to it up to their share
@@ -2761,10 +2763,56 @@ function toggleFlight(g: RtGround, f: RtFighter) {
   f.flying = true;
   f.landing = false;
   f.leaping = false;
+  // (it heads where it was going, or where it faces from a standstill)
+  f.flyHead = Math.hypot(f.vx, f.vy) > 0.3 ? Math.atan2(f.vy, f.vx) : f.facing;
+  f.flare = 0;
   if (!f.air) g.events.push({ kind: 'jump', fighter: f.index });
   f.air = true;
   f.fallFrom = f.z;
   f.lunge = null;
+}
+
+/** The way from angle `a` round to angle `b`, −π to π. */
+function angleTo(a: number, b: number) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+/**
+ * A flyer's glide, one step (RT_GROUND.flyThrust and the rest): the keys turn its heading, no faster than its speed
+ * allows, and push it along it; let go, it coasts; held against its way, it brakes, then turns and goes. Its way
+ * follows its heading a little behind, so a turn slides wide.
+ */
+function glideStep(f: RtFighter, mx: number, my: number, cruise: number, dt: number) {
+  const G = RT_GROUND;
+  let sp = Math.hypot(f.vx, f.vy);
+  let way = sp > 1e-4 ? Math.atan2(f.vy, f.vx) : f.flyHead;
+  const push = Math.min(1, Math.hypot(mx, my));
+  let flare = 0;
+  if (push > 0.1) {
+    const want = Math.atan2(my, mx);
+    // (slow, it pivots: heading and way swing straight to the keys)
+    if (sp < cruise * G.flySnap) f.flyHead = way = want;
+    else {
+      const most = ((G.flyTurn * f.reach) / sp) * dt;
+      f.flyHead += Math.max(-most, Math.min(most, angleTo(f.flyHead, want)));
+    }
+    if (sp > cruise * G.flySnap && Math.abs(angleTo(way, want)) > (2 * Math.PI) / 3) {
+      // held against its way: it brakes, harder than it thrusts
+      sp = Math.max(0, sp - (cruise / G.flyBrake) * dt);
+      flare = 1;
+    } else if (sp < cruise * push) {
+      sp = Math.min(cruise * push, sp + (cruise / G.flyThrust) * dt);
+      flare = -0.6;
+    } else sp *= Math.exp(-dt / G.flyCoast);
+  } else sp *= Math.exp(-dt / G.flyCoast);
+  // its way comes round to its heading a little behind (the slide)
+  way += angleTo(way, f.flyHead) * (1 - Math.exp(-dt / G.flyDrift));
+  f.vx = Math.cos(way) * sp;
+  f.vy = Math.sin(way) * sp;
+  f.flare += (flare - f.flare) * (1 - Math.exp(-dt * 4));
 }
 
 /**
@@ -2783,7 +2831,9 @@ function flightStep(g: RtGround, f: RtFighter, dt: number) {
         groundAt(g, f.x + f.vx * look * 0.5, f.y + f.vy * look * 0.5),
         groundAt(g, f.x + f.vx * look, f.y + f.vy * look),
       ) +
-      RT_GROUND.flyHover * f.reach;
+      RT_GROUND.flyHover * f.reach +
+      // (a glider trades speed for height: up as it brakes, down as it thrusts)
+      f.flare * RT_GROUND.flyFlare * f.reach;
     // against a face it couldn't see coming (it had stopped): up it
     if (f.rise > 0) want = Math.max(want, f.z + f.rise + RT_GROUND.flyHover * f.reach);
   }
