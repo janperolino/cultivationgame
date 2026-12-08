@@ -94,6 +94,92 @@ export interface KitPaint {
   tiers?: { tex: THREE.Texture; half: number; cell: number; n: number; tier: number };
 }
 
+/** The painted ramp a lit amount is read through (RAMP's colours as uDeep, uShade, uHalf, uSun). */
+const RAMP_GLSL = /* glsl */ `
+        vec3 rampOf(float l) {
+          vec3 c = mix(uDeep, uShade, smoothstep(0.0, 0.25, l));
+          c = mix(c, uHalf, smoothstep(0.25, 0.6, l));
+          return mix(c, uSun, smoothstep(0.6, 1.3, l));
+        }`;
+
+/** R5.10.7's god rays, at the end of a material's light (vWP its world point; light.ts SKY's uniforms). */
+const SHAFTS_GLSL = /* glsl */ `
+        #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
+        if (uShaftK > 0.0 && vWP.y < uShaftTop) {
+          // God rays (R5.10.7): the air between this point and the eye, up to uShaftTop, marched in steps; each step
+          // asks the sun's shadow map whether the sun reaches it. Sunlit air glows warm, air in a wall's shadow
+          // doesn't, so where rock breaks the low sun the light falls through the canyon in shafts. Thicker low down,
+          // thinned by the clouds, the steps jittered per pixel so ten read as many.
+          vec3 toEye = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
+          float len = (uShaftTop - vWP.y) / max(0.2, toEye.y);
+          float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          float lit = 0.0, air = 0.0;
+          for (int i = 0; i < 10; i++) {
+            vec3 q = vWP + toEye * len * ((float(i) + j) / 10.0);
+            float d = 1.0 - smoothstep(0.0, uShaftTop, q.y);
+            vec4 sc = uSunShadowMat * vec4(q, 1.0);
+            sc.xyz /= sc.w;
+            float sun = 1.0;
+            if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0)
+              sun = texture(directionalShadowMap[0], vec3(sc.xy, sc.z - 0.002));
+            sun *= 1.0 - cloudAt(q);
+            lit += sun * d;
+            air += d;
+          }
+          lit /= 10.0;
+          air /= 10.0;
+          // (sunlit air adds a warm glow; air in shadow cools and dims what is behind it a little)
+          outgoingLight += uShaftCol * lit * uShaftK * 0.1;
+          outgoingLight *= 1.0 - (air - lit) * uShaftK * 0.32;
+        }
+        #endif`;
+
+/**
+ * The clay (R5.10.13's blank ground, to judge the shapes) lit as the hour lights the rock (Jan's light by the hour,
+ * light.ts): its own plain colours, no paint and no mist, but its light read through the same ramp and gain, under
+ * the same clouds and god rays. Plain Lambert left a low sun's flat ground in the sky's blue and noon near white.
+ */
+export function clayMaterial(): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  mat.customProgramCacheKey = () => 'clay-lit';
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, SKY);
+    sh.uniforms.uLitGain = LIGHT_K.gain;
+    sh.uniforms.uDeep = { value: RAMP.deep };
+    sh.uniforms.uShade = { value: RAMP.shade };
+    sh.uniforms.uHalf = { value: RAMP.half };
+    sh.uniforms.uSun = { value: RAMP.sun };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        uniform vec3 uDeep, uShade, uHalf, uSun;
+        uniform float uLitGain;
+        varying vec3 vWP;
+        ${CLOUD_GLSL}
+        uniform float uShaftK, uShaftTop;
+        uniform vec3 uShaftCol;
+        uniform mat4 uSunShadowMat;
+        ${RAMP_GLSL}`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        /* glsl */ `{
+          vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3));
+          float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
+          l = mix(l, min(l, 0.3), cloudAt(vWP));
+          outgoingLight = diffuseColor.rgb * rampOf(max(l, 0.0));
+        }
+        ${SHAFTS_GLSL}
+        #include <opaque_fragment>`,
+      );
+  };
+  return mat;
+}
+
 /**
  * The rock's material: Lambert's light (so three's sun, sky and shadows work) under the painter's ramp, on the
  * painted face strip and ground. `face` is the strip with its broad light taken out (rockBake.ts detail()), `top` the
@@ -171,11 +257,7 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
         uniform float uShaftK, uShaftTop;
         uniform vec3 uShaftCol;
         uniform mat4 uSunShadowMat;
-        vec3 rampOf(float l) {
-          vec3 c = mix(uDeep, uShade, smoothstep(0.0, 0.25, l));
-          c = mix(c, uHalf, smoothstep(0.25, 0.6, l));
-          return mix(c, uSun, smoothstep(0.6, 1.3, l));
-        }`,
+        ${RAMP_GLSL}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -360,35 +442,7 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
           outgoingLight = mix(outgoingLight, uMist, m * uMistK);
         }
         #endif
-        #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
-        if (uShaftK > 0.0 && vWP.y < uShaftTop) {
-          // God rays (R5.10.7): the air between this point and the eye, up to uShaftTop, marched in steps; each step
-          // asks the sun's shadow map whether the sun reaches it. Sunlit air glows warm, air in a wall's shadow
-          // doesn't, so where rock breaks the low sun the light falls through the canyon in shafts. Thicker low down,
-          // thinned by the clouds, the steps jittered per pixel so ten read as many.
-          vec3 toEye = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
-          float len = (uShaftTop - vWP.y) / max(0.2, toEye.y);
-          float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          float lit = 0.0, air = 0.0;
-          for (int i = 0; i < 10; i++) {
-            vec3 q = vWP + toEye * len * ((float(i) + j) / 10.0);
-            float d = 1.0 - smoothstep(0.0, uShaftTop, q.y);
-            vec4 sc = uSunShadowMat * vec4(q, 1.0);
-            sc.xyz /= sc.w;
-            float sun = 1.0;
-            if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0)
-              sun = texture(directionalShadowMap[0], vec3(sc.xy, sc.z - 0.002));
-            sun *= 1.0 - cloudAt(q);
-            lit += sun * d;
-            air += d;
-          }
-          lit /= 10.0;
-          air /= 10.0;
-          // (sunlit air adds a warm glow; air in shadow cools and dims what is behind it a little)
-          outgoingLight += uShaftCol * lit * uShaftK * 0.1;
-          outgoingLight *= 1.0 - (air - lit) * uShaftK * 0.32;
-        }
-        #endif
+        ${SHAFTS_GLSL}
         #include <opaque_fragment>`,
       );
   };

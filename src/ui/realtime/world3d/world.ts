@@ -20,7 +20,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import type { RockMesh } from '../rockGround.ts';
 import { detail, loadImage } from '../rockBake.ts';
 import { BEFORE, BEFORE_ON, DEV_DAY, lightAt, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
-import { GRADE_SHADER, LIGHT_K, LOOK, RAMP, rockMaterial } from './look.ts';
+import { clayMaterial, GRADE_SHADER, LIGHT_K, LOOK, RAMP, rockMaterial } from './look.ts';
 import { Things3d } from './things.ts';
 import type { Kit3d } from './kit.ts';
 import type { Hybrid3d } from './hybrid.ts';
@@ -198,7 +198,8 @@ export class World3d {
     // the kit's own textures and doodads once they are painted, the rock's stand-ins until then)
     let material: THREE.Material = this.rock.material;
     if (clay) {
-      material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      // (lit by the hour as the rock is: look.ts clayMaterial)
+      material = clayMaterial();
       // (blank means all of it: the things on the ground take the clay too, and the painted cards stay off)
       if (this.things) {
         this.scene.remove(this.things.group);
