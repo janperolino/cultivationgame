@@ -532,6 +532,49 @@ slit, rolled hem and cuff edges. Texture: the embroidery, peonies, lattice panel
 - Checked in three-vrm 3.6.1 (the game's): `basebody-f-black-gold-robe.vrm` loads, 120 spring joints, textures and
   MToon right, the skirt swings with the legs. The VRMs are 5.4 MB (piece) and 6 MB (her wearing it), mostly the PNGs.
 
+## The black-and-gold robe, Jan's cleanup (2026-12-07): a hand edit carried back and rigged again
+
+Jan widened the front slit and smoothed the robe by hand in Sculpt Mode (Elastic Grab, Smooth), on
+`black-gold-robe.blend`, the rigged file, not the textured one it is made from. Only vertices moved (13,995 of 20,354,
+2 mm on average, 3.7 cm at most), so the edit was carried back to the parts and the rig run again:
+
+    blender -b <textured before.blend> -P tools/blender/garment-carry-edit.py -- <rigged before.blend> \
+      <rigged edited.blend> BlackGoldRobe art/source/3d/garments/black-gold-robe/black-gold-robe-textured.blend
+    blender -b .../black-gold-robe-textured.blend -P tools/blender/garment-springs-black-gold.py -- .../black-gold-robe.blend BlackGoldRobe
+    blender -b .../black-gold-robe.blend -P tools/blender/garment-moves-clip.py -- \
+      art/source/3d/base/anim/rush-f.blend Rush_Loop .../black-gold-robe-Rush_Loop.blend        (and Run_Loop)
+    blender -b .../black-gold-robe-Rush_Loop.blend -P tools/blender/garment-spring-check.py -- \
+      art/source/3d/garments/black-gold-robe/work rush 0,6,12,18
+    (then garment-export.py, with and without `body`, and fig3d-vrm.py, as above)
+
+- **`garment-carry-edit.py`**: the rig joins the parts in order, so each part is one block of the joined mesh's
+  vertices; it finds each block by matching the unedited rigged file against the parts and writes the edited
+  positions into them. It refuses an edit that changed the vertex count: that mesh is rigged anew instead.
+- **`garment-moves-clip.py`**: puts a Blender-made clip (`Rush_Loop`, `Run_Loop` in `anim-rush.py`'s
+  `rush-f.blend`) on a garment's file for `garment-spring-check.py`; `base-clip.py` reads only the library's
+  `clips.glb`.
+- Before and after (blueprint pose, red skin): the slit opens higher and wider; the poke count, noisy but comparable,
+  went from 2,377 to 1,978 arms down and 910 to 480 at rest, all of it on the sleeves and bodice. The bells' ragged
+  outer edges are still there.
+- In motion (the new and the old robe on the same clips): the same to a vertex. `Rush_Loop` and `Run_Loop` 300-440 leg
+  vertices through (the trailing shin and foot out the back 0.3-0.6 m up, the knee out the front 0.4-0.8 m) besides
+  the leg out through the slit, which is what the slit is for; `Jog_Fwd_Loop` 433; `Idle_Loop` and `Walk_Loop` 0.
+  Smoothing and a wider slit leave the run's problem where it was: it is the skirt's rig (R5.20), not its shape.
+- Both VRMs in three-vrm against the old: materials, bones, colliders and spring joints identical; vertices up to
+  3.1 cm (the edit), the springs 1.2 cm apart after a kick. The old VRMs and every file before the edit are in
+  `work/backups/`.
+
+Lessons:
+- Ask which file a hand edit goes in, and check the timestamps after: Jan was told the textured file and saved the
+  rigged one. Either works if only vertices moved.
+- A grid-built garment (the scripted drafts) keeps its rig script only while every vertex stays: the rig reads the
+  skirt and sleeves as rows and columns by vertex order and UVs. Moving, smoothing and sculpting are safe; adding,
+  deleting, merging, remeshing or re-unwrapping are not (rig the result as a new mesh, as Tripo garments are).
+- Reading objects from another .blend into a file (`bpy.data.libraries.load`) brings their materials along, and
+  removing the objects leaves them saved in the file: the next rig named its materials `..._CLOTH.002`. Purge orphans
+  before saving (`garment-carry-edit.py` does). `node tools/vrm-parity.mjs` caught it (`mtoon: 99`, a material
+  missing by name).
+
 ## The pink robe (2026-12-06): layers, petal sleeves with a lining, a coat riding the skirt's springs
 
 Jan's third garment, on a blueprint drawn on her underlays: a high-waisted ruqun-style ensemble. Inside out: a pink
