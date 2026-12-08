@@ -721,6 +721,12 @@ her skin before the push-out, 13 after. The posed check (skin through the cloth 
 `base-clip.py` and `garment-spring-check.py`; the bind pushes out only in the fitting pose, since the solver, not
 the skinning, carries a garment through a sprint.
 
+**The red gown, coloured (2026-12-08, overnight).** It came untextured, so it showed grey in the game; Jan has no
+reference for it and said a plain red. Its one material (`RedGown_..._CLOTH`, name kept for the wardrobe) set to deep
+red, sRGB 150,24,36, stored as linear^(1/2.2) as `garment-colours.py` does (fig3d-vrm.py gamma-corrects base colours),
+in `red-gown.blend`, then exported and converted as before; `vrm-parity.mjs` against the old VRM: only the material
+differs. The old files are in `red-gown/work/backups/before-red/`.
+
 ## Jan's Tripo garments, one at a time (2026-12-07)
 
 The garments still to fit come from Tripo, one generation per layer, the smart mesh (the HD mesh only for its part
