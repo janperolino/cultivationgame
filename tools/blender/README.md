@@ -852,6 +852,95 @@ check, `garment-spring-check.py ... lift=<share>`: 0.52 at the run and the rush,
 Tried on the bodysuit coat: a force of 2 threw the panels out flat, past Jan's lines; 0.6 (lift 0.52 on its 1.0 and
 0.15) slopes them down behind her as he drew.
 
+## The sleeve dress (#45), game ready (2026-12-08, overnight, Jan asleep)
+
+Tripo's one-piece FBX (`45-sleeve-dress-tripo.fbx`, 71 loose parts) on basebody-f: a white strapless mini dress with a
+pleated skirt, a dark corset, a stand collar on halter straps, huge bell sleeves that float round the forearms (not
+joined to the dress), and teal streamers and a train to the floor. No hands or legs in it; one mannequin part, its
+shoulders and upper arms (P08, a smooth tube over her shoulders and upper back ending where the sleeves start), dropped.
+Legs bare, as Jan asked. Decisions taken without Jan: no slits; the bells hung from arms 45 degrees down; a dark teal
+lining (36,72,86) inside the bells; the collar lowered 4 cm and squashed to 70% for her shorter neck. The whole run
+(`work/run45.sh` beside the garment), all headless:
+
+    blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-tripo-start.py -- \
+      .../45-sleeve-dress-tripo.fbx .../work/experiments/45-placed.blend SleeveDress loose=1 drop=P08 \
+      move=P10:0/0/-0.04/0.7,P48:0/0/-0.04,P49:0/0/-0.04,P57:0/0/-0.04,P58:0/0/-0.04,P09:0/0/0/0.72 \
+      names=P00:SleeveL,P01:SleeveR,P02:Bodice,P03:Plate,P04:TrainL,P05:TrainR,P06:Streamers,P07:Skirt,P09:Straps,P10:Collar
+    blender -b .../45-placed.blend -P tools/blender/garment-sleeve-hang.py -- .../45-hung.blend angle=45 lining=0.0005 \
+      ride=P12,P13,P23,P24,P59,P60,P67
+    blender -b .../45-hung.blend -P tools/blender/garment-shrinkfit.py -- .../45-fit0.blend SleeveDress arms=0 \
+      loose=SleeveL,SleeveR,SleeveLiningL,SleeveLiningR below=0.97 over=TrainL,TrainR,Streamers \
+      flare=Skirt,Collar:J_Bip_C_Neck:0.01 ride=Plate pull=Straps gap=0.006 ridesmooth=20
+    blender -b .../45-fit0.blend -P tools/blender/garment-colours.py -- .../45-fit1.blend .../45-sleeve-dress-colours.json
+    blender -b .../45-fit1.blend -P tools/blender/garment-fill.py -- .../45-sleeve-dress-fit.blend
+    blender -b .../45-sleeve-dress-fit.blend -P tools/blender/garment-bind.py -- .../45-bound.blend SleeveDress \
+      .../45-sleeve-dress-bind.json          ({"cuffs": 1, "margin": 0.003, "trunk": ["TrainL", "TrainR", "Streamers"]})
+    blender -b .../45-bound.blend -P tools/blender/garment-coat-chains.py -- .../45-chained.blend SleeveDress mats=Teal off=0
+    blender -b .../45-chained.blend -P tools/blender/garment-sleeve-chains.py -- .../45-sleeve-dress.blend SleeveDress
+    (garment-export.py with and without `body`, fig3d-vrm.py: public/fig3d/sleeve-dress.vrm, 938 KB, 15,039 vertices,
+    18 spring chains; `sleeve-dress` in PIECES, hides: true, hidesNot: ['_Collar_'], and in GOWNS)
+
+- **Loose bells hung from lowered arms** (`garment-sleeve-hang.py`, new; the rule from "Loose sleeves: build them with
+  the arms down"). Tripo models the bells on a T-pose mannequin, hanging under a level arm; bound like that, lowering
+  the arm swings the drape into her body. Each sleeve vertex is taken as hung from the point of the arm's line beside
+  it (`t` along the arm, `r` off it); her arms go 45 degrees down and each vertex goes to the same point of the lowered
+  line, its offset turned with the arm near it (under 6 cm: the sleeve's top keeps its shape round the arm) and not
+  turned past 20 cm (the drape hangs straight down), slerped between. `t` and `r` are kept as point attributes for the
+  chains. The bells then hang to her shins, the hands at their openings.
+- **Bells on spring chains** (`garment-sleeve-chains.py`, new): 4 chains of 4 a bell, at the bell's spread along the
+  arm, from the arm's line out through the cloth, the cloth onto them by where it hung (`_hang_t`, `_hang_r`, removed
+  after). First hung from whichever arm bone the root lay on: at the jog the raised forearm threw the bells up over it
+  like a sheet, and more gravity and drag (0.6/0.6) changed nothing. All chains on the upper arm (the pink robe's way)
+  fixed it: the bells stream back behind the arms. Stiffness 0.5, gravity 0.4, drag 0.5. In three-vrm (Node, 3 s of
+  springs) they hang 1-20 degrees off straight down with the arms lowered and about 15 with them level.
+- **The lining, one-sided** (`lining=` in the hang, `OneSided` in a colour's name): first a two-sided copy 3 mm inside
+  (the pink robe's way); Tripo's coarse, folded bell crossed it at every fold and the lining came through the white in
+  dark specks. Now the sleeve's faces are turned to face away from the arm, the lining is a copy facing in, 0.5 mm
+  inside, and `tools/fig3d-vrm.py` draws `_CLOTH` materials with `OneSided` in their names one-sided: from outside only
+  the white shows, from inside only the lining. (Blender's Workbench ignores a material's backface culling, so the
+  spring-check renders still show the specks; the picture sheet's renderer culls those faces itself.)
+- **`garment-tripo-start.py`**: `loose=1` splits a one-piece FBX into its loose parts (P00.. biggest first), `drop=`
+  deletes the mannequin's, `move=<part>:dx/dy/dz[/sz]` moves and squashes a part. A bodice and corset modelled as one
+  piece were first cut apart there: fitted apart, each half was subdivided and pulled on its own and a gap opened along
+  the cut under her bust. They stay one part, and `garment-colours.py`'s `below` colours the corset by height.
+- **`garment-shrinkfit.py`**, new options (all off by default, so the bodysuit coat's run is unchanged):
+  - `flare=<part>[:<bone>[:<gap>]]`: a part widened (or narrowed) about a vertical line, by a scale that varies with
+    height and angle round her, instead of pulled. Pulled, the pleated skirt (narrower than her hips) crumpled vertex
+    by vertex. One scale a height ballooned it, because her waist is deeper front to back than Tripo's round one. A
+    16-angle by 2 cm grid, smoothed and never below a cell's own need, keeps the pleats. Under `below` a hem is only
+    widened, never narrowed.
+  - The collar is flared about her neck. About the neck joint it scaled 6.6, because the joint sits 3.5 cm behind the
+    middle of her neck. About the middle of the Neck bone's skin, measuring only that skin, it fits. Pulled instead,
+    its top went onto her chin and face.
+  - `loose=` (hung bells: pulled only out of her, not smoothed), `below=` (under 0.97 m only out of her: the skirt's
+    hem and the train would have wrapped her thighs), `arms=0` (the hang's arms kept), `ride=`/`pull=` (the raised
+    front plate rides instead of being pulled flat; the 251-vertex collar and the straps would fall under the
+    400-vertex ornament rule), `ridesmooth=` (a rider's moves smoothed over its edges so it keeps its shape).
+  - The chest centring (3.9 cm here) moves every part but the flared and loose ones (and what rides on them): it
+    pushed the skirt's back waist into her back, and the bells off her arms.
+- **`garment-bind.py` `trunk`**: parts weighted from the trunk's skin even where they hang nearer a hand (the train
+  beside the lowered hands). `margin` 3 mm here, so the skirt's top (3 mm off her) stays under the corset (6 mm): both
+  pushed out to the default 6 mm would have fought.
+- **`garment-coat-chains.py` `mats=`**: only cloth of those materials on chains (the teal train and streamers, 10 chains
+  of 5 from the hips to the floor), the white mini skirt left on her hips and thighs. Its springs are now added to any
+  already on the armature, as the sleeve chains' are.
+- **The collar hides no skin** (`wardrobe.ts` `hidesNot`, `hidersOf`): her chin's underside comes down to 1.43 m at
+  the front, within 2.5 cm of any stand collar on her short neck, so the hiding rule hid it and a gap opened between
+  collar and jaw. The collar has a material of its own (`Collar`, the same white) and stands 1 cm clear of her neck,
+  so it needs to hide nothing.
+- Colours (`45-sleeve-dress-colours.json`, by eye from `reference.webp`): ivory white 234,235,240 (bodice, skirt,
+  sleeves, collar, straps), corset 38,56,62 under 1.205 m, teal 70,148,160 (train and streamers), mint 172,214,214 (the
+  ribbon loops), lining 36,72,86, gold 204,166,88 on the ~58 ornament parts. Not done: the silver embroidery, the
+  streamers' lighter inside, the teal trims.
+- Checked: rush and run (lift 0.52), then jog (0.31), idle and walk (0.1) with `garment-spring-check.py`; at the run
+  and the rush the train and bells stream back to about knee-to-hip height, sloping down. Hidden skin on green
+  (`work/pictures/sleeve-dress-sheet.png`, the wardrobe's rule redone in Blender): no holes once the collar hid
+  nothing. The VRM loads in the game (`?rt&f3d&wear=sleeve-dress`) and in the gallery.
+- Rough: the mini skirt follows her thighs and stretches round a raised knee at the rush, white strips showing; at the
+  jog the bells' tops still fan out round the forearm; no cloth collides with other cloth (the bells pass through the
+  train, the front streamers through the skirt); the train is long and wide (about 1 m behind her at the run, spread
+  0.7 m each side standing); the collar's top edge is ragged.
+
 ## Garments from Marvelous Designer, back into Blender (`garment-md-import.py`, `garment-md-rig.py`)
 
 Made for Robe 1, Jan's MD dress, archived on 2026-12-07: the scripts' full description and Robe 1's run are in

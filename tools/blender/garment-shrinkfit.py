@@ -15,6 +15,20 @@
 # `over=<part>,<part>`: parts worn over the rest (the bodysuit coat's panels over its leggings) pulled to `overgap`
 # off her instead of `gap`, so the two layers don't fight where both lie on her; their own layers (a fold, a turned
 # band) kept apart by half what parted them.
+# `loose=<part>,...`: parts that hang off her (hung bells, streamers) pulled only where they are inside her, and not
+# smoothed; `below=<z>`: under that height every part likewise (a short skirt's hem, a train past her legs: pulled
+# onto her thighs within `tight`, they would wrap them like shorts); `arms=0`: her arms left as they are posed (sleeves hung by
+# garment-sleeve-hang.py, which a line through them would aim straight down); `centre=0`: not moved front to back (a
+# strapless bodice is no guide to her chest, and garment-tripo-start.py centred the garment on her waist already).
+# `flare=<part>,...`: a skirt, widened (or narrowed) about her hips' vertical line instead of pulled, by one scale a
+# height, until the innermost of its cloth clears her trunk and legs by `flaregap`: it keeps its pleats and its fall
+# (pulled, a pleated skirt narrower than her hips crumpled where each vertex went its own way); `<part>:<bone>` scales
+# it about that bone's vertical line instead, and `<part>:<bone>:<gap>` clears her by that gap (a stand collar about
+# her neck, over the straps under it: pulled, its top went onto her chin and
+# face; the head's skin isn't measured). Under `below` a flared part is only widened, never narrowed (its hem). `ride=<part>,...` and
+# `pull=<part>,...` override the `follow` size rule (a raised plate of ornament pulled flat onto her; a collar small
+# enough to ride, left inside her neck). `ridesmooth=<rounds>`: a riding part's moves smoothed over its own edges, so
+# it keeps its shape on cloth that moved unevenly (the sleeve dress's corset; 0, the default, as the bodysuit coat).
 # Prints what is inside her before and after. Content is data: the numbers below are defaults.
 import bpy, bmesh, sys, os, math, numpy as np
 from mathutils import Vector
@@ -24,12 +38,16 @@ import garment_lib as gl
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT, NAME = os.path.abspath(argv[0]), argv[1]
-O = dict(tight=0.07, gap=0.004, rounds=60, armz=1.0, armx=0.22, chest=(1.15, 1.32), faces=0, follow=400, edge=0.025, overgap=0.012)
-OVER = []
+O = dict(tight=0.07, gap=0.004, rounds=60, armz=1.0, armx=0.22, chest=(1.15, 1.32), faces=0, follow=400, edge=0.025, overgap=0.012, arms=1, below=-1.0, flaregap=0.003, ridesmooth=0, centre=1)
+OVER = []; LOOSE = []; FLARE = []; RIDE = []; PULL = []
 for kv in argv[2:]:
     k, v = kv.split('=', 1)
     if k == 'over': OVER = v.split(','); continue
+    if k == 'loose': LOOSE = v.split(','); continue
+    if k in ('flare', 'ride', 'pull'): {'flare': FLARE, 'ride': RIDE, 'pull': PULL}[k][:] = v.split(','); continue
     O[k] = tuple(float(x) for x in v.split(',')) if ',' in v else float(v)
+AXIS = {x.split(':')[0]: ((x.split(':') + [''])[1] or 'J_Bip_C_Hips', float((x.split(':') + ['', ''])[2] or O['flaregap']))
+        for x in FLARE}; FLARE = list(AXIS)
 
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']
 parts = [o for o in bpy.data.objects if o.type == 'MESH' and o is not body and not o.name.endswith('_SIM')]
@@ -56,10 +74,10 @@ B, tree = skin()
 #    part (her seat, her inner thighs: 1.5-3.5 cm in on the bodysuit coat). Every edge of a big part longer than
 #    `edge` with an end within `tight` of her skin is cut in two, flat, until none is; the pull below then lays the new
 #    points on her round like the rest.
-small = {o.name for o in parts if len(o.data.vertices) < O['follow']}
+small = {o.name for o in parts if len(o.data.vertices) < O['follow'] and o.name not in PULL} | set(RIDE)
 for o in parts:
     o.data.transform(o.matrix_world); o.matrix_world.identity()
-    if o.name in small or not O['edge']: continue
+    if o.name in small or o.name in LOOSE or o.name in FLARE or not O['edge']: continue
     bm = bmesh.new(); bm.from_mesh(o.data); n0 = len(bm.verts)
     near = lambda v: (tree.find_nearest(v.co)[3] or 9) < O['tight']
     for _ in range(4):
@@ -74,8 +92,10 @@ G = np.concatenate([np.array([v.co[:] for v in o.data.vertices]) for o in parts]
 start = np.cumsum([0] + [len(o.data.vertices) for o in parts])
 FOL = np.zeros(len(G), bool)
 GAP = np.full(len(G), O['gap'])           # `over`: parts worn over the others (a coat's panels on the leggings)
+FREE = G[:, 2] < O['below']             # `loose` parts, and everything under `below`: pulled only out of her
 for o, a, b in zip(parts, start[:-1], start[1:]):
     FOL[a:b] = o.name in small
+    if o.name in LOOSE or o.name in FLARE: FREE[a:b] = True
     if o.name in OVER: GAP[a:b] = O['overgap']
 print(f'{NAME}: {len(parts)} part(s), {len(G)} vertices ({int(FOL.sum())} riding on others); '
       f'inside her skin at the start: {inside(G, tree)}')
@@ -84,12 +104,20 @@ print(f'{NAME}: {len(parts)} part(s), {len(G)} vertices ({int(FOL.sum())} riding
 z0, z1 = O['chest']
 band = lambda P: P[(P[:, 2] > z0) & (P[:, 2] < z1) & (np.abs(P[:, 0]) < 0.13)]
 bb, gb = band(B), band(G)
-dy = (bb[:, 1].min() + bb[:, 1].max()) / 2 - (gb[:, 1].min() + gb[:, 1].max()) / 2
-G[:, 1] += dy
+dy = ((bb[:, 1].min() + bb[:, 1].max()) / 2 - (gb[:, 1].min() + gb[:, 1].max()) / 2) if O['centre'] else 0.0
+KEEP = np.zeros(len(G), bool)                   # the skirt and the hung sleeves aren't moved (they sit on her waist and arms)
+for o, a, b in zip(parts, start[:-1], start[1:]): KEEP[a:b] = o.name in FLARE or o.name in LOOSE
+if KEEP.any() and FOL.any():                    # an ornament goes as the part it sits on
+    from mathutils.kdtree import KDTree
+    big = np.nonzero(~FOL)[0]; kd = KDTree(len(big))
+    for k, i in enumerate(big): kd.insert(Vector(G[i]), k)
+    kd.balance()
+    for i in np.nonzero(FOL)[0]: KEEP[i] = KEEP[big[kd.find(Vector(G[i]))[1]]]
+G[~KEEP, 1] += dy
 print(f'centred: {dy * 100:+.1f} cm front to back')
 
 # 2. her arms along the sleeves
-for s, sg in (('L', 1), ('R', -1)):
+for s, sg in ((('L', 1), ('R', -1)) if O['arms'] else ()):
     S = G[(sg * G[:, 0] > O['armx']) & (G[:, 2] > O['armz'])]
     c = S.mean(0); u, w, vt = np.linalg.svd(S - c); d = Vector(vt[0])
     if d.x * sg < 0: d = -d
@@ -100,6 +128,68 @@ for s, sg in (('L', 1), ('R', -1)):
         gl.turn(arm, pb.name, cur.rotation_difference(d))
     print(f'{s} arm along its sleeve: {math.degrees(math.acos(max(-1, min(1, -d.z)))):.0f} deg from straight down')
 B, tree = skin()
+G0 = G.copy()                                   # where each vertex is before it is fitted (the riders follow from here)
+
+# 2b. flare: each `flare` part scaled about her hips' vertical line by a scale that varies with height (2 cm bands) and
+#     angle round her (16): in each cell the most any of its vertices there needs to clear her trunk and legs by
+#     `flaregap` along the ray out from the line, then smoothed over the neighbouring cells (never below a cell's own
+#     need) and read bilinearly, so the pleats keep their depth. One scale a height ballooned the skirt: her waist is
+#     deeper front to back than Tripo's round one, so what her belly needed stood the sides and back out.
+if FLARE:
+    gn = {g_.index: g_.name for g_ in body.vertex_groups}
+    armish = [bool(v.groups) and any(k in gn[max(v.groups, key=lambda x: x.weight).group] for k in
+                                     ('Arm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little', 'Shoulder',
+                                      'Head', 'Eye', 'Face', 'Hair'))
+              for v in body.data.vertices]
+    tris = [tuple(p.vertices) for p in body.data.polygons if sum(armish[i] for i in p.vertices) * 2 < len(p.vertices)]
+    TRUNK = BVHTree.FromPolygons([Vector(p) for p in B], tris)
+    dom = [gn[max(v.groups, key=lambda x: x.weight).group] if v.groups else '' for v in body.data.vertices]
+    for fp, (bone, fgap) in AXIS.items():
+        hp = arm.matrix_world @ arm.pose.bones[bone].head; TT = TRUNK
+        if bone != 'J_Bip_C_Hips':                  # about another bone, only the skin it carries (her neck's, not her shoulders')
+            TT = BVHTree.FromPolygons([Vector(p) for p in B], [tuple(p.vertices) for p in body.data.polygons
+                                                               if sum(dom[i] == bone for i in p.vertices) * 2 > len(p.vertices)])
+            own_ = B[[i for i, d_ in enumerate(dom) if d_ == bone]]      # the line through the middle of that skin
+            hp = Vector((*((own_[:, :2].min(0) + own_[:, :2].max(0)) / 2), hp.z))
+        idx = np.array([i for o, a, b in zip(parts, start[:-1], start[1:]) if o.name == fp for i in range(a, b)])
+        NA, DZ = 16, 0.02
+        z_lo = G[idx, 2].min(); NZ = int((G[idx, 2].max() - z_lo) / DZ) + 1
+        cell = np.full((NZ, NA), np.nan)
+        ph = np.arctan2(G[idx, 1] - hp.y, G[idx, 0] - hp.x)
+        for i, a_ in zip(idx, ph):
+            d2 = G[i, :2] - (hp.x, hp.y); r = float(np.linalg.norm(d2))
+            if r < 1e-3: continue
+            u = Vector((d2[0] / r, d2[1] / r, 0)); o_ = Vector((hp.x, hp.y, G[i, 2]))
+            hit = TT.ray_cast(o_ + u, -u, 1.0)          # from outside in: her outermost skin that way
+            if hit[0] is None: continue
+            zi = min(int((G[i, 2] - z_lo) / DZ), NZ - 1); ai = int(((a_ + math.pi) / (2 * math.pi)) * NA) % NA
+            x = ((hit[0] - o_).length + fgap) / r
+            cell[zi, ai] = x if np.isnan(cell[zi, ai]) else max(cell[zi, ai], x)
+        own = cell.copy()
+        for _ in range(3):                              # empty cells from their neighbours
+            f = cell.copy()
+            for zi in range(NZ):
+                for ai in range(NA):
+                    if np.isnan(cell[zi, ai]):
+                        nb_ = [cell[z2, a2 % NA] for z2 in (zi - 1, zi, zi + 1) for a2 in (ai - 1, ai, ai + 1) if 0 <= z2 < NZ]
+                        nb_ = [x for x in nb_ if not np.isnan(x)]
+                        if nb_: f[zi, ai] = np.mean(nb_)
+            cell = f
+        cell = np.nan_to_num(cell, nan=1.0)
+        low = (z_lo + (np.arange(NZ) + 0.5) * DZ < O['below'])[:, None]   # a hem only widened
+        own = np.where(low & ~np.isnan(own), np.maximum(own, 1.0), own); cell = np.where(low, np.maximum(cell, 1.0), cell)
+        for _ in range(4):                              # smoothed, never below what a cell's own cloth needs
+            sm = np.array([[np.mean([cell[z2, a2 % NA] for z2 in (zi - 1, zi, zi + 1) for a2 in (ai - 1, ai, ai + 1)
+                                     if 0 <= z2 < NZ]) for ai in range(NA)] for zi in range(NZ)])
+            cell = np.where(np.isnan(own), sm, np.maximum(sm, np.nan_to_num(own, nan=0)))
+        for i, a_ in zip(idx, ph):
+            zf = min(max((G[i, 2] - z_lo) / DZ - 0.5, 0), NZ - 1); af = ((a_ + math.pi) / (2 * math.pi)) * NA - 0.5
+            z0_, a0_ = int(math.floor(zf)), int(math.floor(af)); fz, fa = zf - z0_, af - a0_
+            z1_ = min(z0_ + 1, NZ - 1)
+            f = sum(cell[zz, aa % NA] * wz * wa for zz, wz in ((z0_, 1 - fz), (z1_, fz)) for aa, wa in ((a0_, 1 - fa), (a0_ + 1, fa)))
+            G[i, :2] = (hp.x, hp.y) + (G[i, :2] - (hp.x, hp.y)) * f
+        print(f'flared {fp}: scaled {cell.min():.2f}-{cell.max():.2f} about the vertical line through {bone} '
+              f'({NZ} heights x {NA} angles from {z_lo:.2f} m)')
 
 # 3. pull the tight cloth onto her
 nbr = []
@@ -130,7 +220,7 @@ for i, p in enumerate(G):
     q, nrm, _, dist = tree.find_nearest(Vector(p))
     if q is None: continue
     sunk = (Vector(p) - q).dot(nrm) < 0           # inside her, however deep (centring can sink a part past `tight`)
-    if dist > O['tight'] and not sunk: continue
+    if (dist > O['tight'] or FREE[i]) and not sunk: continue
     raw[i] = np.array((q + nrm * GAP[i])[:]) - p
     wgt[i] = 1.0 if sunk else 1 - (dist / O['tight']) ** 2   # the tighter, the more it holds its own move
 D = raw.copy()
@@ -158,7 +248,7 @@ for r in range(3):
         for i, (p, a) in enumerate(zip(G2, avg)):
             q, nrm, _, dist = tree.find_nearest(Vector(a))
             ok = q is None or dist > O['tight'] or (Vector(a) - q).dot(nrm) >= GAP[i]
-            out.append(a if ok else p)
+            out.append(a if ok and not (FREE[i] and wgt[i] == 0) else p)
         G2 = np.array(out)
     print(f'clamp round {r + 1}: {moved} vertices set {O["gap"] * 1000:.0f} mm off her skin')
 clamp(G2)
@@ -213,11 +303,15 @@ if OV.any():
 if FOL.any() and (~FOL).any():
     from mathutils.kdtree import KDTree
     big = np.nonzero(~FOL)[0]; kd = KDTree(len(big))
-    for k, i in enumerate(big): kd.insert(Vector(G[i]), k)
+    for k, i in enumerate(big): kd.insert(Vector(G0[i]), k)
     kd.balance()
+    MV = np.zeros_like(G2)
     for i in np.nonzero(FOL)[0]:
-        j = big[kd.find(Vector(G[i]))[1]]; G2[i] = G[i] + (G2[j] - G[j])
-D = G2 - G
+        j = big[kd.find(Vector(G0[i]))[1]]; MV[i] = G2[j] - G0[j]
+    for _ in range(int(O['ridesmooth'])):       # smooth moves over a part, so a ring or a tassel keeps its shape
+        MV = np.array([MV[n + [i]].mean(0) if FOL[i] and n else MV[i] for i, n in enumerate(nbr)])
+    G2[FOL] = G0[FOL] + MV[FOL]
+D = G2 - G0
 print(f'pulled: {int((wgt > 0).sum())} vertices within {O["tight"] * 100:.0f} cm of her; moves up to '
       f'{np.linalg.norm(D, axis=1).max() * 100:.1f} cm; inside her skin after: {inside(G2, tree)}')
 for o, a in zip(parts, start[:-1]):

@@ -25,7 +25,8 @@
 #    trunk into both thighs (the nearer leg more) and a little calf below the knee, except, with `tight`, cloth lying on
 #    her legs (leggings), which keeps the skin's own weights; with `cuffs`, fitted sleeves whose cuffs reach past the
 #    wrist: there the forearm and some hand, never the fingers, and loose cloth on the bone it hangs beside. Smoothed,
-#    4 bones a vertex.
+#    4 bones a vertex. `trunk` (a list of part names): parts weighted from the trunk's skin even where they hang
+#    nearer a hand (a train beside hung bells).
 # 3. The swing map, vertex group and attribute `cloth`: 0 follows the skin, 1 swings freely, Chaos's max-distance map.
 #    Pinned (0) where the cloth lies within ANCHOR_GAP of her skin above the hips (shoulders, chest, the waistband,
 #    a sleeve's top round the upper arm); freer the farther along the cloth from those spots, free (1) at FREE_AT
@@ -46,7 +47,7 @@ from mathutils.interpolate import poly_3d_calc
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 out, NAME = argv[0], argv[1]
-S = dict(margin=0.006, anchorGap=0.025, freeAt=0.25, offFreeAt=0.12, simVerts=400, maxDistanceCm=20.0, tight=0.0, cuffs=0)
+S = dict(margin=0.006, anchorGap=0.025, freeAt=0.25, offFreeAt=0.12, simVerts=400, maxDistanceCm=20.0, tight=0.0, cuffs=0, trunk=[])
 if len(argv) > 2:
     S.update(json.load(open(argv[2])))
 MARGIN, ANCHOR_GAP, FREE_AT = S['margin'], S['anchorGap'], S['freeAt']
@@ -62,6 +63,8 @@ dg = bpy.context.evaluated_depsgraph_get()
 
 
 def side_of(name):
+    # (`trunk`: parts that are never on an arm, however near a hand they hang: the sleeve dress's train and streamers)
+    if name in S['trunk']: return 'T'
     return name[-1] if name.startswith('Sleeve') and name[-1] in 'LR' else None
 
 
@@ -70,7 +73,7 @@ for o in parts:   # bake modifiers (a hand fit may sit in a modifier) and the ob
     me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
     me.transform(o.matrix_world)
     at = me.attributes.new('_side', 'INT', 'POINT')   # survives the join, unlike the parts' names
-    at.data.foreach_set('value', [' LR'.index(side_of(o.name) or ' ')] * len(me.vertices))
+    at.data.foreach_set('value', [' LRT'.index(side_of(o.name) or ' ')] * len(me.vertices))
     o.modifiers.clear(); o.data = me; o.matrix_world.identity(); o.parent = None
 objs = parts
 with bpy.context.temp_override(active_object=objs[0], object=objs[0], selected_objects=objs,
@@ -81,7 +84,7 @@ g.vertex_groups.clear()
 me = g.data
 N = len(me.vertices)
 _sv = [0] * N; me.attributes['_side'].data.foreach_get('value', _sv)
-hint = [' LR'[k].strip() for k in _sv]
+hint = [' LRT'[k].strip() for k in _sv]
 me.attributes.remove(me.attributes['_side'])
 nb = [[] for _ in range(N)]
 for e in me.edges:
@@ -198,7 +201,7 @@ def arm_r(s, c):
 # settled by a vote of its neighbours so a sleeve doesn't flicker where it brushes the hip
 lab = []
 for i, v in enumerate(me.vertices):
-    if hint[i]: lab.append(hint[i]); continue
+    if hint[i]: lab.append(hint[i].replace('T', '')); continue
     c = v.co
     dt = TRUNK[0].find_nearest(c)[3]
     best = min(((ARMS[s][0].find_nearest(c)[3], s) for s in 'LR'), key=lambda t: t[0])

@@ -7,7 +7,9 @@
 # coat gets none across the opening), from `top` (m above the hips' joint) to the hem, each joint 1.5 cm inside the
 # cloth. Each coat vertex: the two chains either side of it by angle, along the chain by height, blended in over the
 # `blend` metres below the top so the waist stays on her. Colliders as garment-springs.py's: the legs' giant spheres.
-# Writes arm['springs'] for garment-export.py. Settings: stiffness, gravity, drag, hit (spring group `coat`).
+# Writes arm['springs'] for garment-export.py (added to any spring groups already there). Settings: stiffness, gravity,
+# drag, hit (spring group `coat`). `mats=<fragment>,...`: only cloth whose material's name holds one of them (the sleeve
+# dress's teal train and streamers on chains, not its white mini skirt, which stays on her hips and thighs).
 import bpy, sys, os, math, json, numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -15,8 +17,11 @@ from mathutils.bvhtree import BVHTree
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT, NAME = os.path.abspath(argv[0]), argv[1]
 O = dict(off=0.025, chains=10, bones=5, top=0.0, blend=0.08, stiffness=1.0, gravity=0.15, drag=0.4, hit=0.03)
+MATS = []
 for kv in argv[2:]:
-    k, v = kv.split('=', 1); O[k] = float(v)
+    k, v = kv.split('=', 1)
+    if k == 'mats': MATS = v.split(','); continue
+    O[k] = float(v)
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']; g = bpy.data.objects[NAME]
 for b in arm.pose.bones: b.matrix_basis.identity()
 if arm.animation_data: arm.animation_data.action = None
@@ -32,6 +37,12 @@ hips = H('J_Bip_C_Hips'); axis = np.array([hips.x, hips.y]); z0 = hips.z + O['to
 P = np.array([(g.matrix_world @ v.co)[:] for v in g.data.vertices])
 off = np.array([bvh.find_nearest(Vector(p))[3] or 9 for p in P])
 coat = (P[:, 2] < z0) & (off > O['off'])
+if MATS:
+    ok = np.zeros(len(P), bool)
+    for f in g.data.polygons:
+        m = g.data.materials[f.material_index]
+        if m and any(x in m.name for x in MATS): ok[list(f.vertices)] = True
+    coat &= ok
 # grow the coat a ring or two along the cloth, so the blend into the waist has no step
 nbr = [[] for _ in P]
 for e in g.data.edges:
@@ -119,6 +130,11 @@ spec = {'springs': [{'comment': f'{NAME} coat', 'roots': [f'{p}_01' for p, _ in 
                      **{k: O[k] for k in ('stiffness', 'gravity', 'drag', 'hit')},
                      'colliders': list(range(len(cols)))}],
         'colliders': [{'bone': n, 'center': list(c), 'radius': round(r, 4)} for n, c, r in cols]}
+if 'springs' in arm:                    # after the groups already there (a garment's sleeves), their colliders kept
+    old = json.loads(arm['springs']); n0 = len(old['colliders'])
+    for sp in spec['springs']: sp['colliders'] = [n0 + i for i in sp['colliders']]
+    spec = {'springs': [x for x in old['springs'] if x['comment'] != f'{NAME} coat'] + spec['springs'],
+            'colliders': old['colliders'] + spec['colliders']}
 arm['springs'] = json.dumps(spec)
 print(f'springs: {NC * NB} bones, {len(cols)} colliders; stiffness {O["stiffness"]}, gravity {O["gravity"]}, '
       f'drag {O["drag"]}, hit {O["hit"]}')

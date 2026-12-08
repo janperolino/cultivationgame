@@ -9,6 +9,14 @@
 # tell garment-bind.py which arm a sleeve is on; her left is +X).
 # Scale: Tripo's garments come 1 m tall; 1.509 is basebody-f's arm span over the bodysuit coat's (#51), checked by eye
 # (feet on the floor, hips at her hips). Pass another for a garment that doesn't reach the floor.
+# A one-piece FBX can be split here (the sleeve dress, #45):
+#   loose=1                 each loose part of it a part of its own, named P00, P01, ... biggest first;
+#   drop=<part>,...         parts deleted (the mannequin's: its shoulders and arms, hands, legs);
+#   move=<part>:<dx>/<dy>/<dz>[/<sz>],...  parts moved (m, after scaling), and squashed to sz of their height about
+#                           their foot (a stand collar made for a longer neck than hers);
+# then `names` renames any of them. (Parts that are one piece in the model but coloured apart, a bodice and its corset,
+# stay one: garment-colours.py colours them by height after the fit. Cut apart first, each half was fitted on its own
+# and a gap opened along the cut.)
 import bpy, sys, math, os, numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -33,9 +41,22 @@ for o in parts:                                   # world transforms baked in, p
 for o in new:
     if o not in parts: bpy.data.objects.remove(o)
 if len(parts) == 1: parts[0].name = parts[0].data.name = name
-for o in parts:
-    if o.name in rename: o.name = o.data.name = rename[o.name]
-G = np.concatenate([np.array([v.co[:] for v in o.data.vertices]) for o in parts]) * s
+if opts.get('loose') and len(parts) == 1:
+    o = parts[0]
+    bpy.context.view_layer.objects.active = o
+    for x in bpy.data.objects: x.select_set(x is o)
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
+    parts = sorted([x for x in bpy.data.objects if x not in before and x.type == 'MESH'],
+                   key=lambda x: -len(x.data.vertices))
+    for k, x in enumerate(parts): x.name = x.data.name = f'P{k:02d}'
+    print(f'split into {len(parts)} loose parts')
+drop = [x for x in opts.get('drop', '').split(',') if x]
+for x in [p for p in parts if p.name in drop]:
+    print(f'dropped {x.name} ({len(x.data.vertices)} vertices)')
+parts, gone = [p for p in parts if p.name not in drop], [p for p in parts if p.name in drop]
+for x in gone: bpy.data.objects.remove(x)
+G =np.concatenate([np.array([v.co[:] for v in o.data.vertices]) for o in parts]) * s
 band = lambda P, z0, z1: P[(P[:, 2] > z0) & (P[:, 2] < z1) & (np.abs(P[:, 0]) < 0.2)]
 gz0 = G[:, 2].min(); G[:, 2] -= gz0
 bt, gt = band(B, 0.95, 1.15), band(G, 0.95, 1.15)
@@ -46,6 +67,13 @@ for o in parts:
     for v in o.data.vertices: v.co = Vector(np.array(v.co[:]) * s + off)
     o.data.update(); o.data.materials.clear(); o.data.materials.append(mat)
 G[:, :2] += off[:2]
+for spec in [x for x in opts.get('move', '').split(',') if x]:
+    nm, d = spec.split(':'); d = [float(x) for x in d.split('/')]; sz = d[3] if len(d) > 3 else 1.0; d = Vector(d[:3])
+    vs = bpy.data.objects[nm].data.vertices; z0_ = min(v.co.z for v in vs)
+    for v in vs: v.co.z = z0_ + (v.co.z - z0_) * sz; v.co += d
+    bpy.data.objects[nm].data.update(); print(f'moved {nm} by {tuple(d)}')
+for o in parts:
+    if o.name in rename: o.name = o.data.name = rename[o.name]
 # the garment's arm: its sleeve vertices past the shoulder, a line of z against |x|
 L = G[(G[:, 0] > 0.3) & (G[:, 2] > 1.0)]
 k = np.polyfit(L[:, 0], L[:, 2], 1)[0]

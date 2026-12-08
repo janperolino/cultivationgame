@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clothSurface, HIDE, shownTriangles } from './wardrobe.ts';
+import { Mesh, MeshBasicMaterial } from 'three';
+import { clothSurface, HIDE, hidersOf, shownTriangles, type Piece } from './wardrobe.ts';
 
 // A strip of skin along x, facing +z: four triangles over x 0..0.2 (two quads of 0.1).
 const skin = new Float32Array([0, 0, 0, 0.1, 0, 0, 0.1, 0.1, 0, 0, 0.1, 0, 0.2, 0, 0, 0.2, 0.1, 0]);
@@ -44,4 +45,14 @@ describe('skin hidden under tight pieces (wardrobe.ts hideUnder)', () => {
     const kept = shownTriangles(null, index.length, flat, flatN, [over([0, 1], 0.004), over([2, 3], 0.004)]);
     expect([...kept]).toEqual([6, 7, 8, 9, 10, 11]);
   });
+});
+
+describe('the meshes of a piece that hide the skin (wardrobe.ts hidersOf)', () => {
+  const mesh = (name: string) => new Mesh(undefined, new MeshBasicMaterial({ name }));
+  const put = [mesh('Dress_White_CLOTH'), mesh('Dress_Collar_CLOTH')];
+  const piece: Piece = { id: 'd', file: 'd.vrm', slot: 'over', mats: ['Dress_'] };
+  it('none of a piece that does not hide', () => expect(hidersOf(piece, put)).toEqual([]));
+  it('all of a piece that hides', () => expect(hidersOf({ ...piece, hides: true }, put)).toEqual(put));
+  it('all but its hidesNot materials', () =>
+    expect(hidersOf({ ...piece, hides: true, hidesNot: ['_Collar_'] }, put)).toEqual([put[0]]));
 });

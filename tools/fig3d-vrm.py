@@ -17,7 +17,8 @@
 #     on (VRM 0 added that tail by itself, VRM 1.0 moves only up to the last joint listed), kept off the colliders it
 #     lists (all if none; by index or by named sets). A collider is a sphere, or a capsule if it has a `tail`. A
 #     spring may name a `center` bone (its inertia taken in that bone's space, not the world's);
-#   - cloth (..._CLOTH) drawn on both sides: a robe's inside shows at its hems and slits.
+#   - cloth (..._CLOTH) drawn on both sides: a robe's inside shows at its hems and slits (but not cloth with `OneSided`
+#     in its name: a sleeve facing out and its lining facing in, garment-sleeve-hang.py);
 #   python tools/fig3d-vrm.py <in.glb> <out.vrm> [title]
 #   python tools/fig3d-vrm.py art/source/3d/base/female/basebody-f-export.glb public/fig3d/basebody-f.vrm basebody-f
 # (the VRM 0 version's donor argument, a .vrm before the output, is accepted and ignored.)
@@ -199,7 +200,9 @@ for m in g['materials']:
     m.pop('normalTexture', None)
     m['emissiveFactor'] = [0, 0, 0]
     m['alphaMode'], m['alphaCutoff'] = 'MASK', 0.5
-    m['doubleSided'] = '_CLOTH' in name                     # (VRoid's skin and hair cull their backs)
+    # (VRoid's skin and hair cull their backs; so does cloth with `OneSided` in its name: a sleeve and its lining, one
+    # facing out and one in, garment-sleeve-hang.py)
+    m['doubleSided'] = '_CLOTH' in name and 'OneSided' not in name
     mt = {
         'specVersion': '1.0', 'transparentWithZWrite': False, 'renderQueueOffsetNumber': 0,
         'shadeColorFactor': eotf([col[0] * 0.8, col[1] * 0.72, col[2] * 0.75]),

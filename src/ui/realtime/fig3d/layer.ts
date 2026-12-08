@@ -32,7 +32,7 @@ import { relight, sunlight } from './lit.ts';
 import { dress, type Look, setRamps } from './look.ts';
 import { applyShape, type Shape } from './shape.ts';
 import { wash } from './wash.ts';
-import { BODIES, carrySprings, fit, hideUnder, Models, offFor, pieceById, shapeKeys, wear } from './wardrobe.ts';
+import { BODIES, carrySprings, fit, hidersOf, hideUnder, Models, offFor, pieceById, shapeKeys, wear } from './wardrobe.ts';
 import { FigurePaint, PAINT } from './paint.ts';
 import { UPRIGHT, uprightDepth } from '../world3d/upright.ts';
 
@@ -748,7 +748,7 @@ export class Fig3dLayer {
         if (sprung && piece.slot !== 'hair') CLOTH_SPRINGS.add(sprung);
         // (on a base, fitted to its skin and given its builds)
         if (base) fit(vrm, put, `${piece.id}|${base.file}`, this.models.fits);
-        if (piece.hides) tight.push(...put);
+        tight.push(...hidersOf(piece, put));
         if (this.dead) return;
       }
       // (the skin under its tight pieces left out, as games do: a coarse garment's flat faces cut through somewhere)

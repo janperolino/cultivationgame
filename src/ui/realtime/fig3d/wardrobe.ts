@@ -39,6 +39,12 @@ export interface Piece {
    * clothes, since a coarse garment's flat faces always cut through somewhere round (her seat).
    */
   hides?: boolean;
+  /**
+   * Of a piece that `hides`, its materials (by fragments of their names) whose cloth hides no skin: cloth that stands
+   * clear of her, where hiding would open a hole (the sleeve dress's stand collar: its top edge lies under her jaw,
+   * whose underside it would hide).
+   */
+  hidesNot?: readonly string[];
 }
 
 export type BodyName = 'male' | 'female';
@@ -46,7 +52,7 @@ export type BodyName = 'male' | 'female';
 /**
  * The pieces there are, each made on basebody-f (tools/blender/README.md): the gowns (the black-and-gold and pink
  * robes with their spring-bone skirts and sleeves, the red gown on her skin's weights alone, the bodysuit coat tight
- * with its coat on chains), and Tripo's three
+ * with its coat on chains, the sleeve dress with its bells and train on chains), and Tripo's three
  * hairstyles (their long hair turned by hair.ts, not springs).
  */
 export const PIECES: readonly Piece[] = [
@@ -54,6 +60,15 @@ export const PIECES: readonly Piece[] = [
   { id: 'pink-robe', file: 'pink-robe.vrm', slot: 'over', mats: ['PinkRobe_'], bodies: ['female'] },
   { id: 'red-gown', file: 'red-gown.vrm', slot: 'over', mats: ['RedGown_'], bodies: ['female'] },
   { id: 'bodysuit-coat', file: 'bodysuit-coat.vrm', slot: 'over', mats: ['BodysuitCoat_'], bodies: ['female'], hides: true },
+  {
+    id: 'sleeve-dress',
+    file: 'sleeve-dress.vrm',
+    slot: 'over',
+    mats: ['SleeveDress_'],
+    bodies: ['female'],
+    hides: true,
+    hidesNot: ['_Collar_'],
+  },
   { id: 'hair1', file: 'hair1-f.vrm', slot: 'hair', mats: ['Hair1_'], bodies: ['female'] },
   { id: 'hair2', file: 'hair2-f.vrm', slot: 'hair', mats: ['Hair2_'], bodies: ['female'] },
   { id: 'hair3', file: 'hair3-f.vrm', slot: 'hair', mats: ['Hair3_'], bodies: ['female'] },
@@ -487,6 +502,15 @@ export function shownTriangles(
     kept.push(a, b, c);
   }
   return Uint32Array.from(kept);
+}
+
+/**
+ * The meshes of a piece just put on (wear()) that hide the skin under them: none unless it `hides`, then all but its
+ * `hidesNot` materials'.
+ */
+export function hidersOf(piece: Piece, put: readonly Mesh[]): Mesh[] {
+  if (!piece.hides) return [];
+  return put.filter((m) => !matsOf(m).some((x) => piece.hidesNot?.some((f) => x.name.includes(f))));
 }
 
 /**

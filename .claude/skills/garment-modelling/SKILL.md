@@ -186,6 +186,9 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
 - The rule (how shipped games and modders do it): build or fit loose sleeves with the arms lowered (an A-pose
   matching the blueprint's mannequin), keep them snug at the armpit, let the drape hang toward the ground, then
   rig with sleeve bones and spring bones (colliders on the arms). The trunk parts can stay built at rest.
+- Tripo bells modelled on a T-pose: `garment-sleeve-hang.py` hangs them from the lowered arm before the fit, and
+  `garment-sleeve-chains.py` puts them on spring chains from the upper arm after the bind; a lining is one-sided
+  (`OneSided` in its colour's name). README "The sleeve dress (#45)".
 - How it's done (bell dress): pose the arms, build the sleeve on the posed skin, weight it from the posed arm's skin,
   then put each vertex at rest by the inverse of its blend of the bones' turns. Print the round trip (pose it again,
   compare): it must be 0.00 mm. It was 3 cm off once because weights under 1 % were dropped after normalising, so they
