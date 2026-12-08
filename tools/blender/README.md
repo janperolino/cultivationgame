@@ -743,6 +743,14 @@ and long streamers and a train), `50-tattered-coat` (a ragged coat over what loo
 degrees down), `51-bodysuit-coat` (a bodysuit with side coat panels; is the suit the garment or the mannequin?); male
 `53-trousers` (the inner layer) and `52-long-robe` over them (arms down, not a T-pose).
 
+A hand fit starts from `garment-tripo-start.py`: her base body and the Tripo FBX in one file, the garment scaled to
+her (1.509 for the bodysuit coat: Tripo's 1 m against her arm span), on the floor, centred on the middle of its waist's
+edges (its coat tails skewed an average 4 cm sideways and 19 cm forward), and her arms posed down to its sleeves'
+slope, measured above 1 m (lower, the coat's flare read as arms pointing up). `51-bodysuit-coat-fit.blend` came out
+this way: sleeves 61 degrees from straight down; the suit slimmer than her (Tripo's mannequin), so her chest, belly
+and legs show through until it is fitted. Jan's open Blender had unsaved changes, so the file opened in a second
+window instead.
+
 ## Garments from Marvelous Designer, back into Blender (`garment-md-import.py`, `garment-md-rig.py`)
 
 Made for Robe 1, Jan's MD dress, archived on 2026-12-07: the scripts' full description and Robe 1's run are in
