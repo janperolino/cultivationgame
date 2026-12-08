@@ -12,6 +12,8 @@
 import * as THREE from 'three';
 import { rtWear, type RtGround } from '../../../core/realtime/ground.ts';
 import type { RtKit } from '../../../core/realtime/kit.ts';
+import { dressKit, type RtDressPut } from '../../../core/realtime/dress.ts';
+import type { RtDressLayer } from '../../../content/realtimeDress.ts';
 import { CANYON_KIT, type RtKitPieces } from '../../../content/realtimeKit.ts';
 import { RT_KIT } from '../../../content/realtimeGround.ts';
 import { CARDS } from './world.ts';
@@ -20,7 +22,7 @@ import { CARDS } from './world.ts';
  * A piece of the kit: its corners (flat, three a triangle), their normals, its size (x across, y up, z deep), how far
  * its face comes forward of its pivot (+z, toward the low side), and how far it reaches to each side (x).
  */
-interface Piece {
+export interface Piece {
   pos: Float32Array;
   nor: Float32Array;
   w: number;
@@ -149,6 +151,8 @@ const reach = (p: Piece | undefined) => (p ? Math.max(p.left, p.right, p.front, 
  * (metres), how low and high it goes (metres, mostly dips), and how far from a wall or block it fades in.
  */
 const RELIEF = { sub: 2, size: 5, low: -0.3, high: 0.1, fade: 1.6 };
+/** The most a piece of dressing is stretched off its own proportions (R5.10.12). */
+const STRETCH = 1.4;
 /** Metres a sector of merged geometry is on a side (culled whole). */
 const SECTOR = 32;
 
@@ -185,6 +189,8 @@ export class Kit3d {
   dress = new Float32Array(0);
   /** Pieces set, and triangles drawn (for the readout). */
   placed = 0;
+  /** Pieces of dressing set (R5.10.12), of `placed`. */
+  dressed = 0;
   tris = 0;
 
   constructor(
@@ -193,6 +199,8 @@ export class Kit3d {
     private readonly pieces: Map<string, Piece>,
     private readonly set: RtKitPieces = CANYON_KIT,
     grid = false,
+    /** R5.10.12: the terrain kind's dressing layers (content/realtimeDress.ts), placed by core/realtime/dress.ts. */
+    private readonly dressing: readonly RtDressLayer[] = [],
   ) {
     this.kit = g.kit!;
     this.group.add(this.statics, this.props);
@@ -243,6 +251,25 @@ export class Kit3d {
       else b.q.push(lp * 0.5, foot, 0, 1);
     }
     this.placed++;
+  }
+
+  /** A piece of dressing (core/realtime/dress.ts): stretched to its rolled size, its own middle on its (x, y). */
+  private putDress(d: RtDressPut) {
+    const p = this.pieces.get(d.piece);
+    if (!p) return;
+    // (stretched to its rolled size, but never more than STRETCH off its own shape: a stack pulled tall reads as a pole)
+    // (the view's own blocks are a unit box, made to be stretched)
+    const k = d.piece.startsWith('block:') ? Infinity : STRETCH;
+    const sy = d.h / Math.max(0.05, p.h);
+    const sx = THREE.MathUtils.clamp(d.w / Math.max(0.05, p.w), sy / k, sy * k);
+    const sz = THREE.MathUtils.clamp(d.d / Math.max(0.05, p.d), sy / k, sy * k);
+    // (its middle's offset from its pivot, turned with it: a turn by yaw takes (x, z) to (x c + z s, z c - x s))
+    const mx = ((p.right - p.left) / 2) * sx;
+    const mz = (p.front - p.d / 2) * sz;
+    const c = Math.cos(d.yaw);
+    const s = Math.sin(d.yaw);
+    this.put(this.buf(d.x, d.y), d.piece, d.x - (mx * c + mz * s), d.y - (mz * c - mx * s), d.z, d.yaw, [sx, sy, sz], true);
+    this.dressed++;
   }
 
   /**
@@ -493,6 +520,9 @@ export class Kit3d {
         }
       }
     }
+
+    // R5.10.12: the dressing's rock along the cliffs, by its layers' rules
+    for (const p of dressKit(k, this.dressing)) this.putDress(p);
 
     // the dressing: a tuft at a lip now and then, scrub at a wall's foot, a few on the tops
     const dress: number[] = [];

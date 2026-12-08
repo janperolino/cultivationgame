@@ -199,6 +199,8 @@ export function FightScreen() {
     // look first": the ground is plain lit clay by default, its textures to come back one by one; &painted shows the
     // old textured look)
     KIT_VIEW.clay = !q.has('painted');
+    // R5.10.12: the rock dressed along the cliffs by rule; &nodress leaves the kit bare, for the side by side
+    KIT_VIEW.dress = !q.has('nodress');
     // R5.10.1 look study (docs/mockups/r5-10-1-kit-look.md): &kitlook=a paints by the kit's tiers, b adds the column pieces
     KIT_VIEW.look = q.get('kitlook') ?? '';
     // (model sheets: &tripo stands Jan's Tripo set pieces in the canyon, solid in the rules)

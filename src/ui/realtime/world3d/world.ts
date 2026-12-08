@@ -168,7 +168,7 @@ export class World3d {
   }
 
   /** R5.10.1: builds the ground from the kit's pieces on the rules' snapped grid (after paint()). */
-  async setKit(g: RtGround, grid = false, clay = false, look = '') {
+  async setKit(g: RtGround, grid = false, clay = false, look = '', dress = true) {
     if (!this.rock || this.kit) return;
     const m = await import('./kit.ts');
     // (the ground kind's own kit, R5.10.6's registry; the canyon's stands in for a kind that has none yet; &kitlook=b
@@ -216,8 +216,21 @@ export class World3d {
     }
     // (the set pieces the rules stood: Jan's Tripo buttes and terraces, drawn from public/kit/tripo/)
     const sets = [...new Set(g.kit!.sets.map((s) => s.name))];
-    const all = sets.length ? new Map([...pieces, ...(await m.loadPieces('kit/tripo/', sets))]) : pieces;
-    this.kit = new m.Kit3d(g, material, all, set, grid);
+    const all = new Map([...pieces, ...(sets.length ? await m.loadPieces('kit/tripo/', sets) : [])]);
+    // (R5.10.12: the kind's dressing, the canyon's standing in for a kind with none yet; its glTF pieces from
+    // public/kit/dress/, its own blocks made here; &nodress leaves it off)
+    const { RT_DRESS, CANYON_DRESS, RT_DRESS_DIR } = await import('../../../content/realtimeDress.ts');
+    const layers = dress ? (RT_DRESS[g.kind as keyof typeof RT_DRESS] ?? CANYON_DRESS) : [];
+    const names = [...new Set(layers.flatMap((l) => l.pieces))];
+    const files = names.filter((nm) => !nm.startsWith('block:'));
+    if (files.length) for (const [nm, p] of await m.loadPieces(RT_DRESS_DIR, files)) all.set(nm, p);
+    if (names.length > files.length) {
+      const { dressBlock } = await import('./dressBlocks.ts');
+      for (const nm of names) if (nm.startsWith('block:')) all.set(nm, dressBlock(Number(nm.slice(6))));
+    }
+    if (this.kit || !this.rock) return;
+    this.kitDress = layers;
+    this.kit = new m.Kit3d(g, material, all, set, grid, layers);
     this.kitMaterial = material;
     this.kitPieces = all;
     this.addCards(this.kit.group, this.kit.dress);
@@ -225,6 +238,7 @@ export class World3d {
   }
 
   private kitMaterial: THREE.Material | null = null;
+  private kitDress: readonly import('../../../content/realtimeDress.ts').RtDressLayer[] = [];
   private kitPieces: Awaited<ReturnType<typeof import('./kit.ts').loadKit>> | null = null;
 
   /**
@@ -238,7 +252,7 @@ export class World3d {
     const old = this.kit;
     this.rocks.remove(old.group);
     old.dispose();
-    this.kit = new m.Kit3d(g, this.kitMaterial, this.kitPieces, set, grid);
+    this.kit = new m.Kit3d(g, this.kitMaterial, this.kitPieces, set, grid, this.kitDress);
     this.addCards(this.kit.group, this.kit.dress);
     this.rocks.add(this.kit.group);
   }

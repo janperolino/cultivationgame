@@ -158,7 +158,7 @@ export const PAINT = { on: true, grey: false, study: false, rock: true };
  * wears its own paint (art/terrain/To paint/canyon-kit, world3d/kitArt.ts); `&clay` draws it in plain lit colour to
  * judge its shapes alone (Jan, before the paint was in: "can we just do it without textures for now?").
  */
-export const KIT_VIEW = { grid: false, clay: false, look: '' };
+export const KIT_VIEW = { grid: false, clay: false, look: '', dress: true };
 
 /** R5.7: the painted stand-ins the baked rock wears until Codex paints its strata material (rockBake.ts). */
 const ROCK_PAINT = {
@@ -289,7 +289,7 @@ export class GroundView {
     if (!face || !top || this.dead) return;
     if (!live.painted) await live.paint(this.g.half, face, top, r.sprites);
     if (this.dead) return;
-    await live.setKit(this.g, KIT_VIEW.grid, KIT_VIEW.clay, KIT_VIEW.look);
+    await live.setKit(this.g, KIT_VIEW.grid, KIT_VIEW.clay, KIT_VIEW.look, KIT_VIEW.dress);
     if (this.dead) return;
     await live.warm();
     r.busy = false;
