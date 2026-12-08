@@ -1,12 +1,14 @@
-// R5.10.13, the hybrid ground (plan.md): rolling ground with models set into it, laid the same from the same seed,
-// each model stamped into the rules' heights by its footprint, the starts on even ground, and a walker stopped at the
-// rock as drawn.
+// R5.10.13, the hybrid ground (plan.md): rolling ground stepped into terraces of stacked rock, with models set into
+// it, laid the same from the same seed, each model stamped into the rules' heights by its footprint, the starts on
+// even ground, a walker stopped at the rock as drawn, and the rock breaking: each model its own chunk, as tough as its
+// kind, and what is stacked on it coming down with it.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFight, lineUp, noControls, stepFight, type RtControls, type RtFight } from './fight.ts';
-import { CANYON_SHAPE, makeGround, tierAt, type RtGround } from './ground.ts';
-import { propHeight } from './hybrid.ts';
+import { CANYON_SHAPE, breakChunk, hitChunk, makeGround, tierAt, type RtGround } from './ground.ts';
+import { propHeight, propVolume, toughOf } from './hybrid.ts';
 import { RT_FEEL_R2C } from '../../content/realtime.ts';
 import { RT_GROUND } from '../../content/realtimeGround.ts';
+import { CANYON_HYBRID } from '../../content/realtimeHybrid.ts';
 
 const canyon = (seed: number, R = 45): RtGround => makeGround('canyon', seed, R, 0, () => 10)!;
 
@@ -37,34 +39,55 @@ describe('the hybrid ground', () => {
     expect(a.kit).toBeUndefined();
     expect(a.props!.length).toBeGreaterThan(20);
     const layers = new Set(a.props!.map((p) => p.layer));
-    for (const id of ['rim', 'buttes', 'stacks', 'boulders', 'stones']) expect(layers.has(id)).toBe(true);
+    for (const id of ['walls', 'rim', 'boulders', 'stones']) expect(layers.has(id)).toBe(true);
     const b = canyon(4);
     expect(b.props).toEqual(a.props);
     expect(Array.from(b.heights)).toEqual(Array.from(a.heights));
     expect(canyon(5).props).not.toEqual(a.props);
   });
 
-  it('rolls: slopes a body can walk, a few metres from low to high', () => {
+  it('opens on a floor a body can walk, and steps up in terraces either side of it', () => {
     const g = canyon(6);
+    const floor = CANYON_HYBRID.walls!.floor * g.half;
     const roll = g.roll!;
     let lo = Infinity;
     let hi = -Infinity;
     let steepest = 0;
-    for (let j = 0; j < g.n; j++)
+    for (let j = 0; j < g.n; j++) {
+      const y = -g.half + (j + 0.5) * g.cell;
+      // (short of where the first step's wandering line, and a ramp's foot, can come in to)
+      if (Math.abs(y) > floor - 3 - CANYON_HYBRID.walls!.ramp.run / 2 - CANYON_HYBRID.walls!.wobble.reduce((s, [a]) => s + a, 0)) continue;
       for (let i = 0; i + 1 < g.n; i++) {
         const k = j * g.n + i;
         lo = Math.min(lo, roll[k]!);
         hi = Math.max(hi, roll[k]!);
         steepest = Math.max(steepest, Math.abs(roll[k + 1]! - roll[k]!) / g.cell);
       }
-    expect(hi - lo).toBeGreaterThan(1);
-    expect(hi - lo).toBeLessThan(6);
+    }
+    expect(hi - lo).toBeLessThan(4);
     expect(steepest).toBeLessThan(RT_GROUND.steep);
+    // north and south the ground climbs, step by step, well past a leap
+    const at = (y: number) => {
+      const j = Math.floor((y + g.half) / g.cell);
+      let s = 0;
+      for (let i = 0; i < g.n; i++) s += roll[j * g.n + i]!;
+      return s / g.n;
+    };
+    expect(at(-g.half * 0.8) - at(0)).toBeGreaterThan(12);
+    expect(at(g.half * 0.6) - at(0)).toBeGreaterThan(5);
+  });
+
+  it('stacks the terraces faces in rows of rock: a tall step takes rocks standing on rocks', () => {
+    const g = canyon(8);
+    const walls = g.props!.filter((p) => p.layer === 'walls');
+    expect(walls.length).toBeGreaterThan(60);
+    const stacked = walls.filter((p) => (g.chunks[p.chunk!]!.holds ?? []).length > 0);
+    expect(stacked.length).toBeGreaterThan(5);
   });
 
   it('stamps each model into the heights by its footprint: its top is the rules rock there', () => {
     const g = canyon(7);
-    for (const p of g.props!.filter((q) => q.layer === 'buttes' || q.layer === 'rim').slice(0, 20)) {
+    for (const p of g.props!.filter((q) => q.layer === 'walls' || q.layer === 'rim').slice(0, 30)) {
       let most = -Infinity;
       // (at the rules' cells' middles, where they read the ground)
       const at = (v: number) => -g.half + (Math.floor((v + g.half) / g.cell) + 0.5) * g.cell;
@@ -76,7 +99,7 @@ describe('the hybrid ground', () => {
             if (Math.abs(x) < g.half && Math.abs(y) < g.half) expect(tierAt(g, x, y)).toBeGreaterThanOrEqual(h - 1e-3);
           }
         }
-      expect(most).toBeGreaterThan(p.top - 0.6);
+      if (Math.abs(p.x) < g.half - p.r && Math.abs(p.y) < g.half - p.r) expect(most).toBeGreaterThan(p.top - 0.6);
     }
   });
 
@@ -90,32 +113,59 @@ describe('the hybrid ground', () => {
     }
   });
 
-  it('stops a walker at a butte, as drawn: it never stands inside the rock', () => {
+  it('stops a walker at a terrace wall, as drawn: it never stands inside the rock', () => {
     const fight = duel(2);
     const g = fight.ground!;
     g.things.length = 0;
-    // the nearest butte to the middle, walked at from open ground beside it
-    const butte = g.props!.filter((p) => p.layer === 'buttes').sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0]!;
-    const ux = -butte.x / Math.hypot(butte.x, butte.y);
-    const uy = -butte.y / Math.hypot(butte.x, butte.y);
+    // the first step north of the middle, walked at straight from the floor
     const f = fight.fighters[0]!;
-    const sx = butte.x + ux * (butte.r + 4);
-    const sy = butte.y + uy * (butte.r + 4);
+    const sx = 0;
+    const sy = -(CANYON_HYBRID.walls!.floor * g.half - 9);
     Object.assign(f, { x: sx, y: sy, z: tierAt(g, sx, sy), air: false, vx: 0, vy: 0 });
-    Object.assign(fight.fighters[1]!, { x: -sx, y: -sy, z: tierAt(g, -sx, -sy) });
-    let rose = 0;
-    for (let s = 0; s < 240; s++) {
-      const hands: RtControls[] = [{ ...noControls(), moveX: -ux, moveY: -uy }, noControls()];
-      const z0 = f.z;
+    Object.assign(fight.fighters[1]!, { x: 20, y: 0, z: tierAt(g, 20, 0) });
+    const z0 = f.z;
+    for (let s = 0; s < 360; s++) {
+      const hands: RtControls[] = [{ ...noControls(), moveY: -1 }, noControls()];
       stepFight(fight, hands);
-      rose = Math.max(rose, f.z - z0);
-      // (where it stands, the rock is no higher than its feet plus a step)
       expect(tierAt(g, f.x, f.y) - f.z).toBeLessThan(RT_GROUND.step + 1e-3);
     }
-    expect(rose).toBeLessThan(RT_GROUND.step + 1e-3);
-    // it got to the rock and stopped there, short of the butte's middle
-    expect(Math.hypot(f.x - butte.x, f.y - butte.y)).toBeLessThan(butte.r + 2);
-    expect(Math.hypot(f.x - butte.x, f.y - butte.y)).toBeGreaterThan(0.5);
+    // it walked up to the wall and stopped there, on the floor's level, not up the step
+    expect(f.y).toBeLessThan(sy - 2);
+    expect(f.z - z0).toBeLessThan(2);
+  });
+
+  it('breaks a model as rock: its integrity its volume times its kinds toughness, the edge never', () => {
+    const g = canyon(9);
+    const rim = g.props!.find((p) => p.layer === 'rim')!;
+    expect(g.chunks[rim.chunk!]!.solid).toBe(true);
+    const boulders = g.props!.filter((p) => p.layer === 'boulders');
+    const b = boulders[0]!;
+    const c = g.chunks[b.chunk!]!;
+    expect(c.solid).toBe(false);
+    expect(c.volume).toBeCloseTo(propVolume(b), 3);
+    expect(c.hpMax).toBeCloseTo(g.rock * c.volume * toughOf(b.name), 3);
+    // (a bigger one of the same kind is that much tougher)
+    const big = boulders.filter((q) => q.name === b.name).sort((x, y) => y.s - x.s)[0]!;
+    expect(g.chunks[big.chunk!]!.hpMax / c.hpMax).toBeCloseTo((big.s / b.s) ** 3, 3);
+    // a blow short of it holds; one past it brings the rock down to the ground under it
+    expect(hitChunk(g, c, c.hp * 0.5, b.x, b.y, 0)).toBe(-1);
+    expect(c.broken).toBe(false);
+    hitChunk(g, c, c.hpMax, b.x, b.y, 0);
+    expect(c.broken).toBe(true);
+    for (const k of c.cells) if (g.top[k] === c.id) throw new Error('a broken rock still tops a cell');
+    expect(tierAt(g, b.x, b.y)).toBeLessThan(b.top - 0.3);
+  });
+
+  it('brings down what is stacked on a rock when it breaks: nothing floats', () => {
+    const g = canyon(8);
+    const lower = g.props!.find((p) => p.layer === 'walls' && (g.chunks[p.chunk!]!.holds ?? []).length > 0)!;
+    const held = g.chunks[lower.chunk!]!.holds!.map((id) => g.chunks[id]!);
+    const before = g.chunks.filter((c) => c.broken).length;
+    breakChunk(g, g.chunks[lower.chunk!]!, 0);
+    for (const c of held) expect(c.broken).toBe(true);
+    // (and only that: a wall doesn't come down along its length from one rock)
+    const fell = g.chunks.filter((c) => c.broken).length - before;
+    expect(fell).toBeLessThan(1 + held.length * 4);
   });
 
   it('keeps the tier kit when the switch is off', () => {

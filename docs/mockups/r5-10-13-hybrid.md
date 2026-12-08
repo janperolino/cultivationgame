@@ -61,8 +61,8 @@ within the noise. The 3D draw was 25.2 ms against 31–37. R5.10.8 still measure
 
 ## Left
 
-- **Nothing breaks yet.** The models are solid. The kit's mesas broke block by block. Breakable rock on the hybrid
-  could have a model's footprint cut into chunks, or a model swapped for its cracked and rubble states (model sheet 3).
+- ~~Nothing breaks yet.~~ Done later the same day: see "The canyon's terraces, stacked from rock, and rock that
+  breaks" below.
 - **The trees are the rules' own faceted stand-ins** (`things.ts`). Quaternius' pines and twisted trees are in
   `art/free/`, waiting on a material that keeps a model's own colours (R5.10.7) and on the twisted trees being
   decimated.
@@ -72,3 +72,51 @@ within the noise. The 3D draw was 25.2 ms against 31–37. R5.10.8 still measure
 - **The arena editor (R5.10.11)** still paints tiers. For the hybrid it would paint the ground's height and place
   models.
 - **The other kinds (R5.10.14)** are entries in `RT_HYBRID`, from the same models and the packs in `art/free/`.
+
+## The canyon's terraces, stacked from rock, and rock that breaks (2026-12-08, later)
+
+Jan: "Now try to recreate the canyon kind of terrain by stacking the rocks on top of each other", then "We can still make
+rocks break too. Each one will have its own hp based on size and type", and "make the asset split and crumble when
+they run out of hp".
+
+![The terraces](r5-10-13-hybrid/terraces-wide.webp)
+
+![A wall rock crumbling: its shards tumbling off the face onto the floor](r5-10-13-hybrid/crumble.webp)
+
+- **The terraces.** An open floor runs along the map's middle, holding the starts. On each side the ground steps up in
+  bands: four steps north, two south, ledges 7–13 m deep, steps 4–8 m high. Each step's line wanders with two swells,
+  and every 75 m or so a step is a ramp, a way up on foot. Along each step's line stand rows of rock, overlapping
+  (each the next's 0.35–0.55 of its width on), stacked to the step's height in rows of up to 6.5 m. Each row is set
+  back on the one under it, and the top row rises up to 1.6 m past the ledge above, breaking its lip. This is data:
+  `walls` in `src/content/realtimeHybrid.ts`, laid by `stepsOf`, `groundOf` and `layoutHybrid` in
+  `src/core/realtime/hybrid.ts`.
+- **How it reads.** It took three tries and a look-up:
+  1. KayKit's mounds set behind each step read as a row of beads on a dune.
+  2. Bigger pieces in the same place read as smooth humps, and the ground's bare steps showed between them. This try
+     also doubled the triangles.
+  3. The look-up (heightmap ground with rock models covering every steep part, overlapping so most of each is hidden:
+     [Survival Kids](https://unity.com/blog/level-layout-and-terrain-workflows-in-survival-kids),
+     [gamedev.net](https://gamedev.net/forums/topic/686150-non-heightmap-terrain/5331419)) changed the placing. The
+     ground's step now climbs over 2.5 m behind its line, and the rocks stand forward, their faces 0.8 m in front of
+     it, so the step is inside them.
+
+  Only Jan's Tripo terrace and buttes read as bedded cliff. KayKit's bevelled blocks at a cliff's size are smooth humps.
+  So the faces are Tripo only, as light copies decimated to about 1,500 triangles from about 11,700
+  (`tools/blender/decimate-props.py`, `public/kit/dress/T_*`).
+- **Breaking.** Every placed model but the map's edge is a chunk of the rules' rock. Its integrity is its own volume
+  (from its footprint, `propVolume`) × the ground's rock × its kind's toughness (`RT_PROP_TOUGH`): sandstone stacks 1,
+  round boulders 1.6, blocks 1.2, Quaternius' rocks 1.4, the Tripo pieces 0.8. A rock stacked on another (one rising
+  into its foot, under its own middle) is held by it and comes down when it breaks. The old rule that a thin chunk left
+  standing alone crumbles doesn't apply to models: it brought a whole wall down along its length from one rock.
+- **The crumble** (`world3d/hybrid.ts`). A broken model leaves its sector's mesh. Its triangles are gathered round 4 to
+  9 seeds into shards that fly out and up, tumble, land on whatever ground is under them now (off a ledge onto the
+  floor), lie a moment and sink away. A few small stones are left where it stood.
+- **Tests:** nine in `hybrid.test.ts`, the terraces, breaking and stacking among them.
+- **Cost:** about 810 models and 695k triangles. With 16 fighters in the hidden pane: world 16.5 ms, 3D 40.5 ms,
+  relative only.
+
+**Left:**
+- The rocks show no cracks before they break.
+- A broken wall rock bares the ground's slope behind it as plain clay.
+- Pebbles smaller than a rules cell (0.85 m) aren't stamped, so they can't be hit.
+- The faces are three Tripo pieces repeated. More bedded pieces (Jan's model sheets 1 and 2) would vary them.

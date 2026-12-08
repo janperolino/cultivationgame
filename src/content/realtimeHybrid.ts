@@ -41,26 +41,123 @@ export interface RtPropLayer {
   sink: number;
   /** Smaller ones heaped round its foot: how many, how far out (metres), and their size against its own. */
   heap?: { count: RtRange; spread: number; scale: RtRange; pieces?: readonly string[] };
+  /** Never breaks (the map's edge). */
+  solid?: boolean;
+}
+
+/**
+ * Terraces built of rock (Jan, 2026-12-08: "recreate the canyon kind of terrain by stacking the rocks on top of each
+ * other"): an open floor along the map's middle, and on each side the ground stepping up in bands, each step's face a
+ * row of rocks overlapping along its line, stacked in rows to the step's height, each row set back on the one under
+ * it. Here and there a step is a ramp instead, a way up on foot.
+ */
+export interface RtWalls {
+  /** The floor's half width, as a share of the map's half width (the starts stand on it). */
+  floor: number;
+  /** How many steps up on the north side (−y) and the south (+y). */
+  north: number;
+  south: number;
+  /** Each ledge's depth and each step's height (metres). */
+  depth: RtRange;
+  step: RtRange;
+  /** How each step's line wanders: two swells, each an amplitude and a wavelength (metres). */
+  wobble: readonly (readonly [number, number])[];
+  /** A ramp up a step every `every` metres along it, `wide` across and `run` long. */
+  ramp: { every: number; wide: number; run: number };
+  /**
+   * Metres the ground's step climbs over, behind its line: the rock in front covers it (shipped games build cliffs so,
+   * the ground's slope inside the rock models, never seen; Survival Kids, and the heightmap-and-rocks threads).
+   */
+  climb: number;
+  /** The rows of rock on a step's face. */
+  rows: {
+    /** The models, and the tallest a row stands (a step taller takes another row on top). */
+    pieces: readonly string[];
+    top: readonly string[];
+    high: number;
+    /** Along the line, the next rock stands this share of this one's width on (under 1: they overlap). */
+    spacing: RtRange;
+    /** How much of its reach a rock is set into the high side, less `ahead` metres (its face stands that far in front of
+     *  the step's line, so the step is inside it), and metres each row is set back on the one under it. */
+    back: number;
+    ahead: number;
+    setback: number;
+    /** Metres the top row rises past the ledge above, breaking its lip; the share of a row sunk into what is under it. */
+    rise: RtRange;
+    sink: number;
+    /** How far a rock turns off facing square out of its step (radians either way). */
+    turn: number;
+  };
 }
 
 export interface RtHybrid {
   roll: RtRoll;
+  /** Terraces of stacked rock, if the kind has them. */
+  walls?: RtWalls;
   /** Biggest first: each keeps clear of what stood before it (by `gap` within its own layer, its edge otherwise). */
   layers: readonly RtPropLayer[];
 }
 
 const STACKS = ['Rock_1_J', 'Rock_1_K', 'Rock_1_L', 'Rock_1_M', 'Rock_1_N', 'Rock_1_O', 'Rock_1_P', 'Rock_1_Q'];
-const BUTTES = ['butte_peak', 'butte_step', 'terrace_l'];
+// (Jan's Tripo buttes and terraces, as their light copies: tools/blender/decimate-props.py, about 1,500 triangles from
+// about 11,700)
+const BUTTES = ['T_butte_peak', 'T_butte_step', 'T_terrace_l'];
 const BOULDERS = ['Rock_2_E', 'Rock_2_F', 'Rock_2_G', 'Rock_2_H', 'Rock_3_M', 'Rock_3_N', 'Rock_3_O', 'Q_Rock_Medium_1', 'Q_Rock_Medium_2', 'Q_Rock_Medium_3'];
 const CHUNKS = ['Rock_3_G', 'Rock_3_H', 'Rock_3_I', 'Rock_3_J', 'Rock_3_K', 'Rock_3_L', 'Rock_2_C', 'Rock_2_D'];
 const STONES = ['Rock_3_A', 'Rock_3_B', 'Rock_3_C', 'Rock_3_D', 'Rock_3_E', 'Rock_3_F'];
 
 /**
- * The canyon as the hybrid: a wall of big masses at the map's edge, buttes and stacks standing over the floor with
- * open ground between them and round the starts, and boulders and stones out on it, the small heaped at the big's feet.
+ * How tough each kind of rock is (a placed model's integrity is its volume × the ground's rock × this; Jan: "Each one
+ * will have its own hp based on size and type"): by the start of its name, the first that matches.
+ */
+export const RT_PROP_TOUGH: readonly (readonly [string, number])[] = [
+  // KayKit's layered stacks: bedded sandstone, splits along its layers
+  ['Rock_1_', 1],
+  // its rounded boulders: hard, whole stone
+  ['Rock_2_', 1.6],
+  // its blocky chunks
+  ['Rock_3_', 1.2],
+  // Quaternius' rocks
+  ['Q_Rock_', 1.4],
+  // Jan's Tripo buttes and terraces: soft, worn rock
+  ['butte_', 0.8],
+  ['terrace_', 0.8],
+];
+
+/**
+ * The canyon as the hybrid: an open floor along the middle, terraces of stacked rock stepping up from it on both sides
+ * (four steps north, two south), a wall of big masses at the map's edge, a few buttes and stacks standing on the
+ * floor and the ledges, and boulders and stones out on it, the small heaped at the big's feet.
  */
 export const CANYON_HYBRID: RtHybrid = {
-  roll: { high: 3, size: 34, fine: 0.3, fineSize: 9, flatStarts: 6 },
+  roll: { high: 1.6, size: 30, fine: 0.3, fineSize: 9, flatStarts: 6 },
+  walls: {
+    floor: 0.2,
+    north: 4,
+    south: 2,
+    depth: [7, 13],
+    step: [4, 8],
+    wobble: [
+      [3.5, 80],
+      [1.2, 24],
+    ],
+    ramp: { every: 75, wide: 7, run: 12 },
+    climb: 2.5,
+    rows: {
+      // (the faces from Jan's Tripo terrace and buttes only: they are bedded and stepped, so a row of them reads as a
+      // cliff; KayKit's mounds read as a row of beads, and its bevelled blocks, at a cliff's size, as smooth humps)
+      pieces: ['T_terrace_l', 'T_terrace_l', 'T_terrace_l', 'T_butte_step', 'T_butte_step', 'T_butte_peak'],
+      top: ['T_terrace_l', 'T_butte_step', 'T_butte_step', 'T_butte_peak'],
+      high: 6.5,
+      spacing: [0.35, 0.55],
+      back: 0.55,
+      ahead: 0.8,
+      setback: 0.7,
+      rise: [0, 1.6],
+      sink: 0.12,
+      turn: 0.5,
+    },
+  },
   layers: [
     {
       id: 'rim',
@@ -73,13 +170,14 @@ export const CANYON_HYBRID: RtHybrid = {
       clear: 12,
       sink: 0.08,
       heap: { count: [2, 4], spread: 4, scale: [0.12, 0.25], pieces: BOULDERS },
+      solid: true,
     },
     {
       id: 'buttes',
       pieces: BUTTES,
       from: 0.15,
       to: 0.85,
-      per: 900,
+      per: 2400,
       high: [7, 16],
       gap: 10,
       clear: 12,
@@ -91,7 +189,7 @@ export const CANYON_HYBRID: RtHybrid = {
       pieces: STACKS,
       from: 0.1,
       to: 0.9,
-      per: 700,
+      per: 1400,
       high: [4, 9],
       gap: 7,
       clear: 9,

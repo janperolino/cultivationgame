@@ -25,7 +25,7 @@ import {
 import { kitCell, kitSize, snapKit, type KitMesa, type RtKit } from './kit.ts';
 import { RT_KIT_SETS } from '../../content/realtimeSets.ts';
 import { arenaKit, type RtArena } from './arena.ts';
-import { layoutHybrid, propBox, propHeight, rollOf, type RtProp } from './hybrid.ts';
+import { groundOf, layoutHybrid, propBox, propHeight, propVolume, type RtProp } from './hybrid.ts';
 import { RT_HYBRID } from '../../content/realtimeHybrid.ts';
 
 /** One layer of rock: its height at a point (NaN where it isn't), and the chunk each grid cell of it belongs to. */
@@ -53,6 +53,10 @@ export interface RtChunk {
   hpMax: number;
   broken: boolean;
   solid: boolean;
+  /** R5.10.13: the chunks standing on this one (a model stacked on it), which come down when it does. */
+  holds?: number[];
+  /** R5.10.13: a placed model's rock: it comes down by what holds it up, not by standing alone and thin. */
+  model?: boolean;
 }
 
 export type RtThingState =
@@ -427,8 +431,10 @@ export function breakChunk(g: RtGround, c: RtChunk, dir: number) {
     g.thingRev++;
     for (const id of near) {
       const o = g.chunks[id]!;
-      if (!o.broken && !o.solid && alone(g, o)) queue.push(o);
+      if (!o.broken && !o.solid && !o.model && alone(g, o)) queue.push(o);
     }
+    // (R5.10.13: a model stacked on it comes down with it)
+    for (const id of b.holds ?? []) queue.push(g.chunks[id]!);
   }
 }
 
@@ -1020,17 +1026,34 @@ export function makeGround(
 
   if (made) layKitGrid(g, made);
   else if (hybrid) {
-    // R5.10.13: the rolling ground as one rock that never breaks, and each model its own, stamped by its footprint
-    const roll = rollOf(hybrid.roll, seed, starts);
-    const ground = newChunk(g, 0, true);
-    lay(g, (x, y) => Math.max(0.01, roll(x, y)), true, () => ground);
+    // R5.10.13: the ground (rolling, stepped by the terraces) as one rock that never breaks, and each model its own
+    // chunk, stamped by its footprint: rock that breaks (Jan: "Each one will have its own hp based on size and type"),
+    // but the map's edge
+    const ground = groundOf(hybrid, seed, g.half, starts);
+    const floor = newChunk(g, 0, true);
+    lay(g, (x, y) => Math.max(0.01, ground.at(x, y)), true, () => floor);
     g.roll = g.heights.slice();
-    g.props = layoutHybrid(hybrid, seed, g.half, starts, roll);
+    g.props = layoutHybrid(hybrid, seed, g.half, starts, ground);
+    const cellIx = (v: number) => Math.max(0, Math.min(g.n - 1, Math.floor((v + g.half) / g.cell)));
     for (const p of g.props) {
-      const c = newChunk(g, g.layers.length, true);
+      const c = newChunk(g, g.layers.length, p.solid);
+      p.chunk = c;
+      g.chunks[c]!.model = true;
       const [x0, y0, x1, y1] = propBox(p);
-      const cellIx = (v: number) => Math.floor((v + g.half) / g.cell);
-      lay(g, (x, y) => propHeight(p, x, y), true, () => c, [cellIx(x0), cellIx(y0), cellIx(x1), cellIx(y1)]);
+      const span = [cellIx(x0), cellIx(y0), cellIx(x1), cellIx(y1)] as const;
+      // (what it stands on: a model under its foot, rising into it, holds it up, and takes it down with it; one whose
+      // top stands past its own middle is beside it, a neighbour in its row, not under it)
+      const on = new Set<number>();
+      const middle = p.z + 0.6 * (p.top - p.z);
+      for (let j = span[1]; j <= span[3]; j++)
+        for (let i = span[0]; i <= span[2]; i++) {
+          const k = j * g.n + i;
+          const o = g.top[k]!;
+          if (o === floor || o < 0 || g.heights[k]! < p.z + 0.25 || g.chunks[o]!.top > middle) continue;
+          if (!Number.isNaN(propHeight(p, -g.half + (i + 0.5) * g.cell, -g.half + (j + 0.5) * g.cell))) on.add(o);
+        }
+      for (const o of on) (g.chunks[o]!.holds ??= []).push(c);
+      lay(g, (x, y) => propHeight(p, x, y), p.solid, () => c, span);
     }
   } else if (kitted) layKit(g, plans, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`), starts);
   else {
@@ -1087,6 +1110,14 @@ export function makeGround(
     }
     c.volume = Math.max(vol, 0.5);
     c.hpMax = c.hp = c.solid ? Infinity : g.rock * c.volume;
+  }
+  // R5.10.13: a model's rock is its own volume, as tough as its kind
+  for (const p of g.props ?? []) {
+    const c = g.chunks[p.chunk!]!;
+    c.volume = Math.max(0.5, propVolume(p));
+    if (!c.solid) c.hpMax = c.hp = g.rock * c.volume * p.tough;
+  }
+  for (const c of g.chunks) {
     g.peak = Math.max(g.peak, c.top);
   }
 

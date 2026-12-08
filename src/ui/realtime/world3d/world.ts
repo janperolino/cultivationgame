@@ -444,6 +444,8 @@ export class World3d {
     this.renderer.resetState();
     if (this.rock) this.rock.time.value += dt;
     if (this.kitTime) this.kitTime.value += dt;
+    // (R5.10.13: a broken model's fragments fly and sink)
+    if (this.kit && 'tick' in this.kit) this.kit.tick(dt);
     if (!this.composer) this.makeComposer();
     this.composer!.render(dt);
     this.lastMs = performance.now() - t;
