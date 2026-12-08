@@ -1106,6 +1106,88 @@ are `work/run53.sh` and `work/run52.sh` beside each garment (`STEP=`/`END=`), th
   the fists at the rush; the panels pass through each other (no cloth-on-cloth collision); a small hole may open at
   the inner elbow when his arms hang lower than they were fitted (Stand).
 
+## The open robe (#16) over the trousers, game ready on basebody-m (2026-12-08, overnight, Jan asleep)
+
+Tripo's "Male Clothes #16" (`16-open-robe-tripo.fbx`, one mesh, 57 loose parts) on basebody-m take three, worn over
+the trousers (#53): a long white outer robe open down the front with wide sleeves to the wrists (`Robe`, one mesh with
+its sleeves), a white cross-collar top (`Inner`, front only), a black V under it (`Under`), a black stand collar and its
+trim, black bands down the front (`Bands`), a black sash with its band and silver buckle, a pleated black skirt
+(`Skirt`), a white middle panel under it (`Panel`), a long black strip and ribbon down the front (`Strip`, `Ribbon`),
+two tassels and ~25 silver ornaments. The mannequin's hands, bracers and boots dropped; the boots' shafts came fused to
+the middle panel (P01) and are cut off under 0.37 m. Bare feet. Decisions taken without Jan: worn over the trousers
+(the reference has boots, not bare legs; the robe alone also loads, `wear=open-robe`); no slits; colours by eye from
+`reference.webp`; men's third outfit, `['trousers', 'open-robe']`. The whole run is `work/run16.sh` beside the garment
+(`STEP=`/`END=`; needs run53.sh's trousers fit), the motion checks `work/motion16.sh`:
+
+    blender -b .../53-trousers-fit.blend -P tools/blender/garment-tripo-start.py -- .../16-open-robe-tripo.fbx \
+      .../16-placed.blend OpenRobe 1.5 loose=1 lift=0.10 arms=10 drop=<hands, bracers, boots> names=P00:Robe,P01:Panel,\
+      P02:Skirt,P03:Inner,P07:Under,P08:Bands,P11:Collar,P04:CollarTrim,P14:Sash,P19:SashBand,P29:Strip,P25:Ribbon,\
+      P17:TasselR,P18:TasselL cut=Panel:0.37 holes=Robe:0.12,Skirt:0.11,Inner:0.15 slits=Robe:0.07
+    blender -b .../16-placed.blend -P tools/blender/garment-shrinkfit.py -- .../16-fit0.blend OpenRobe chest=1.25,1.42 \
+      armfree=1 under=Trousers over=Under,Inner,Collar,Panel,Skirt,Strip,Ribbon,Sash,SashBand,Robe,Bands overorder=1 \
+      pull=Inner,Under,Bands,Collar,Sash,SashBand,Panel,Strip flare=Collar:J_Bip_C_Neck:0.01 undergap=0.015 \
+      underrounds=8 radial=1.15 radialrounds=8 cutall=Skirt,Robe cutsmooth=1 relax=16 relaxsmooth=8 below=0.95
+    blender -b .../16-fit0.blend -P tools/blender/garment-colours.py -- .../16-fit1.blend .../16-open-robe-colours.json
+    blender -b .../16-fit1.blend -P tools/blender/garment-fill.py -- .../16-open-robe-fit.blend islands=1 dx=0.2 \
+      below=-0.05 above=0.2 skip=Trousers colour=Inner
+    blender -b .../16-open-robe-fit.blend -P tools/blender/garment-bind.py -- .../16-bound.blend OpenRobe \
+      .../16-open-robe-bind.json   ({"cuffs": 1, "trunk": [the skirt, panel, strip, ribbon, tassels],
+                                     "trunkmats": ["White", "RobePanel", "RobeCollar"], "under": ["Trousers"]})
+    blender -b .../16-bound.blend -P tools/blender/garment-coat-chains.py -- .../16-open-robe.blend OpenRobe \
+      mats=Panel closed=1 legscale=1.35
+    (garment-export.py with and without `body`, fig3d-vrm.py: public/fig3d/open-robe.vrm, 1.6 MB, 25,827 vertices,
+    10 chains of 5; `open-robe` in PIECES, slot over, hides, hidesNot ['_Sleeve_', 'Collar_', 'Panel_'], bodies
+    ['male'], and look.ts `OUTFITS_M`)
+
+- **His numbers held**: Tripo made this robe on the same mannequin as the long robe (#52), so the same scale 1.5 and
+  lift 0.10 put the sash on his waist, the skirt's hem at his ankles and the robe's hem 18 cm off the floor.
+- **The boots fused to a panel** (`garment-tripo-start.py cut=<part>:<z>`): the mannequin's boot shafts and the white
+  middle panel were one loose part (joined where the panel's hem met the boot tops), so `drop` would have taken the
+  panel; its faces under 0.37 m are deleted, and loose bits under 30 vertices after.
+- **The back's slits** (`slits=<part>:<m>`): the robe's back has two 80 cm slits, the open insides of its box pleats,
+  which showed his back once the cloth was fitted; loops thinner than 7 cm across (their spread along their second main
+  direction) are filled however long, so the sleeves' openings and the front stay open. `holes` filled the underarm
+  holes (10 cm) and two small ones in the skirt and top.
+- **The robe came out crumpled** (two tries, then a search): pushed vertex by vertex past every layer under it (the
+  skirt's pleats over loose trousers, his wider chest and shoulders), each push spread only outward, the robe copied
+  every fold under it. Tried: (1) the pushes gathered on a smooth grid round the hips (`radialgrid=1`, kept, off by
+  default: smooth but it ballooned the hips, and the skirt's pleats still showed through the robe's edges); (2) the
+  cuts made smooth (`cutsmooth=1`: a flat cut leaves the new points on the coarse faces' planes; kept, it helps a
+  little). Daz Studio's answer for layered clothes is its smoothing modifier: smoothing iterations alternating with
+  collision iterations, each layer colliding with the one under it
+  (https://www.daz3d.com/forums/discussion/comment/1259351, https://www.daz3d.com/forums/discussion/comment/4175356).
+  `relax=<rounds>` (with `relaxsmooth`) does that: the over parts' moves (from where Tripo had them, so their own
+  folds stay) smoothed over the cloth, then each vertex pushed back only as far as it must (off his skin by its gap,
+  outside every layer under it along his normal and along the line out from his hips, sampled a third of the way to
+  each neighbour), 16 rounds. The robe's body and back are smooth now; its front edges and hem still ripple where the
+  skirt's pleats lie under them (see Rough).
+- **Sleeves and panels apart** (`garment-colours.py` `arms` `["Sleeve", "joined"]` and `split`; `garment-bind.py`
+  `trunkmats`): the robe's long panels hang beside his hands, so the faces there, nearest a hand, were taken for sleeve:
+  kept off the chains and on his hands, they tore out in spikes at the rush. Now only arm faces joined to the upper arm
+  over arm faces are sleeve; Tripo had also fused each hanging sleeve's corner to the side panel, and that seam (under
+  1.3 m, between sleeve and the rest) is cut apart, or the coat chains' two-ring growth took the sleeve's corner onto a
+  chain and the arm, coming down to the stand, drew 30 cm blades out of it. Every vertex of the robe's own faces
+  (white body, panels, collar) is weighted from his trunk's skin, as `trunk` parts are.
+- **On chains, together** (`garment-coat-chains.py mats=Panel closed=1`): the robe's lower panels (`RobePanel`, under
+  1.0 m), the skirt, the middle panel, the strip, the ribbon and the tassels hang on one set of 10 chains evenly round
+  from the front, so the layers swing as one (the pink robe's rule: a coat rides the skirt's chains) and
+  don't pass through each other; the tassels too, or they followed his thigh and jutted out at the rush.
+- Colours (`16-open-robe-colours.json`): white 228,228,232 (robe, sleeves, panels, collar band), inner white 236,236,238
+  (top, middle panel), black 26,26,30 (skirt, strip, ribbon, bands, V, stand collar, tassels), sash 30,30,34, silver
+  184,186,194 (collar trim, buckle, ornaments); the trousers stay white. Not done: the silver embroidery on the
+  shoulders and hems, the black edging of the robe's front.
+- Checked, running first, worn over the trousers: Rush_Loop and Run_Loop from `rush-m.blend` (lift 0.52), then
+  Jog_Fwd_Loop (0.31), Idle_Loop and Walk_Loop (0.1): at the run and the rush the robe, skirt and panels stream back
+  together to about hip height, sloping down; standing and walking they hang. Hidden skin on green standing and at the
+  rush: no holes (a sliver of background between the stand collar and the back of his neck from the side, as the long
+  robe's). Sheet: `16-open-robe/work/pictures/open-robe-sheet.png`.
+- Rough: the robe's front edges and hem ripple where the skirt's pleats lie under them, and its back keeps two creases
+  where the pleats' slits were filled (Tripo's coarse mesh fitted over three layers; a cloth sim or a hand pass would
+  settle it); the wide sleeves stand out as flat flaps behind the arms at the rush; at the jog's raised knee the
+  front chain kicks the skirt's front forward; a small black ornament rides down to the skirt's back hem; no
+  cloth-on-cloth collision beyond the shared chains; 25,800 vertices, the most of any piece (the cuts over the coarse
+  robe and skirt).
+
 ## Garments from Marvelous Designer, back into Blender (`garment-md-import.py`, `garment-md-rig.py`)
 
 Made for Robe 1, Jan's MD dress, archived on 2026-12-07: the scripts' full description and Robe 1's run are in

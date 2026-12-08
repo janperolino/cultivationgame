@@ -70,7 +70,11 @@ export const GOWNS: readonly string[] = [
 export const HAIRSTYLES: readonly string[] = ['hair1', 'hair2', 'hair3'];
 /** What a man wears (all made on basebody-m): one of the outfits, each a set of pieces worn together. No hair is made
  *  for him yet. */
-export const OUTFITS_M: readonly (readonly string[])[] = [['trousers'], ['trousers', 'long-robe']];
+export const OUTFITS_M: readonly (readonly string[])[] = [
+  ['trousers'],
+  ['trousers', 'long-robe'],
+  ['trousers', 'open-robe'],
+];
 
 /** The look of the person a key names (a fighter's id, an NPC's seed). */
 export function lookOf(key: string): Look {

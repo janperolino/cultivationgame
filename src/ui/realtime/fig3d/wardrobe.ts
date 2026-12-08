@@ -92,6 +92,18 @@ export const PIECES: readonly Piece[] = [
     hides: true,
     hidesNot: ['_Sleeve_', '_Collar_', '_Cuff_', '_PanelOneSided_', '_LiningOneSided_'],
   },
+  // basebody-m's open robe (#16, 2026-12-08), worn over the trousers: a white outer robe open down the front over a
+  // white cross-collar top, a black skirt and a white middle panel on chains, a black sash; its sleeves, stand collar
+  // and panels stand clear of him and hide no skin
+  {
+    id: 'open-robe',
+    file: 'open-robe.vrm',
+    slot: 'over',
+    mats: ['OpenRobe_'],
+    bodies: ['male'],
+    hides: true,
+    hidesNot: ['_Sleeve_', 'Collar_', 'Panel_'],
+  },
   { id: 'hair1', file: 'hair1-f.vrm', slot: 'hair', mats: ['Hair1_'], bodies: ['female'] },
   { id: 'hair2', file: 'hair2-f.vrm', slot: 'hair', mats: ['Hair2_'], bodies: ['female'] },
   { id: 'hair3', file: 'hair3-f.vrm', slot: 'hair', mats: ['Hair3_'], bodies: ['female'] },

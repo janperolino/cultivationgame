@@ -60,16 +60,45 @@ if SPEC.get('arms'):
                                     ('UpperArm', 'LowerArm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little'))
              for v in body.data.vertices]
     armf = [sum(isarm[i] for i in p.vertices) * 2 > len(p.vertices) for p in body.data.polygons]
+    isup = [bool(v.groups) and 'UpperArm' in gn[max(v.groups, key=lambda x: x.weight).group] for v in body.data.vertices]
+    upf = [sum(isup[i] for i in p.vertices) * 2 > len(p.vertices) for p in body.data.polygons]
+# ("arms": {"<part>": ["<colour>", "joined"]}, off by default; the open robe, #16: only the faces nearest an arm that
+# are joined, over faces nearest an arm, to one nearest an upper arm: the robe's long panels hang beside his hands, and
+# their faces there, nearest a hand, were taken for sleeve, kept off the chains and swung out with the arms in spikes)
 for key in ('above', 'arms'):
     for nm, spec in SPEC.get(key, {}).items():
-        o = bpy.data.objects[nm]; c2 = spec[1] if key == 'above' else spec
+        o = bpy.data.objects[nm]; c2 = spec[1] if key == 'above' else spec[0] if isinstance(spec, list) else spec
         if mats[c2].name not in [m.name for m in o.data.materials if m]: o.data.materials.append(mats[c2])
         k2 = [m.name if m else '' for m in o.data.materials].index(mats[c2].name); n = 0
-        for p in o.data.polygons:
-            c = o.matrix_world @ p.center
-            hit = (c.z > spec[0]) if key == 'above' else armf[BT.find_nearest(c)[2]]
+        hits = [(o.matrix_world @ p.center).z > spec[0] if key == 'above' else armf[BT.find_nearest(o.matrix_world @ p.center)[2]]
+                for p in o.data.polygons]
+        if key == 'arms' and isinstance(spec, list) and 'joined' in spec:
+            seed = [h and upf[BT.find_nearest(o.matrix_world @ p.center)[2]] for h, p in zip(hits, o.data.polygons)]
+            byv = {}
+            for p in o.data.polygons:
+                for v in p.vertices: byv.setdefault(v, []).append(p.index)
+            keep = set(); st = [i for i, s in enumerate(seed) if s]
+            while st:
+                i = st.pop()
+                if i in keep: continue
+                keep.add(i); st += [j for v in o.data.polygons[i].vertices for j in byv[v] if hits[j] and j not in keep]
+            print(f'{nm}: {sum(hits) - len(keep)} faces nearest an arm but not joined to the sleeve left out')
+            hits = [i in keep for i in range(len(hits))]
+        for p, hit in zip(o.data.polygons, hits):
             if hit: p.material_index = k2; n += 1
         print(f'{o.name}: {n} faces {"over " + str(spec[0]) + " m" if key == "above" else "nearest an arm"} in {c2}')
+# "split": {"<part>": ["<colour>", <z>]} (optional; the open robe, #16): the part's edges between faces of that colour
+# and faces of any other, under height z, cut apart: Tripo fused the open robe's hanging sleeve corners to its side
+# panels by his hands, so the sleeve (on his arm) and the panel (on the chains) tore each other into blades when the arm
+# moved; the armpit's seam, above z, stays joined
+import bmesh
+for nm, (col, zc) in SPEC.get('split', {}).items():
+    o = bpy.data.objects[nm]; k2 = [m.name if m else '' for m in o.data.materials].index(mats[col].name)
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    cut = [e for e in bm.edges if len(e.link_faces) == 2 and (e.link_faces[0].material_index == k2) != (e.link_faces[1].material_index == k2)
+           and (o.matrix_world @ ((e.verts[0].co + e.verts[1].co) / 2)).z < zc]
+    bmesh.ops.split_edges(bm, edges=cut); bm.to_mesh(o.data); bm.free(); o.data.update()
+    print(f'{nm}: {len(cut)} edges between {col} and the rest under {zc} m cut apart')
 # "lining": {"<part>": ["<colour>", <m>], ...} (optional; the long robe, #52: its black panels lined dark red): the
 # part's faces turned to face out (away from the vertical line through her hips) and a copy of it, `<part>Lining`,
 # facing in, that far inside, in that colour. Name both colours with `OneSided` (fig3d-vrm.py culls their backs), so

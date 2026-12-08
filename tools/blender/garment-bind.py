@@ -33,6 +33,7 @@
 #    (smoothstep on the distance walked over the garment's edges; parts not joined to any pinned spot go by the
 #    straight-line distance), and freer too the farther it hangs off her skin, free at OFF_FREE_AT (so a bell
 #    sleeve's hanging part swings though its top lies along the arm). Jan touches it up in Weight Paint when it looks wrong (Jan's call, 2026-12-06).
+#    `trunkmats` (material name fragments, #16): as `trunk`, for faces of those materials in a part with sleeves.
 #    `legs` (loose trousers, #53): below the hips the weights of the trunk's and its own leg's skin nearest it, no blend
 #    of both thighs. `under` (a list of part names): a garment fitted under this one, left out (#52 over #53).
 # 4. The coarse copy for the solver, `<Name>_SIM`: the garment welded and decimated to about SIM_VERTS points, with
@@ -91,6 +92,19 @@ N = len(me.vertices)
 _sv = [0] * N; me.attributes['_side'].data.foreach_get('value', _sv)
 hint = [' LRT'[k].strip() for k in _sv]
 me.attributes.remove(me.attributes['_side'])
+# (`trunkmats`, a list of material name fragments, off by default; the open robe, #16: its long panels and body are
+# one mesh with its sleeves, and the panels hang beside his hands, whose skin is nearest them there: vertices whose
+# faces are all of those materials are weighted from the trunk's skin, as `trunk` parts are)
+if S.get('trunkmats'):
+    tm = [bool(m) and any(f in m.name for f in S['trunkmats']) for m in me.materials]
+    allt = [True] * N
+    for p in me.polygons:
+        if not tm[p.material_index]:
+            for v in p.vertices: allt[v] = False
+    used = {v for p in me.polygons for v in p.vertices}
+    for i in range(N):
+        if allt[i] and i in used and not hint[i]: hint[i] = 'T'
+    print(f'trunkmats: {sum(h == "T" for h in hint)} vertices on the trunk by material')
 nb = [[] for _ in range(N)]
 for e in me.edges:
     a, b = e.vertices; nb[a].append(b); nb[b].append(a)

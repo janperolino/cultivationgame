@@ -18,6 +18,7 @@
 # at her calves), the scale comes from her torso and the garment is raised onto her:
 #   lift=<m>                the whole garment raised that far after it is stood on the floor (its shoulders on hers);
 #   lids=<part>:<m>         Tripo's lids across a garment's openings deleted (the trousers' waist and ankles, #53);
+#   cut=<part>:<z>          a part's faces under that height deleted (the boots fused to the open robe's panel, #16);
 #   arms=<deg>              her arms posed that far from straight down, instead of the slope measured from the
 #                           sleeves (hanging drapes under a sleeve read as arms pointing down).
 # (Parts that are one piece in the model but coloured apart, a bodice and its corset,
@@ -85,8 +86,13 @@ for o in parts:
 # diagonal) filled: a tear in a tight part shows her skin through it, or, once the wardrobe hides the skin under the
 # part, a hole into her (the tattered coat's: a 10 cm one by her left collarbone, two small ones; its neck, 13.5 cm,
 # stays open)
+# `slits=<part>:<m>,...` (off by default): as `holes`, for long thin openings, filled however long they are if they
+# are under that across (the loop's spread along its second main direction): the open robe's back (#16) has two
+# 80 cm slits, the open insides of its box pleats, that showed his back once the cloth was fitted; its sleeve openings
+# and its front stay open
 import bmesh
-for spec in [x for x in opts.get('holes', '').split(',') if x]:
+for key in ('holes', 'slits'):
+  for spec in [x for x in opts.get(key, '').split(',') if x]:
     nm, size = spec.split(':'); o = bpy.data.objects[nm]
     bm = bmesh.new(); bm.from_mesh(o.data); seen, n = set(), 0
     for e in [e for e in bm.edges if e.is_boundary]:
@@ -98,10 +104,15 @@ for spec in [x for x in opts.get('holes', '').split(',') if x]:
             seen.add(x); loop.append(x)
             st += [y for v in x.verts for y in v.link_edges if y.is_boundary and y not in seen]
         P = np.array([v.co[:] for x in loop for v in x.verts])
-        if np.linalg.norm(P.max(0) - P.min(0)) < float(size):
+        if key == 'holes': across = np.linalg.norm(P.max(0) - P.min(0))
+        else:
+            if len(P) < 6: continue
+            vt = np.linalg.svd(P - P.mean(0))[2]; s_ = (P - P.mean(0)) @ vt[1]; across = s_.max() - s_.min()
+        if across < float(size):
             f = bmesh.ops.holes_fill(bm, edges=loop, sides=len(loop) + 1)['faces']
             bmesh.ops.triangulate(bm, faces=f); n += 1
-    bm.to_mesh(o.data); bm.free(); o.data.update(); print(f'{nm}: {n} hole(s) under {float(size) * 100:.0f} cm filled')
+    bm.to_mesh(o.data); bm.free(); o.data.update()
+    print(f'{nm}: {n} {"hole" if key == "holes" else "slit"}(s) under {float(size) * 100:.0f} cm {"" if key == "holes" else "across "}filled')
 # `lids=<part>:<m>,...` (off by default): Tripo closes a garment's openings with lids (the trousers, #53: a flat lid
 # across the waist and under each ankle cuff); faces within that of the part's top facing up, and of its bottom facing
 # down, deleted. Left in, the waist's lid crossed her belly and crumpled the band's top when the fit pulled it in.
@@ -114,6 +125,25 @@ for spec in [x for x in opts.get('lids', '').split(',') if x]:
     bmesh.ops.delete(bm, geom=lid, context='FACES')
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
     bm.to_mesh(o.data); bm.free(); o.data.update(); print(f'{nm}: {len(lid)} lid faces deleted')
+# `cut=<part>:<z>,...` (off by default): that part's faces under height z (m, on her) deleted, and what is left of it in
+# loose bits under 30 vertices: the mannequin's boots came as one loose part with the open robe's middle panel (#16),
+# joined where the panel's hem met the boot tops; `drop` would have taken the panel too
+for spec in [x for x in opts.get('cut', '').split(',') if x]:
+    nm, z_ = spec.split(':'); o = bpy.data.objects[nm]; z_ = float(z_)
+    bm = bmesh.new(); bm.from_mesh(o.data); n0 = len(bm.verts)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < z_], context='FACES')
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    seen = set()
+    for v in list(bm.verts):
+        if v in seen: continue
+        st, comp = [v], []
+        while st:
+            x = st.pop()
+            if x in seen: continue
+            seen.add(x); comp.append(x); st += [e.other_vert(x) for e in x.link_edges]
+        if len(comp) < 30: bmesh.ops.delete(bm, geom=comp, context='VERTS')
+    bm.to_mesh(o.data); bm.free(); o.data.update()
+    print(f'{nm}: cut under {z_} m, {n0} -> {len(o.data.vertices)} vertices')
 # the garment's arm: its sleeve vertices past the shoulder, a line of z against |x|
 L = G[(G[:, 0] > 0.3) & (G[:, 2] > 1.0)]
 k = np.polyfit(L[:, 0], L[:, 2], 1)[0] if len(L) > 2 else float('nan')     # (no sleeves: trousers; pass arms=)

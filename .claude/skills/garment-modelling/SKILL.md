@@ -197,6 +197,10 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
   outer in its fit file with `garment-shrinkfit.py under=<inner> overorder=1 radial=<z>` and `garment-bind.py`'s
   `under`; check them worn together with `garment-layer.py`. Loose trousers: `lids=`, `legs=`, the bind's `legs`. A
   robe's panels closed at the front: `garment-coat-chains.py closed=1`. README "The trousers (#53) and the long robe".
+- A loose outer robe over several layers (the open robe, #16): `garment-shrinkfit.py relax=` (smoothing alternating
+  with pushes out, Daz's smoothing modifier's way) or it copies every fold under it; a robe whose sleeves are one mesh
+  with its panels: `garment-colours.py` `arms` `["Sleeve", "joined"]` and `split`, `garment-bind.py trunkmats`, or the
+  panels by his hands ride his arms in spikes. README "The open robe (#16)".
 - How it's done (bell dress): pose the arms, build the sleeve on the posed skin, weight it from the posed arm's skin,
   then put each vertex at rest by the inverse of its blend of the bones' turns. Print the round trip (pose it again,
   compare): it must be 0.00 mm. It was 3 cm off once because weights under 1 % were dropped after normalising, so they

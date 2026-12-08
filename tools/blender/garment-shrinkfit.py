@@ -38,6 +38,9 @@
 # parts kept `undergap` outside it, `underrounds`), `overorder=1` (the over parts layered in the order listed, every
 # layer under one along the ray counted), `radial=<z>` (below z, loose layers pushed out past every layer under them
 # along the line out from the hips, `radialrounds`), `cutall=<part>,...` (every long edge cut, not only near him).
+# For the open robe (#16; all off by default): `relax=<rounds>` (with `relaxsmooth`, passes a round) the over parts'
+# moves smoothed and pushed back out, in turn, so a loose outer layer isn't crumpled by the pushes (step 5e);
+# `cutsmooth=<x>` long edges cut on the curve, not flat (step 0); `radialgrid=1` step 5d's pushes on a smooth grid.
 # Prints what is inside her before and after. Content is data: the numbers below are defaults.
 import bpy, bmesh, sys, os, math, numpy as np
 from mathutils import Vector
@@ -106,7 +109,10 @@ for o in parts:
     for _ in range(4):
         long = [e for e in bm.edges if e.calc_length() > O['edge'] and (near(e.verts[0]) or near(e.verts[1]))]
         if not long: break
-        bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=True)
+        # (`cutsmooth=<x>`, off by default; the open robe, #16: cut flat, the new points lie on the coarse faces'
+        # planes, and a loose robe cut all over came out dimpled face by face where it hangs off him; x of Blender's
+        # smooth subdivision lays them on the curve through the corners' normals instead)
+        bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=True, smooth=O.get('cutsmooth', 0.0))
         bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
     bm.to_mesh(o.data); o.data.update()
     if len(bm.verts) > n0: print(f'{o.name}: long edges near her cut, {n0} -> {len(bm.verts)} vertices')
@@ -474,12 +480,96 @@ if OV.any() and 'radial' in O:
                     far = t + hit[3]; t = far + 0.0005
                 if far is not None: need = max(need, far + ug - rv)
             if need > 0 and dv is not None: mv[i] = np.array(dv[:]) * need; n += 1
-        for _ in range(4):
-            avg = np.array([mv[nn].mean(0) if OV[i] and nn else mv[i] for i, nn in enumerate(nbr)])
-            mv = np.where((np.linalg.norm(avg, axis=1) > np.linalg.norm(mv, axis=1))[:, None], avg, mv)
+        if O.get('radialgrid'):
+            # (`radialgrid=1`, off by default; the open robe, #16): each part's pushes gathered on a grid round the
+            # hips' line (2 cm heights, 48 angles), each cell the most any of its vertices needs, grown a cell and
+            # blurred, and every vertex of the part below `radial` pushed straight out by the grid's value where it
+            # is: one smooth push for a panel, not a vertex at a time (spread vertex by vertex, the pushes copied
+            # every fold of the loose trousers into the skirt over them, and the skirt's into the robe over it)
+            NA, DZ = 48, 0.02
+            for k_, o in enumerate(parts):
+                sel = np.nonzero((PART == k_) & OV & ~FOL & (G2[:, 2] < O['radial']))[0]
+                nd = np.linalg.norm(mv[sel], axis=1)
+                if not len(sel) or nd.max() <= 0: continue
+                rel = G2[sel, :2] - (hp.x, hp.y); th = np.arctan2(rel[:, 1], rel[:, 0])
+                zl = G2[sel, 2].min(); NZ = int((G2[sel, 2].max() - zl) / DZ) + 2
+                zi = np.clip(((G2[sel, 2] - zl) / DZ).astype(int), 0, NZ - 1); ai = (((th + math.pi) / (2 * math.pi)) * NA).astype(int) % NA
+                cell = np.zeros((NZ, NA))
+                np.maximum.at(cell, (zi, ai), nd)
+                nb_ = lambda c, f: np.array([[f([c[z2, a2 % NA] for z2 in (z - 1, z, z + 1) for a2 in (a - 1, a, a + 1)
+                                                 if 0 <= z2 < NZ]) for a in range(NA)] for z in range(NZ)])
+                cell = nb_(cell, max)
+                for _ in range(3): cell = nb_(cell, np.mean)
+                zf = np.clip((G2[sel, 2] - zl) / DZ - 0.5, 0, NZ - 1); af = ((th + math.pi) / (2 * math.pi)) * NA - 0.5
+                z0_ = np.floor(zf).astype(int); a0_ = np.floor(af).astype(int); fz = zf - z0_; fa = af - a0_; z1_ = np.minimum(z0_ + 1, NZ - 1)
+                val = (cell[z0_, a0_ % NA] * (1 - fz) * (1 - fa) + cell[z0_, (a0_ + 1) % NA] * (1 - fz) * fa
+                       + cell[z1_, a0_ % NA] * fz * (1 - fa) + cell[z1_, (a0_ + 1) % NA] * fz * fa)
+                rn = np.linalg.norm(rel, axis=1)[:, None]
+                mv[sel] = np.concatenate([rel / np.maximum(rn, 1e-6), np.zeros((len(sel), 1))], 1) * val[:, None]
+        else:
+            for _ in range(4):
+                avg = np.array([mv[nn].mean(0) if OV[i] and nn else mv[i] for i, nn in enumerate(nbr)])
+                mv = np.where((np.linalg.norm(avg, axis=1) > np.linalg.norm(mv, axis=1))[:, None], avg, mv)
         G2 = G2 + mv
         print(f'radial round {r + 1}: {n} over-part vertices moved out past the layers under them')
         if not n: break
+# 5e. `relax=<rounds>` (off by default; the open robe, #16): the pushes above go vertex by vertex, and each is spread
+#     only outward (never shrinking a move), so a loose outer layer pushed over many folds under it (his wider chest
+#     and shoulders, loose trousers under a skirt under a robe) came out crumpled all over. Here the over parts' moves
+#     (from where they were before the fit, so their own folds stay) are smoothed over the cloth, then each vertex
+#     pushed back only as far as it needs (off her skin by its gap, outside every layer under it along her normal as
+#     in 5b and, below `radial`, along the line out from her hips as in 5d), round after round: the moves settle into
+#     a smooth field that clears what is under it, as a relaxation solver's do.
+if OV.any() and O.get('relax'):
+    from mathutils.bvhtree import BVHTree as _BVH
+    hp = arm.matrix_world @ arm.pose.bones['J_Bip_C_Hips'].head; ug = O.get('undergap', O['gap'])
+    PART = np.zeros(len(G2), int)
+    for k_, (a_, b_) in enumerate(zip(start[:-1], start[1:])): PART[a_:b_] = k_
+    RX = OV & ~FOL
+    for k_, o in enumerate(parts):
+        if o.name in FLARE: RX[PART == k_] = False
+    RZ = O.get('radial', -1.0)
+    for r in range(int(O['relax'])):
+        D2 = G2 - G0
+        for _ in range(int(O.get("relaxsmooth", 4))):   # (`relaxsmooth`: smoothing passes a round)
+            avg = np.array([D2[nn].mean(0) if RX[i] and nn else D2[i] for i, nn in enumerate(nbr)])
+            D2 = np.where(RX[:, None], 0.5 * D2 + 0.5 * avg, D2)
+        G2 = G0 + D2
+        VS = [Vector(p) for p in G2] + UV; UFo = [[len(G2) + i for i in f] for f in UF]
+        und = [[a + i for i in f.vertices] for o, a in zip(parts, start[:-1]) if o.name not in OVER and o.name not in small
+               for f in o.data.polygons]
+        TR = {}
+        for o, a in zip(parts, start[:-1]):
+            if o.name not in OVER or o.name in small: continue
+            pre = [(o2, a2) for o2, a2 in zip(parts, start[:-1]) if o2.name in OVER[:OVER.index(o.name)] and o2.name not in small]
+            TR[o.name] = _BVH.FromPolygons(VS, und + UFo + [[a2 + i for i in f.vertices] for o2, a2 in pre for f in o2.data.polygons])
+        n = 0
+        for i in np.nonzero(RX)[0]:
+            UT = TR.get(parts[PART[i]].name)
+            p = Vector(G2[i]); q, nrm, _, dist = tree.find_nearest(p)
+            if q is not None and dist < O['tight']:             # off her skin, outside the layers along her normal
+                h = (p - q).dot(nrm); far, t = None, 0.0005
+                while UT is not None and t < O['tight']:
+                    hit = UT.ray_cast(q + nrm * t, nrm, O['tight'] - t)
+                    if hit[0] is None or t + hit[3] > h + O['gap']: break
+                    far = t + hit[3] - 0.0005; t = t + hit[3] + 0.0005
+                need = max(GAP[i] - h, (far + 0.0005 + O['gap'] - h) if far is not None else 0.0)
+                if need > 0: p = p + nrm * need; n += 1
+            if UT is not None and p.z < RZ:                     # outside the layers along the line out from her hips
+                need, dv = 0.0, None                            # (and a third of the way to each neighbour, as 5d)
+                for sp in [G2[i]] + [(G2[i] * 2 + G2[j]) / 3 for j in nbr[i]]:
+                    c = Vector((hp.x, hp.y, sp[2])); d = Vector(sp) - c; rv = d.length
+                    if rv < 0.02: continue
+                    d /= rv; far, t = None, 0.0
+                    if dv is None: dv = d
+                    while t < rv + ug:
+                        hit = UT.ray_cast(c + d * t, d, rv + ug - t)
+                        if hit[0] is None: break
+                        far = t + hit[3]; t = far + 0.0005
+                    if far is not None: need = max(need, far + ug - rv)
+                if need > 0 and dv is not None: p = p + dv * need; n += 1
+            G2[i] = np.array(p[:])
+        print(f'relax round {r + 1}: moves smoothed, {n} pushes back out')
 # 6. The small parts ride on the nearest cloth of the big ones (its move, from where it was).
 if FOL.any() and (~FOL).any():
     from mathutils.kdtree import KDTree
