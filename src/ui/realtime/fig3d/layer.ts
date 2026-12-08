@@ -11,9 +11,11 @@ import {
   AnimationMixer,
   Group,
   LoopOnce,
+  Euler,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshDepthMaterial,
   NotEqualStencilFunc,
   NoToneMapping,
   type Object3D,
@@ -269,6 +271,31 @@ export const FIG_SIZE = 0.8;
 const SHADOW = { x: 0.4, z: 0.55, opacity: 0.34 };
 
 /**
+ * The shadow is thrown by the figure as it stands, not as it is shown (Jan: "i dont want the shadow to follow the
+ * lean ... It should be like the character is not tilted"): without the lean back from the eye (world3d/upright.ts)
+ * and without a glide's bank and tip. The flight's own pose (lying forward as it flies) stays in it. In the 3D world
+ * the sun's shadow map draws each figure through `shadowDepth`, its points moved by `fig.shadowUp` (where they are
+ * shown to where they would be, upright); on the tiles, the shadow's pass is drawn from the upright figure.
+ */
+const UP = { euler: new Euler(0, 0, 0, 'YXZ'), q: new Quaternion(), a: new Matrix4(), b: new Matrix4() };
+
+function shadowDepth(up: { value: Matrix4 }) {
+  const m = new MeshDepthMaterial();
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uShadowUp = up;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform mat4 uShadowUp;')
+      .replace(
+        '#include <project_vertex>',
+        /* glsl */ `vec4 mvPosition = viewMatrix * ( uShadowUp * ( modelMatrix * vec4( transformed, 1.0 ) ) );
+        gl_Position = projectionMatrix * mvPosition;`,
+      );
+  };
+  m.customProgramCacheKey = () => 'fig-shadow-up';
+  return m;
+}
+
+/**
  * A figure's light in a fight, matched to how the scene draws everything else (Jan, on the first lit take in a duel:
  * "it sticks out like a sore thumb"): the sun weaker and the sky stronger than on the stage, so the figure is lit
  * as flatly as the boulders are; its shadow the scene's own (black at about a third, nearly hard); the shadow map's
@@ -338,6 +365,12 @@ const PAINTED = { ...CEL, toony: 0.6, shift: -0.1, shade: [0.66, 0.54, 0.47] as 
 const LOOK = PAINT.on ? PAINTED : CEL;
 
 interface Fig {
+  /** The share of its pose's pitch that is a glide's tip (eased as the pose is), left out of its shadow. */
+  tipIn: number;
+  /** Its inner turn as it would stand without the bank and tip (its shadow's; shadowDepth). */
+  upInner: Matrix4;
+  /** Where its points are shown to where its shadow takes them (the 3D world's shadow map; shadowDepth). */
+  shadowUp: { value: Matrix4 };
   /** Where it stands (and how far it leans back from the eye), and inside that its turn to its facing. */
   spot: Group;
   inner: Group;
@@ -832,8 +865,11 @@ export class Fig3dLayer {
         const mesh = o as Mesh;
         if (mesh.isMesh) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) uprightDepth(m);
       });
+      const shadowUp = { value: new Matrix4() };
+      const depth = shadowDepth(shadowUp);
       vrm.scene.traverse((o) => {
         o.frustumCulled = false;
+        if ((o as Mesh).isMesh) o.customDepthMaterial = depth;
         if (DRAWN && (o as Mesh).isMesh) {
           o.castShadow = true;
           o.receiveShadow = false;
@@ -872,7 +908,7 @@ export class Fig3dLayer {
       for (const [name, act] of acts) act.play().setEffectiveWeight(name === 'Idle_Loop' ? 1 : 0);
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, was: null, ax: 0, ay: 0, bank: 0, tip: 0, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, flip: vrm.meta.metaVersion === '0' ? -1 : 1, springs, look, hair: findHair(vrm) };
+      this.figs[i] = { tipIn: 0, upInner: new Matrix4(), shadowUp, spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, was: null, ax: 0, ay: 0, bank: 0, tip: 0, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, flip: vrm.meta.metaVersion === '0' ? -1 : 1, springs, look, hair: findHair(vrm) };
     }
   }
 
@@ -1009,6 +1045,7 @@ export class Fig3dLayer {
       const ease = 1 - Math.exp(-10 * dt);
       const ps = fig.pose;
       ps.pitch += (to.pitch - ps.pitch) * ease;
+      fig.tipIn += ((up && !f.dash ? fig.tip : 0) - fig.tipIn) * ease;
       ps.hinge = (ps.hinge ?? 0) + ((to.hinge ?? 0) - (ps.hinge ?? 0)) * ease;
       ps.slant = (ps.slant ?? 0) + ((to.slant ?? 0) - (ps.slant ?? 0)) * ease;
       ps.bend += (to.bend - ps.bend) * ease;
@@ -1101,6 +1138,10 @@ export class Fig3dLayer {
         fig.inner.updateMatrix();
         if (Math.abs(ps.slant ?? 0) > 0.003)
           fig.inner.matrix.multiply(SLANT.set(1, 0, 0, 0, 0, 1, 0, 0, 0, ps.slant ?? 0, 1, 0, 0, 0, 0, 1));
+        // (its shadow's: the same, without the bank and the tip)
+        UP.euler.set(fig.inner.rotation.x - fig.tipIn, fig.turn, 0, 'YXZ');
+        fig.upInner.makeRotationFromEuler(UP.euler).setPosition(fig.inner.position);
+        if (Math.abs(ps.slant ?? 0) > 0.003) fig.upInner.multiply(SLANT);
         fig.inner.matrixWorldNeedsUpdate = true;
         // every clip of the stride is shown at the figure's one place in it
         for (const [n, a] of fig.acts)
@@ -1188,6 +1229,13 @@ export class Fig3dLayer {
     fig.spot.visible = true;
     fig.spot.position.set(at.x, at.z, at.y);
     fig.spot.scale.setScalar(at.scale * FIG_SIZE);
+    // its shadow's move: parent · (spot, not leaned back) · (inner, upright) · inner⁻¹ · spot⁻¹ · parent⁻¹
+    fig.spot.updateMatrix();
+    const parent = fig.spot.parent!.matrixWorld;
+    const up = fig.shadowUp.value.copy(parent);
+    up.multiply(UP.a.compose(fig.spot.position, UP.q.identity(), fig.spot.scale)).multiply(fig.upInner);
+    up.multiply(UP.a.copy(fig.inner.matrix).invert()).multiply(UP.b.copy(fig.spot.matrix).invert());
+    up.multiply(UP.a.copy(parent).invert());
     const mine = i === view.focus;
     if (mine !== (fig.spot.userData.mine === true)) {
       fig.spot.userData.mine = mine;
@@ -1214,10 +1262,22 @@ export class Fig3dLayer {
       // (only this figure's own bones are placed again, not every figure's: the scene does not update itself)
       if (shadow) sc.matrixWorld.copy(this.flat);
       else sc.matrixWorld.identity();
+      // (the shadow's from the figure upright: shadowDepth)
+      const leaned = fig.spot.rotation.x;
+      if (shadow) {
+        UP.b.copy(fig.inner.matrix);
+        fig.inner.matrix.copy(fig.upInner);
+        fig.spot.rotation.x = 0;
+      }
       sc.overrideMaterial = shadow ? this.shade : null;
       fig.spot.updateMatrixWorld(true);
       if (this.paint && !shadow) this.paint.draw(r, sc, this.cam, x, y, T);
       else r.render(sc, this.cam);
+      if (shadow) {
+        fig.inner.matrix.copy(UP.b);
+        fig.spot.rotation.x = leaned;
+        fig.spot.updateMatrixWorld(true);
+      }
     }
     sc.overrideMaterial = null;
     sc.matrixWorld.identity();
