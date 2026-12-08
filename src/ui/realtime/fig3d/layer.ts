@@ -32,6 +32,7 @@ import { findHair, type Hair, moveHair } from './hair.ts';
 import { relight, sunlight } from './lit.ts';
 import { dress, type Look, setRamps } from './look.ts';
 import { applyShape, type Shape } from './shape.ts';
+import { shadeFigure } from './shade.ts';
 import { wash } from './wash.ts';
 import {
   BODIES,
@@ -603,8 +604,11 @@ export class Fig3dLayer {
   private figs: (Fig | null)[] = [];
   /** The models, read once and shared between figures, with the materials a look recolours (wardrobe.ts, look.ts). */
   private readonly models = new Models(`${import.meta.env.BASE_URL}fig3d/`, (vrm) => {
-    if (DRAWN) wash(vrm, LOOK);
-    else relight(vrm);
+    // (R5.10.7: the drawn figure shaded by the canyon's rules, in the look L picks: shade.ts)
+    if (DRAWN) {
+      wash(vrm, LOOK);
+      shadeFigure(vrm);
+    } else relight(vrm);
   });
   private dead = false;
   /** Which load() is the latest: a figure from an older one (O and H re-dress everyone at once) is thrown away. */
@@ -1199,4 +1203,5 @@ export class Fig3dLayer {
 export { KID, shapeOf } from './shape.ts';
 export { lookOf, OUTFITS_M, shiftLook } from './look.ts';
 export { BODIES } from './wardrobe.ts';
+export { FIG_SHADE, setFigLook } from './shade.ts';
 export { PIECES } from './wardrobe.ts';
