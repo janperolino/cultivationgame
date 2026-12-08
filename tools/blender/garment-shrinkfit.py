@@ -12,6 +12,9 @@
 #    smoothed over the garment's edges (`rounds`, the raw moves held as anchors where the cloth is tightest), so the
 #    relief on the cloth (seams, embroidery) keeps its shape and the loose parts (coat tails, a pointed cuff) are
 #    carried by the cloth they hang from. garment-bind.py's push-out then cleans what is left inside.
+# `over=<part>,<part>`: parts worn over the rest (the bodysuit coat's panels over its leggings) pulled to `overgap`
+# off her instead of `gap`, so the two layers don't fight where both lie on her; their own layers (a fold, a turned
+# band) kept apart by half what parted them.
 # Prints what is inside her before and after. Content is data: the numbers below are defaults.
 import bpy, bmesh, sys, os, math, numpy as np
 from mathutils import Vector
@@ -21,9 +24,11 @@ import garment_lib as gl
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT, NAME = os.path.abspath(argv[0]), argv[1]
-O = dict(tight=0.07, gap=0.004, rounds=60, armz=1.0, armx=0.22, chest=(1.15, 1.32), faces=0, follow=400)
+O = dict(tight=0.07, gap=0.004, rounds=60, armz=1.0, armx=0.22, chest=(1.15, 1.32), faces=0, follow=400, edge=0.025, overgap=0.012)
+OVER = []
 for kv in argv[2:]:
     k, v = kv.split('=', 1)
+    if k == 'over': OVER = v.split(','); continue
     O[k] = tuple(float(x) for x in v.split(',')) if ',' in v else float(v)
 
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']
@@ -46,12 +51,32 @@ def inside(G, tree):
     return n
 
 
-G = np.concatenate([np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices]) for o in parts])
+B, tree = skin()
+# 0. Cut: Tripo's smart mesh is coarse, and a long flat face between corners that clear her skin cuts through a round
+#    part (her seat, her inner thighs: 1.5-3.5 cm in on the bodysuit coat). Every edge of a big part longer than
+#    `edge` with an end within `tight` of her skin is cut in two, flat, until none is; the pull below then lays the new
+#    points on her round like the rest.
+small = {o.name for o in parts if len(o.data.vertices) < O['follow']}
+for o in parts:
+    o.data.transform(o.matrix_world); o.matrix_world.identity()
+    if o.name in small or not O['edge']: continue
+    bm = bmesh.new(); bm.from_mesh(o.data); n0 = len(bm.verts)
+    near = lambda v: (tree.find_nearest(v.co)[3] or 9) < O['tight']
+    for _ in range(4):
+        long = [e for e in bm.edges if e.calc_length() > O['edge'] and (near(e.verts[0]) or near(e.verts[1]))]
+        if not long: break
+        bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=True)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    bm.to_mesh(o.data); o.data.update()
+    if len(bm.verts) > n0: print(f'{o.name}: long edges near her cut, {n0} -> {len(bm.verts)} vertices')
+    bm.free()
+G = np.concatenate([np.array([v.co[:] for v in o.data.vertices]) for o in parts])
 start = np.cumsum([0] + [len(o.data.vertices) for o in parts])
 FOL = np.zeros(len(G), bool)
+GAP = np.full(len(G), O['gap'])           # `over`: parts worn over the others (a coat's panels on the leggings)
 for o, a, b in zip(parts, start[:-1], start[1:]):
-    o.matrix_world.identity(); FOL[a:b] = (b - a) < O['follow']
-B, tree = skin()
+    FOL[a:b] = o.name in small
+    if o.name in OVER: GAP[a:b] = O['overgap']
 print(f'{NAME}: {len(parts)} part(s), {len(G)} vertices ({int(FOL.sum())} riding on others); '
       f'inside her skin at the start: {inside(G, tree)}')
 
@@ -81,6 +106,24 @@ nbr = []
 for o, a in zip(parts, start[:-1]):
     bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table()
     nbr += [[a + e.other_vert(v).index for e in v.link_edges] for v in bm.verts]; bm.free()
+# an over part's own layers kept in order (the coat panels' tops fold over in a turned-down band): each vertex goes to
+# `overgap` plus half how far it stood above the lowest of its part within 3 cm, so the band stays on the panel
+if OVER:
+    from mathutils.kdtree import KDTree
+    ov = [i for i in range(len(G)) if GAP[i] > O['gap']]
+    h0 = {}
+    for i in ov:
+        q, nrm, _, _ = tree.find_nearest(Vector(G[i])); h0[i] = (Vector(G[i]) - q).dot(nrm) if q is not None else 0.0
+    kdo = KDTree(len(ov))
+    for k, i in enumerate(ov): kdo.insert(Vector(G[i]), k)
+    kdo.balance()
+    for i in ov:
+        lo = min(h0[ov[k]] for _, k, _ in kdo.find_range(Vector(G[i]), 0.03))
+        GAP[i] = O['overgap'] + 0.5 * max(h0[i] - lo, 0.0)
+    isov = GAP > O['gap']
+    for _ in range(20):     # smoothed over the cloth, so neighbours don't jump between layers
+        GAP = np.array([np.mean(GAP[n + [i]]) if isov[i] and n else GAP[i] for i, n in enumerate(nbr)])
+        GAP[isov] = np.maximum(GAP[isov], O['overgap'])
 raw = np.zeros_like(G); wgt = np.zeros(len(G))
 for i, p in enumerate(G):
     if FOL[i]: continue
@@ -88,7 +131,7 @@ for i, p in enumerate(G):
     if q is None: continue
     sunk = (Vector(p) - q).dot(nrm) < 0           # inside her, however deep (centring can sink a part past `tight`)
     if dist > O['tight'] and not sunk: continue
-    raw[i] = np.array((q + nrm * O['gap'])[:]) - p
+    raw[i] = np.array((q + nrm * GAP[i])[:]) - p
     wgt[i] = 1.0 if sunk else 1 - (dist / O['tight']) ** 2   # the tighter, the more it holds its own move
 D = raw.copy()
 for _ in range(int(O['rounds'])):
@@ -104,8 +147,8 @@ def clamp(P):
         if FOL[i]: continue
         q, nrm, _, dist = tree.find_nearest(Vector(p))
         if q is None or dist > O['tight']: continue
-        if (Vector(p) - q).dot(nrm) < O['gap']:
-            P[i] = np.array((q + nrm * O['gap'])[:]); n += 1
+        if (Vector(p) - q).dot(nrm) < GAP[i]:
+            P[i] = np.array((q + nrm * GAP[i])[:]); n += 1
     return n
 for r in range(3):
     moved = clamp(G2)
@@ -114,7 +157,7 @@ for r in range(3):
         out = []
         for i, (p, a) in enumerate(zip(G2, avg)):
             q, nrm, _, dist = tree.find_nearest(Vector(a))
-            ok = q is None or dist > O['tight'] or (Vector(a) - q).dot(nrm) >= O['gap']
+            ok = q is None or dist > O['tight'] or (Vector(a) - q).dot(nrm) >= GAP[i]
             out.append(a if ok else p)
         G2 = np.array(out)
     print(f'clamp round {r + 1}: {moved} vertices set {O["gap"] * 1000:.0f} mm off her skin')
@@ -141,6 +184,31 @@ for r in range(int(O['faces'])):
     if not bad: break
     m = cnt > 0; G2[m] += push[m] / cnt[m][:, None]
     print(f'face round {r + 1}: {bad} faces cut into her, their corners pushed out')
+# 5b. Layers: an `over` part lies at least `gap` outside the cloth under it (the bodice's flare at the waist stood
+#     past the coat's 12 mm and showed through it in squares): from her skin under each over vertex, out along her
+#     normal, the first cloth of the other big parts; the vertex moved out past it if it isn't; three rounds, each
+#     followed by a light smoothing of the moves over the over parts.
+OV = np.array([GAP[i] > O['gap'] for i in range(len(G2))])
+if OV.any():
+    from mathutils.bvhtree import BVHTree as _BVH
+    for r in range(3):
+        und = [(o, a) for o, a in zip(parts, start[:-1]) if o.name not in OVER and o.name not in small]
+        UT = _BVH.FromPolygons([Vector(p) for p in G2],
+                               [[a + i for i in f.vertices] for o, a in und for f in o.data.polygons])
+        mv = np.zeros_like(G2); n = 0
+        for i in np.nonzero(OV)[0]:
+            q, nrm, _, dist = tree.find_nearest(Vector(G2[i]))
+            if q is None or dist > O['tight']: continue
+            hit = UT.ray_cast(q + nrm * 0.0005, nrm, O['tight'])
+            if hit[0] is None: continue
+            need = hit[3] + 0.0005 + O['gap'] - (Vector(G2[i]) - q).dot(nrm)
+            if need > 0: mv[i] = np.array(nrm[:]) * need; n += 1
+        for _ in range(4):        # spread over the cloth round it, never shrinking a move: no step at its edge
+            avg = np.array([mv[nn].mean(0) if OV[i] and nn else mv[i] for i, nn in enumerate(nbr)])
+            mv = np.where((np.linalg.norm(avg, axis=1) > np.linalg.norm(mv, axis=1))[:, None], avg, mv)
+        G2 = G2 + mv
+        print(f'layers round {r + 1}: {n} over-part vertices moved out past the cloth under them')
+        if not n: break
 # 6. The small parts ride on the nearest cloth of the big ones (its move, from where it was).
 if FOL.any() and (~FOL).any():
     from mathutils.kdtree import KDTree

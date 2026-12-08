@@ -796,9 +796,47 @@ for both the refit and hiding her body under it:
   behind the skin, is left out of that figure's body (its own index over the shared vertices, worked out once a body and
   set of pieces). 13,439 of her 21,597 faces under the bodysuit coat. The Blender checks apply the same rule.
 - `&wear=<piece,...>` (layer.ts) dresses every base of that body in those pieces: `?rt&f3d&wear=bodysuit-coat,hair1`.
-- Open: small patches of skin on the bent thighs at a run (triangles only partly under the cloth); a gap at the crotch
-  where the leggings and bodice parts meet (real, so the skin there stays); the pointed cuffs still splay out with
-  the arms down. Untextured: Tripo's smart mesh has no texture.
+- Left open then: skin patches on the bent thighs at a run, a real gap at the crotch, the pointed cuffs splaying with
+  the arms down, no colour. All settled the same day:
+
+**The bodysuit coat, game ready (2026-12-07).** The whole run, from the placed file:
+
+    blender -b .../work/experiments/51-bodysuit-coat-segmented-placed.blend -P tools/blender/garment-shrinkfit.py --       .../fit0.blend BodysuitCoat over=tripo_part_4,tripo_part_5
+    blender -b .../fit0.blend -P tools/blender/garment-colours.py -- .../fit0.blend .../51-bodysuit-coat-colours.json
+    blender -b .../fit0.blend -P tools/blender/garment-fill.py -- .../51-bodysuit-coat-fit.blend
+    blender -b .../51-bodysuit-coat-fit.blend -P tools/blender/garment-bind.py -- .../51-bodysuit-coat.blend BodysuitCoat       .../51-bodysuit-coat-bind.json                         ({"tight": 0.02, "cuffs": 1})
+    blender -b .../51-bodysuit-coat.blend -P tools/blender/garment-coat-chains.py -- .../51-bodysuit-coat.blend BodysuitCoat
+    (garment-export.py with and without `body`, fig3d-vrm.py: public/fig3d/bodysuit-coat.vrm, 1.1 MB, 18,721 vertices)
+
+- **The thigh patches were the hiding rule, not the fit**: it measured to the cloth's corners, and Tripo's are up to
+  10 cm apart, so skin in the middle of a big face counted as bare. `wardrobe.ts`'s `clothSurface` samples the cloth
+  every 1.25 cm over its triangles (146k points, 106 ms once per body and outfit). Two more rules from the checks:
+  cloth must lie over the skin along its normal (within 1.2 cm of that line), or the cuff spikes over her hands hid
+  her palms and the leggings round her ankles hid her soles; and cloth up to 2.5 cm under the skin still covers it
+  (`HIDE.behind`: a coarse face cuts 2.4 cm under the crease behind her knee). 14,043 of her 21,597 triangles hidden.
+- **The fit cuts long edges first** (`garment-shrinkfit.py` `edge`, 2.5 cm): an edge of a big part longer than that
+  near her skin is cut in two, flat, before the pull, so the cloth can follow her round (her inner thighs had the
+  leggings' flat faces 1.5-3.5 cm inside them). 11,385 vertices became 18,333.
+- **`over` parts** (the coat panels) are pulled to 12 mm off her, not 4 mm, so they don't fight the leggings over her
+  seat; each stays at least 4 mm outside the cloth under it; and their own layers keep their order (the panels' tops
+  fold over in a turned-down band: pulled to one height the two layers crumpled into each other and showed as dark
+  squares), each vertex at 12 mm plus half its height over the lowest coat cloth within 3 cm, smoothed.
+- **`garment-fill.py`**: her skin that can be seen from outside (a ray from 1.2 cm under it, in a 40 degree cone,
+  gets out past the cloth) in a box round her crotch, in islands closed in by cloth, copied 3 mm out as a part,
+  `Fill`, in the colour of the cloth round it. It covers the crotch, the cleft of her seat between the leggings and a
+  gap at the back of the waist (690 faces). The distance rule alone would have hidden the cleft and left a hole.
+- **`garment-bind.py` `cuffs`**: a fitted sleeve's cloth past the wrist goes on the forearm, the hand taking up to 60%
+  over the first 6 cm, never the fingers; loose cloth before it on the bone it hangs beside, not the upper arm (the
+  bell-sleeve rule that swung the spikes out from her elbow). Tripo's cuff covers her whole hand but the thumb, so the
+  hand is hidden under it and the thumb shows below the cuff, as modelled.
+- **`garment-colours.py`**: flat colours by part from `51-bodysuit-coat-colours.json` (ink suit 40,42,64; white coat
+  214,214,228; gold 205,165,85 on the 21 ornament parts), picked to read as a swordswoman's dress over Tripo's grey;
+  Jan may change them in that file. Colours are stored as linear^(1/2.2) because `fig3d-vrm.py` gamma-corrects every
+  base colour (VRoid's VRM 0 convention) on top of Blender's glTF, which is linear already: plain linear went black.
+  The pink robe's flat parts have that bug (its plum is nearly black, its pink a dark red); not changed here.
+- Checked: hidden skin on green from four sides (no holes), and the run, rush, jog, idle and walk with the springs
+  running (no skin through anywhere but her bare hands, feet and thumbs). The old version is in
+  `work/experiments/v1-before-cuffs-fill/`.
 
 ## Garments from Marvelous Designer, back into Blender (`garment-md-import.py`, `garment-md-rig.py`)
 

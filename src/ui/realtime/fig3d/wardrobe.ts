@@ -398,10 +398,36 @@ export function fit(body: VRM, worn: readonly Mesh[], key: string, fits: Map<str
 }
 
 /**
- * Hiding skin under tight pieces: a skin vertex is under the cloth when some cloth vertex lies within `cover` of it
- * and not behind it (more than `behind` inward along the skin's normal: the cloth of the other side of a thin limb).
+ * Hiding skin under tight pieces: a skin vertex is under the cloth when some point of the cloth's surface lies within
+ * `cover` of it, over it along its normal (no more than `side` off that line: a cuff over the back of a hand doesn't
+ * cover the palm, nor leggings round an ankle the sole), and not more than `behind` inward (a coarse cloth's flat face
+ * cutting 2.4 cm under the crease behind a knee still covers it; the cloth on the far side of a limb, thicker than
+ * that, doesn't). The cloth is sampled
+ * every `step` over its triangles, not just at its corners: Tripo's are up to 10 cm apart.
  */
-export const HIDE = { cover: 0.025, behind: 0.004, cell: 0.025 };
+export const HIDE = { cover: 0.025, behind: 0.025, side: 0.012, step: 0.0125, cell: 0.025 };
+
+/** Points over a cloth's surface (positions at rest, its index or null): its corners and every HIDE.step between. */
+export function clothSurface(pos: Float32Array, index: ArrayLike<number> | null): Float32Array {
+  const out: number[] = Array.from(pos);
+  const tris = index ? index.length : pos.length / 3;
+  const at = (k: number, c: number) => pos[(index ? index[k]! : k) * 3 + c]!;
+  for (let t = 0; t + 2 < tris; t += 3) {
+    let long = 0;
+    for (let e = 0; e < 3; e++) {
+      const a = t + e;
+      const b = t + ((e + 1) % 3);
+      long = Math.max(long, Math.hypot(at(a, 0) - at(b, 0), at(a, 1) - at(b, 1), at(a, 2) - at(b, 2)));
+    }
+    const n = Math.ceil(long / HIDE.step);
+    for (let i = 0; i <= n; i++)
+      for (let j = 0; i + j <= n; j++) {
+        if ((i === 0 && j === 0) || i === n || j === n) continue; // the corners, already in
+        for (let c = 0; c < 3; c++) out.push(at(t, c) + ((at(t + 1, c) - at(t, c)) * i + (at(t + 2, c) - at(t, c)) * j) / n);
+      }
+  }
+  return Float32Array.from(out);
+}
 
 /**
  * The triangles of a skin left showing under `cloth` (all positions at rest, in one space): `index` without every
@@ -428,6 +454,7 @@ export function shownTriangles(
     }
   const under = new Uint8Array(skin.length / 3);
   const r2 = HIDE.cover * HIDE.cover;
+  const s2 = HIDE.side * HIDE.side;
   for (let v = 0; v < under.length; v++) {
     const x = skin[v * 3]!;
     const y = skin[v * 3 + 1]!;
@@ -442,8 +469,10 @@ export function shownTriangles(
             const dx = pts[j]! - x;
             const dy = pts[j + 1]! - y;
             const dz = pts[j + 2]! - z;
-            if (dx * dx + dy * dy + dz * dz > r2) continue;
-            if (dx * normals[v * 3]! + dy * normals[v * 3 + 1]! + dz * normals[v * 3 + 2]! < -HIDE.behind) continue;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > r2) continue;
+            const h = dx * normals[v * 3]! + dy * normals[v * 3 + 1]! + dz * normals[v * 3 + 2]!;
+            if (h < -HIDE.behind || d2 - h * h > s2) continue;
             under[v] = 1;
             break search;
           }
@@ -480,7 +509,7 @@ export function hideUnder(
     const ck = `hide|${key}|${mesh.name}|${matsOf(mesh)[0]?.name ?? ''}`;
     let geo = cache.get(ck);
     if (!geo) {
-      cloth ??= hiders.map((h) => restOf(h as SkinnedMesh, body.scene));
+      cloth ??= hiders.map((h) => clothSurface(restOf(h as SkinnedMesh, body.scene), h.geometry.index?.array ?? null));
       const src = mesh.geometry;
       const nrm = src.attributes.normal;
       // (a skin drawn in several groups, by material, would need its groups cut too: none of Jan's bases is)

@@ -23,7 +23,9 @@
 # 2. Weights: the body's own at the nearest point of the right skin (the archived white dress's rules, `archive/garment-rig.py`): the trunk's skin for the
 #    trunk, the same arm's for a sleeve (its loose flare mostly on the upper arm), and below the hips blended from the
 #    trunk into both thighs (the nearer leg more) and a little calf below the knee, except, with `tight`, cloth lying on
-#    her legs (leggings), which keeps the skin's own weights. Smoothed, 4 bones a vertex.
+#    her legs (leggings), which keeps the skin's own weights; with `cuffs`, fitted sleeves whose cuffs reach past the
+#    wrist: there the forearm and some hand, never the fingers, and loose cloth on the bone it hangs beside. Smoothed,
+#    4 bones a vertex.
 # 3. The swing map, vertex group and attribute `cloth`: 0 follows the skin, 1 swings freely, Chaos's max-distance map.
 #    Pinned (0) where the cloth lies within ANCHOR_GAP of her skin above the hips (shoulders, chest, the waistband,
 #    a sleeve's top round the upper arm); freer the farther along the cloth from those spots, free (1) at FREE_AT
@@ -44,7 +46,7 @@ from mathutils.interpolate import poly_3d_calc
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 out, NAME = argv[0], argv[1]
-S = dict(margin=0.006, anchorGap=0.025, freeAt=0.25, offFreeAt=0.12, simVerts=400, maxDistanceCm=20.0, tight=0.0)
+S = dict(margin=0.006, anchorGap=0.025, freeAt=0.25, offFreeAt=0.12, simVerts=400, maxDistanceCm=20.0, tight=0.0, cuffs=0)
 if len(argv) > 2:
     S.update(json.load(open(argv[2])))
 MARGIN, ANCHOR_GAP, FREE_AT = S['margin'], S['anchorGap'], S['freeAt']
@@ -212,6 +214,26 @@ for _ in range(4):
 
 
 def weigh(c, s):
+    if s and S['cuffs']:
+        # (`cuffs`: fitted sleeves with cuffs past the wrist, the bodysuit coat's pointed ones. Past the wrist: the
+        # forearm, the hand taking up to 60% over the first 6 cm, never the fingers; before it: the skin's own, the
+        # fingers' share on the hand, and loose cloth on the bone of the arm it hangs beside, not the upper arm)
+        lo, hd = H(f'J_Bip_{s}_LowerArm'), H(f'J_Bip_{s}_Hand')
+        past = (c - hd).dot((hd - lo).normalized())
+        if past > 0:
+            k = min(max(past / 0.06, 0), 1); k = 0.6 * k * k * (3 - 2 * k)
+            return {f'J_Bip_{s}_LowerArm': 1 - k, f'J_Bip_{s}_Hand': k}
+        w, _ = carried(ARMS[s], c); out = {}
+        for n, x in w.items():
+            n = f'J_Bip_{s}_Hand' if any(f in n for f in ('Thumb', 'Index', 'Middle', 'Ring', 'Little')) else n
+            out[n] = out.get(n, 0) + x
+        f = min(max((arm_r(s, c) - 0.055) / 0.05, 0), 1); f = f * f * (3 - 2 * f)
+        if f > 0:
+            up, lo2 = H(f'J_Bip_{s}_UpperArm'), lo
+            bone = 'LowerArm' if seg_d(c, lo2, hd) < seg_d(c, up, lo2) else 'UpperArm'
+            out = {k: x * (1 - f) for k, x in out.items()}
+            out[f'J_Bip_{s}_{bone}'] = out.get(f'J_Bip_{s}_{bone}', 0) + f
+        return out
     if s:
         w, _ = carried(ARMS[s], c)
         f = min(max((arm_r(s, c) - 0.055) / 0.05, 0), 1); f = f * f * (3 - 2 * f)
