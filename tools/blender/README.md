@@ -751,6 +751,26 @@ this way: sleeves 61 degrees from straight down; the suit slimmer than her (Trip
 and legs show through until it is fitted. Jan's open Blender had unsaved changes, so the file opened in a second
 window instead.
 
+**The bodysuit coat, fitted by script** (Jan: "too difficult, you try it"). `garment-shrinkfit.py` on the placed file:
+the suit centred front to back on her chest (-5.5 cm: the sleeves sat 7 cm behind her arms), her arms aimed along the
+sleeves (54 degrees from straight down), every vertex inside her or within 7 cm pulled to 4 mm off her skin, the
+moves smoothed over the cloth (60 rounds) so its relief keeps its shape, then clamped to 4 mm off her real skin; then
+`garment-bind.py`. 2,172 vertices inside her at the start, 10 after. The front, sides, arms and legs fit
+(`51-bodysuit-coat-fit.blend`, bound as `51-bodysuit-coat.blend`).
+
+What isn't solved: **her seat and the backs of her thighs show through**. Every cloth vertex there is outside her,
+but Tripo's smart mesh is coarse and its flat faces cut through the round of her seat (rays from behind: her skin
+first on 48 of 77). Two tries: clamping vertices to her real skin (no change), then pushing out the corners of every
+face whose middle or edges cut in (`faces=8`: seat covered, but the waist ring flared out in flaps and the ankles
+closed over her feet like shoes; kept in `work/experiments/`, off by default). Searched how others do it: Shrinkwrap
+(Daz/Diffeomorphic's 5 mm offset) clears poke-through but flattens a garment's contours, and for tight clothing users
+and game developers hide the body under it instead (a Mask modifier on the covered skin, or the covered faces
+dropped from an export copy), since some faces will always sit partly under the cloth
+(https://bitbucket.org/Diffeomorphic/import_daz/wiki/Setup/Visibility/Add%20Shrinkwrap,
+https://forum.godotengine.org/t/how-can-i-hide-poly-behind-clothes/30980). Our wardrobe can only take off a body's
+pieces by material, and her body is one material, so hiding skin under a piece is new wardrobe work. Also open: the
+pointed cuffs splay out like spikes when the arms come down (weighted to the hand and fingers).
+
 ## Garments from Marvelous Designer, back into Blender (`garment-md-import.py`, `garment-md-rig.py`)
 
 Made for Robe 1, Jan's MD dress, archived on 2026-12-07: the scripts' full description and Robe 1's run are in
