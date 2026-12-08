@@ -124,6 +124,7 @@ const STACKS = ['Rock_1_J', 'Rock_1_K', 'Rock_1_L', 'Rock_1_M', 'Rock_1_N', 'Roc
 // (Jan's Tripo buttes and terraces, as their light copies: tools/blender/decimate-props.py, about 1,500 triangles from
 // about 11,700)
 const BUTTES = ['T_butte_peak', 'T_butte_step', 'T_terrace_l'];
+const PILLARS = 'abcdefghij'.split('').map((k) => `B_pillar_${k}`);
 const BOULDERS = ['Rock_2_E', 'Rock_2_F', 'Rock_2_G', 'Rock_2_H', 'Rock_3_M', 'Rock_3_N', 'Rock_3_O', 'Q_Rock_Medium_1', 'Q_Rock_Medium_2', 'Q_Rock_Medium_3'];
 const CHUNKS = ['Rock_3_G', 'Rock_3_H', 'Rock_3_I', 'Rock_3_J', 'Rock_3_K', 'Rock_3_L', 'Rock_2_C', 'Rock_2_D'];
 const STONES = ['Rock_3_A', 'Rock_3_B', 'Rock_3_C', 'Rock_3_D', 'Rock_3_E', 'Rock_3_F'];
@@ -143,6 +144,9 @@ export const RT_PROP_TOUGH: readonly (readonly [string, number])[] = [
   ['Q_Rock_', 1.4],
   // Jan's Tripo buttes and terraces (and their light copies, T_): soft, worn rock
   ['T_', 0.8],
+  // the stone pillars made by rule (tools/blender/make-rocks.py): sandstone, split down its length
+  ['B_pillar_', 1],
+  ['B_fallen_', 1],
   ['butte_', 0.8],
   ['terrace_', 0.8],
 ];
@@ -213,18 +217,18 @@ export const CANYON_HYBRID: RtHybrid = {
       stretch: [0.75, 1.4],
     },
     {
-      // Zhangjiajie's sandstone pillars (Wulingyuan): tall narrow towers on the ledges and the edge, the old layered
-      // stacks drawn up thin
+      // Zhangjiajie's sandstone pillars (Wulingyuan): tall narrow towers on the ledges and the edge, made by rule
+      // after Jan's references (stout, slender, crooked, snapped, stepped, twin)
       id: 'pillars',
-      pieces: ['Rock_1_N', 'Rock_1_O', 'Rock_1_P', 'Rock_1_Q', 'T_butte_peak'],
+      pieces: PILLARS,
       from: 0.3,
       to: 1.05,
-      per: 1100,
+      per: 500,
       high: [24, 52],
       gap: 8,
       clear: 15,
       sink: 0.05,
-      stretch: [0.4, 0.65],
+      stretch: [0.75, 1.1],
       heap: { count: [2, 5], spread: 4, scale: [0.08, 0.16], pieces: [...BOULDERS, ...CHUNKS] },
     },
     {
@@ -252,6 +256,20 @@ export const CANYON_HYBRID: RtHybrid = {
       clear: 9,
       sink: 0.06,
       heap: { count: [2, 4], spread: 2, scale: [0.1, 0.25], pieces: [...BOULDERS, ...CHUNKS] },
+    },
+    {
+      // pillars that came down: lying in the drums they broke into, low cover across the floor
+      id: 'fallen',
+      pieces: ['B_fallen_a', 'B_fallen_b', 'B_fallen_c'],
+      from: 0.3,
+      to: 0.9,
+      per: 900,
+      high: [4.5, 7.5],
+      gap: 8,
+      stretch: [0.85, 1.25],
+      clear: 12,
+      sink: 0.1,
+      heap: { count: [2, 4], spread: 3, scale: [0.15, 0.3], pieces: [...BOULDERS, ...CHUNKS] },
     },
     {
       id: 'boulders',

@@ -7,3 +7,4 @@ texture, material and UVs were stripped, since the fight's look paints them.
   its licence and its credits are in `art/free/kaykit-forest/`.
 - `Q_Rock_Medium_*`: Quaternius' Stylized Nature MegaKit (free Standard), CC0 1.0. The source pack, its licence and
   credits are in `art/free/quaternius-stylized-nature-megakit/`.
+- `B_pillar_*`, `B_fallen_*`: our own, made by `tools/blender/make-rocks.py` after Jan's references in `art/terrain/`.
