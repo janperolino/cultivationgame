@@ -1157,6 +1157,8 @@ function FightCanvas(props: {
   const [ended, setEnded] = useState<string | null>(null);
   /** What is still loading as the fight opens (its ground, its figures), or null once all is in: the fight waits. */
   const [loading, setLoading] = useState<string | null>('Loading the arena');
+  /** O, H or J is putting the figures in new clothes: shown until they are in. */
+  const [dressing, setDressing] = useState(false);
   // the duel's record once it ends (R2c), and what the copy button last did
   const [record, setRecord] = useState<RtRecord | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -1199,6 +1201,8 @@ function FightCanvas(props: {
     // J: everyone the other body (male for female, female for male), dressed from that body's own lists
     let swapped = false;
     let dress: (() => void) | null = null;
+    /** How many times the figures have been dressed (the first is the fight's own load). */
+    let dressed = 0;
     /** What the first fighter wears now, for the dev line. */
     let wearing = '';
     const load3d = () =>
@@ -1228,7 +1232,12 @@ function FightCanvas(props: {
           );
           const shifted = looks.map((l) => m.shiftLook(l, wearShift, hairShift));
           wearing = (shifted[0]?.wear ?? []).join(' + ');
-          void fig3d?.load(
+          // (a switch: the whole wardrobe fetched the first time, so the next are quick, and a note until it is in)
+          const n = ++dressed;
+          if (n === 2) fig3d?.prefetchWardrobe();
+          if (n > 1) setDressing(true);
+          void fig3d
+            ?.load(
             fight.fighters.map((f, i) =>
               i === me
                 ? // (you stand as the model is, in what O and H put you in)
@@ -1239,7 +1248,10 @@ function FightCanvas(props: {
                     look: shifted[i]!,
                   },
             ),
-          );
+          )
+            .finally(() => {
+              if (n === dressed) setDressing(false);
+            });
         };
         dress();
       });
@@ -1925,6 +1937,11 @@ function FightCanvas(props: {
         <div className="rt-loading" role="status" aria-live="polite">
           <p>{loading}</p>
           <span className="rt-loading-bar" />
+        </div>
+      )}
+      {dressing && !loading && (
+        <div className="rt-dressing" role="status">
+          Changing clothes…
         </div>
       )}
       {ended && (

@@ -167,6 +167,11 @@ export class Models {
     private readonly prepare: (vrm: VRM) => void,
   ) {}
 
+  /** Starts fetching every file named, so a later parse finds its bytes in (the fight's O, H and J switches). */
+  prefetch(files: readonly string[]) {
+    for (const f of files) void this.fetch(f).catch(() => undefined);
+  }
+
   private fetch(file: string): Promise<ArrayBuffer> {
     let p = this.bytes.get(file);
     if (!p) {

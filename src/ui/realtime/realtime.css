@@ -433,6 +433,19 @@
   }
 }
 
+/* O, H or J putting the figures in new clothes: a note until they are in. */
+.rt-dressing {
+  position: absolute;
+  left: 50%;
+  top: 120px;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  font-size: 15px;
+  color: #e9e1cc;
+  background: rgba(7, 8, 11, 0.75);
+  pointer-events: none;
+}
+
 /* R2c: the duel's summary, as it copies. */
 .rt-summary {
   margin: 0;

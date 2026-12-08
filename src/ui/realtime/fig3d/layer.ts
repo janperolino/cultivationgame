@@ -33,7 +33,19 @@ import { relight, sunlight } from './lit.ts';
 import { dress, type Look, setRamps } from './look.ts';
 import { applyShape, type Shape } from './shape.ts';
 import { wash } from './wash.ts';
-import { BODIES, carrySprings, fit, hidersOf, hideUnder, Models, offFor, pieceById, shapeKeys, wear } from './wardrobe.ts';
+import {
+  BODIES,
+  carrySprings,
+  fit,
+  hidersOf,
+  hideUnder,
+  Models,
+  offFor,
+  pieceById,
+  PIECES,
+  shapeKeys,
+  wear,
+} from './wardrobe.ts';
 import { FigurePaint, PAINT } from './paint.ts';
 import { UPRIGHT, uprightDepth } from '../world3d/upright.ts';
 
@@ -700,6 +712,8 @@ export class Fig3dLayer {
           text.textContent = say(Number(range.value));
         };
         range.onchange = () => range.blur();
+        // (a click that moves nothing lets go too, or the slider keeps the keys and the fight's O, H and J do nothing)
+        range.onpointerup = () => range.blur();
         label.append(text, range);
         box.appendChild(label);
       };
@@ -737,10 +751,18 @@ export class Fig3dLayer {
    * The model is fetched once, its pictures decoded once, and its meshes and materials shared: a figure keeps only
    * its own bones, and its colours are set as it is drawn.
    */
+  /** Starts fetching every body and wardrobe piece, so O, H and J switch without waiting on the network. */
+  prefetchWardrobe() {
+    this.models.prefetch([...Object.values(BODIES).map((b) => b.file), ...PIECES.map((p) => p.file)]);
+  }
+
   async load(people: readonly (Person | null)[]) {
     const gen = ++this.loading;
     if (this.figuresOf < 0) this.figuresOf = people.length;
-    const first = gen === 1;
+    // (the loading screen counts this load's figures while the first hasn't finished: a switch pressed under it
+    // replaces the first load, and its count starts again)
+    const first = this.figuresIn < this.figuresOf;
+    if (first) this.figuresIn = 0;
     const stale = () => this.dead || gen !== this.loading;
     const src = await loadClips();
     for (let i = 0; i < people.length && !stale(); i++) {
@@ -1176,4 +1198,5 @@ export class Fig3dLayer {
 
 export { KID, shapeOf } from './shape.ts';
 export { lookOf, OUTFITS_M, shiftLook } from './look.ts';
+export { BODIES } from './wardrobe.ts';
 export { PIECES } from './wardrobe.ts';
