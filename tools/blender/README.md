@@ -649,6 +649,34 @@ strips, the sash, the lining shell. Texture: the peonies and diamonds, as decals
   through the slits, the front panels fling up high at a full sprint and the trailing shin shows under the coat's back
   at one jog frame. Walk and Stand: 0 leg vertices through. 264 spring bones (twins on both thighs), VRM 2.5 MB.
   The forearms come out of the sleeves at a run: left open until Jan's own run clip (arms swept back).
+## The pink robe, Jan's cleanup (2026-12-07): the Inner panel dropped, the linings moved with the sleeves
+
+Jan smoothed the pink robe by hand on `pink-robe-textured.blend` (the coat, skirt, sash, wrap and sleeves, up to
+4 cm; the armpit flap of the cream `Wrap`, which shows in the T-pose rest, smoothed away) and hid `Inner`, the pink
+panel between the collar and the cream band ("it looks ugly": deleted from the file the rig reads, so her upper chest
+is bare above the band). The sleeves moved, their plum linings didn't, and the lining showed outside the upper
+sleeves: each lining vertex was moved by its sleeve vertex's move (the same grid, vertex for vertex). Then the rig,
+as above (`garment-springs.py ... ride=Coat copy=LiningL:SleeveL,LiningR:SleeveR bells=6x4 legroot=1.0
+slit=270:0.80,90:0.62 shin=0.6`), the clips (`garment-moves-clip.py` for `Rush_Loop` and `Run_Loop`), the spring
+check, both exports and both VRMs into `public/fig3d/`.
+
+- In motion, the new and the old robe on the same clips: within a few vertices either way. `Rush_Loop` 0-319 leg
+  vertices through by frame, `Run_Loop` 11-289, `Jog_Fwd_Loop` 585, `Idle_Loop` and `Walk_Loop` 0; the legs through
+  the front slit besides. The coat's front panels still fling up at a run and the forearms come out of the sleeves
+  (Open problems in the garment skill), unchanged.
+- In three-vrm against the old: materials, humanoid bones, colliders and spring settings identical; 726 fewer
+  vertices (Inner). `vrm-parity.mjs`'s `bones` covers the humanoid only: the skirt and sleeve chains are placed on the
+  cloth and moved up to 2.4 cm with it, and two seconds of springs after a kick put them up to 31 cm apart.
+- Old VRMs and every file before the edit: `pink-robe/work/backups/`.
+
+Lessons:
+- Two-sided cloth (a sleeve and its lining a few mm inside) is two objects: a hand edit on one leaves the other
+  behind and the inside shows through. Move the lining with its sleeve (same grid: add each sleeve vertex's move to its
+  lining vertex), or edit both together.
+- A garment's part the colour of her skin (the pink robe's cream `Wrap`) reads as her body in the viewport: when
+  something looks wrong with the body under a garment, render with the body hidden and with the body alone, tinted,
+  before blaming the body.
+
 ## The garment bind (R5.12, 2026-12-06): Chaos Clothing's Blender half
 
 Jan's route for a garment, after Stefan 3D AI's video (Unreal's Chaos Clothing: fit by hand, then the engine skins
