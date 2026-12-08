@@ -181,8 +181,17 @@ export class World3d {
     // (clay: plain lit colour, the strata's tints and no painted textures or mist, to judge the shapes alone; painted:
     // the kit's own textures and doodads once they are painted, the rock's stand-ins until then)
     let material: THREE.Material = this.rock.material;
-    if (clay) material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    else {
+    if (clay) {
+      material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      // (blank means all of it: the things on the ground take the clay too, and the painted cards stay off)
+      if (this.things) {
+        this.scene.remove(this.things.group);
+        this.things.dispose();
+      }
+      this.things = new Things3d(material);
+      this.scene.add(this.things.group);
+      this.cards = [];
+    } else {
       const art = await (await import('./kitArt.ts')).loadKitArt();
       if (this.kit || !this.rock) return;
       if (art && this.paintTex) {
