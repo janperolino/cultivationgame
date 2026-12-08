@@ -193,6 +193,10 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
   turns them down with her arms by her nearest skin's weights, `shift=` first moves sleeves sat off her arms onto them.
   A top from a flatter mannequin: `garment-shrinkfit.py front=` (straight forward onto her bust's hull). README "The
   tattered coat (#50)".
+- An outfit in layers (basebody-m's trousers, #53, under the long robe, #52): fit the inner garment first, then the
+  outer in its fit file with `garment-shrinkfit.py under=<inner> overorder=1 radial=<z>` and `garment-bind.py`'s
+  `under`; check them worn together with `garment-layer.py`. Loose trousers: `lids=`, `legs=`, the bind's `legs`. A
+  robe's panels closed at the front: `garment-coat-chains.py closed=1`. README "The trousers (#53) and the long robe".
 - How it's done (bell dress): pose the arms, build the sleeve on the posed skin, weight it from the posed arm's skin,
   then put each vertex at rest by the inverse of its blend of the bones' turns. Print the round trip (pose it again,
   compare): it must be 0.00 mm. It was 3 cm off once because weights under 1 % were dropped after normalising, so they

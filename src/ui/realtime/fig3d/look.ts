@@ -58,8 +58,7 @@ export const HAIRS: readonly { ramp: Ramp | null; weight: number }[] = [
   { ramp: { low: 0xb9bcc4, high: 0xf4f4f6, mix: 1 }, weight: 1 },
 ];
 
-/** What a woman wears (wardrobe.ts PIECES, all made on basebody-f): one of the gowns, one of the hairstyles. The men
- *  have nothing made for basebody-m yet and go as the bare base. */
+/** What a woman wears (wardrobe.ts PIECES, all made on basebody-f): one of the gowns, one of the hairstyles. */
 export const GOWNS: readonly string[] = [
   'black-gold-robe',
   'pink-robe',
@@ -69,6 +68,9 @@ export const GOWNS: readonly string[] = [
   'tattered-coat',
 ];
 export const HAIRSTYLES: readonly string[] = ['hair1', 'hair2', 'hair3'];
+/** What a man wears (all made on basebody-m): one of the outfits, each a set of pieces worn together. No hair is made
+ *  for him yet. */
+export const OUTFITS_M: readonly (readonly string[])[] = [['trousers'], ['trousers', 'long-robe']];
 
 /** The look of the person a key names (a fighter's id, an NPC's seed). */
 export function lookOf(key: string): Look {
@@ -87,7 +89,10 @@ export function lookOf(key: string): Look {
   // the wardrobe: a body, and what is worn over it
   const body = roll() < 0.5 ? 'male' : 'female';
   const pick = (from: readonly string[]) => from[Math.floor(roll() * from.length)]!;
-  const wear = body === 'female' ? [pick(GOWNS), pick(HAIRSTYLES)] : [];
+  // (a man's outfit from a stream of its own, so the rolls after it, his build, stay as they were before he had any)
+  const outfit = mulberry32(hashSeed(`figure/outfit/${key}`));
+  const wear =
+    body === 'female' ? [pick(GOWNS), pick(HAIRSTYLES)] : [...OUTFITS_M[Math.floor(outfit() * OUTFITS_M.length)]!];
   // the build: most people plain, a few strongly built (a square of the roll keeps the big ones rare)
   const strong = (most: number) => most * roll() ** 2;
   const build: Record<string, number> =

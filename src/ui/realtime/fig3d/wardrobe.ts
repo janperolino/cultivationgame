@@ -53,7 +53,7 @@ export type BodyName = 'male' | 'female';
  * The pieces there are, each made on basebody-f (tools/blender/README.md): the gowns (the black-and-gold and pink
  * robes with their spring-bone skirts and sleeves, the red gown on her skin's weights alone, the bodysuit coat tight
  * with its coat on chains, the sleeve dress with its bells and train on chains, the tattered coat with its tails and
- * sleeves on chains, which hide no skin: they swing off it), and Tripo's three
+ * sleeves on chains, which hide no skin: they swing off it), basebody-m's trousers and long robe, and Tripo's three
  * hairstyles (their long hair turned by hair.ts, not springs).
  */
 export const PIECES: readonly Piece[] = [
@@ -78,6 +78,19 @@ export const PIECES: readonly Piece[] = [
     bodies: ['female'],
     hides: true,
     hidesNot: ['_Sleeve_', '_Tails_'],
+  },
+  // basebody-m's (#53 and #52, 2026-12-08): loose white trousers on his legs' own weights, and a black long robe over
+  // them, its panels on chains; the robe's sleeves, stand collar, cuffs, panels and lining stand clear of him and hide
+  // no skin, the trousers hide what their waistband and cuffs lie on
+  { id: 'trousers', file: 'trousers.vrm', slot: 'bottom', mats: ['Trousers_'], bodies: ['male'], hides: true },
+  {
+    id: 'long-robe',
+    file: 'long-robe.vrm',
+    slot: 'over',
+    mats: ['LongRobe_'],
+    bodies: ['male'],
+    hides: true,
+    hidesNot: ['_Sleeve_', '_Collar_', '_Cuff_', '_PanelOneSided_', '_LiningOneSided_'],
   },
   { id: 'hair1', file: 'hair1-f.vrm', slot: 'hair', mats: ['Hair1_'], bodies: ['female'] },
   { id: 'hair2', file: 'hair2-f.vrm', slot: 'hair', mats: ['Hair2_'], bodies: ['female'] },

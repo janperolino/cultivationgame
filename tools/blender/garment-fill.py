@@ -18,8 +18,12 @@ from mathutils.bvhtree import BVHTree
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT = argv[0]
 O = dict(gap=0.003, grow=2, behind=0.012, dx=0.1, below=0.2, above=0.1, islands=0)
-for kv in argv[1:]:
-    k, v = kv.split('=', 1); O[k] = float(v)
+SKIP = []        # (`skip=<part>,...`: parts whose colour a patch never takes: another garment worn under this one,
+for kv in argv[1:]:   # the long robe's trousers, #52, which block the rays but are not this garment's cloth)
+    k, v = kv.split('=', 1)
+    if k == 'skip': SKIP = v.split(','); continue
+    if k == 'colour': O[k] = v; continue        # (`colour=<part>`: every patch in that part's colour)
+    O[k] = float(v)
 if bpy.context.object and bpy.context.object.mode != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']
 parts = [o for o in bpy.data.objects if o.type == 'MESH' and o is not body and not o.name.endswith('_SIM')]
@@ -46,7 +50,7 @@ for i in range(len(owner)): kd.insert(CV[i], i)
 kd.balance()
 kdb = KDTree(len(owner))                 # (`islands`: the nearest cloth of a big part, not an ornament's)
 for i in range(len(owner)):
-    if len(owner[i][0].data.vertices) >= 400: kdb.insert(CV[i], i)
+    if len(owner[i][0].data.vertices) >= 400 and owner[i][0].name not in SKIP: kdb.insert(CV[i], i)
 kdb.balance()
 CONE = [Vector((math.sin(t) * math.cos(a), math.sin(t) * math.sin(a), math.cos(t)))
         for t in (0, 0.35, 0.7) for a in ([0] if t == 0 else [k * math.pi / 4 for k in range(8)])]
@@ -93,6 +97,7 @@ def patch(fill):
     for v in b2.verts: v.co = v.co + v.normal * O['gap']
     c = sum((v.co for v in b2.verts), Vector()) / len(b2.verts)
     src, mi = owner[(kdb.find(c) if O['islands'] else kd.find(c))[1]]
+    if 'colour' in O: src, mi = bpy.data.objects[O['colour']], 0
     me = bpy.data.meshes.new('Fill'); b2.to_mesh(me); b2.free()
     me.materials.append(src.data.materials[mi] if src.data.materials else None)
     ob = bpy.data.objects.new('Fill', me); bpy.context.collection.objects.link(ob)

@@ -33,6 +33,8 @@
 #    (smoothstep on the distance walked over the garment's edges; parts not joined to any pinned spot go by the
 #    straight-line distance), and freer too the farther it hangs off her skin, free at OFF_FREE_AT (so a bell
 #    sleeve's hanging part swings though its top lies along the arm). Jan touches it up in Weight Paint when it looks wrong (Jan's call, 2026-12-06).
+#    `legs` (loose trousers, #53): below the hips the weights of the trunk's and its own leg's skin nearest it, no blend
+#    of both thighs. `under` (a list of part names): a garment fitted under this one, left out (#52 over #53).
 # 4. The coarse copy for the solver, `<Name>_SIM`: the garment welded and decimated to about SIM_VERTS points, with
 #    its own weights and swing map, left unparented (garment-export.py writes it beside the glb as <out>.sim.json,
 #    not into the VRM; the game binds the fine mesh to it when it loads, R5.13).
@@ -47,7 +49,7 @@ from mathutils.interpolate import poly_3d_calc
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 out, NAME = argv[0], argv[1]
-S = dict(margin=0.006, anchorGap=0.025, freeAt=0.25, offFreeAt=0.12, simVerts=400, maxDistanceCm=20.0, tight=0.0, cuffs=0, trunk=[])
+S = dict(margin=0.006, anchorGap=0.025, freeAt=0.25, offFreeAt=0.12, simVerts=400, maxDistanceCm=20.0, tight=0.0, cuffs=0, trunk=[], legs=0, under=[])
 if len(argv) > 2:
     S.update(json.load(open(argv[2])))
 MARGIN, ANCHOR_GAP, FREE_AT = S['margin'], S['anchorGap'], S['freeAt']
@@ -55,6 +57,9 @@ MARGIN, ANCHOR_GAP, FREE_AT = S['margin'], S['anchorGap'], S['freeAt']
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']
 if arm.animation_data:   # the pose as saved is the fitting pose; an action would replay over it
     arm.animation_data.action = None
+parts = [o for o in bpy.data.objects if o.type == 'MESH' and o is not body]
+for o in [o for o in parts if o.name in S['under']]:   # (`under`: a garment fitted under it, #53 under #52: not this one)
+    bpy.data.objects.remove(o)
 parts = [o for o in bpy.data.objects if o.type == 'MESH' and o is not body]
 if not parts:
     sys.exit('garment-bind: no garment meshes besides Body')
@@ -172,6 +177,11 @@ def skin(keep):
 
 TRUNK = skin(lambda n: arm_side(n) is None)
 ARMS = {s: skin(lambda n, s=s: arm_side(n) == s or n == f'J_Bip_{s}_Shoulder') for s in 'LR'}
+# (`legs`: loose trousers, #53. Below the hips each vertex takes the weights of the skin nearest it of the trunk and of
+# its own leg only (the side of her middle it is on), not the skirt's blend of both thighs: each trouser leg swings
+# with its own leg and the cloth between them stretches, as trousers do)
+LEGSKIN = {s: skin(lambda n, o='R' if s == 'L' else 'L': arm_side(n) is None and not n.startswith(f'J_Bip_{o}_'))
+           for s in 'LR'} if S['legs'] else {}
 
 
 def carried(tree_tris, c):
@@ -244,6 +254,8 @@ def weigh(c, s):
             w = {k: x * (1 - f) for k, x in w.items()}
             for k, x in ((f'J_Bip_{s}_UpperArm', 0.85), (f'J_Bip_{s}_LowerArm', 0.15)): w[k] = w.get(k, 0) + f * x
         return w
+    if S['legs'] and c.z < hipz + 0.02:
+        return carried(LEGSKIN['L' if c.x > H('J_Bip_C_Hips').x else 'R'], c)[0]
     w, d = carried(TRUNK, c)
     # (`tight`: cloth below the hips lying within it of her skin keeps the skin's own weights, so a legging follows its
     # own leg; the skirt's blend below takes over by twice it. 0, the default: every garment below the hips a skirt)

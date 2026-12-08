@@ -9,7 +9,10 @@
 # `blend` metres below the top so the waist stays on her. Colliders as garment-springs.py's: the legs' giant spheres.
 # Writes arm['springs'] for garment-export.py (added to any spring groups already there). Settings: stiffness, gravity,
 # drag, hit (spring group `coat`). `mats=<fragment>,...`: only cloth whose material's name holds one of them (the sleeve
-# dress's teal train and streamers on chains, not its white mini skirt, which stays on her hips and thighs).
+# dress's teal train and streamers on chains, not its white mini skirt, which stays on her hips and thighs). `closed=1`
+# (off by default): a coat closed at the front (the long robe's front panel, #52): chains evenly round from the front
+# centre, the cloth between the last and the first blended across them. `legscale=<x>` (1): the legs' spheres that much
+# bigger (loose trousers under the coat, #52 over #53: their calves came through the robe's back in the wide idle).
 import bpy, sys, os, math, json, numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -58,6 +61,7 @@ ang = lambda a: (a - front) % (2 * math.pi)
 ca = np.sort(ang(cp))
 NC, NB = int(O['chains']), int(O['bones'])
 angles = [float(np.quantile(ca, (k + 0.5) / NC)) for k in range(NC)]
+if O.get('closed'): angles = [2 * math.pi * k / NC for k in range(NC)]     # (`closed=1`: evenly round, one at the front)
 hem = float(P[coat, 2].min())
 zj = [z0 - (z0 - hem) * k / NB for k in range(NB + 1)]
 chains = []
@@ -87,7 +91,11 @@ gn = {x.index: x.name for x in g.vertex_groups}
 ws = [{gn[x.group]: x.weight for x in v.groups} for v in g.data.vertices]
 for i in np.nonzero(coat)[0]:
     a = ang(phi[i]); z = P[i, 2]
-    if a <= angles[0]: pair = ((0, 1.0),)
+    if O.get('closed') and (a <= angles[0] or a >= angles[-1]):   # (`closed=1`: a panel across the front, the long
+        gap_ = angles[0] + 2 * math.pi - angles[-1]                 # robe's, #52: blended across between the last
+        f = ((a - angles[-1]) % (2 * math.pi)) / gap_               # chain and the first, not torn down its middle)
+        pair = ((NC - 1, 1 - f), (0, f))
+    elif a <= angles[0]: pair = ((0, 1.0),)
     elif a >= angles[-1]: pair = ((NC - 1, 1.0),)
     else:
         k = int(np.searchsorted(angles, a)) - 1; f = (a - angles[k]) / (angles[k + 1] - angles[k])
@@ -125,7 +133,7 @@ for s in 'LR':
     for n, ts in ((f'J_Bip_{s}_UpperLeg', (0.15, 0.4, 0.65, 0.9)), (f'J_Bip_{s}_LowerLeg', (0.1, 0.35, 0.6, 0.85)),
                   (f'J_Bip_{s}_Foot', (0.0, 0.5)), (f'J_Bip_{s}_ToeBase', (0.3,))):
         for t in ts:
-            c = H(n).lerp(T(n), t); cols.append((n, c, next((v for k, v in BIG.items() if k in n), 0.05)))
+            c = H(n).lerp(T(n), t); cols.append((n, c, next((v for k, v in BIG.items() if k in n), 0.05) * O.get('legscale', 1.0)))
 spec = {'springs': [{'comment': f'{NAME} coat', 'roots': [f'{p}_01' for p, _ in chains],
                      **{k: O[k] for k in ('stiffness', 'gravity', 'drag', 'hit')},
                      'colliders': list(range(len(cols)))}],

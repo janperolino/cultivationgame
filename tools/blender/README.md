@@ -1015,6 +1015,97 @@ from `reference.webp`. The whole run is `work/run50.sh` beside the garment (moti
   through the tails); the front panels ride the side chains; the coat's chest is smooth, Tripo's wrap folds pulled flat;
   the "skirt" check's counts mean nothing for an open coat over shorts.
 
+## The trousers (#53) and the long robe (#52) over them, game ready on basebody-m (2026-12-08, overnight, Jan asleep)
+
+The men's first clothes, on basebody-m take three (`public/fig3d/basebody-m.vrm` is take three's, 616 KB, 7 Dec):
+Tripo's loose white trousers gathered at the ankle (`53-trousers-tripo.fbx`, one closed mesh), and a black changshan
+over them (`52-long-robe-tripo.fbx`, 12 loose parts: the body with its sleeves and stand collar `Robe`, the side and
+back wrap `Skirt`, the sash with the back panel hanging from it `Sash`, the front panel `Front`, the placket, the two
+wide cuffs and five frog buttons). Modelled arms down (about 10 degrees out), not in a T-pose. Bare feet: Tripo made
+no slippers. Decisions taken without Jan: no sleeve slits; the robe lined dark red inside its panels; colours by eye
+from `reference.webp`; men get two outfits, the trousers alone (bare chest) or the trousers under the robe. The runs
+are `work/run53.sh` and `work/run52.sh` beside each garment (`STEP=`/`END=`), the motion checks `52-long-robe/work/motion52.sh`:
+
+    blender -b art/source/3d/base/male/basebody-m.blend -P tools/blender/garment-tripo-start.py -- \
+      .../53-trousers-tripo.fbx .../53-placed.blend Trousers 1.06 lift=0.075 arms=10 holes=Trousers:0.05 lids=Trousers:0.03
+    blender -b .../53-placed.blend -P tools/blender/garment-shrinkfit.py -- .../53-fit0.blend Trousers centre=0 arms=0 \
+      below=1.0 legs=0.3,0.75
+    blender -b .../53-fit0.blend -P tools/blender/garment-colours.py -- .../53-trousers-fit.blend .../53-trousers-colours.json
+    blender -b .../53-trousers-fit.blend -P tools/blender/garment-bind.py -- .../53-trousers.blend Trousers \
+      .../53-trousers-bind.json                                  ({"legs": 1, "trunk": ["Trousers"]})
+    blender -b .../53-trousers-fit.blend -P tools/blender/garment-tripo-start.py -- .../52-long-robe-tripo.fbx \
+      .../52-placed.blend LongRobe 1.5 loose=1 lift=0.10 arms=10 names=P00:Robe,P01:Skirt,P02:Sash,P03:Front,\
+      P05:Placket,P08:SleeveCuffR,P09:SleeveCuffL holes=Front:0.15,Skirt:0.15,Sash:0.1,Robe:0.08
+    blender -b .../52-placed.blend -P tools/blender/garment-shrinkfit.py -- .../52-fit0.blend LongRobe chest=1.25,1.42 \
+      armfree=1 under=Trousers over=Robe,Skirt,Front,Sash,Placket overorder=1 undergap=0.015 underrounds=8 radial=1.15 \
+      radialrounds=8 cutall=Front,Skirt,Sash below=0.95
+    blender -b .../52-fit0.blend -P tools/blender/garment-colours.py -- .../52-fit1.blend .../52-long-robe-colours.json
+    blender -b .../52-fit1.blend -P tools/blender/garment-fill.py -- .../52-long-robe-fit.blend islands=1 dx=0.2 \
+      below=-0.05 above=0.2 skip=Trousers colour=Robe
+    blender -b .../52-long-robe-fit.blend -P tools/blender/garment-bind.py -- .../52-bound.blend LongRobe \
+      .../52-long-robe-bind.json   ({"cuffs": 1, "trunk": [the panels and their linings], "under": ["Trousers"]})
+    blender -b .../52-bound.blend -P tools/blender/garment-coat-chains.py -- .../52-long-robe.blend LongRobe \
+      mats=Panel,Lining closed=1 legscale=1.35
+    (garment-export.py with and without `body`, fig3d-vrm.py: public/fig3d/trousers.vrm, 393 KB, 6,486 vertices, no
+    springs; long-robe.vrm, 1.2 MB, 20,097 vertices, 10 chains of 5; `trousers` (slot bottom, hides) and `long-robe`
+    (slot over, hides, hidesNot its sleeves, collar, cuffs, panels and lining) in PIECES, bodies ['male'], and
+    look.ts `OUTFITS_M`)
+
+- **His own numbers.** The scripts' defaults are basebody-f's. The robe's collar top to its sash against his neck and
+  waist gives 1.5 (raised 0.10 m: the front panel ends at his ankles, the side panels at mid-shin, the cuffs at his
+  wrists, as the reference draws); the trousers' waistband to ankle cuff against his waist and ankles gives 1.06
+  (raised 0.075 m, so the gathered cuffs sit on the ankle, not the foot). His chest band for the centring is 1.25 to
+  1.42 m (`chest=`). His hips' joint is at 1.036 m, his waist at about 1.15.
+- **Tripo's lids** (`garment-tripo-start.py lids=`): the trousers came closed, a flat lid across the waist and one under
+  each cuff. Pulled onto him, the waist's lid crossed his belly and crumpled the band's top into a ragged frill (keeping the band's
+  own folds apart with `over=` made it worse). Deleted, the band lies clean.
+- **Legs where his are** (`garment-shrinkfit.py legs=`): the mannequin stood wider; the cuffs sat 6 cm out and 3 cm
+  behind his ankles and his feet cut through their fronts. Each trouser leg is moved, by height, onto the middle of
+  his leg's skin there, fully under 0.3 m, not at all over 0.75 m; the loose thighs keep the shape Tripo gave them. A
+  first try pulled the cuffs tight instead (`tightbelow=`, kept but unused): the gathers crumpled.
+- **Loose, not tight**: `below=1.0` pulls only the waistband onto him; the legs are only pushed out of him.
+- **Each trouser leg on its own leg** (`garment-bind.py legs`): below the hips the weights of the skin nearest it, of
+  the trunk and its own leg only (the side of his middle it is on); the skirt blend of both thighs would balloon them
+  across his crotch at a run. Checked on Rush_Loop: they swing with the legs and stretch at the crotch as trousers do.
+- **The robe over the trousers** (`under=`, `overorder=`, `radial=`, `cutall=`): the trousers stay as fitted; every robe
+  part is `over` (12 mm off him), in the order Robe, Skirt, Front, Sash, Placket, each kept outside the ones before it
+  and outside the trousers. Near his skin (5b) every layer the ray from his skin crosses counts, not only the first
+  (the back panel lay over the skirt over the trousers' seat and the skirt showed through it). Away from it the
+  trousers' folds came through the front panel: by the nearest trouser face's normal (`under`) only part went; along
+  the line out from his hips' axis (`radial`) through each panel vertex and a third of the way to each neighbour,
+  every under layer crossed, pushed past by 1.5 cm, with the panels' long edges cut first (`cutall`): none left.
+- **Sleeves left loose** (`armfree=1`): the sleeves are one mesh with the robe's body; pulled to 12 mm they became tight
+  tubes. Cloth nearest his arm's skin is only pushed out of him; the shrinkfit's arm aim set his arms 6-7 degrees out.
+- **The lining** (`garment-colours.py lining`): the panels are single sheets; each is turned to face out and a copy
+  0.8 mm inside faces in, in dark red (118,20,24), both `OneSided` (culled by fig3d-vrm.py, as the sleeve dress's
+  bells). The sash's lining stops at the sash (`[colour, m, top]`). Blender's Workbench ignores the culling, so the
+  spring-check renders speckle red; the sheet's renderer culls.
+- **What hides no skin** (`garment-colours.py above` and `arms`: faces over a height or nearest an arm in a colour of
+  their own): seen on green, the collar's top showed a ring of background round his neck and the sleeve's opening
+  looked through to it. The collar (over 1.53 m), the sleeves, the cuffs, the panels and the lining are `hidesNot`.
+- **The skin between robe and sash** (`garment-fill.py skip=`, `colour=`): his belly showed in a strip above the sash;
+  the fill's islands (box from 1.09 to 1.24 m) patch it, never in the trousers' colour (`skip`), all in the robe's black
+  (`colour=Robe`: nearest, some came out gold under the back of the sash).
+- **Panels on chains closed at the front** (`garment-coat-chains.py closed=1`): the chains were spread by the panels'
+  angles from the front, as for an open coat, so none hung at the front and the front panel would tear down its
+  middle between the first and last chain; now 10 chains evenly round from the front centre, the cloth between the
+  last and the first blended across them. `legscale=1.35`: in the wide idle the trousers' calves came through the
+  back panel past the giant leg spheres; with them 35% bigger none do.
+- `garment-layer.py` (new): puts another bound garment of the same base into a file on its armature, so the outfit is
+  checked worn together (`52-outfit.blend`).
+- Colours (`52-long-robe-colours.json`): black 22,20,24 (robe, sleeves, collar, panels), lining 118,20,24, mustard gold
+  178,142,52 (sash, cuffs), trim gold 200,164,78 (placket, frog buttons); trousers white 224,220,228. Not done: the
+  gold edging down the panels and round the collar, the gold of the cuffs' inner face.
+- Checked, running first, worn together: Rush_Loop and Run_Loop from `rush-m.blend` (the male's own, lift 0.52), then
+  Jog_Fwd_Loop (0.31), Idle_Loop and Walk_Loop (0.1). At the run and the rush the panels trail back to about hip
+  height, sloping down, the red lining showing under them. Hidden skin on green at rest and in motion: no holes but
+  the one below. Sheet: `52-long-robe/work/pictures/male-robe-trousers-sheet.png`.
+- Rough: in the wide idle the front panel is carried aside onto one thigh by the chains either side of it; looked at
+  straight down a T-posed arm, a ring of background shows inside the sleeve's cuff (no game camera looks there); the
+  sash's top and bottom edges and the robe's shoulders are lumpy (Tripo's coarse mesh pulled); the cuffs stand round
+  the fists at the rush; the panels pass through each other (no cloth-on-cloth collision); a small hole may open at
+  the inner elbow when his arms hang lower than they were fitted (Stand).
+
 ## Garments from Marvelous Designer, back into Blender (`garment-md-import.py`, `garment-md-rig.py`)
 
 Made for Robe 1, Jan's MD dress, archived on 2026-12-07: the scripts' full description and Robe 1's run are in

@@ -17,6 +17,7 @@
 # then `names` renames any of them. For a garment that doesn't reach the floor (the tattered coat, #50: its tails end
 # at her calves), the scale comes from her torso and the garment is raised onto her:
 #   lift=<m>                the whole garment raised that far after it is stood on the floor (its shoulders on hers);
+#   lids=<part>:<m>         Tripo's lids across a garment's openings deleted (the trousers' waist and ankles, #53);
 #   arms=<deg>              her arms posed that far from straight down, instead of the slope measured from the
 #                           sleeves (hanging drapes under a sleeve read as arms pointing down).
 # (Parts that are one piece in the model but coloured apart, a bodice and its corset,
@@ -101,9 +102,21 @@ for spec in [x for x in opts.get('holes', '').split(',') if x]:
             f = bmesh.ops.holes_fill(bm, edges=loop, sides=len(loop) + 1)['faces']
             bmesh.ops.triangulate(bm, faces=f); n += 1
     bm.to_mesh(o.data); bm.free(); o.data.update(); print(f'{nm}: {n} hole(s) under {float(size) * 100:.0f} cm filled')
+# `lids=<part>:<m>,...` (off by default): Tripo closes a garment's openings with lids (the trousers, #53: a flat lid
+# across the waist and under each ankle cuff); faces within that of the part's top facing up, and of its bottom facing
+# down, deleted. Left in, the waist's lid crossed her belly and crumpled the band's top when the fit pulled it in.
+for spec in [x for x in opts.get('lids', '').split(',') if x]:
+    nm, m_ = spec.split(':'); o = bpy.data.objects[nm]; m_ = float(m_)
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.normal_update()
+    zs = [v.co.z for v in bm.verts]; zt, zb = max(zs), min(zs)
+    lid = [f for f in bm.faces if (f.calc_center_median().z > zt - m_ and f.normal.z > 0.7)
+           or (f.calc_center_median().z < zb + m_ and f.normal.z < -0.7)]
+    bmesh.ops.delete(bm, geom=lid, context='FACES')
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    bm.to_mesh(o.data); bm.free(); o.data.update(); print(f'{nm}: {len(lid)} lid faces deleted')
 # the garment's arm: its sleeve vertices past the shoulder, a line of z against |x|
 L = G[(G[:, 0] > 0.3) & (G[:, 2] > 1.0)]
-k = np.polyfit(L[:, 0], L[:, 2], 1)[0]
+k = np.polyfit(L[:, 0], L[:, 2], 1)[0] if len(L) > 2 else float('nan')     # (no sleeves: trousers; pass arms=)
 ao = float(opts['arms']) if 'arms' in opts else 90 - math.degrees(math.atan(-k))
 print(f'FIT {len(parts)} part(s), offset {off.round(3)}, sleeve slope {k:.2f}: {ao:.0f} deg from straight down')
 gl.rest_pose(arm); gl.pose_arms(arm, {'UpperArm': ao, 'LowerArm': ao, 'Hand': ao})

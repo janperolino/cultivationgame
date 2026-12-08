@@ -32,6 +32,12 @@
 # `front=<z0>,<z1>` (with `frontx`, `frontn`): a top made on a flatter mannequin moved straight forward onto her
 # front's outer hull instead of to her nearest skin (step 3b); `gaps=<part>:<m>,...`: a part's own gap (both from the
 # tattered coat, #50; off by default).
+# For a man's outfit in layers (the trousers, #53, and the long robe over them, #52; all off by default):
+# `legs=<z0>,<z1>` (loose trouser legs centred on his legs below z1, all of it under z0), `armfree=1` (sleeves left as
+# modelled, only pushed out of him), `under=<part>` (a garment already fitted under this one: left alone, the over
+# parts kept `undergap` outside it, `underrounds`), `overorder=1` (the over parts layered in the order listed, every
+# layer under one along the ray counted), `radial=<z>` (below z, loose layers pushed out past every layer under them
+# along the line out from the hips, `radialrounds`), `cutall=<part>,...` (every long edge cut, not only near him).
 # Prints what is inside her before and after. Content is data: the numbers below are defaults.
 import bpy, bmesh, sys, os, math, numpy as np
 from mathutils import Vector
@@ -42,10 +48,12 @@ import garment_lib as gl
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT, NAME = os.path.abspath(argv[0]), argv[1]
 O = dict(tight=0.07, gap=0.004, rounds=60, armz=1.0, armx=0.22, chest=(1.15, 1.32), faces=0, follow=400, edge=0.025, overgap=0.012, arms=1, below=-1.0, flaregap=0.003, ridesmooth=0, centre=1)
-OVER = []; LOOSE = []; FLARE = []; RIDE = []; PULL = []; GAPS = {}
+OVER = []; LOOSE = []; FLARE = []; RIDE = []; PULL = []; GAPS = {}; UNDER = []; CUTALL = []
 for kv in argv[2:]:
     k, v = kv.split('=', 1)
     if k == 'over': OVER = v.split(','); continue
+    if k == 'under': UNDER = v.split(','); continue
+    if k == 'cutall': CUTALL = v.split(','); continue
     if k == 'gaps': GAPS = {x.split(':')[0]: float(x.split(':')[1]) for x in v.split(',')}; continue
     if k == 'loose': LOOSE = v.split(','); continue
     if k in ('flare', 'ride', 'pull'): {'flare': FLARE, 'ride': RIDE, 'pull': PULL}[k][:] = v.split(','); continue
@@ -55,6 +63,15 @@ AXIS = {x.split(':')[0]: ((x.split(':') + [''])[1] or 'J_Bip_C_Hips', float((x.s
 
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']
 parts = [o for o in bpy.data.objects if o.type == 'MESH' and o is not body and not o.name.endswith('_SIM')]
+# `under=<part>,...` (off by default): another garment already fitted, worn under this one (the long robe, #52, over
+# the trousers, #53): left as it is, and the `over` parts kept `gap` outside its cloth, near her skin (5b) and away
+# from it (5c: a robe's panels over loose trouser legs)
+underp = [o for o in parts if o.name in UNDER]; parts = [o for o in parts if o.name not in UNDER]
+for o in underp: o.data.transform(o.matrix_world); o.matrix_world.identity()
+UV = [o.matrix_world @ v.co for o in underp for v in o.data.vertices]
+UF, _k = [], 0
+for o in underp:
+    UF += [[_k + i for i in f.vertices] for f in o.data.polygons]; _k += len(o.data.vertices)
 if bpy.context.object and bpy.context.object.mode != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')
 
 
@@ -84,6 +101,8 @@ for o in parts:
     if o.name in small or o.name in LOOSE or o.name in FLARE or not O['edge']: continue
     bm = bmesh.new(); bm.from_mesh(o.data); n0 = len(bm.verts)
     near = lambda v: (tree.find_nearest(v.co)[3] or 9) < O['tight']
+    if o.name in CUTALL: near = lambda v: True     # (`cutall=<part>,...`: every long edge, near her or not: the long
+    #  robe's panels over loose trousers, #52, whose coarse faces let the trousers' folds through between vertices)
     for _ in range(4):
         long = [e for e in bm.edges if e.calc_length() > O['edge'] and (near(e.verts[0]) or near(e.verts[1]))]
         if not long: break
@@ -97,6 +116,8 @@ start = np.cumsum([0] + [len(o.data.vertices) for o in parts])
 FOL = np.zeros(len(G), bool)
 GAP = np.full(len(G), O['gap'])           # `over`: parts worn over the others (a coat's panels on the leggings)
 FREE = G[:, 2] < O['below']             # `loose` parts, and everything under `below`: pulled only out of her
+# (`tightbelow=<z>`, off by default: under it pulled again, a loose trouser leg's gathered ankle cuff, #53)
+FREE &= G[:, 2] > O.get('tightbelow', -1.0)
 for o, a, b in zip(parts, start[:-1], start[1:]):
     FOL[a:b] = o.name in small
     if o.name in LOOSE or o.name in FLARE: FREE[a:b] = True
@@ -132,7 +153,46 @@ for s, sg in ((('L', 1), ('R', -1)) if O['arms'] else ()):
         gl.turn(arm, pb.name, cur.rotation_difference(d))
     print(f'{s} arm along its sleeve: {math.degrees(math.acos(max(-1, min(1, -d.z)))):.0f} deg from straight down')
 B, tree = skin()
-G0 = G.copy()                                   # where each vertex is before it is fitted (the riders follow from here)
+# 2a. `legs=<z0>,<z1>` (off by default): loose trouser legs made on a mannequin standing wider than him (the
+#     trousers, #53: the ankle cuffs 6 cm out and 3 cm behind his ankles, the feet cutting through their fronts). Each
+#     leg's cloth (by the side of her middle it is on) moved sideways and front to back by the offset of its middle
+#     from the middle of her leg's skin at that height (2 cm bands, smoothed), all of it under z0, none over z1,
+#     smoothstepped between: the cuffs centred on the ankles, the loose thighs kept as they hang.
+if 'legs' in O:
+    lz0, lz1 = O['legs']; hx = (arm.matrix_world @ arm.pose.bones['J_Bip_C_Hips'].head).x
+    _gn = {g_.index: g_.name for g_ in body.vertex_groups}
+    _leg = np.array([bool(v.groups) and any(k in _gn[max(v.groups, key=lambda x: x.weight).group] for k in
+                                            ('UpperLeg', 'LowerLeg', 'Foot')) for v in body.data.vertices])
+    zb = np.arange(0.0, lz1 + 0.02, 0.02)
+    for sg in (1, -1):
+        off_ = np.full((len(zb), 2), np.nan)
+        for k, z in enumerate(zb):
+            b = B[_leg & (np.abs(B[:, 2] - z) < 0.01) & (sg * (B[:, 0] - hx) > 0)]
+            c = G[(np.abs(G[:, 2] - z) < 0.01) & (sg * (G[:, 0] - hx) > 0) & ~FOL]
+            if len(b) > 3 and len(c) > 3:
+                off_[k] = (c[:, :2].min(0) + c[:, :2].max(0)) / 2 - (b[:, :2].min(0) + b[:, :2].max(0)) / 2
+        for j in range(2): off_[:, j] = np.interp(zb, zb[~np.isnan(off_[:, j])], off_[~np.isnan(off_[:, j]), j])
+        for _ in range(3): off_[1:-1] = (off_[:-2] + off_[1:-1] + off_[2:]) / 3
+        sel = (sg * (G[:, 0] - hx) > 0) & (G[:, 2] < lz1)
+        t = np.clip((lz1 - G[sel, 2]) / (lz1 - lz0), 0, 1); t = t * t * (3 - 2 * t)
+        mv = np.stack([np.interp(G[sel, 2], zb, off_[:, j]) for j in range(2)], 1) * t[:, None]
+        G[sel, :2] -= mv
+        print(f'legs ({"L" if sg > 0 else "R"}): cloth moved by up to {np.abs(mv).max(0).round(3)} m onto the leg')
+# `armfree=1` (off by default): cloth whose nearest skin is an arm's (upper arm down to the fingers) pulled only out of
+# her, like `loose`: a straight sleeve modelled round lowered arms keeps its own width instead of being pulled into a
+# tight tube (the long robe, #52, whose sleeves are one mesh with its body)
+if O.get('armfree'):
+    _gn = {g_.index: g_.name for g_ in body.vertex_groups}
+    _arm = [bool(v.groups) and any(k in _gn[max(v.groups, key=lambda x: x.weight).group] for k in
+                                   ('UpperArm', 'LowerArm', 'Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little'))
+            for v in body.data.vertices]
+    _af = [sum(_arm[i] for i in p.vertices) * 2 > len(p.vertices) for p in body.data.polygons]
+    _n = 0
+    for i, p in enumerate(G):
+        fi = tree.find_nearest(Vector(p))[2]
+        if fi is not None and _af[fi] and not FREE[i]: FREE[i] = True; _n += 1
+    print(f'armfree: {_n} vertices nearest an arm left loose')
+G0 = G.copy()                                  # where each vertex is before it is fitted (the riders follow from here)
 
 # 2b. flare: each `flare` part scaled about her hips' vertical line by a scale that varies with height (2 cm bands) and
 #     angle round her (16): in each cell the most any of its vertices there needs to clear her trunk and legs by
@@ -322,23 +382,103 @@ for r in range(int(O['faces'])):
 OV = np.array([GAP[i] > O['gap'] for i in range(len(G2))])
 if OV.any():
     from mathutils.bvhtree import BVHTree as _BVH
+    # (`overorder=1`, off by default: the over parts layered in the order `over` lists them, each kept outside the
+    # ones before it as well, every layer under it along the ray counted, not only the first: the long robe's back
+    # panel over its skirt over the trousers, #52)
+    ORD = O.get('overorder', 0)
+    PART = np.zeros(len(G2), int)
+    for k_, (a_, b_) in enumerate(zip(start[:-1], start[1:])): PART[a_:b_] = k_
     for r in range(3):
         und = [(o, a) for o, a in zip(parts, start[:-1]) if o.name not in OVER and o.name not in small]
-        UT = _BVH.FromPolygons([Vector(p) for p in G2],
-                               [[a + i for i in f.vertices] for o, a in und for f in o.data.polygons])
+        base = [[a + i for i in f.vertices] for o, a in und for f in o.data.polygons] + [[len(G2) + i for i in f] for f in UF]
+        VS = [Vector(p) for p in G2] + UV
+        TR = {None: _BVH.FromPolygons(VS, base)} if not ORD else {}
+        for o, a in zip(parts, start[:-1]):
+            if not ORD or o.name not in OVER or o.name in small: continue
+            pre = [(o2, a2) for o2, a2 in zip(parts, start[:-1]) if o2.name in OVER[:OVER.index(o.name)] and o2.name not in small]
+            TR[o.name] = _BVH.FromPolygons(VS, base + [[a2 + i for i in f.vertices] for o2, a2 in pre for f in o2.data.polygons])
         mv = np.zeros_like(G2); n = 0
         for i in np.nonzero(OV)[0]:
             q, nrm, _, dist = tree.find_nearest(Vector(G2[i]))
             if q is None or dist > O['tight']: continue
-            hit = UT.ray_cast(q + nrm * 0.0005, nrm, O['tight'])
-            if hit[0] is None: continue
-            need = hit[3] + 0.0005 + O['gap'] - (Vector(G2[i]) - q).dot(nrm)
+            UT = TR.get(parts[PART[i]].name) if ORD else TR[None]
+            if UT is None: continue
+            h = (Vector(G2[i]) - q).dot(nrm)
+            if not ORD:
+                hit = UT.ray_cast(q + nrm * 0.0005, nrm, O['tight'])
+                if hit[0] is None: continue
+                far = hit[3]
+            else:
+                far, t = None, 0.0005
+                while t < O['tight']:
+                    hit = UT.ray_cast(q + nrm * t, nrm, O['tight'] - t)
+                    if hit[0] is None or t + hit[3] > h + O['gap']: break
+                    far = t + hit[3] - 0.0005; t = t + hit[3] + 0.0005
+                if far is None: continue
+            need = far + 0.0005 + O['gap'] - h
             if need > 0: mv[i] = np.array(nrm[:]) * need; n += 1
         for _ in range(4):        # spread over the cloth round it, never shrinking a move: no step at its edge
             avg = np.array([mv[nn].mean(0) if OV[i] and nn else mv[i] for i, nn in enumerate(nbr)])
             mv = np.where((np.linalg.norm(avg, axis=1) > np.linalg.norm(mv, axis=1))[:, None], avg, mv)
         G2 = G2 + mv
         print(f'layers round {r + 1}: {n} over-part vertices moved out past the cloth under them')
+        if not n: break
+# 5c. (`under`) over-part cloth anywhere inside the under garment's cloth, or nearer its outside than `gap`, moved out
+#     along that cloth's normal (within `undertight` of it), spread as in 5b
+if OV.any() and underp:
+    from mathutils.bvhtree import BVHTree as _BVH
+    UT2 = _BVH.FromPolygons(UV, UF)
+    for r in range(int(O.get('underrounds', 4))):
+        mv = np.zeros_like(G2); n = 0
+        for i in np.nonzero(OV & ~FOL)[0]:
+            q, nrm, _, dist = UT2.find_nearest(Vector(G2[i]), O.get('undertight', 0.15))
+            if q is None: continue
+            need = O.get('undergap', O['gap']) - (Vector(G2[i]) - q).dot(nrm)
+            if need > 0: mv[i] = np.array(nrm[:]) * need; n += 1
+        for _ in range(4):
+            avg = np.array([mv[nn].mean(0) if OV[i] and nn else mv[i] for i, nn in enumerate(nbr)])
+            mv = np.where((np.linalg.norm(avg, axis=1) > np.linalg.norm(mv, axis=1))[:, None], avg, mv)
+        G2 = G2 + mv
+        print(f'under round {r + 1}: {n} over-part vertices moved out of the garment under them')
+        if not n: break
+# 5d. `radial=<z>` (with `overorder`, off by default): loose layers hanging off her below that height (the long robe's
+#     back panel over its skirt over the loose trousers, too far from her skin for 5b): along the horizontal line out
+#     from her hips' vertical line through each over vertex, every layer under it (the under garment, the over parts
+#     before it) that the line crosses inside it, or within `gap` outside it, and the vertex moved out past the
+#     farthest by `undergap`, spread as in 5b; `radialrounds` rounds (4)
+if OV.any() and 'radial' in O:
+    from mathutils.bvhtree import BVHTree as _BVH
+    hp = arm.matrix_world @ arm.pose.bones['J_Bip_C_Hips'].head; ug = O.get('undergap', O['gap'])
+    PART = np.zeros(len(G2), int)
+    for k_, (a_, b_) in enumerate(zip(start[:-1], start[1:])): PART[a_:b_] = k_
+    for r in range(int(O.get('radialrounds', 4))):
+        VS = [Vector(p) for p in G2] + UV; UFo = [[len(G2) + i for i in f] for f in UF]
+        TR = {}
+        for o, a in zip(parts, start[:-1]):
+            if o.name not in OVER or o.name in small: continue
+            pre = [(o2, a2) for o2, a2 in zip(parts, start[:-1]) if o2.name in OVER[:OVER.index(o.name)] and o2.name not in small]
+            TR[o.name] = _BVH.FromPolygons(VS, UFo + [[a2 + i for i in f.vertices] for o2, a2 in pre for f in o2.data.polygons])
+        mv = np.zeros_like(G2); n = 0
+        for i in np.nonzero(OV & ~FOL & (G2[:, 2] < O['radial']))[0]:
+            UT = TR.get(parts[PART[i]].name)
+            if UT is None: continue
+            need, dv = 0.0, None
+            for sp in [G2[i]] + [(G2[i] * 2 + G2[j]) / 3 for j in nbr[i]]:   # (and a third of the way to each
+                c = Vector((hp.x, hp.y, sp[2])); d = Vector(sp) - c; rv = d.length   # neighbour: folds of the cloth under
+                if rv < 0.02: continue                                              # it come through between vertices)
+                d /= rv; far, t = None, 0.0
+                if dv is None: dv = d
+                while t < rv + ug:
+                    hit = UT.ray_cast(c + d * t, d, rv + ug - t)
+                    if hit[0] is None: break
+                    far = t + hit[3]; t = far + 0.0005
+                if far is not None: need = max(need, far + ug - rv)
+            if need > 0 and dv is not None: mv[i] = np.array(dv[:]) * need; n += 1
+        for _ in range(4):
+            avg = np.array([mv[nn].mean(0) if OV[i] and nn else mv[i] for i, nn in enumerate(nbr)])
+            mv = np.where((np.linalg.norm(avg, axis=1) > np.linalg.norm(mv, axis=1))[:, None], avg, mv)
+        G2 = G2 + mv
+        print(f'radial round {r + 1}: {n} over-part vertices moved out past the layers under them')
         if not n: break
 # 6. The small parts ride on the nearest cloth of the big ones (its move, from where it was).
 if FOL.any() and (~FOL).any():
