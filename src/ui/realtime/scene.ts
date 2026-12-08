@@ -7,6 +7,7 @@
 // (ss/iceShard.ts), the Kindling Ring with its homing runes (ss/kindling.ts) and Water Escape (ss/water.ts). They
 // draw in the mod's units, 22.2 u to a metre, inside the world's metres.
 import { Container, Graphics, Sprite, Texture, type Application } from 'pixi.js';
+import { Streaks } from './streaks.ts';
 import { RT_ARTS, RT_BODY, type RtArtId, type RtElement } from '../../content/realtime.ts';
 import {
   rtArenaRadius,
@@ -156,9 +157,11 @@ const tau = Math.PI * 2;
 /**
  * The camera on the fighter you follow: metres from you to the view's nearer edge, the closest the wheel zooms in,
  * and how far out it may go as a share of your own realm's arena radius (Qi Condensation 16 m, Foundation about
- * 33, Core Formation about 81). Placeholders for Jan's hands.
+ * 33, Core Formation about 81). Placeholders for Jan's hands. And (Jan: "Maybe even zooming out slightly with
+ * speed?") how much further it draws back at your full rush (streaks.ts), and how slowly it eases there and back
+ * (a second's rate, kept slow so the view never jerks: the camera write-ups' warning).
  */
-export const CAM = { half: 10, least: 4, reach: 0.4 };
+export const CAM = { half: 10, least: 4, reach: 0.4, speedOut: 0.2, speedEase: 1.2 };
 /** The marks at the screen's edge for the fighters off it: pixels in from the edge, and their size. */
 const EDGE = { inset: 44, size: 20, bottom: 120 };
 
@@ -170,6 +173,9 @@ export class RtScene implements LookWorld {
   private fogToken = 0;
   private readonly figures: Figure[] = [];
   private readonly figureLayer = new Container();
+  /** The wind streaks off fighters in the air, and how far the camera has drawn back for your speed (CAM.speedOut). */
+  private readonly wind = new Streaks();
+  private speedBack = 0;
   /** Zoomed out past FIGURE.farPx a figure on screen, each fighter is drawn as its symbol (drawSymbols), kept with a
    *  margin so it doesn't flicker. */
   private far = false;
@@ -455,6 +461,7 @@ export class RtScene implements LookWorld {
       this.flameLayer,
       this.fxLayerUnder,
       this.figureLayer,
+      this.wind.layer,
       this.swords.under,
       this.figurePicture.container,
       this.swords.over,
@@ -499,6 +506,8 @@ export class RtScene implements LookWorld {
     // The looks roll from their own stream, keyed by the fight's seed: a seed replays the same looks too.
     this.rand = mulberry32(hashSeed(`realtime-looks/${fight.seed >>> 0}`));
     this.particles.clear();
+    this.wind.clear();
+    this.speedBack = 0;
     this.shakes.clear();
     this.impactShakes.clear();
     this.streaks = [];
@@ -844,6 +853,7 @@ export class RtScene implements LookWorld {
     this.kits.forEach((k, i) => k.water.step(dt * (fight.fighters[i]?.tempo ?? 1)));
     this.stepView(fight, dt);
     this.drawFigures(fight, dt);
+    this.wind.update(fight, dt, this.lean, this.figureScale(), (i) => (this.lifted ? (this.trueY[i] ?? fight.fighters[i]!.y) : fight.fighters[i]!.y));
     this.drawSteps(dt);
     this.camera(fight, realDt);
     const ground = this.withTerrain ? this.groundView : null;
@@ -1639,7 +1649,10 @@ export class RtScene implements LookWorld {
       const most = Math.min(fight.radius + 2, Math.max(CAM.half, CAM.reach * rtArenaRadius([me.size], fight.feel.maps ?? 1)));
       const half = Math.min(most, Math.max(CAM.least, CAM.half / this.zoom));
       this.zoom = CAM.half / half;
-      want = Math.min(W, H) / (2 * half);
+      // (drawn back a little with your speed, eased slowly, the wheel's zoom kept as you set it)
+      const rush = Math.min(1, this.wind.rush[this.focus] ?? 0);
+      this.speedBack += (rush - this.speedBack) * (1 - Math.exp(-dt * CAM.speedEase));
+      want = Math.min(W, H) / (2 * half * (1 + CAM.speedOut * this.speedBack));
       tx = me.x;
       ty = me.y;
     }
