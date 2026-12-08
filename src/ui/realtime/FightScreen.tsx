@@ -1192,6 +1192,8 @@ function FightCanvas(props: {
     // O and H: everyone a gown or outfit, and a hairstyle, further along the wardrobe's lists (fig3d/look.ts shiftLook)
     let wearShift = 0;
     let hairShift = 0;
+    // J: everyone the other body (male for female, female for male), dressed from that body's own lists
+    let swapped = false;
     let dress: (() => void) | null = null;
     /** What the first fighter wears now, for the dev line. */
     let wearing = '';
@@ -1209,8 +1211,16 @@ function FightCanvas(props: {
           ? Object.fromEntries(buildQ.split(',').map((kv) => [kv.split(':')[0]!, Number(kv.split(':')[1] ?? 1)]))
           : null;
         dress = () => {
+          const other = (b: 'male' | 'female' | undefined): 'male' | 'female' => (b === 'male' ? 'female' : 'male');
           const looks = fight.fighters.map((f, i) =>
-            i === me ? m.DEFAULT : { ...m.lookOf(f.id), ...(build ? { build } : {}) },
+            i === me
+              ? swapped
+                ? { ...m.DEFAULT, body: other(m.DEFAULT.body), wear: [...m.OUTFITS_M[0]!] }
+                : m.DEFAULT
+              : {
+                  ...(swapped ? m.lookOf(f.id, other(m.lookOf(f.id).body)) : m.lookOf(f.id)),
+                  ...(build ? { build } : {}),
+                },
           );
           const shifted = looks.map((l) => m.shiftLook(l, wearShift, hairShift));
           wearing = (shifted[0]?.wear ?? []).join(' + ');
@@ -1349,6 +1359,11 @@ function FightCanvas(props: {
         }
         if (k === 'h' && !keys.has(k) && dress) {
           hairShift++;
+          dress();
+        }
+        // J: everyone the other body, the male model for the female and back, in that body's clothes and hair
+        if (k === 'j' && !keys.has(k) && dress) {
+          swapped = !swapped;
           dress();
         }
         keys.add(k);
@@ -1723,7 +1738,7 @@ function FightCanvas(props: {
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${fig3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.kitStats ? `   kit ${world3d.kitStats.placed} pieces ${Math.round(world3d.kitStats.tris / 1000)}k tris` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · O outfit · H hair: ${wearing}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · J body · O outfit · H hair: ${wearing}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {

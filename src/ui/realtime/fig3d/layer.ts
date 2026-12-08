@@ -1169,5 +1169,5 @@ export class Fig3dLayer {
 }
 
 export { KID, shapeOf } from './shape.ts';
-export { lookOf, shiftLook } from './look.ts';
+export { lookOf, OUTFITS_M, shiftLook } from './look.ts';
 export { PIECES } from './wardrobe.ts';
