@@ -42,10 +42,10 @@ session.
 | Pack | Licence | Status |
 | --- | --- | --- |
 | [KayKit Forest Nature Pack, free tier](https://kaylousberg.itch.io/kaykit-forest) | CC0 | **In** (`art/free/kaykit-forest/`, its rocks in `public/kit/dress/`) |
-| [Quaternius Stylized Nature MegaKit](https://quaternius.itch.io/stylized-nature-megakit) (free "Standard") | CC0 | Approved, but it's 99 MB, more than the 10–60 MB I told Jan, so it's held for his OK |
-| [Quaternius Ultimate Stylized Nature](https://quaternius.com/packs/ultimatestylizednature.html) | CC0 | Approved. Its Google Drive zip opens in a popup the browser pane blocks: Jan's manual download |
+| [Quaternius Stylized Nature MegaKit](https://quaternius.itch.io/stylized-nature-megakit) (free "Standard") | CC0 | **In** (`art/free/quaternius-stylized-nature-megakit/`, its glTF only, 37 MB; Jan said yes to the 99 MB zip) |
+| [Quaternius Ultimate Stylized Nature](https://quaternius.com/packs/ultimatestylizednature.html) | CC0 | **In, part 1 of 2** (`art/free/quaternius-ultimate-stylized-nature/`): the pane's download landed late. Part 2 (pines, palms, rocks) never came |
 | [Quaternius bamboo, Poly Pizza](https://poly.pizza/m/xBPj13w3JQ) | CC0 | Approved, not fetched (plants come after rock) |
-| [Voxel Core Lab watercolor terrain textures](https://voxelcorelab.itch.io/watercolor-terrain-textures) | CC0 | Approved. The pane didn't save it twice: Jan's manual download (28 MB) |
+| [Voxel Core Lab watercolor terrain textures](https://voxelcorelab.itch.io/watercolor-terrain-textures) | CC0 | **In** (`art/free/watercolor-terrain/`): the pane's download landed late |
 | [yadrogames sandstone cliffs](https://sketchfab.com/3d-models/sandstone-cliff-d1638530b12343748e9f38586009cb75), [gamesastoater pillars](https://sketchfab.com/3d-models/stylized-sand-stone-pillar-2-b68e45706b434ce7aa8c3e1db11ecc86), [Bixi](https://sketchfab.com/3d-models/bixi-a-mythological-tortoise-4c803bf4c77b459e813bcb8e246189c5) | CC-BY 4.0 | Not approved this time (they need a Sketchfab login and a credit line) |
 
 Rejected: Poly Haven's rock scans (the crumpled paper again), Kenney's nature kits (faceted low poly), SimplePolygon's
@@ -102,5 +102,5 @@ It now reads as rock breaking the crown line at corners and along the faces. It 
    frame. That is R5.10.9's job.
 4. **The rules' egg-shaped boulders** (`things.ts`) are scattered over the uplands. They are the rules' things, not
    dressing. R5.9 meant to replace their look.
-5. **Next layers**, as data: grass and scrub on the tops and ledges, and trees (Quaternius, once it's in). Plant layers
+5. **Next layers**, as data: grass and scrub on the tops and ledges, and trees (Quaternius' pines and twisted trees, now in `art/free/`; the twisted ones need decimating from about 10,000 triangles). Plant layers
    need a material that keeps a piece's own colours, which is R5.10.7's call.
