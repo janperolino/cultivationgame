@@ -560,6 +560,9 @@ Jan widened the front slit and smoothed the robe by hand in Sculpt Mode (Elastic
   vertices through (the trailing shin and foot out the back 0.3-0.6 m up, the knee out the front 0.4-0.8 m) besides
   the leg out through the slit, which is what the slit is for; `Jog_Fwd_Loop` 433; `Idle_Loop` and `Walk_Loop` 0.
   Smoothing and a wider slit leave the run's problem where it was: it is the skirt's rig (R5.20), not its shape.
+  Jan: finished for now; the run waits for R5.20's baked skirt bones (no back slit, offered again and declined).
+- Her body in the black-and-gold, pink and red gown files is today's `basebody-f.blend` to the vertex and bone
+  (checked 2026-12-07: its 12-06 20:05 save changed nothing since the 14:30 one all three were fitted on).
 - Both VRMs in three-vrm against the old: materials, bones, colliders and spring joints identical; vertices up to
   3.1 cm (the edit), the springs 1.2 cm apart after a kick. The old VRMs and every file before the edit are in
   `work/backups/`.
