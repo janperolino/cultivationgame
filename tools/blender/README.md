@@ -941,6 +941,80 @@ lining (36,72,86) inside the bells; the collar lowered 4 cm and squashed to 70% 
   train, the front streamers through the skirt); the train is long and wide (about 1 m behind her at the run, spread
   0.7 m each side standing); the collar's top edge is ragged.
 
+## The tattered coat (#50), game ready (2026-12-08, overnight, Jan asleep)
+
+Tripo's one-piece FBX (`50-tattered-coat-tripo.fbx`, 68 loose parts) on basebody-f: a torn white coat, open in front,
+its upper body, shoulders and upper sleeves one mesh with the wrap over her left breast (P00, `Coat`), a black top over
+her right breast and round her neck (P02, `Top`), a corset with straps and a belt, black shorts, a coat skirt (short
+and ragged behind, long panels at the front sides), two long side tails, ragged sleeve drapes from the elbow
+(`SleeveL`/`SleeveR`), a scarf collar and ~50 buckles and cords. No mannequin parts: the "body-like" top and shorts are
+cloth and kept. Boots and bracers out of scope, her legs and feet bare. Decisions taken without Jan: scale from her
+torso, not the floor (the tails end at mid-calf); no slits; sleeves hung from arms 45 degrees down; colours by eye
+from `reference.webp`. The whole run is `work/run50.sh` beside the garment (motion checks `work/motion50.sh`):
+
+    blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-tripo-start.py -- \
+      .../50-tattered-coat-tripo.fbx .../work/experiments/50-placed.blend TatteredCoat 1.17 loose=1 lift=0.34 arms=62 \
+      holes=Coat:0.11 names=P00:Coat,P01:Corset,P02:Top,P03:Skirt,P04:SleeveR,P05:SleeveL,P06:TailL,P07:Collar,\
+      P08:TailR,P10:Shorts,P11:StrapL,P12:StrapR,P13:Belt
+    blender -b .../50-placed.blend -P tools/blender/garment-sleeve-hang.py -- .../50-hung.blend angle=45 turn=Coat \
+      ride=P15,P16,P59,P60 shift=0/-0.045/0
+    blender -b .../50-hung.blend -P tools/blender/garment-shrinkfit.py -- .../50-fit0.blend TatteredCoat arms=0 centre=0 \
+      loose=SleeveL,SleeveR flare=Skirt:J_Bip_C_Hips:0.012,TailL:J_Bip_C_Hips:0.015,TailR:J_Bip_C_Hips:0.015,\
+      Collar:J_Bip_C_Neck:0.01 below=0.9 over=Corset pull=Shorts front=1.15,1.40 frontn=1 frontx=0.17 gaps=Top:0.008
+    blender -b .../50-fit0.blend -P tools/blender/garment-colours.py -- .../50-fit1.blend .../50-tattered-coat-colours.json
+    blender -b .../50-fit1.blend -P tools/blender/garment-fill.py -- .../50-tattered-coat-fit.blend islands=1 dx=0.2 above=0.42
+    blender -b .../50-tattered-coat-fit.blend -P tools/blender/garment-bind.py -- .../50-bound.blend TatteredCoat \
+      .../50-tattered-coat-bind.json        ({"cuffs": 1, "tight": 0.02, "trunk": [Skirt, TailL, TailR, the straps and cords]})
+    blender -b .../50-bound.blend -P tools/blender/garment-coat-chains.py -- .../50-chained.blend TatteredCoat mats=Tails
+    blender -b .../50-chained.blend -P tools/blender/garment-sleeve-chains.py -- .../50-tattered-coat.blend TatteredCoat
+    (garment-export.py with and without `body`, fig3d-vrm.py: public/fig3d/tattered-coat.vrm, 780 KB, 12,800 vertices,
+    18 spring chains; `tattered-coat` in PIECES, hides: true, hidesNot: ['_Sleeve_', '_Tails_'], and in GOWNS)
+
+- **Scale from her torso** (`garment-tripo-start.py` `lift=`, `arms=`): Tripo sizes a model by its own height, here
+  collar to hem, so the bodysuit coat's 1.509 made this torso 28% too long (its shorts' crotch 15 cm under hers, its
+  waist 13 cm low). Its shoulder, bust, waist and crotch heights against hers fit one line of slope 0.776: scale 1.17,
+  raised 0.34 m so its shoulders sit on hers; the hem then lands at 0.34 m, mid-calf, as the reference draws it. The
+  sleeves' measured slope read 79 degrees (the drapes under them pull the line down); the sleeve tops slope about 28
+  degrees below level, so `arms=62`.
+- **Holes in a tight part filled** (`holes=<part>:<m>`): the coat had a 10 cm hole by her left collarbone and two
+  small ones; a tear in tight cloth shows skin, or, once the wardrobe hides the skin under the piece, a hole into her.
+  Loops under 11 cm are filled; the 13.5 cm neck stays open.
+- **Sleeves of one piece with the coat** (`garment-sleeve-hang.py` `turn=`, `shift=`): the hang turns whole sleeve
+  parts; here the upper sleeves are the coat's own. `turn=Coat` gives each coat vertex the weights of her skin nearest
+  it (none past 10 cm, smoothed 4 rounds over the cloth) and poses it with her arms as skinning would: the sleeve tops
+  turn down to 45 degrees, the trunk stays, the shoulder bends between. The sleeves sat 4.5 cm behind her arms (her
+  arm skin showed along its whole front): `shift` moves the drapes and the coat's arm share forward first.
+- **The top made on a flatter mannequin** (`garment-shrinkfit.py` `front=`): its chest was 10 cm inside her bust, so
+  pulled to her nearest skin the cloth landed on her ribs round her breasts and left them bare. Between 1.15 and 1.40
+  m, within 17 cm of her middle, cloth in front of her middle (any facing, `frontn=1`: only forward-facing, a hole stayed
+  on the side of her breast) goes straight forward onto her front's outer hull: her skin seen from in front, falling
+  straight from the fullest point of her bust and easing back onto her skin at 1.15 m, so it bridges under the bust as
+  a fitted top does. Skin still pokes through on the side of her left breast in Blender's renders; the wardrobe's
+  hiding rule covers it (checked on green).
+- **Two layers at one gap fight** (`gaps=Top:0.008`): the black top and the white wrap both pulled to 4 mm showed as
+  black specks through white. The top now lies at 8 mm, over the coat and under the 12 mm corset, as in the reference
+  (black on her right breast, the white wrap across her left).
+- **Fills by island** (`garment-fill.py` `islands=1`, the box widened over her chest): each closed bare island its own
+  part in the colour of the nearest big part (her crotch and seat black, under her bust white, at her back waist the
+  corset's), not one patch in one colour; ornaments don't count as nearest.
+- **What hides no skin**: the drapes (`Sleeve`) and the coat skirt and tails (`Tails`) have colours of their own (the
+  same white) so the wardrobe's `hidesNot` can name them: hiding the thighs under the skirt, or the forearms under the
+  drapes, would open holes as soon as the springs swing them off her. `garment-coat-chains.py mats=Tails` puts only
+  them on chains (10 chains of 5 from the hips, none across the open front; the front panels hang from the side
+  chains), the shorts and straps on her skin.
+- Colours (`50-tattered-coat-colours.json`): white 228,228,234 (coat, sleeves, tails, scarf), black top 34,34,38,
+  shorts 24,23,27, corset and belt 32,30,32, leather straps and cords 44,38,34, silver 178,180,188 on the ~45 buckles,
+  rings and brooch. Not done: the teal lining at the neckline, the tan and teal torn strips under the corset, the red
+  embroidery on the sleeve, the darker inside of the tails.
+- Checked: rush and run (lift 0.52), then jog (0.31), idle and walk (0.1) with `garment-spring-check.py`: at the run
+  and the rush the tails stream back to about hip height, sloping down behind her, and hang along her legs between
+  strides. Hidden skin on green at rest and in every clip: no holes. The VRM parses and steps in three-vrm (Node).
+  Sheet: `work/pictures/tattered-coat-sheet.png`.
+- Rough: the sleeve drapes stand out sideways at the run and the jog (their chains rest 45 degrees out once the arm is
+  lower than it was hung; the sleeve dress's bells do the same); no cloth collides with other cloth (the drapes pass
+  through the tails); the front panels ride the side chains; the coat's chest is smooth, Tripo's wrap folds pulled flat;
+  the "skirt" check's counts mean nothing for an open coat over shorts.
+
 ## Garments from Marvelous Designer, back into Blender (`garment-md-import.py`, `garment-md-rig.py`)
 
 Made for Robe 1, Jan's MD dress, archived on 2026-12-07: the scripts' full description and Robe 1's run are in

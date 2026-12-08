@@ -52,7 +52,8 @@ export type BodyName = 'male' | 'female';
 /**
  * The pieces there are, each made on basebody-f (tools/blender/README.md): the gowns (the black-and-gold and pink
  * robes with their spring-bone skirts and sleeves, the red gown on her skin's weights alone, the bodysuit coat tight
- * with its coat on chains, the sleeve dress with its bells and train on chains), and Tripo's three
+ * with its coat on chains, the sleeve dress with its bells and train on chains, the tattered coat with its tails and
+ * sleeves on chains, which hide no skin: they swing off it), and Tripo's three
  * hairstyles (their long hair turned by hair.ts, not springs).
  */
 export const PIECES: readonly Piece[] = [
@@ -68,6 +69,15 @@ export const PIECES: readonly Piece[] = [
     bodies: ['female'],
     hides: true,
     hidesNot: ['_Collar_'],
+  },
+  {
+    id: 'tattered-coat',
+    file: 'tattered-coat.vrm',
+    slot: 'over',
+    mats: ['TatteredCoat_'],
+    bodies: ['female'],
+    hides: true,
+    hidesNot: ['_Sleeve_', '_Tails_'],
   },
   { id: 'hair1', file: 'hair1-f.vrm', slot: 'hair', mats: ['Hair1_'], bodies: ['female'] },
   { id: 'hair2', file: 'hair2-f.vrm', slot: 'hair', mats: ['Hair2_'], bodies: ['female'] },

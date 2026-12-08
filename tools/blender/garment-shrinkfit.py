@@ -29,6 +29,9 @@
 # `pull=<part>,...` override the `follow` size rule (a raised plate of ornament pulled flat onto her; a collar small
 # enough to ride, left inside her neck). `ridesmooth=<rounds>`: a riding part's moves smoothed over its own edges, so
 # it keeps its shape on cloth that moved unevenly (the sleeve dress's corset; 0, the default, as the bodysuit coat).
+# `front=<z0>,<z1>` (with `frontx`, `frontn`): a top made on a flatter mannequin moved straight forward onto her
+# front's outer hull instead of to her nearest skin (step 3b); `gaps=<part>:<m>,...`: a part's own gap (both from the
+# tattered coat, #50; off by default).
 # Prints what is inside her before and after. Content is data: the numbers below are defaults.
 import bpy, bmesh, sys, os, math, numpy as np
 from mathutils import Vector
@@ -39,10 +42,11 @@ import garment_lib as gl
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT, NAME = os.path.abspath(argv[0]), argv[1]
 O = dict(tight=0.07, gap=0.004, rounds=60, armz=1.0, armx=0.22, chest=(1.15, 1.32), faces=0, follow=400, edge=0.025, overgap=0.012, arms=1, below=-1.0, flaregap=0.003, ridesmooth=0, centre=1)
-OVER = []; LOOSE = []; FLARE = []; RIDE = []; PULL = []
+OVER = []; LOOSE = []; FLARE = []; RIDE = []; PULL = []; GAPS = {}
 for kv in argv[2:]:
     k, v = kv.split('=', 1)
     if k == 'over': OVER = v.split(','); continue
+    if k == 'gaps': GAPS = {x.split(':')[0]: float(x.split(':')[1]) for x in v.split(',')}; continue
     if k == 'loose': LOOSE = v.split(','); continue
     if k in ('flare', 'ride', 'pull'): {'flare': FLARE, 'ride': RIDE, 'pull': PULL}[k][:] = v.split(','); continue
     O[k] = tuple(float(x) for x in v.split(',')) if ',' in v else float(v)
@@ -214,6 +218,11 @@ if OVER:
     for _ in range(20):     # smoothed over the cloth, so neighbours don't jump between layers
         GAP = np.array([np.mean(GAP[n + [i]]) if isov[i] and n else GAP[i] for i, n in enumerate(nbr)])
         GAP[isov] = np.maximum(GAP[isov], O['overgap'])
+# `gaps=<part>:<m>,...` (off by default): a part pulled to its own gap off her, between `gap` and `overgap`, and kept
+# outside the cloth under it as the over parts are (the tattered coat's black top over its white coat's front, under
+# its corset: at one gap the two fought in specks)
+for o, a, b in zip(parts, start[:-1], start[1:]):
+    if o.name in GAPS: GAP[a:b] = GAPS[o.name]
 raw = np.zeros_like(G); wgt = np.zeros(len(G))
 for i, p in enumerate(G):
     if FOL[i]: continue
@@ -223,6 +232,38 @@ for i, p in enumerate(G):
     if (dist > O['tight'] or FREE[i]) and not sunk: continue
     raw[i] = np.array((q + nrm * GAP[i])[:]) - p
     wgt[i] = 1.0 if sunk else 1 - (dist / O['tight']) ** 2   # the tighter, the more it holds its own move
+# 3b. `front=<z0>,<z1>` (off by default): a top made on a flatter mannequin (the tattered coat, #50: its chest 10 cm
+#     inside her bust) pulled to her nearest skin lands on her ribs round her breasts and leaves them bare. Between
+#     those heights, within `frontx` of her middle, cloth facing forward is moved straight forward instead, onto her
+#     front's outer hull: her skin seen from in front, falling straight down from the fullest point of her bust and
+#     easing back onto her skin by `z0` (a fitted top bridges under the bust instead of clinging to it).
+if 'front' in O:
+    fz0, fz1 = O['front']; FX = O.get('frontx', 0.16); st = 0.005
+    xs = np.arange(-FX, FX + st, st); zs = np.arange(fz0, fz1 + st, st)
+    Fy = np.full((len(xs), len(zs)), np.nan); By = Fy.copy()
+    for a_, x in enumerate(xs):
+        for b_, z in enumerate(zs):
+            h = tree.ray_cast(Vector((x, -1.0, z)), Vector((0, 1, 0)), 2.0)
+            k = tree.ray_cast(Vector((x, 1.0, z)), Vector((0, -1, 0)), 2.0)
+            if h[0] is not None and k[0] is not None: Fy[a_, b_] = h[0].y; By[a_, b_] = k[0].y
+    Hy = Fy.copy()
+    for a_ in range(len(xs)):
+        col = Fy[a_]
+        if np.all(np.isnan(col)): continue
+        hull = np.fmin.accumulate(np.nan_to_num(col, nan=9)[::-1])[::-1]       # the fullest point at or above each z
+        top = int(np.nanargmin(col)); zt = zs[top]
+        w = np.clip((zs - fz0) / max(zt - fz0, 1e-3), 0, 1); w = w * w * (3 - 2 * w)
+        Hy[a_] = np.where(zs <= zt, col + w * (hull - col), col)
+    GN = np.concatenate([np.array([(o.matrix_world.to_3x3() @ v.normal)[:] for v in o.data.vertices]) for o in parts])
+    nf = 0
+    for i, p in enumerate(G):
+        if FOL[i] or FREE[i] or not (fz0 < p[2] < fz1) or abs(p[0]) > FX or GN[i][1] > O.get('frontn', -0.3): continue
+        a_ = int(round((p[0] + FX) / st)); b_ = int(round((p[2] - fz0) / st))
+        if a_ >= len(xs) or b_ >= len(zs) or np.isnan(Hy[a_, b_]): continue
+        ty = Hy[a_, b_] - GAP[i]
+        if p[1] <= ty or p[1] > (Fy[a_, b_] + By[a_, b_]) / 2: continue      # (only cloth in front of her middle)
+        raw[i] = np.array((0.0, ty - p[1], 0.0)); wgt[i] = 1.0; nf += 1
+    print(f'front: {nf} forward-facing vertices between {fz0:.2f} and {fz1:.2f} m moved straight forward onto her front')
 D = raw.copy()
 for _ in range(int(O['rounds'])):
     avg = np.array([D[n].mean(0) if n else D[i] for i, n in enumerate(nbr)])

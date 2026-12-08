@@ -189,6 +189,10 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
 - Tripo bells modelled on a T-pose: `garment-sleeve-hang.py` hangs them from the lowered arm before the fit, and
   `garment-sleeve-chains.py` puts them on spring chains from the upper arm after the bind; a lining is one-sided
   (`OneSided` in its colour's name). README "The sleeve dress (#45)".
+- Sleeves of one piece with a Tripo coat (its upper sleeves in the coat's mesh): `garment-sleeve-hang.py turn=<part>`
+  turns them down with her arms by her nearest skin's weights, `shift=` first moves sleeves sat off her arms onto them.
+  A top from a flatter mannequin: `garment-shrinkfit.py front=` (straight forward onto her bust's hull). README "The
+  tattered coat (#50)".
 - How it's done (bell dress): pose the arms, build the sleeve on the posed skin, weight it from the posed arm's skin,
   then put each vertex at rest by the inverse of its blend of the bones' turns. Print the round trip (pose it again,
   compare): it must be 0.00 mm. It was 3 cm off once because weights under 1 % were dropped after normalising, so they

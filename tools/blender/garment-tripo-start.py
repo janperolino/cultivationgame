@@ -14,7 +14,12 @@
 #   drop=<part>,...         parts deleted (the mannequin's: its shoulders and arms, hands, legs);
 #   move=<part>:<dx>/<dy>/<dz>[/<sz>],...  parts moved (m, after scaling), and squashed to sz of their height about
 #                           their foot (a stand collar made for a longer neck than hers);
-# then `names` renames any of them. (Parts that are one piece in the model but coloured apart, a bodice and its corset,
+# then `names` renames any of them. For a garment that doesn't reach the floor (the tattered coat, #50: its tails end
+# at her calves), the scale comes from her torso and the garment is raised onto her:
+#   lift=<m>                the whole garment raised that far after it is stood on the floor (its shoulders on hers);
+#   arms=<deg>              her arms posed that far from straight down, instead of the slope measured from the
+#                           sleeves (hanging drapes under a sleeve read as arms pointing down).
+# (Parts that are one piece in the model but coloured apart, a bodice and its corset,
 # stay one: garment-colours.py colours them by height after the fit. Cut apart first, each half was fitted on its own
 # and a gap opened along the cut.)
 import bpy, sys, math, os, numpy as np
@@ -58,10 +63,11 @@ parts, gone = [p for p in parts if p.name not in drop], [p for p in parts if p.n
 for x in gone: bpy.data.objects.remove(x)
 G =np.concatenate([np.array([v.co[:] for v in o.data.vertices]) for o in parts]) * s
 band = lambda P, z0, z1: P[(P[:, 2] > z0) & (P[:, 2] < z1) & (np.abs(P[:, 0]) < 0.2)]
-gz0 = G[:, 2].min(); G[:, 2] -= gz0
+lift = float(opts.get('lift', 0))
+gz0 = G[:, 2].min(); G[:, 2] += lift - gz0
 bt, gt = band(B, 0.95, 1.15), band(G, 0.95, 1.15)
 off = np.array([(bt[:, 0].min() + bt[:, 0].max()) / 2 - (gt[:, 0].min() + gt[:, 0].max()) / 2,
-                (bt[:, 1].min() + bt[:, 1].max()) / 2 - (gt[:, 1].min() + gt[:, 1].max()) / 2, -gz0])
+                (bt[:, 1].min() + bt[:, 1].max()) / 2 - (gt[:, 1].min() + gt[:, 1].max()) / 2, lift - gz0])
 mat = bpy.data.materials.new(name); mat.diffuse_color = (0.55, 0.62, 0.78, 1)
 for o in parts:
     for v in o.data.vertices: v.co = Vector(np.array(v.co[:]) * s + off)
@@ -74,10 +80,31 @@ for spec in [x for x in opts.get('move', '').split(',') if x]:
     bpy.data.objects[nm].data.update(); print(f'moved {nm} by {tuple(d)}')
 for o in parts:
     if o.name in rename: o.name = o.data.name = rename[o.name]
+# `holes=<part>:<m>,...` (off by default): that part's holes across less than that (its boundary loops, bounding box
+# diagonal) filled: a tear in a tight part shows her skin through it, or, once the wardrobe hides the skin under the
+# part, a hole into her (the tattered coat's: a 10 cm one by her left collarbone, two small ones; its neck, 13.5 cm,
+# stays open)
+import bmesh
+for spec in [x for x in opts.get('holes', '').split(',') if x]:
+    nm, size = spec.split(':'); o = bpy.data.objects[nm]
+    bm = bmesh.new(); bm.from_mesh(o.data); seen, n = set(), 0
+    for e in [e for e in bm.edges if e.is_boundary]:
+        if e in seen: continue
+        st, loop = [e], []
+        while st:
+            x = st.pop()
+            if x in seen: continue
+            seen.add(x); loop.append(x)
+            st += [y for v in x.verts for y in v.link_edges if y.is_boundary and y not in seen]
+        P = np.array([v.co[:] for x in loop for v in x.verts])
+        if np.linalg.norm(P.max(0) - P.min(0)) < float(size):
+            f = bmesh.ops.holes_fill(bm, edges=loop, sides=len(loop) + 1)['faces']
+            bmesh.ops.triangulate(bm, faces=f); n += 1
+    bm.to_mesh(o.data); bm.free(); o.data.update(); print(f'{nm}: {n} hole(s) under {float(size) * 100:.0f} cm filled')
 # the garment's arm: its sleeve vertices past the shoulder, a line of z against |x|
 L = G[(G[:, 0] > 0.3) & (G[:, 2] > 1.0)]
 k = np.polyfit(L[:, 0], L[:, 2], 1)[0]
-ao = 90 - math.degrees(math.atan(-k))
+ao = float(opts['arms']) if 'arms' in opts else 90 - math.degrees(math.atan(-k))
 print(f'FIT {len(parts)} part(s), offset {off.round(3)}, sleeve slope {k:.2f}: {ao:.0f} deg from straight down')
 gl.rest_pose(arm); gl.pose_arms(arm, {'UpperArm': ao, 'LowerArm': ao, 'Hand': ao})
 bpy.ops.wm.save_as_mainfile(filepath=out); print('saved', out)

@@ -15,6 +15,10 @@
 # that far inside. Give both colours names with `OneSided` in them: tools/fig3d-vrm.py then draws them one-sided, so
 # from outside only the sleeve shows and from inside only the lining. (Two-sided, the pink robe's way, a lining 3 mm
 # inside Tripo's coarse, folded bell came through the white in dark specks wherever a fold turned.)
+# `turn=<part>,...`: parts whose arm portions are fitted sleeves of one piece with the trunk (the tattered coat's coat,
+# #50: shoulders, back and upper sleeves one mesh, the bells hanging from it apart): each vertex goes with her arms as
+# her skin nearest it does (its weights, within `turnnear` of the skin; none farther), so the sleeve's top turns down
+# with the arm, the trunk stays and the shoulder bends between, as skinning would. Off by default.
 # Each hung vertex keeps where it hung from as the point attributes `_hang_t` and `_hang_r` (0 elsewhere), for
 # garment-sleeve-chains.py, which hangs the bells on spring chains by them and then removes them.
 import bpy, bmesh, sys, os, math, numpy as np
@@ -24,16 +28,37 @@ import garment_lib as gl
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT = os.path.abspath(argv[0])
-O = dict(angle=45.0, near=0.06, far=0.2, lining=0.0)
-LISTS = dict(sleeves='SleeveL,SleeveR', ride='')
+O = dict(angle=45.0, near=0.06, far=0.2, lining=0.0, turnnear=0.1)
+LISTS = dict(sleeves='SleeveL,SleeveR', ride='', turn='', shift='')
 for kv in argv[1:]:
     k, v = kv.split('=', 1)
     if k in LISTS: LISTS[k] = v
     else: O[k] = float(v)
 SLEEVES = [x for x in LISTS['sleeves'].split(',') if x]; RIDE = [x for x in LISTS['ride'].split(',') if x]
+TURN = [x for x in LISTS['turn'].split(',') if x]
 if bpy.context.object and bpy.context.object.mode != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')
 arm = bpy.data.objects['Armature']; W = arm.matrix_world
 H = lambda n: W @ arm.pose.bones[n].head
+skinned = []
+if TURN:                                    # each `turn` vertex: the weights of her skin nearest it, before the arms move
+    from mathutils.kdtree import KDTree
+    body = bpy.data.objects['Body']; bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get(); be = body.evaluated_get(dg); bme = be.to_mesh()
+    BV = [body.matrix_world @ v.co for v in bme.vertices]; be.to_mesh_clear()
+    kd = KDTree(len(BV))
+    for i, p in enumerate(BV): kd.insert(p, i)
+    kd.balance()
+    gn = {g.index: g.name for g in body.vertex_groups}
+    BW = [{gn[x.group]: x.weight for x in v.groups if x.weight > 0} for v in body.data.vertices]
+    M0 = {b.name: (W @ b.matrix).copy() for b in arm.pose.bones}
+    for nm in TURN:
+        o = bpy.data.objects[nm]; o.data.transform(o.matrix_world); o.matrix_world.identity()
+        ws = []
+        for v in o.data.vertices:
+            p, i, d = kd.find(v.co)
+            w = {k: x for k, x in BW[i].items() if k in M0} if d < O['turnnear'] else {}
+            ws.append(w or {'_': 1.0})                    # '_': stays where it is
+        skinned.append((o, gl.smooth_weights(o, ws, 4)))  # nearest-skin weights step at seams: smoothed over the cloth
 
 
 def line(s):
@@ -43,9 +68,37 @@ def line(s):
 
 
 side = lambda o: 'L' if sum((o.matrix_world @ v.co).x for v in o.data.vertices) > 0 else 'R'
+# `shift=<dx>/<dy>/<dz>` (m, her left arm's; mirrored in x for the right): the sleeves moved onto her arms before they
+# are hung, the `turn` parts by how much of each vertex goes with an arm (the tattered coat's sleeves sat 4.5 cm behind
+# her arms: Tripo's mannequin carried its arms further back). Off by default.
+SH = [float(x) for x in LISTS['shift'].split('/')] if LISTS['shift'] else None
+if SH:
+    for o, ws in skinned:
+        for v, w in zip(o.data.vertices, ws):
+            t = sum(w.values()) or 1
+            for s, sg in (('L', 1), ('R', -1)):
+                f = sum(x for k, x in w.items() if f'_{s}_' in k and any(b in k for b in gl.ARMB)) / t
+                if f: v.co += Vector((sg * SH[0], SH[1], SH[2])) * f
+        o.data.update()
+    for nm in SLEEVES + RIDE:
+        o = bpy.data.objects[nm]; sg = 1 if side(o) == 'L' else -1
+        o.data.transform(o.matrix_world); o.matrix_world.identity()
+        for v in o.data.vertices: v.co += Vector((sg * SH[0], SH[1], SH[2]))
+        o.data.update()
+    print(f'sleeves shifted by {SH} m onto her arms')
 before = {s: line(s) for s in 'LR'}
 gl.pose_arms(arm, {'UpperArm': O['angle'], 'LowerArm': O['angle'], 'Hand': O['angle']})
 after = {s: line(s) for s in 'LR'}
+if skinned:
+    M = {b.name: np.array((W @ b.matrix) @ M0[b.name].inverted()) for b in arm.pose.bones}
+    M['_'] = np.eye(4)
+    for o, ws in skinned:
+        n = 0
+        for v, w in zip(o.data.vertices, ws):
+            t = sum(w.values()) or 1
+            A = sum(M[k] * x for k, x in w.items()) / t
+            p = A @ np.array([*v.co, 1.0]); n += (Vector(p[:3]) - v.co).length > 0.001; v.co = Vector(p[:3])
+        o.data.update(); print(f'{o.name}: {n} of {len(ws)} vertices turned with her arms')
 
 
 def ss(x):

@@ -8,6 +8,8 @@
 # its normal, gets out past the cloth: skin poking a little through cloth isn't bare), inside the box round her crotch (`dx` either side of her middle, from
 # `below` under her hips' joint to `above` over it). An island of bare skin is filled only if it is closed in by cloth
 # (it touches no bare skin outside the box): skin meant to show stays.
+# `islands=1` (off by default): each closed island a part of its own, in the material of the cloth nearest it (the
+# tattered coat, #50, with the box over her chest too: its tears over her breast filled white, its crotch black).
 import bpy, bmesh, sys, math
 from mathutils import Vector
 from mathutils.kdtree import KDTree
@@ -15,7 +17,7 @@ from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 OUT = argv[0]
-O = dict(gap=0.003, grow=2, behind=0.012, dx=0.1, below=0.2, above=0.1)
+O = dict(gap=0.003, grow=2, behind=0.012, dx=0.1, below=0.2, above=0.1, islands=0)
 for kv in argv[1:]:
     k, v = kv.split('=', 1); O[k] = float(v)
 if bpy.context.object and bpy.context.object.mode != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')
@@ -42,6 +44,10 @@ SCENE = BVHTree.FromPolygons(CV, CF)
 kd = KDTree(len(owner))
 for i in range(len(owner)): kd.insert(CV[i], i)
 kd.balance()
+kdb = KDTree(len(owner))                 # (`islands`: the nearest cloth of a big part, not an ornament's)
+for i in range(len(owner)):
+    if len(owner[i][0].data.vertices) >= 400: kdb.insert(CV[i], i)
+kdb.balance()
 CONE = [Vector((math.sin(t) * math.cos(a), math.sin(t) * math.sin(a), math.cos(t)))
         for t in (0, 0.35, 0.7) for a in ([0] if t == 0 else [k * math.pi / 4 for k in range(8)])]
 _seen = {}
@@ -59,7 +65,7 @@ inbox = lambda p: abs(p.x - hips.x) < O['dx'] and hips.z - O['below'] < p.z < hi
 is_bare = lambda f: any(seen(v) for v in f.verts)
 bare = {f for f in bm.faces if inbox(f.calc_center_median()) and is_bare(f)}
 # islands of bare faces (sharing an edge); one that runs out of the box onto bare skin is skin meant to show
-fill, done = set(), set()
+fill, done, closed = set(), set(), []
 for f in bare:
     if f in done: continue
     isl, stack, open_ = set(), [f], False
@@ -72,21 +78,26 @@ for f in bare:
                 if y in bare: stack.append(y)
                 elif not inbox(y.calc_center_median()) and is_bare(y): open_ = True
     print(f'bare island: {len(isl)} faces, {"open (left bare)" if open_ else "closed in by cloth (filled)"}')
-    if not open_: fill |= isl
+    if not open_: fill |= isl; closed.append(isl)
 if not fill:
     print('nothing to fill'); bpy.ops.wm.save_as_mainfile(filepath=OUT); sys.exit()
-for _ in range(int(O['grow'])):
-    fill |= {y for x in fill for v in x.verts for y in v.link_faces}
 
-# the patch: those faces, gap out along her normals; the material of the cloth nearest its middle
-keep = set(fill)
-gone = [f for f in bm.faces if f not in keep]
-bmesh.ops.delete(bm, geom=gone, context='FACES')
-for v in bm.verts: v.co = v.co + v.normal * O['gap']
-c = sum((v.co for v in bm.verts), Vector()) / len(bm.verts)
-src, mi = owner[kd.find(c)[1]]
-me = bpy.data.meshes.new('Fill'); bm.to_mesh(me); bm.free()
-me.materials.append(src.data.materials[mi] if src.data.materials else None)
-ob = bpy.data.objects.new('Fill', me); bpy.context.collection.objects.link(ob)
-print(f'Fill: {len(me.polygons)} faces of her skin {O["gap"] * 1000:.0f} mm out, material from {src.name}')
+
+def patch(fill):
+    for _ in range(int(O['grow'])):
+        fill |= {y for x in fill for v in x.verts for y in v.link_faces}
+    # the patch: those faces, gap out along her normals; the material of the cloth nearest its middle
+    b2 = bm.copy(); b2.faces.index_update(); b2.faces.ensure_lookup_table()
+    keep = {f.index for f in fill}
+    bmesh.ops.delete(b2, geom=[f for f in b2.faces if f.index not in keep], context='FACES')
+    for v in b2.verts: v.co = v.co + v.normal * O['gap']
+    c = sum((v.co for v in b2.verts), Vector()) / len(b2.verts)
+    src, mi = owner[(kdb.find(c) if O['islands'] else kd.find(c))[1]]
+    me = bpy.data.meshes.new('Fill'); b2.to_mesh(me); b2.free()
+    me.materials.append(src.data.materials[mi] if src.data.materials else None)
+    ob = bpy.data.objects.new('Fill', me); bpy.context.collection.objects.link(ob)
+    print(f'{ob.name}: {len(me.polygons)} faces of her skin {O["gap"] * 1000:.0f} mm out, material from {src.name}')
+
+
+for isl in (closed if O['islands'] else [fill]): patch(set(isl))
 bpy.ops.wm.save_as_mainfile(filepath=OUT); print('saved', OUT)
