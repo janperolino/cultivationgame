@@ -517,7 +517,7 @@ export interface Person {
 
 /** What a figure is when its person names nothing (you, by default): Jan's female base in the black-and-gold robe,
  *  her hair up in the high ponytail. */
-const DEFAULT: Look = { robe: null, hair: null, off: [], body: 'female', wear: ['black-gold-robe', 'hair1'] };
+export const DEFAULT: Look = { robe: null, hair: null, off: [], body: 'female', wear: ['black-gold-robe', 'hair1'] };
 const WEAR = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('wear')?.split(',') ?? null;
 
 /** The spring bones are stepped at most this long a step (a pose can be a twelfth of a second after the last: a
@@ -580,6 +580,8 @@ export class Fig3dLayer {
     else relight(vrm);
   });
   private dead = false;
+  /** Which load() is the latest: a figure from an older one (O and H re-dress everyone at once) is thrown away. */
+  private loading = 0;
   /**
    * The cheat (Jan: "can we cheat by having the tilt of the character different from the world?"; A Link Between
    * Worlds leans every upright thing back from its top-down camera): degrees a figure leans back from the eye, so
@@ -718,8 +720,10 @@ export class Fig3dLayer {
    * its own bones, and its colours are set as it is drawn.
    */
   async load(people: readonly (Person | null)[]) {
+    const gen = ++this.loading;
+    const stale = () => this.dead || gen !== this.loading;
     const src = await loadClips();
-    for (let i = 0; i < people.length && !this.dead; i++) {
+    for (let i = 0; i < people.length && !stale(); i++) {
       const person = people[i] ?? null;
       // its body: a base of the wardrobe's that its look names (wearing what the look says), or a model file it names
       const look = person?.look?.body ? person.look : person?.body ? (person.look ?? null) : { ...DEFAULT, ...person?.look };
@@ -728,7 +732,7 @@ export class Fig3dLayer {
       const asked = WEAR?.filter((id) => pieceById(id)?.bodies?.includes(look?.body ?? 'female') ?? true);
       const worn = person?.wear ?? (base ? (asked?.length ? asked : (look?.wear ?? [])) : []);
       const vrm = await this.models.parse(person?.body ?? base!.file);
-      if (this.dead) return;
+      if (stale()) return;
       const springs: VRMSpringBoneManager[] = [];
       // (what it takes off, before what it puts on: a piece from another file may share a taken-off one's name)
       dress(vrm.scene, base && look ? { ...look, off: offFor(base, worn) } : look);
@@ -749,7 +753,7 @@ export class Fig3dLayer {
         // (on a base, fitted to its skin and given its builds)
         if (base) fit(vrm, put, `${piece.id}|${base.file}`, this.models.fits);
         tight.push(...hidersOf(piece, put));
-        if (this.dead) return;
+        if (stale()) return;
       }
       // (the skin under its tight pieces left out, as games do: a coarse garment's flat faces cut through somewhere)
       if (base && tight.length) {
@@ -780,6 +784,9 @@ export class Fig3dLayer {
       inner.add(vrm.scene);
       spot.add(inner);
       spot.visible = false;
+      // (a figure it had already, from an earlier load: its new clothes replace it here)
+      const was = this.figs[i];
+      if (was) (this.live ?? this.scene).remove(was.spot);
       (this.live ?? this.scene).add(spot);
       const mixer = new AnimationMixer(vrm.scene);
       const acts = new Map<string, AnimationAction>();
@@ -1131,5 +1138,5 @@ export class Fig3dLayer {
 }
 
 export { KID, shapeOf } from './shape.ts';
-export { lookOf } from './look.ts';
+export { lookOf, shiftLook } from './look.ts';
 export { PIECES } from './wardrobe.ts';

@@ -1220,6 +1220,12 @@ function FightCanvas(props: {
     // the canvas, Pixi's layer (effects, marks, the UI) over it on the same WebGL context. &no3d draws it as R5.7 did.
     let world3d: World3d | null = null;
     let want3d = new URLSearchParams(location.search).has('f3d');
+    // O and H: everyone a gown or outfit, and a hairstyle, further along the wardrobe's lists (fig3d/look.ts shiftLook)
+    let wearShift = 0;
+    let hairShift = 0;
+    let dress: (() => void) | null = null;
+    /** What the first fighter wears now, for the dev line. */
+    let wearing = '';
     const flip3d = (on = !want3d) => {
       want3d = on;
       if (on && !fig3d)
@@ -1235,20 +1241,26 @@ function FightCanvas(props: {
           const build = buildQ
             ? Object.fromEntries(buildQ.split(',').map((kv) => [kv.split(':')[0]!, Number(kv.split(':')[1] ?? 1)]))
             : null;
-          void fig3d.load(
-            fight.fighters.map((f, i) =>
-              i === me
-                ? null
-                : {
-                    shape: kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
-                    look: {
-                      ...m.lookOf(f.id),
+          dress = () => {
+            const looks = fight.fighters.map((f, i) =>
+              i === me ? m.DEFAULT : { ...m.lookOf(f.id), ...(build ? { build } : {}) },
+            );
+            const shifted = looks.map((l) => m.shiftLook(l, wearShift, hairShift));
+            wearing = (shifted[0]?.wear ?? []).join(' + ');
+            void fig3d?.load(
+              fight.fighters.map((f, i) =>
+                i === me
+                  ? // (you stand as the model is, in what O and H put you in)
+                    { shape: null, look: shifted[i]! }
+                  : {
+                      shape: kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
                       // (&build=muscle:1,bust:1 sets everyone's build, to check the builds and the fit)
-                      ...(build ? { build } : {}),
+                      look: shifted[i]!,
                     },
-                  },
-            ),
-          );
+              ),
+            );
+          };
+          dress();
         });
 
     };
@@ -1365,8 +1377,18 @@ function FightCanvas(props: {
         if (k === 'n' && !keys.has(k)) DIRS.four = !DIRS.four;
         // M: the body faces the way it moves and turns to the aim to strike, or always faces the aim (rig.ts, HEADING)
         if (k === 'm' && !keys.has(k)) HEADING.on = !HEADING.on;
-        // R4: O puts everyone in the next outfit (outfits.ts)
-        if (k === 'o' && !keys.has(k)) scene?.cycleOutfits();
+        // R4: O puts everyone in the next outfit (outfits.ts); with the 3D figures, the next gown or outfit, and H the
+        // next hairstyle (fig3d/look.ts shiftLook)
+        if (k === 'o' && !keys.has(k)) {
+          if (want3d && dress) {
+            wearShift++;
+            dress();
+          } else scene?.cycleOutfits();
+        }
+        if (k === 'h' && !keys.has(k) && want3d && dress) {
+          hairShift++;
+          dress();
+        }
         keys.add(k);
       } else keys.delete(k);
     };
@@ -1742,7 +1764,7 @@ function FightCanvas(props: {
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${scene.figures3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.kitStats ? `   kit ${world3d.kitStats.placed} pieces ${Math.round(world3d.kitStats.tris / 1000)}k tris` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · G 3D figures · O outfit: ${OUTFITS[scene.outfitShift]!.name}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · G 3D figures · ${scene.figures3d ? `O outfit · H hair: ${wearing}` : `O outfit: ${OUTFITS[scene.outfitShift]!.name}`}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {

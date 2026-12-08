@@ -77,6 +77,27 @@ export const OUTFITS_M: readonly (readonly string[])[] = [
   ['trousers', 'sheer-hanfu'],
 ];
 
+/**
+ * A look moved `outfit` outfits and `hair` hairstyles along the wardrobe's lists (O and H in the fight, to see every
+ * garment on everyone: Jan, "an in game switcher, like O for switching outfits"). A woman's gown and hair are each
+ * moved along GOWNS and HAIRSTYLES; a man's outfit along OUTFITS_M (he has no hair to move yet). The rest is kept.
+ */
+export function shiftLook(look: Look, outfit: number, hair: number): Look {
+  const wear = [...(look.wear ?? [])];
+  const along = <T>(list: readonly T[], at: number, by: number) => list[(((at + by) % list.length) + list.length) % list.length]!;
+  if (look.body === 'male') {
+    const at = OUTFITS_M.findIndex((o) => o.length === wear.length && o.every((id) => wear.includes(id)));
+    return { ...look, wear: [...along(OUTFITS_M, Math.max(at, 0), outfit)] };
+  }
+  const g = wear.findIndex((id) => GOWNS.includes(id));
+  const h = wear.findIndex((id) => HAIRSTYLES.includes(id));
+  if (g >= 0) wear[g] = along(GOWNS, GOWNS.indexOf(wear[g]!), outfit);
+  else wear.push(along(GOWNS, 0, outfit));
+  if (h >= 0) wear[h] = along(HAIRSTYLES, HAIRSTYLES.indexOf(wear[h]!), hair);
+  else wear.push(along(HAIRSTYLES, 0, hair));
+  return { ...look, wear };
+}
+
 /** The look of the person a key names (a fighter's id, an NPC's seed). */
 export function lookOf(key: string): Look {
   const roll = mulberry32(hashSeed(`figure/look/${key}`));

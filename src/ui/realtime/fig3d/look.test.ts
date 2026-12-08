@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PIECES } from './wardrobe.ts';
-import { HAIRS, lookOf, partOf, ROBES } from './look.ts';
+import { GOWNS, HAIRS, HAIRSTYLES, lookOf, OUTFITS_M, partOf, ROBES, shiftLook } from './look.ts';
 
 describe('a figure look (R5.8)', () => {
   it('is the same for the same person, and varies across a crowd', () => {
@@ -29,5 +29,15 @@ describe('a figure look (R5.8)', () => {
     expect(partOf('N00_000_00_Body_00_SKIN (Instance)')).toBeNull();
     expect(partOf('N00_000_00_EyeIris_00_EYE (Instance)')).toBeNull();
     expect(partOf('N00_000_00_FaceMouth_00_FACE (Instance)')).toBeNull();
+  });
+
+  it('moves along the wardrobe for O and H: her gown and hair, his outfit, round and back to the start', () => {
+    const her = { robe: null, hair: null, off: [], body: 'female' as const, wear: [GOWNS[0]!, HAIRSTYLES[0]!] };
+    expect(shiftLook(her, 1, 0).wear).toEqual([GOWNS[1], HAIRSTYLES[0]]);
+    expect(shiftLook(her, 0, 2).wear).toEqual([GOWNS[0], HAIRSTYLES[2]]);
+    expect(shiftLook(her, GOWNS.length, HAIRSTYLES.length).wear).toEqual(her.wear);
+    const him = { robe: null, hair: null, off: [], body: 'male' as const, wear: [...OUTFITS_M[0]!] };
+    expect(shiftLook(him, 1, 5).wear).toEqual([...OUTFITS_M[1]!]);
+    expect(shiftLook(him, OUTFITS_M.length, 0).wear).toEqual(him.wear);
   });
 });
