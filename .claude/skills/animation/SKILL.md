@@ -11,7 +11,8 @@ blender now instead of code"): the game picks a clip, sets its speed and blends 
 R5.19 move each pose into a clip; don't add new poses there. Since R5.17 the run (`Run_Loop`, from 5.4 m/s) and the
 rush (`Rush_Loop`, from 6.9) are clips with no pose over them, and no arm is drawn longer anywhere.
 
-Planned 2026-12-07 as `plan.md` R5.17 (the max-speed run), R5.18 (the qinggong glide run) and R5.19 (the rest).
+Planned 2026-12-07 as R5.17 (the max-speed run, done; its box is in `docs/plan-archive.md`), and `plan.md` R5.18 (the
+qinggong glide run) and R5.19 (the rest).
 
 ## The route, and why
 
@@ -63,7 +64,7 @@ max-speed run's high knees suit slit robes over trousers; the glide (R5.18) is t
 1. **The talk**: what it's for, the speed it's made for, which garments it must suit, and a reference (Jan's
    picture, a video, a game). Write down what the code does for that motion today, from `layer.ts`.
 2. **The start**: bake the nearest library clip onto basebody-f with `base-clip.py`, or a held pose for a clip
-   from scratch. Frame rate 30, the loop's first and last frame the same.
+   from scratch. Frame rate 24 (the library's import, and `moves.glb`), the loop's first and last frame the same.
 3. **The keys**: the script lays the offsets on, then bakes everything into one action named as the game calls it
    (`Rush_Loop`, `Glide_Loop`). Key only `J_Bip_C_Hips` (turn and place), `C_Spine`, `C_Chest`, `C_UpperChest`,
    `C_Neck`, `C_Head`, and each side's `Shoulder`, `UpperArm`, `LowerArm`, `Hand`, `UpperLeg`, `LowerLeg`, `Foot`,

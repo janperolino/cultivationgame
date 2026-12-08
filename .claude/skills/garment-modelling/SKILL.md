@@ -10,19 +10,19 @@ under the gowns come from `garment.py` (the body's own faces pushed out 2–8 mm
 body hidden under them), not from Tripo. `garment.py --check <Garment> --body Body` measures poke-through in the
 current pose for any garment, Tripo ones included: pose the rig (a Sprint frame) and run it before and after a fix.
 
-Garments are separate meshes on the base body's own skeleton, made in Blender by script, rigged by script, and
-exported as VRMs the game's wardrobe can put on. No Marvelous Designer (dropped 2026-12-06).
+Garments are separate meshes on the base body's own skeleton, rigged by script and exported as VRMs the game's
+wardrobe can put on. They have come three ways: drafted in Blender by script (the bell dress, pink robe, black-and-gold
+robe), draped by Jan in Marvelous Designer (Robe 1, `garment-md-import.py` and `garment-md-rig.py`, README "Robe 1"),
+and Tripo models fitted by hand (the white dress; Jan's current route is one Tripo generation per layer).
 
-**Where this is going (planned 2026-12-06, `plan.md` R5.12 to R5.14):** Chaos-style clothes. Garments come two ways,
-both kept (Jan's call): **Tripo** (Jan designs the outfit on the body, gets each garment as its own Tripo model and
-fits it to the body by hand in Blender) or **the scripted draft** below. Either goes through one bind command
-(`garment-bind.py`, R5.12): push skin pokes out, copy the body's skin weights, paint a default `cloth` swing map
-(0 follows the skin, 1 swings freely) that Jan touches up, build a coarse copy for the solver, and export. Then the
-game's own cloth solver (R5.13) swings it within that painted max distance, with limb capsules and a backstop.
-Spring-bone chains (below) are the old route for what flutters, until R5.14 moves the robes over. Hair keeps its
-springs unless R5.13's talk moves it. R5.12 is built (2026-12-06): `tools/blender/README.md`, "The garment bind",
-has the commands; until R5.13's solver runs in the game, a bound garment wears with plain skinning, and the spring
-steps below are still how what flutters is rigged.
+**Where this is going (`plan.md`, as of 2026-12-07):** every garment goes through one bind command
+(`garment-bind.py`, R5.12, built; `tools/blender/README.md`, "The garment bind"): push skin pokes out, copy the body's
+skin weights, paint a `cloth` swing map, export. The cloth solver (R5.13) is parked half-built on
+`r5-13-cloth-solver` as a fallback, and live skirt chains on thigh constraints (R5.16) are parked too. The plan now is
+**R5.20, long skirts on skirt bones baked into the clips** (a ring of `J_Sec_Skirt_*` columns hung from the hips, no
+leg weights below the hips, no physics in the game), which waits on Jan redoing the outfits with slits or panels;
+R5.14 (cloth in the fight) follows it. Until then a bound garment wears with plain skinning, and the spring steps
+below are how what flutters is rigged. Hair keeps its springs.
 
 Worked examples: `tools/blender/garment-draft-pink-robe.py` (layers, an open coat, lined petal sleeves; README "The pink
 robe"), `tools/blender/garment-draft-black-gold-robe.py` (the black-and-gold robe: the whole pipeline,
@@ -31,20 +31,15 @@ draft in the blueprint's pose, texture, spring bones, VRM) on `garment_lib.py`'s
 on the base bodies" in `tools/blender/README.md`. Read those first; the next garment is mostly the same parts with
 new measures.
 
-Where the tools are (2026-12-06, until Jan merges): the three garments were built on their own branches, which aren't
-merged. `garment_lib.py`, `garment-springs.py` (with `slit=`, `legroot=`, `shin=`, `ride=`), `garment-texture.py`,
-`garment-decals.py`, `garment-compare.py` and the pink and black-and-gold drafts are on `c-/pink-robe-fb3422` (the
-fullest set); the black-and-gold robe's own copies, with the `legs|colliders` skirt variants, are on
-`c-/black-gold-robe-48d4fa`; `garment-rig-bell-dress.py` and the bell dress's refit are on `c-/bell-dress-refit-cbbad8`.
-The branches overlap in `garment-export.py`, `garment-spring-check.py` and `tools/fig3d-vrm.py`. Start a new garment from
-the pink robe's branch, or ask Jan which to merge first.
+Where the tools are: the three garments' branches are merged into main (2026-12-06, the clothes line, 2abe337), so
+every script named here is in `tools/blender/`: `garment_lib.py`, `garment-springs.py` (with `slit=`, `legroot=`,
+`shin=`, `ride=`), `garment-springs-black-gold.py` (the robe's own, with the `legs|colliders` skirt variants),
+`garment-texture.py`, `garment-decals.py`, `garment-compare.py`, `garment-rig-bell-dress.py` and the three drafts.
 
-**Status: paused until VRM 1.0** (Jan, 2026-12-06). VRM 0's springs can't keep legs inside a long skirt at a run (no
-capsules, no angle limits), so the three garments are "finished for now" with known problems (see "Open problems" at
-the end). Moving to VRM 1.0 (capsule colliders, per-joint settings, constraints) is its own session. (2026-12-06: still
-happening, the figures move to VRM 1.0; what flutters moves to the cloth solver, R5.12 to R5.14, which uses VRM 1.0's
-capsule colliders, and R5.14 rebinds the three garments on it.) The figures moved to VRM
-1.0 that evening (R5.15, like for like: the garments' springs are the same springs, now carried by the wardrobe).
+**Status:** the three scripted garments are "finished for now" with known problems (see "Open problems" at the end):
+VRM 0's springs couldn't keep legs inside a long skirt at a run. The figures moved to VRM 1.0 on 2026-12-06 (R5.15,
+like for like: the garments' springs are the same springs, now carried by the wardrobe), but nothing has been retuned
+on VRM 1.0's capsules or angle limits yet; the long-skirt fix is R5.20 above.
 
 ## The workflow
 
@@ -92,24 +87,24 @@ capsule colliders, and R5.14 rebinds the three garments on it.) The figures move
    same arm's skin in the pose they were built in, loose flare mostly on the upper arm). Spring-bone chains for the
    sleeves and skirt, colliders on the arms and legs. `garment-springs.py` adds the chains and colliders (the bell
    dress's own `garment-rig-bell-dress.py` stores them on the armature as `arm['springs']`); bake a clip with
-   `base-clip.py`, then `garment-spring-check.py` plays VRM 0's springs as three-vrm will and renders red-skin frames.
-   **Check the clips the game actually plays, running first** (Jan, 2026-12-06): `Sprint_Loop`, then `Jog_Fwd_Loop`,
+   `base-clip.py`, then `garment-spring-check.py` plays the springs with VRM 0's update (UniVRM's, an approximation
+   of the VRM 1.0 springs three-vrm runs in the game) and renders red-skin frames.
+   **Check the clips the game actually plays, running first** (Jan, 2026-12-06): the runs, then `Jog_Fwd_Loop`,
    then `Idle_Loop` (the game's fighting stance: feet wide apart and elbows bent, which can reach a long hem and stand
    bells out like wings without moving), then `Walk_Loop` last. Report them in that order. The game hardly walks
    forward: the walk only plays for a moment as a fighter starts moving (below 2.6 m/s) and, played backward, when
    backpedalling (`src/ui/realtime/fig3d/layer.ts`, GAITS and BACK). Running is the hardest case: the black-and-gold
    robe looked fine standing and walking while the legs went out the back of the skirt at a run.
-   **The raw clip isn't the game's run.** `layer.ts` reshapes the run on top of `Sprint_Loop`: a forward lean (pitch,
-   a hinge at the hips, a slant), a sink of up to 14 cm, the arms swept straight back and drawn ~40% longer, the trunk
-   steadied. Neither `base-clip.py` nor the gallery (`?rt&fig3d`) does that. Jan is animating the game's run in
-   Blender, with the lean and the arms in the clip; until it exists, fix what doesn't depend on the arms (legs through
-   the skirt, the hem at the feet) on the raw clips, and leave sleeve tuning (spring stiffness and drag, arm
-   colliders, where a sleeve clips, slit placement) for Jan's clip.
+   **The game's runs are Blender clips** (R5.17, done): `Run_Loop` from 5.4 m/s and `Rush_Loop` from 6.9 m/s, made by
+   `tools/blender/anim-rush.py` into `public/fig3d/moves.glb`, the lean, the drop and the arms streamed back all in
+   the clip, no pose laid over them in code (`layer.ts`, GAITS). `Sprint_Loop` (the library's) is no longer played;
+   the 2026-12-06 checks were made on it. Check `Rush_Loop` and `Run_Loop` first. `base-clip.py` reads the library's
+   `clips.glb`, so these come from `moves.glb` or `anim-rush.py`'s blend. Sleeve tuning (spring stiffness and drag,
+   arm colliders, where a sleeve clips, slit placement) waited for these clips and can go ahead on them.
 7. **Export**: `garment-export.py` (writes `<glb>.springs.json`; with `body` it writes her body and the garment in one
    file) then `tools/fig3d-vrm.py <glb> <out.vrm> <title>` (a VRM 1.0: `VRMC_springBone`, a tail node past each
    chain). Materials named `<Name>_<Part>_CLOTH` so the wardrobe
-   picks them by fragments. Load the VRM with three-vrm in Node to be sure it parses and steps. Game code in
-   The wardrobe (`wardrobe.ts`) carries a piece's spring bones and colliders onto the wearer
+   picks them by fragments. Load the VRM with three-vrm in Node to be sure it parses and steps. The wardrobe (`wardrobe.ts`) carries a piece's spring bones and colliders onto the wearer
    (`carrySprings`, since the VRM 1.0 move), and `layer.ts` steps them in 1/60 s slices with the figure's Root as
    their center; a new piece is an entry in `PIECES`.
 
@@ -328,17 +323,23 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
 
 ## Open problems (paused until VRM 1.0, 2026-12-06)
 
-All three were checked only on the raw clips, not the game's reshaped run, and none is merged.
-- **Bell dress** (`c-/bell-dress-refit-cbbad8`): in the game's wide idle stance the skirt parts round her legs; the
-  trailing ankle shows under the back hem walking and a fist leads out of a bell; the bells untested against Jan's
+All three were checked only on the raw clips, not the game's reshaped run. All three are merged into main. Their
+slits, from the scripts:
+- Bell dress: front and back centre slits to the hips (`SLIT_TOP = 1.0`), closed at rest; no sleeve slits.
+- Black-and-gold robe: one narrow front slit, off-centre over one leg, from the upper thigh (0.81 m) to the hem, 1-4 cm
+  wide, lapped closed above; each bell split at the front from the elbow down; no back slit.
+- Pink robe: skirt slits at the front centre (to 0.80 m) and back centre (to 0.62 m), cut in the rig
+  (`slit=270:0.80,90:0.62`; the draft's coat is open at the front and closed at the back, and the rig's back slit vents
+  it); no sleeve slits.
+
+What's still wrong:
+- **Bell dress**: in the game's wide idle stance the skirt parts round her legs; the trailing ankle shows under the back hem walking and a fist leads out of a bell; the bells untested against Jan's
   run (arms swept back).
-- **Black-and-gold robe** (`c-/black-gold-robe-48d4fa`, kept at 9b95a68): legs come through at a sprint (knee out the
-  front 0.6-0.9 m up, heel out the back), no slits by Jan's choice; the wide idle stance tents the hem and the feet
-  reach it; sleeves untested against Jan's run. The gallery's spring reset and `&vrm=` switch are uncommitted in that
-  session's worktree.
-- **Pink robe** (`c-/pink-robe-fb3422`): the front panels fling up high at a full sprint; at one jog frame the shin shows
+- **Black-and-gold robe**: legs come through at a sprint (knee out the front 0.6-0.9 m up, heel out the back): its
+  one front slit is narrow and over one leg, and there's no back slit (Jan kept it so); the wide idle stance tents the
+  hem and the feet reach it; sleeves untested on the game's runs (`Run_Loop`, `Rush_Loop`).
+- **Pink robe**: the front panels fling up high at a full sprint; at one jog frame the shin shows
   under the coat's back; the forearms come out of the petal sleeves at a run (no sleeve slit, Jan's choice); walking
   opens the front slit above the knee.
-- **All:** the wardrobe doesn't bind garment spring bones yet (R5.10); sleeve tuning waits for Jan's run clip; the
-  branches overlap in `garment-export.py`, `garment-spring-check.py` and `tools/fig3d-vrm.py`, so merge one and rebase
-  the others.
+- **All:** sleeves untuned on the game's runs (`Run_Loop`, `Rush_Loop`), which now exist. (The game's wardrobe does carry a piece's springs onto the wearer
+  now, `carrySprings` in `src/ui/realtime/fig3d/layer.ts`, since R5.15.)

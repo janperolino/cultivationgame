@@ -32,8 +32,9 @@ A-pose, the layers shown apart; `art/source/3d/garments/robe-01-reference.webp`)
 y up). Each layer is exported as its own object (OBJ or FBX, thin, in cm, the avatar left out) with one material
 per colour region (the body cloth, the trim, a panel). Back in Blender each layer is bound to the base's armature in
 the same pose, the skin's weights carried over, and exported as a wardrobe piece; the game follows the bones from the
-pose a piece was made in, so the A-pose needs no undoing. Building garments by script was tried and dropped (it
-read as stiff tubes, not cloth).
+pose a piece was made in, so the A-pose needs no undoing. (R5.8 tried building garments by script and dropped it
+as stiff tubes; scripted drafts came back on 2026-12-06 and made the bell dress, pink robe and black-and-gold robe,
+while Marvelous Designer was dropped that morning and used again that evening for Robe 1, below.)
 
 ## Blender live (R5.8)
 
@@ -911,7 +912,7 @@ The figures' motion moves out of `layer.ts` into clips keyed on the J_Bip skelet
   Round trip checked: a 20° arm fix at frame 4 rebuilds to the same hand position, frames 3 and 5 untouched.
 - `anim-strip.py` renders a strip from the side and from the game's camera (workbench, any frames, tilt, facing, size).
 - `moves.py` exports the armature and every authored action (not `(scripted)`, `(retargeted)` or `Stand`) to
-  `public/fig3d/moves.glb` (106 KB, 24 fps, committed); `clips.ts` loads it before `clips.glb`.
+  `public/fig3d/moves.glb` (about 110 KB, 24 fps, committed); `clips.ts` loads it before `clips.glb`.
 - Blender 5.3 traps, all handled in `base-clip.py`'s `bake`: `basebody-f.blend` is saved with the body in Edit mode
   (its armature then shows no pose: set Object mode first); the glTF import, with a mesh active, adds its
   bone-shape icosphere into that mesh, and moves what was there into its hidden `glTF_not_exported` collection
