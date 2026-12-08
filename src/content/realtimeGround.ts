@@ -131,7 +131,18 @@ export const RT_GROUND = {
   flyFlare: 0.35,
   flyClimb: 14,
   flyEase: 5,
-  flyLook: 0.45,
+  flyLook: 1.2,
+  /**
+   * Seeing high ground coming at speed (Jan: "fix the height detection. With the speed its easy to bump into taller
+   * places now"): the flyer looks `flyLook` seconds along its way (and never less than `flyLookLeast` metres),
+   * at `flySamples` points down three lanes its body's width apart, and climbs as fast as it must to be over each
+   * `flyEarly` seconds before it gets there (room for its climb to ease in). Fast, it pulls up harder: its climb
+   * grows by `flyPull` metres a second for each metre a second of speed.
+   */
+  flyLookLeast: 3,
+  flySamples: 8,
+  flyEarly: 0.15,
+  flyPull: 0.7,
   /**
    * A movement art aimed at ground higher or lower (RtFeel.reachHeights; Jan: "They should get extended range when
    * the cursor is on a different height/elevation for going up or down. And it should look cool, like an arc"): it

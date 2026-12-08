@@ -2830,30 +2830,62 @@ function glideStep(f: RtFighter, mx: number, my: number, top: number, dt: number
   f.flare += (flare - f.flare) * (1 - Math.exp(-dt * 4));
 }
 
+/** The top of the tallest thing standing at a point (a trunk, a boulder), or −∞ where none stands. */
+function thingTop(g: RtGround, x: number, y: number): number {
+  let top = -Infinity;
+  for (const t of g.things) {
+    if (t.stand || (t.state !== 'whole' && t.state !== 'lean')) continue;
+    const r = t.w / 2 + RT_BODY.radius;
+    const dx = x - t.x;
+    const dy = y - t.y;
+    if (dx * dx + dy * dy < r * r) top = Math.max(top, t.base + t.h);
+  }
+  return top;
+}
+
 /**
  * A flying fighter's height, one step: it eases toward its hover over the highest ground under it and a little way
  * along its course (so a wall ahead lifts it before it meets it), no faster than flyClimb; landing, toward the
  * ground under it, where it touches down unhurt.
  */
 function flightStep(g: RtGround, f: RtFighter, dt: number) {
+  const G = RT_GROUND;
   const h = groundAt(g, f.x, f.y);
   let want = h;
+  const sp = Math.hypot(f.vx, f.vy);
+  // (fast, it pulls up harder)
+  const most = G.flyClimb * f.reach + (f.flying ? sp * G.flyPull : 0);
+  /** The climb what is coming needs (m/s), flying at speed. */
+  let need = -Infinity;
   if (f.flying) {
-    const look = RT_GROUND.flyLook;
-    want =
-      Math.max(
-        h,
-        groundAt(g, f.x + f.vx * look * 0.5, f.y + f.vy * look * 0.5),
-        groundAt(g, f.x + f.vx * look, f.y + f.vy * look),
-      ) +
-      RT_GROUND.flyHover * f.reach +
+    const hover =
+      G.flyHover * f.reach +
       // (a glider trades speed for height: up as it brakes, down as it thrusts)
-      f.flare * RT_GROUND.flyFlare * f.reach;
+      f.flare * G.flyFlare * f.reach;
+    want = h + hover;
+    if (sp > 0.3) {
+      // what is coming: the ground and the things on it down three lanes ahead, each a height it must be over by
+      // the time it is there; it climbs as fast as the hardest of them asks (a little early, for its climb's own
+      // ease), so it rises before a tall face rather than meeting it
+      const ux = f.vx / sp;
+      const uy = f.vy / sp;
+      const far = Math.max(G.flyLookLeast * f.reach, sp * G.flyLook);
+      const side = RT_BODY.radius * 1.5;
+      for (let k = 1; k <= G.flySamples; k++) {
+        const d = (far * k) / G.flySamples;
+        const t = d / sp;
+        for (const lane of [-1, 0, 1]) {
+          const x = f.x + ux * d - uy * side * lane;
+          const y = f.y + uy * d + ux * side * lane;
+          const top = Math.max(groundAt(g, x, y), thingTop(g, x, y));
+          need = Math.max(need, (top + hover - f.z) / Math.max(0.05, t - G.flyEarly));
+        }
+      }
+    }
     // against a face it couldn't see coming (it had stopped): up it
-    if (f.rise > 0) want = Math.max(want, f.z + f.rise + RT_GROUND.flyHover * f.reach);
+    if (f.rise > 0) want = Math.max(want, f.z + f.rise + G.flyHover * f.reach);
   }
-  const most = RT_GROUND.flyClimb * f.reach;
-  const vz = Math.max(-most, Math.min(most, (want - f.z) * RT_GROUND.flyEase));
+  const vz = Math.max(-most, Math.min(most, Math.max((want - f.z) * G.flyEase, need)));
   f.vz += (vz - f.vz) * (1 - Math.exp(-dt * 10));
   f.z = Math.max(h, f.z + f.vz * dt);
   f.fallFrom = f.z;

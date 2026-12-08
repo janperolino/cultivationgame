@@ -353,6 +353,28 @@ describe('height', () => {
     expect(Math.abs(g.vx)).toBeLessThan(0.05);
   });
 
+  it('sees a tall face coming at speed and climbs it early, never stopped against it', () => {
+    for (const h of [6, 12, 20]) {
+      const fight = duel('field');
+      cliff(fight.ground!, 6, h);
+      put(fight, 0, -22, 0);
+      put(fight, 1, -20, 20);
+      const f = fight.fighters[0]!;
+      let slowest = Infinity;
+      let lowest = Infinity;
+      for (let i = 0; i < 240; i++) {
+        run(fight, 1, () => [{ moveX: 1, fly: i === 0 }, {}]);
+        // (once it is up to speed: it never loses its way against the face)
+        if (i > 60) slowest = Math.min(slowest, f.vx);
+        // over the top, it never dips under its height
+        if (f.x > 6) lowest = Math.min(lowest, f.z);
+      }
+      expect(f.x).toBeGreaterThan(14);
+      expect(slowest).toBeGreaterThan(5);
+      expect(lowest).toBeGreaterThan(h);
+    }
+  });
+
   it('R5.6: a slope too steep is a wall to feet, and a gentle one is walked', () => {
     const steep = duel('field', 'qi-condensation', 1, RT_FEEL_NOW);
     ramp(steep.ground!, 1.4);
