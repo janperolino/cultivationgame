@@ -5,8 +5,8 @@
 // little as it speeds (scene.ts CAM.speedOut). The lines are thin, pale and tapered, never a CG blur.
 //
 // Each fighter in the air (flying, falling, mid-dash) throws them off by its speed against its cruise, measured from
-// how far it moved (so a dash counts as well as a glide). A line is placed at a point round and a little ahead of it,
-// between its feet and over its head, and drifts back against its way; it lives a third of a second. View only: the
+// how far it moved (so a dash counts as well as a glide). A line is placed in a narrow band behind it, between its
+// feet and over its head, and drifts back against its way; it lives a third of a second. View only: the
 // rules never see them. The rolls come from a stream of their own (CLAUDE.md), so they shift no one else's.
 import { Container, Graphics } from 'pixi.js';
 import { RT_BODY } from '../../content/realtime.ts';
@@ -17,7 +17,8 @@ import { hashSeed, mulberry32 } from '../../core/rng.ts';
 /**
  * The streaks' numbers (placeholders for Jan's eye): the share of cruise they start at, lines a second at full rush,
  * seconds a line lives, its length (metres, at no rush and at full), how far round the body they come (metres across,
- * × √reach), how high (metres from the feet), how fast they drift back (a share of the body's speed), their width,
+ * × √reach), where along its way (metres ahead of it, so less than 0 is behind; Jan: "more behind the character"),
+ * how high (metres from the feet), how fast they drift back (a share of the body's speed), their width,
  * strength and colour, and the most at once.
  */
 export const STREAKS = {
@@ -25,10 +26,11 @@ export const STREAKS = {
   rate: 80,
   life: 0.32,
   len: [0.6, 2.6] as const,
-  spread: 1.4,
+  spread: 0.5,
+  along: [-2.6, 0] as const,
   rise: [0.2, 2.2] as const,
   drift: 0.5,
-  width: 0.04,
+  width: 0.016,
   alpha: 0.55,
   color: 0xf4efe6,
   most: 400,
@@ -108,7 +110,7 @@ export class Streaks {
       while (owed >= 1) {
         owed -= 1;
         const across = (this.roll() - 0.5) * S.spread * 2 * r;
-        const ahead = (this.roll() * 1.6 - 0.3) * r;
+        const ahead = (S.along[0] + (S.along[1] - S.along[0]) * this.roll()) * r;
         const len = (S.len[0] + (S.len[1] - S.len[0]) * Math.min(1, rush)) * r * (0.7 + 0.6 * this.roll());
         this.lines.push({
           x: f.x + ux * ahead - uy * across,
