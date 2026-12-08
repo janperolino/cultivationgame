@@ -771,6 +771,35 @@ https://forum.godotengine.org/t/how-can-i-hide-poly-behind-clothes/30980). Our w
 pieces by material, and her body is one material, so hiding skin under a piece is new wardrobe work. Also open: the
 pointed cuffs splay out like spikes when the arms come down (weighted to the hand and fingers).
 
+**The bodysuit coat, segmented, in the game (2026-12-07).** Jan made Tripo's part split (32 parts:
+`51-bodysuit-coat-segmented.glb`; two sleeves, two leggings, a bodice, two coat panels, ~25 ornaments), and asked
+for both the refit and hiding her body under it:
+
+    blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-tripo-start.py --       .../51-bodysuit-coat-segmented.glb .../51-bodysuit-coat-fit.blend BodysuitCoat names=tripo_part_0:SleeveL,tripo_part_1:SleeveR
+    blender -b .../51-bodysuit-coat-fit.blend -P tools/blender/garment-shrinkfit.py -- .../51-bodysuit-coat-fit.blend BodysuitCoat
+    blender -b .../51-bodysuit-coat-fit.blend -P tools/blender/garment-bind.py -- .../51-bodysuit-coat.blend BodysuitCoat       .../51-bodysuit-coat-bind.json                                   ({"tight": 0.02})
+    blender -b .../51-bodysuit-coat.blend -P tools/blender/garment-coat-chains.py -- .../51-bodysuit-coat.blend BodysuitCoat
+    (then garment-export.py, with and without `body`, and fig3d-vrm.py: public/fig3d/bodysuit-coat.vrm, 678 KB)
+
+- `garment-tripo-start.py` takes a segmented glb: parts kept apart, `names=` renames them (SleeveL/SleeveR for the bind).
+- `garment-shrinkfit.py` works over every part; parts under `follow` (400) vertices, the ornaments, aren't pulled but
+  take the move of the nearest big part's cloth, so they stay on the suit.
+- `garment-bind.py` `tight`: below the hips, cloth within it of her skin keeps the skin's own weights. Without it the
+  leggings took the skirt's blend of hips and both thighs and ballooned into wide trousers at a run.
+- `garment-coat-chains.py` (Jan: "the coat parts should trail back, not follow the legs"): cloth below the hips more
+  than 2.5 cm off her (the coat panels, not the leggings) loses its leg weights and hangs on 10 chains of 5 spring
+  bones from her hips, at the coat's own angles (none across the open front); the legs' giant colliders. At a run the
+  panels stream out behind her legs (gravity against the forward lean, the legs pushing them); walking and standing
+  they hang.
+- **Skin hidden under tight pieces** (`wardrobe.ts`: a piece's `hides`, `hideUnder`, `shownTriangles`): after a figure
+  is dressed, every body triangle whose three corners have cloth of a tight piece within 2.5 cm, not more than 4 mm
+  behind the skin, is left out of that figure's body (its own index over the shared vertices, worked out once a body and
+  set of pieces). 13,439 of her 21,597 faces under the bodysuit coat. The Blender checks apply the same rule.
+- `&wear=<piece,...>` (layer.ts) dresses every base of that body in those pieces: `?rt&f3d&wear=bodysuit-coat,hair1`.
+- Open: small patches of skin on the bent thighs at a run (triangles only partly under the cloth); a gap at the crotch
+  where the leggings and bodice parts meet (real, so the skin there stays); the pointed cuffs still splay out with
+  the arms down. Untextured: Tripo's smart mesh has no texture.
+
 ## Garments from Marvelous Designer, back into Blender (`garment-md-import.py`, `garment-md-rig.py`)
 
 Made for Robe 1, Jan's MD dress, archived on 2026-12-07: the scripts' full description and Robe 1's run are in

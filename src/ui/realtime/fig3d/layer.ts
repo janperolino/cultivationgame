@@ -32,7 +32,7 @@ import { relight, sunlight } from './lit.ts';
 import { dress, type Look, setRamps } from './look.ts';
 import { applyShape, type Shape } from './shape.ts';
 import { wash } from './wash.ts';
-import { BODIES, carrySprings, fit, Models, offFor, pieceById, shapeKeys, wear } from './wardrobe.ts';
+import { BODIES, carrySprings, fit, hideUnder, Models, offFor, pieceById, shapeKeys, wear } from './wardrobe.ts';
 import { FigurePaint, PAINT } from './paint.ts';
 import { UPRIGHT, uprightDepth } from '../world3d/upright.ts';
 
@@ -518,6 +518,7 @@ export interface Person {
 /** What a figure is when its person names nothing (you, by default): Jan's female base in the black-and-gold robe,
  *  her hair up in the high ponytail. */
 const DEFAULT: Look = { robe: null, hair: null, off: [], body: 'female', wear: ['black-gold-robe', 'hair1'] };
+const WEAR = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('wear')?.split(',') ?? null;
 
 /** The spring bones are stepped at most this long a step (a pose can be a twelfth of a second after the last: a
  *  skirt stepped that coarsely at a run flew through the legs), and set back to rest after a longer gap. */
@@ -686,13 +687,20 @@ export class Fig3dLayer {
       // its body: a base of the wardrobe's that its look names (wearing what the look says), or a model file it names
       const look = person?.look?.body ? person.look : person?.body ? (person.look ?? null) : { ...DEFAULT, ...person?.look };
       const base = person?.body ? null : BODIES[look?.body ?? 'female'];
-      const worn = person?.wear ?? (base ? (look?.wear ?? []) : []);
+      // (&wear=<piece,...> dresses every base of that body in those pieces instead: a dev check of a new garment)
+      const asked = WEAR?.filter((id) => pieceById(id)?.bodies?.includes(look?.body ?? 'female') ?? true);
+      const worn = person?.wear ?? (base ? (asked?.length ? asked : (look?.wear ?? [])) : []);
       const vrm = await this.models.parse(person?.body ?? base!.file);
       if (this.dead) return;
       const springs: VRMSpringBoneManager[] = [];
       // (what it takes off, before what it puts on: a piece from another file may share a taken-off one's name)
       dress(vrm.scene, base && look ? { ...look, off: offFor(base, worn) } : look);
       // what it wears from other files, each read as a copy of its own and given up to this body
+      const own: Mesh[] = [];
+      vrm.scene.traverse((o) => {
+        if ((o as Mesh).isMesh) own.push(o as Mesh);
+      });
+      const tight: Mesh[] = [];
       for (const id of worn) {
         const piece = pieceById(id);
         if (!piece) continue;
@@ -702,7 +710,13 @@ export class Fig3dLayer {
         if (sprung) springs.push(sprung);
         // (on a base, fitted to its skin and given its builds)
         if (base) fit(vrm, put, `${piece.id}|${base.file}`, this.models.fits);
+        if (piece.hides) tight.push(...put);
         if (this.dead) return;
+      }
+      // (the skin under its tight pieces left out, as games do: a coarse garment's flat faces cut through somewhere)
+      if (base && tight.length) {
+        const ids = worn.filter((id) => pieceById(id)?.hides).sort();
+        hideUnder(vrm, own, tight, `${base.file}|${ids.join(',')}`, this.models.fits);
       }
       // its spring bones (its own and its pieces') feel only how its body moves under its root, not how far it runs or
       // turns between poses: in the world's space a skirt drawn twelve times a second on a figure that sprints and

@@ -22,7 +22,8 @@
 #    smoothed over the garment's edges so a fold moves as one; three rounds. Reports what is left inside.
 # 2. Weights: the body's own at the nearest point of the right skin (the archived white dress's rules, `archive/garment-rig.py`): the trunk's skin for the
 #    trunk, the same arm's for a sleeve (its loose flare mostly on the upper arm), and below the hips blended from the
-#    trunk into both thighs (the nearer leg more) and a little calf below the knee. Smoothed, 4 bones a vertex.
+#    trunk into both thighs (the nearer leg more) and a little calf below the knee, except, with `tight`, cloth lying on
+#    her legs (leggings), which keeps the skin's own weights. Smoothed, 4 bones a vertex.
 # 3. The swing map, vertex group and attribute `cloth`: 0 follows the skin, 1 swings freely, Chaos's max-distance map.
 #    Pinned (0) where the cloth lies within ANCHOR_GAP of her skin above the hips (shoulders, chest, the waistband,
 #    a sleeve's top round the upper arm); freer the farther along the cloth from those spots, free (1) at FREE_AT
@@ -43,7 +44,7 @@ from mathutils.interpolate import poly_3d_calc
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 out, NAME = argv[0], argv[1]
-S = dict(margin=0.006, anchorGap=0.025, freeAt=0.25, offFreeAt=0.12, simVerts=400, maxDistanceCm=20.0)
+S = dict(margin=0.006, anchorGap=0.025, freeAt=0.25, offFreeAt=0.12, simVerts=400, maxDistanceCm=20.0, tight=0.0)
 if len(argv) > 2:
     S.update(json.load(open(argv[2])))
 MARGIN, ANCHOR_GAP, FREE_AT = S['margin'], S['anchorGap'], S['freeAt']
@@ -218,8 +219,12 @@ def weigh(c, s):
             w = {k: x * (1 - f) for k, x in w.items()}
             for k, x in ((f'J_Bip_{s}_UpperArm', 0.85), (f'J_Bip_{s}_LowerArm', 0.15)): w[k] = w.get(k, 0) + f * x
         return w
-    w, _ = carried(TRUNK, c)
-    if c.z < hipz + 0.02:
+    w, d = carried(TRUNK, c)
+    # (`tight`: cloth below the hips lying within it of her skin keeps the skin's own weights, so a legging follows its
+    # own leg; the skirt's blend below takes over by twice it. 0, the default: every garment below the hips a skirt)
+    keep = 0.0 if not S['tight'] else min(max((2 * S['tight'] - d) / S['tight'], 0), 1)
+    if c.z < hipz + 0.02 and keep < 1:
+        own = dict(w)
         u = min(max((hipz + 0.02 - c.z) / (hipz + 0.02 - kneez), 0), 1); a = min(1.0, 1.6 * u)
         dL, dR = leg_d('L', c), leg_d('R', c); sL = dR ** 4 / (dL ** 4 + dR ** 4)
         tr = {k: x for k, x in w.items() if not any(p in k for p in ('Leg', 'Foot', 'Toe'))}
@@ -233,6 +238,9 @@ def weigh(c, s):
         for s2, f in (('L', sL), ('R', 1 - sL)):
             w[f'J_Bip_{s2}_UpperLeg'] = w.get(f'J_Bip_{s2}_UpperLeg', 0) + a * f * (1 - lb)
             if lb: w[f'J_Bip_{s2}_LowerLeg'] = w.get(f'J_Bip_{s2}_LowerLeg', 0) + a * f * lb
+        if keep:
+            w = {k: x * (1 - keep) for k, x in w.items()}
+            for k, x in own.items(): w[k] = w.get(k, 0) + x * keep
     return w
 
 

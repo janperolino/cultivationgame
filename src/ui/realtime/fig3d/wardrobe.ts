@@ -10,7 +10,8 @@
 import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMSpringBoneManager } from '@pixiv/three-vrm';
 import {
   type Bone,
-  type BufferGeometry,
+  BufferAttribute,
+  BufferGeometry,
   Float32BufferAttribute,
   type Material,
   Matrix4,
@@ -33,19 +34,26 @@ export interface Piece {
   mats: readonly string[];
   /** The bodies it is fitted to (every one, if none is named). */
   bodies?: readonly BodyName[];
+  /**
+   * Tight (a bodysuit, leggings): the wearer's skin under it is left out (hideUnder), as games do under tight
+   * clothes, since a coarse garment's flat faces always cut through somewhere round (her seat).
+   */
+  hides?: boolean;
 }
 
 export type BodyName = 'male' | 'female';
 
 /**
  * The pieces there are, each made on basebody-f (tools/blender/README.md): the gowns (the black-and-gold and pink
- * robes with their spring-bone skirts and sleeves, the red gown on her skin's weights alone), and Tripo's three
+ * robes with their spring-bone skirts and sleeves, the red gown on her skin's weights alone, the bodysuit coat tight
+ * with its coat on chains), and Tripo's three
  * hairstyles (their long hair turned by hair.ts, not springs).
  */
 export const PIECES: readonly Piece[] = [
   { id: 'black-gold-robe', file: 'black-gold-robe.vrm', slot: 'over', mats: ['BlackGoldRobe_'], bodies: ['female'] },
   { id: 'pink-robe', file: 'pink-robe.vrm', slot: 'over', mats: ['PinkRobe_'], bodies: ['female'] },
   { id: 'red-gown', file: 'red-gown.vrm', slot: 'over', mats: ['RedGown_'], bodies: ['female'] },
+  { id: 'bodysuit-coat', file: 'bodysuit-coat.vrm', slot: 'over', mats: ['BodysuitCoat_'], bodies: ['female'], hides: true },
   { id: 'hair1', file: 'hair1-f.vrm', slot: 'hair', mats: ['Hair1_'], bodies: ['female'] },
   { id: 'hair2', file: 'hair2-f.vrm', slot: 'hair', mats: ['Hair2_'], bodies: ['female'] },
   { id: 'hair3', file: 'hair3-f.vrm', slot: 'hair', mats: ['Hair3_'], bodies: ['female'] },
@@ -386,5 +394,111 @@ export function fit(body: VRM, worn: readonly Mesh[], key: string, fits: Map<str
     // (the garment's shape keys by the skin's names, so a build sets both)
     mesh.morphTargetDictionary = { ...skin.morphTargetDictionary };
     mesh.morphTargetInfluences = deltas.map(() => 0);
+  }
+}
+
+/**
+ * Hiding skin under tight pieces: a skin vertex is under the cloth when some cloth vertex lies within `cover` of it
+ * and not behind it (more than `behind` inward along the skin's normal: the cloth of the other side of a thin limb).
+ */
+export const HIDE = { cover: 0.025, behind: 0.004, cell: 0.025 };
+
+/**
+ * The triangles of a skin left showing under `cloth` (all positions at rest, in one space): `index` without every
+ * triangle whose three corners are under it (HIDE). `index` null: the skin is drawn as a plain list of triangles.
+ */
+export function shownTriangles(
+  index: ArrayLike<number> | null,
+  count: number,
+  skin: Float32Array,
+  normals: Float32Array,
+  cloth: readonly Float32Array[],
+): Uint32Array {
+  const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
+  const grid = new Map<string, number[]>();
+  const pts: number[] = [];
+  for (const c of cloth)
+    for (let i = 0; i < c.length; i += 3) {
+      const at = pts.length;
+      pts.push(c[i]!, c[i + 1]!, c[i + 2]!);
+      const k = key(Math.floor(c[i]! / HIDE.cell), Math.floor(c[i + 1]! / HIDE.cell), Math.floor(c[i + 2]! / HIDE.cell));
+      const list = grid.get(k);
+      if (list) list.push(at);
+      else grid.set(k, [at]);
+    }
+  const under = new Uint8Array(skin.length / 3);
+  const r2 = HIDE.cover * HIDE.cover;
+  for (let v = 0; v < under.length; v++) {
+    const x = skin[v * 3]!;
+    const y = skin[v * 3 + 1]!;
+    const z = skin[v * 3 + 2]!;
+    const cx = Math.floor(x / HIDE.cell);
+    const cy = Math.floor(y / HIDE.cell);
+    const cz = Math.floor(z / HIDE.cell);
+    search: for (let a = -1; a <= 1; a++)
+      for (let b = -1; b <= 1; b++)
+        for (let c = -1; c <= 1; c++)
+          for (const j of grid.get(key(cx + a, cy + b, cz + c)) ?? []) {
+            const dx = pts[j]! - x;
+            const dy = pts[j + 1]! - y;
+            const dz = pts[j + 2]! - z;
+            if (dx * dx + dy * dy + dz * dz > r2) continue;
+            if (dx * normals[v * 3]! + dy * normals[v * 3 + 1]! + dz * normals[v * 3 + 2]! < -HIDE.behind) continue;
+            under[v] = 1;
+            break search;
+          }
+  }
+  const tris = index ? index.length : count;
+  const kept: number[] = [];
+  for (let t = 0; t < tris; t += 3) {
+    const a = index ? index[t]! : t;
+    const b = index ? index[t + 1]! : t + 1;
+    const c = index ? index[t + 2]! : t + 2;
+    if (under[a] && under[b] && under[c]) continue;
+    kept.push(a, b, c);
+  }
+  return Uint32Array.from(kept);
+}
+
+/**
+ * Leaves the skin under `hiders` (meshes of tight pieces, just put on with wear()) out of `own` (the body's own skinned
+ * meshes, taken before it was dressed): each gets a geometry of its own that shares the skin's vertices and draws only
+ * the triangles left showing. Worked out once a body and set of pieces (`key`) and kept in `cache`.
+ */
+export function hideUnder(
+  body: VRM,
+  own: readonly Mesh[],
+  hiders: readonly Mesh[],
+  key: string,
+  cache: Map<string, BufferGeometry>,
+) {
+  if (!hiders.length) return;
+  body.scene.updateMatrixWorld(true);
+  let cloth: Float32Array[] | null = null;
+  for (const mesh of own) {
+    if (!(mesh as SkinnedMesh).isSkinnedMesh) continue;
+    const ck = `hide|${key}|${mesh.name}|${matsOf(mesh)[0]?.name ?? ''}`;
+    let geo = cache.get(ck);
+    if (!geo) {
+      cloth ??= hiders.map((h) => restOf(h as SkinnedMesh, body.scene));
+      const src = mesh.geometry;
+      const nrm = src.attributes.normal;
+      // (a skin drawn in several groups, by material, would need its groups cut too: none of Jan's bases is)
+      if (!nrm || src.groups.length > 1) continue;
+      const kept = shownTriangles(
+        src.index?.array ?? null,
+        src.attributes.position!.count,
+        restOf(mesh as SkinnedMesh, body.scene),
+        Float32Array.from(nrm.array as ArrayLike<number>),
+        cloth,
+      );
+      geo = new BufferGeometry();
+      for (const [name, a] of Object.entries(src.attributes)) geo.setAttribute(name, a);
+      geo.morphAttributes = src.morphAttributes;
+      geo.morphTargetsRelative = src.morphTargetsRelative;
+      geo.setIndex(new BufferAttribute(kept, 1));
+      cache.set(ck, geo);
+    }
+    mesh.geometry = geo;
   }
 }
