@@ -1,8 +1,8 @@
 # Rigs a garment fitted by garment-fit.py on the body's own skeleton: weights carried over from the body, fixed
 # where carrying them fails, the garment brought back to the T-pose rest and joined into one mesh on `Armature`.
-#   blender -b <fit.blend> -P tools/blender/garment-rig.py -- <out.blend> <Name> [Part=r,g,b;Part=r,g,b]
-#   blender -b art/source/3d/garments/white-dress/white-dress-fit.blend -P tools/blender/garment-rig.py -- \
-#     art/source/3d/garments/white-dress/white-dress.blend WhiteDress "Sash=0.30,0.31,0.36"
+#   blender -b <fit.blend> -P tools/blender/archive/garment-rig.py -- <out.blend> <Name> [Part=r,g,b;Part=r,g,b]
+#   blender -b art/source/3d/garments/archive/white-dress/white-dress-fit.blend -P tools/blender/archive/garment-rig.py -- \
+#     art/source/3d/garments/archive/white-dress/white-dress.blend WhiteDress "Sash=0.30,0.31,0.36"
 # Each part keeps a material, <Name>_<Part>_CLOTH (VRoid's way of naming cloth, which the wardrobe's pieces pick by
 # fragments), white unless a colour is given for a part (or its first letters: Sash covers SashA and SashB).
 #

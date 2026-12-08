@@ -13,7 +13,10 @@ current pose for any garment, Tripo ones included: pose the rig (a Sprint frame)
 Garments are separate meshes on the base body's own skeleton, rigged by script and exported as VRMs the game's
 wardrobe can put on. They have come three ways: drafted in Blender by script (the bell dress, pink robe, black-and-gold
 robe), draped by Jan in Marvelous Designer (Robe 1, `garment-md-import.py` and `garment-md-rig.py`, README "Robe 1"),
-and Tripo models fitted by hand (the white dress; Jan's current route is one Tripo generation per layer).
+and Tripo models fitted by hand (the white dress; Jan's current route is one Tripo generation per layer). The bell
+dress, Robe 1 and the white dress were archived on 2026-12-07 (Jan: "might come back to them when I'm more skilled"):
+their scripts, README sections and how to bring them back are in `tools/blender/archive/` (`README.md` there); their
+lessons below still hold.
 
 **Where this is going (`plan.md`, as of 2026-12-07):** every garment goes through one bind command
 (`garment-bind.py`, R5.12, built; `tools/blender/README.md`, "The garment bind"): push skin pokes out, copy the body's
@@ -27,14 +30,15 @@ below are how what flutters is rigged. Hair keeps its springs.
 Worked examples: `tools/blender/garment-draft-pink-robe.py` (layers, an open coat, lined petal sleeves; README "The pink
 robe"), `tools/blender/garment-draft-black-gold-robe.py` (the black-and-gold robe: the whole pipeline,
 draft in the blueprint's pose, texture, spring bones, VRM) on `garment_lib.py`'s shared parts, and the older
-`garment-draft-bell-dress.py`. README sections "The black-and-gold robe", "The bell-sleeve dress draft" and "Garments
-on the base bodies" in `tools/blender/README.md`. Read those first; the next garment is mostly the same parts with
+`archive/garment-draft-bell-dress.py`. README section "The black-and-gold robe" in `tools/blender/README.md`, and
+"The bell-sleeve dress draft" and "Garments on the base bodies: the white dress" in `tools/blender/archive/README.md`. Read those first; the next garment is mostly the same parts with
 new measures.
 
 Where the tools are: the three garments' branches are merged into main (2026-12-06, the clothes line, 2abe337), so
 every script named here is in `tools/blender/`: `garment_lib.py`, `garment-springs.py` (with `slit=`, `legroot=`,
 `shin=`, `ride=`), `garment-springs-black-gold.py` (the robe's own, with the `legs|colliders` skirt variants),
-`garment-texture.py`, `garment-decals.py`, `garment-compare.py`, `garment-rig-bell-dress.py` and the three drafts.
+`garment-texture.py`, `garment-decals.py`, `garment-compare.py` and the two drafts still worn (the bell dress's
+draft, rig and spring check are in `tools/blender/archive/`).
 
 **Status:** the three scripted garments are "finished for now" with known problems (see "Open problems" at the end):
 VRM 0's springs couldn't keep legs inside a long skirt at a run. The figures moved to VRM 1.0 on 2026-12-06 (R5.15,
@@ -86,7 +90,7 @@ on VRM 1.0's capsules or angle limits yet; the long-skirt fix is R5.20 above.
 6. **Rig**: weights carried from the body's nearest skin (trunk parts from the trunk's skin only, sleeves from the
    same arm's skin in the pose they were built in, loose flare mostly on the upper arm). Spring-bone chains for the
    sleeves and skirt, colliders on the arms and legs. `garment-springs.py` adds the chains and colliders (the bell
-   dress's own `garment-rig-bell-dress.py` stores them on the armature as `arm['springs']`); bake a clip with
+   dress's own `archive/garment-rig-bell-dress.py` stores them on the armature as `arm['springs']`); bake a clip with
    `base-clip.py`, then `garment-spring-check.py` plays the springs with VRM 0's update (UniVRM's, an approximation
    of the VRM 1.0 springs three-vrm runs in the game) and renders red-skin frames.
    **Check the clips the game actually plays, running first** (Jan, 2026-12-06): the runs, then `Jog_Fwd_Loop`,
@@ -323,7 +327,8 @@ can't get thinner than her), and the blueprint looks slightly down at the hem (a
 
 ## Open problems (paused until VRM 1.0, 2026-12-06)
 
-All three were checked only on the raw clips, not the game's reshaped run. All three are merged into main. Their
+All three were checked only on the raw clips, not the game's reshaped run. All three are merged into main; the bell
+dress was archived on 2026-12-07 (`tools/blender/archive/`), out of the wardrobe. Their
 slits, from the scripts:
 - Bell dress: front and back centre slits to the hips (`SLIT_TOP = 1.0`), closed at rest; no sleeve slits.
 - Black-and-gold robe: one narrow front slit, off-centre over one leg, from the upper thigh (0.81 m) to the hem, 1-4 cm

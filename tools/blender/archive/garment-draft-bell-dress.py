@@ -5,9 +5,9 @@
 # arm that open into long bells, flat when they hang, longest at the back. Built on the base body from its own shape
 # and its landmarks (base-silhouettes.py's landmarks.json), as clean rings of quads for Jan to tidy by hand.
 # No cloth sim: what flutters (bells, skirt) gets spring-bone chains when rigged (garment-rig-bell-dress.py).
-#   blender -b <body.blend> -P tools/blender/garment-draft-bell-dress.py -- <out.blend> [<pictures dir> [<landmarks.json>]]
-#   blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-draft-bell-dress.py -- \
-#     art/source/3d/garments/bell-dress/bell-dress-draft.blend art/source/3d/garments/bell-dress
+#   blender -b <body.blend> -P tools/blender/archive/garment-draft-bell-dress.py -- <out.blend> [<pictures dir> [<landmarks.json>]]
+#   blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/archive/garment-draft-bell-dress.py -- \
+#     art/source/3d/garments/archive/bell-dress/bell-dress-draft.blend art/source/3d/garments/archive/bell-dress
 # Writes <out.blend> at rest (the T-pose, every part weighted and on the armature) and <out>-posed.blend, the same with
 # the arms posed like the blueprint (the armature modifier shows in edit mode, so edits there land at rest).
 #

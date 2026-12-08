@@ -2,9 +2,9 @@
 # and the sleeves carried back from the arms-down pose) for the game: spring-bone chains for what flutters, the parts
 # joined into one mesh with VRoid-style material names, and the spring settings and colliders stored on the armature
 # for garment-spring-check.py (the checks) and garment-export.py (the VRM's secondaryAnimation).
-#   blender -b <draft.blend> -P tools/blender/garment-rig-bell-dress.py -- <out.blend> [<Name>]
-#   blender -b art/source/3d/garments/bell-dress/bell-dress-draft.blend -P tools/blender/garment-rig-bell-dress.py -- \
-#     art/source/3d/garments/bell-dress/bell-dress.blend BellDress
+#   blender -b <draft.blend> -P tools/blender/archive/garment-rig-bell-dress.py -- <out.blend> [<Name>]
+#   blender -b art/source/3d/garments/archive/bell-dress/bell-dress-draft.blend -P tools/blender/archive/garment-rig-bell-dress.py -- \
+#     art/source/3d/garments/archive/bell-dress/bell-dress.blend BellDress
 #
 # Chains (Jan, 2026-12-06: "medium", like VRoid's default skirt):
 #   - skirt: SKIRT_CHAINS chains of 4 bones under J_Bip_C_Hips, evenly round (front, back and sides among them), from

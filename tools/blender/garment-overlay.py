@@ -14,7 +14,7 @@
 #   overlay-blend.png  ours (flat parts) half see-through over the blueprint
 # and prints per view: outline IoU, dark-part IoU, the dark bands down the middle and the widths with each edge.
 # Needs Pillow, numpy, scipy (system Python, not Blender's).
-#   python -I tools/blender/garment-overlay.py art/source/3d/garments/bell-dress
+#   python -I tools/blender/garment-overlay.py art/source/3d/garments/archive/bell-dress
 import sys, os
 from PIL import Image, ImageFilter
 import numpy as np

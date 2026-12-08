@@ -38,12 +38,11 @@ export interface Piece {
 export type BodyName = 'male' | 'female';
 
 /**
- * The pieces there are, each made on basebody-f (tools/blender/README.md): the three gowns with their spring-bone
+ * The pieces there are, each made on basebody-f (tools/blender/README.md): the two gowns with their spring-bone
  * skirts and sleeves, and Tripo's three hairstyles (their long hair turned by hair.ts, not springs).
  */
 export const PIECES: readonly Piece[] = [
   { id: 'black-gold-robe', file: 'black-gold-robe.vrm', slot: 'over', mats: ['BlackGoldRobe_'], bodies: ['female'] },
-  { id: 'bell-dress', file: 'bell-dress.vrm', slot: 'over', mats: ['BellDress_'], bodies: ['female'] },
   { id: 'pink-robe', file: 'pink-robe.vrm', slot: 'over', mats: ['PinkRobe_'], bodies: ['female'] },
   { id: 'hair1', file: 'hair1-f.vrm', slot: 'hair', mats: ['Hair1_'], bodies: ['female'] },
   { id: 'hair2', file: 'hair2-f.vrm', slot: 'hair', mats: ['Hair2_'], bodies: ['female'] },

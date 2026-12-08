@@ -5,11 +5,11 @@
 # settings and colliders on the armature, arm['springs']), with a clip baked on by base-clip.py. Renders the body
 # painted red at a few frames (front, her left, three-quarter) and prints, per frame, how many body vertices that
 # should be covered have no cloth along their outward normal (as the draft's EXPOSED).
-#   blender -b <garment-clip.blend> -P tools/blender/garment-spring-check-bell-dress.py -- <pictures dir> <tag> [frames]
-#   blender -b art/source/3d/garments/bell-dress/bell-dress.blend -P tools/blender/base-clip.py -- public/fig3d/clips.glb \
-#     Walk_Loop art/source/3d/garments/bell-dress/bell-dress-walk.blend straight
-#   blender -b art/source/3d/garments/bell-dress/bell-dress-walk.blend -P tools/blender/garment-spring-check-bell-dress.py -- \
-#     art/source/3d/garments/bell-dress/checks walk
+#   blender -b <garment-clip.blend> -P tools/blender/archive/garment-spring-check-bell-dress.py -- <pictures dir> <tag> [frames]
+#   blender -b art/source/3d/garments/archive/bell-dress/bell-dress.blend -P tools/blender/base-clip.py -- public/fig3d/clips.glb \
+#     Walk_Loop art/source/3d/garments/archive/bell-dress/bell-dress-walk.blend straight
+#   blender -b art/source/3d/garments/archive/bell-dress/bell-dress-walk.blend -P tools/blender/archive/garment-spring-check-bell-dress.py -- \
+#     art/source/3d/garments/archive/bell-dress/checks walk
 #
 # The simulation, per joint (each bone of a chain, root first), in world space, as three-vrm's VRMSpringBone (v0):
 #   next = tail + (tail - prev) * (1 - drag) + parent's turn * rest direction * stiffness * dt + down * gravity * dt,

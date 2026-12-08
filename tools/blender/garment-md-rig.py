@@ -2,8 +2,8 @@
 # the wardrobe, the way garment-springs.py rigs a scripted draft, but on any mesh (MD's triangles have no rows and
 # columns): everything goes by position, angle round the hips or the arm, and the faces' side of the body.
 #   blender -b <import.blend> -P tools/blender/garment-md-rig.py -- <out.blend> <Name> [key=value ...]
-#   blender -b art/source/3d/garments/robe1/robe1-import.blend -P tools/blender/garment-md-rig.py -- \
-#     art/source/3d/garments/robe1/robe1.blend Robe1 parts=Top1:Bodice,Top2:Sleeve,Skirt:Underskirt+Cuff,Skirt2:Wrap
+#   blender -b art/source/3d/garments/archive/robe1/robe1-import.blend -P tools/blender/garment-md-rig.py -- \
+#     art/source/3d/garments/archive/robe1/robe1.blend Robe1 parts=Top1:Bodice,Top2:Sleeve,Skirt:Underskirt+Cuff,Skirt2:Wrap
 # The pieces (parts=<MD material>:<role>[+<role of its small islands>],...), by role:
 #   Bodice      on the trunk: the body's weights from the nearest trunk skin (and the arm roots);
 #   Sleeve      one per island, L/R by side: the nearest skin of the same arm and shoulder; near the bodice the bodice's

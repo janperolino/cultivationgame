@@ -48,7 +48,8 @@ and in the game as `public/fig3d/basebody-f.vrm` and `basebody-m.vrm`. Their und
 
 ## Clothes and hair
 
-In main: the black-and-gold robe, the pink robe, the bell dress, Robe 1 (Jan's Marvelous Designer dress), and three
+In main: the black-and-gold robe, the pink robe (the bell dress, Robe 1 and the white dress archived on 2026-12-07,
+`tools/blender/archive/README.md`), and three
 hairstyles plus the half-up bun, all VRM 1.0 in `public/fig3d/`. The outfit sheets and reference photos are in
 `art/source/3d/garments/designs/`. Unfinished:
 
@@ -62,7 +63,6 @@ hairstyles plus the half-up bun, all VRM 1.0 in `public/fig3d/`. The outfit shee
   garment-fit sizes a sleeveless gown by its collar; garment-export unhides what it exports).
 - **The Blender spring check (`tools/blender/garment-spring-check.py`) still predicts VRM 0 springs.** It only
   matters if clothes stay on spring bones rather than the solver.
-- **Robe 1 isn't in the game's wardrobe**, so the fight doesn't load it. It exists only as a file.
 - **Hair 3's long side locks press into her chest.**
 - **The Figure menu** (switch bodies, garments and hairs in the 3D gallery) was built but left unmerged, as Jan chose:
   branch `experimental/clothes-figure-menu`. It shows one item at a time; a hair with a dress needs the gallery to

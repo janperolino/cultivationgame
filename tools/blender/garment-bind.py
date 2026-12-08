@@ -20,7 +20,7 @@
 # 1. Push-out: every garment vertex inside her skin or nearer it than MARGIN moves out along the normal of a heavily
 #    smoothed copy of the body (so cloth bridges the cleavage and the seat instead of following them in), the move
 #    smoothed over the garment's edges so a fold moves as one; three rounds. Reports what is left inside.
-# 2. Weights: the body's own at the nearest point of the right skin (garment-rig.py's rules): the trunk's skin for the
+# 2. Weights: the body's own at the nearest point of the right skin (the archived white dress's rules, `archive/garment-rig.py`): the trunk's skin for the
 #    trunk, the same arm's for a sleeve (its loose flare mostly on the upper arm), and below the hips blended from the
 #    trunk into both thighs (the nearer leg more) and a little calf below the knee. Smoothed, 4 bones a vertex.
 # 3. The swing map, vertex group and attribute `cloth`: 0 follows the skin, 1 swings freely, Chaos's max-distance map.

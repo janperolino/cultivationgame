@@ -60,7 +60,7 @@ export const HAIRS: readonly { ramp: Ramp | null; weight: number }[] = [
 
 /** What a woman wears (wardrobe.ts PIECES, all made on basebody-f): one of the gowns, one of the hairstyles. The men
  *  have nothing made for basebody-m yet and go as the bare base. */
-export const GOWNS: readonly string[] = ['black-gold-robe', 'bell-dress', 'pink-robe'];
+export const GOWNS: readonly string[] = ['black-gold-robe', 'pink-robe'];
 export const HAIRSTYLES: readonly string[] = ['hair1', 'hair2', 'hair3'];
 
 /** The look of the person a key names (a fighter's id, an NPC's seed). */

@@ -1,8 +1,8 @@
 # A garment generated on its own (Tripo, from a ghost-mannequin turnaround) fitted to a base body (base-import.py's
 # file), ready for garment-rig.py. Its parts come in as the generator split them and are named here, in order.
-#   blender -b <body.blend> -P tools/blender/garment-fit.py -- <garment.glb> <out.blend> <part names, in order>
-#   blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/garment-fit.py -- \
-#     "art/source/3d/garments/white-dress/white dress 3d model.glb" art/source/3d/garments/white-dress/white-dress-fit.blend \
+#   blender -b <body.blend> -P tools/blender/archive/garment-fit.py -- <garment.glb> <out.blend> <part names, in order>
+#   blender -b art/source/3d/base/female/basebody-f.blend -P tools/blender/archive/garment-fit.py -- \
+#     "art/source/3d/garments/archive/white-dress/white dress 3d model.glb" art/source/3d/garments/archive/white-dress/white-dress-fit.blend \
 #     Skirt,SleeveR,SleeveL,Bodice,SashA,SashB,Trim
 # A part's name says what it is: SleeveL / SleeveR go on the arms, Sash*, Trim* and Belt* lie over the rest (more
 # clearance), anything else is on the trunk (a Skirt also gets the legs' weights in garment-rig.py).
