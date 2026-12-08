@@ -296,6 +296,12 @@ export class GroundView {
     r.shown = true;
     r.bakedK = -1;
   }
+  /** Whether its rock has been shown once (or it has none to build): the fight waits for it (FightScreen's loading). */
+  get ready(): boolean {
+    if (!this.rockState || this.rockState.shown) this.everReady = true;
+    return this.everReady;
+  }
+  private everReady = false;
   /** R5.10: whether the 3D scene draws this ground (so the fight's own drawing of it is hidden). */
   get drawnLive() {
     return !!this.live && !!this.rockState?.shown;

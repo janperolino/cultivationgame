@@ -386,6 +386,53 @@
   gap: 14px;
 }
 
+/* The loading screen: over the fight until its ground and figures are in (the fight waits under it). */
+.rt-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: #07080b;
+  color: #e9e1cc;
+  pointer-events: all;
+}
+
+.rt-loading p {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: 0.04em;
+}
+
+.rt-loading-bar {
+  position: relative;
+  width: 360px;
+  height: 3px;
+  overflow: hidden;
+  background: rgba(233, 225, 204, 0.15);
+}
+
+.rt-loading-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  background: var(--accent, #d6ab4c);
+  animation: rt-loading-sweep 1.2s ease-in-out infinite;
+}
+
+@keyframes rt-loading-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
 /* R2c: the duel's summary, as it copies. */
 .rt-summary {
   margin: 0;

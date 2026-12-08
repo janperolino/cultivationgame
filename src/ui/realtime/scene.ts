@@ -1091,6 +1091,10 @@ export class RtScene implements LookWorld {
 
   // ── R3, the view test ──
 
+  /** Whether the ground is built and shown (GroundView.ready): the fight waits for it. */
+  get groundReady(): boolean {
+    return !this.withTerrain || !this.groundView || this.groundView.ready;
+  }
   /** The fight's ground as a grey blockout at `deg` of tilt (GroundView.blockout), or null with no ground. */
   blockout(deg: number) {
     return this.groundView?.blockout(deg) ?? null;

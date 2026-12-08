@@ -597,6 +597,9 @@ export class Fig3dLayer {
   private dead = false;
   /** Which load() is the latest: a figure from an older one (O and H re-dress everyone at once) is thrown away. */
   private loading = 0;
+  /** How many of the first load's figures are in, of how many (the fight waits for them all: FightScreen's loading). */
+  figuresIn = 0;
+  figuresOf = -1;
   /**
    * The cheat (Jan: "can we cheat by having the tilt of the character different from the world?"; A Link Between
    * Worlds leans every upright thing back from its top-down camera): degrees a figure leans back from the eye, so
@@ -736,6 +739,8 @@ export class Fig3dLayer {
    */
   async load(people: readonly (Person | null)[]) {
     const gen = ++this.loading;
+    if (this.figuresOf < 0) this.figuresOf = people.length;
+    const first = gen === 1;
     const stale = () => this.dead || gen !== this.loading;
     const src = await loadClips();
     for (let i = 0; i < people.length && !stale(); i++) {
@@ -809,6 +814,7 @@ export class Fig3dLayer {
       spot.add(inner);
       spot.visible = false;
       // (a figure it had already, from an earlier load: its new clothes replace it here)
+      if (first) this.figuresIn = i + 1;
       const was = this.figs[i];
       if (was) (this.live ?? this.scene).remove(was.spot);
       (this.live ?? this.scene).add(spot);

@@ -1128,6 +1128,8 @@ function download(name: string, text: string) {
  * Shield; at `heavy` and over it freezes `heavyFrames` frames, the lightest `light`, straight between.
  */
 const IMPACT = { light: 3, heavyFrames: 8, heavy: 0.08 };
+/** Seconds the fight waits for its ground and figures before it goes on without them (a load that never comes). */
+const LOAD_GIVE_UP = 90;
 
 function FightCanvas(props: {
   setup: Setup;
@@ -1153,6 +1155,8 @@ function FightCanvas(props: {
   const host = useRef<HTMLDivElement>(null);
   const hud = useRef<HTMLDivElement>(null);
   const [ended, setEnded] = useState<string | null>(null);
+  /** What is still loading as the fight opens (its ground, its figures), or null once all is in: the fight waits. */
+  const [loading, setLoading] = useState<string | null>('Loading the arena');
   // the duel's record once it ends (R2c), and what the copy button last did
   const [record, setRecord] = useState<RtRecord | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -1650,6 +1654,23 @@ function FightCanvas(props: {
       };
       /** True once __rtStep has taken the loop over: the frames are then stepped by hand only. */
       let manual = false;
+      // Nothing starts before it is all loaded (Jan): the fight's clock holds and presses are dropped until the ground
+      // is built and every figure is in, under a loading screen. (If it never comes, after LOAD_GIVE_UP s the fight
+      // goes on as it is, rather than hang.)
+      const loadFrom = performance.now();
+      let loaded = false;
+      let said = '';
+      const stillLoading = (): string | null => {
+        if (loaded) return null;
+        const ground = scene!.groundReady;
+        const of = fig3d?.figuresOf ?? -1;
+        const figs = of >= 0 && fig3d!.figuresIn >= of;
+        if ((ground && figs) || performance.now() - loadFrom > LOAD_GIVE_UP * 1000) {
+          loaded = true;
+          return null;
+        }
+        return !ground ? 'Building the arena' : of < 0 ? 'Loading the figures' : `Dressing the figures ${fig3d!.figuresIn} of ${of}`;
+      };
       const tick = (now: number) => {
         if (disposed || !scene || manual) return;
         raf = requestAnimationFrame(tick);
@@ -1658,6 +1679,18 @@ function FightCanvas(props: {
         last = now;
         acc += frameDt;
         const t0 = performance.now();
+        const wait = stillLoading();
+        if (wait !== said) {
+          said = wait ?? '';
+          setLoading(wait);
+        }
+        if (wait !== null) {
+          // (held: no step, and what was pressed is let go)
+          acc = 0;
+          pressed.slots = [];
+          pressed.dash = pressed.slow = pressed.basic = false;
+          pressed.gather = pressed.leap = pressed.fly = false;
+        }
         if (stop > 0) {
           // Frozen: the fight and its looks hold; the camera's shake runs on, and presses wait.
           stop -= frameDt;
@@ -1888,6 +1921,12 @@ function FightCanvas(props: {
           </div>
         )}
       </div>
+      {loading && (
+        <div className="rt-loading" role="status" aria-live="polite">
+          <p>{loading}</p>
+          <span className="rt-loading-bar" />
+        </div>
+      )}
       {ended && (
         <div className="rt-end panel">
           <p>{ended}</p>
