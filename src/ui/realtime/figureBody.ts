@@ -37,6 +37,8 @@ export const HEADING = {
   // it turned to run between two casts and back again for the next)
   hold: 1,
   rate: 26,
+  /** Flying it comes round slower, a body swung in the air rather than a step (the brake's turn to face the new way). */
+  flyRate: 7,
 };
 
 /** The body's knobs (R4's rig's numbers). Lengths in metres, local x forward and y to the right. */
@@ -264,6 +266,8 @@ export class FigureBody {
       const speed = Math.hypot(f.vx, f.vy);
       if (this.heading === null || this.aimHold > 0 || !f.alive)
         a = f.alive ? f.facing : (this.heading ?? f.facing);
+      // braking in flight against its way, it faces where it will go, leaning back into it as it slows
+      else if (f.braking !== null) a = f.braking;
       else if (speed > HEADING.least && f.stagger <= 0) a = Math.atan2(f.vy, f.vx);
       else a = this.heading;
       this.heading = a;
@@ -278,7 +282,8 @@ export class FigureBody {
     } else this.quarter = -1;
     if (first || (!DIRS.four && !free)) return (this.shown = a);
     const d = Math.atan2(Math.sin(a - this.shown), Math.cos(a - this.shown));
-    return (this.shown += d * (1 - Math.exp(-(DIRS.four ? DIRS.rate : HEADING.rate) * dt)));
+    const rate = DIRS.four ? DIRS.rate : f.flying ? HEADING.flyRate : HEADING.rate;
+    return (this.shown += d * (1 - Math.exp(-rate * dt)));
   }
 
   /** The facing last shown (face()). */

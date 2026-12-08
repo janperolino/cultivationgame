@@ -337,6 +337,9 @@ export interface RtFighter {
    *  (it sinks a little) to 1 braking (it rises), eased. */
   flyHead: number;
   flare: number;
+  /** Flying and braking against its way: the way the keys hold it to (radians; the view turns the figure to face it
+   *  and lean back into it), else null. */
+  braking: number | null;
   /** How far a run has built toward its top speed, 0 to 1 (RtFeel.momentum). */
   run: number;
   /** Who last knocked it, for what it breaks when hurled into a thing (−1 none). */
@@ -674,6 +677,7 @@ export function createFight(
       landing: false,
       flyHead: 0,
       flare: 0,
+      braking: null,
       run: 0,
       kBy: -1,
       leaps: 0,
@@ -2757,6 +2761,7 @@ function toggleFlight(g: RtGround, f: RtFighter) {
   if (f.flying) {
     f.flying = false;
     f.landing = true;
+    f.braking = null;
     return;
   }
   if (f.dash || f.stagger > 0 || f.gathering > 0) return;
@@ -2785,28 +2790,38 @@ function angleTo(a: number, b: number) {
  * allows, and push it along it; let go, it coasts; held against its way, it brakes, then turns and goes. Its way
  * follows its heading a little behind, so a turn slides wide.
  */
-function glideStep(f: RtFighter, mx: number, my: number, cruise: number, dt: number) {
+function glideStep(f: RtFighter, mx: number, my: number, top: number, dt: number) {
   const G = RT_GROUND;
   let sp = Math.hypot(f.vx, f.vy);
   let way = sp > 1e-4 ? Math.atan2(f.vy, f.vx) : f.flyHead;
   const push = Math.min(1, Math.hypot(mx, my));
   let flare = 0;
+  f.braking = null;
   if (push > 0.1) {
     const want = Math.atan2(my, mx);
-    // (slow, it pivots: heading and way swing straight to the keys)
-    if (sp < cruise * G.flySnap) f.flyHead = way = want;
-    else {
-      const most = ((G.flyTurn * f.reach) / sp) * dt;
-      f.flyHead += Math.max(-most, Math.min(most, angleTo(f.flyHead, want)));
-    }
-    if (sp > cruise * G.flySnap && Math.abs(angleTo(way, want)) > (2 * Math.PI) / 3) {
-      // held against its way: it brakes, harder than it thrusts
-      sp = Math.max(0, sp - (cruise / G.flyBrake) * dt);
+    const slow = sp < top * G.flySnap;
+    if (!slow && Math.abs(angleTo(way, want)) > G.flyBack) {
+      // held against its way: it brakes in a straight line (no turning: the heading stays on its way), facing where
+      // it will go, then sets off from still
+      sp = Math.max(0, sp - (top / G.flyBrake) * dt);
+      f.flyHead = way;
+      f.braking = want;
       flare = 1;
-    } else if (sp < cruise * push) {
-      sp = Math.min(cruise * push, sp + (cruise / G.flyThrust) * dt);
-      flare = -0.6;
-    } else sp *= Math.exp(-dt / G.flyCoast);
+    } else {
+      // (slow, it pivots: heading and way swing straight to the keys; fast, it carves)
+      if (slow) f.flyHead = way = want;
+      else {
+        const most = ((G.flyTurn * f.reach) / sp) * dt;
+        f.flyHead += Math.max(-most, Math.min(most, angleTo(f.flyHead, want)));
+      }
+      const goal = top * push;
+      if (sp < goal) {
+        // building: quick off the mark, still gaining near the top (top · tanh(t ÷ flyThrust))
+        const u = sp / goal;
+        sp = Math.min(goal, sp + (goal / G.flyThrust) * Math.max(0.05, 1 - u * u) * dt);
+        flare = -0.6;
+      } else sp *= Math.exp(-dt / G.flyCoast);
+    }
   } else sp *= Math.exp(-dt / G.flyCoast);
   // its way comes round to its heading a little behind (the slide)
   way += angleTo(way, f.flyHead) * (1 - Math.exp(-dt / G.flyDrift));

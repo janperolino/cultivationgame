@@ -281,13 +281,13 @@ describe('height', () => {
     expect(f.shield + f.hp).toBeCloseTo(before);
   });
 
-  /** Fighter 0 taken off on a flat field and flown east until it cruises; its speed then. */
+  /** Fighter 0 taken off on a flat field and flown east three seconds, near its top speed; its speed then. */
   const cruising = () => {
     const fight = duel('field');
     cliff(fight.ground!, 1e9, 0);
     put(fight, 0, -22, 0);
     put(fight, 1, 20, 20);
-    run(fight, 120, (i) => [{ moveX: 1, fly: i === 0 }, {}]);
+    run(fight, 180, (i) => [{ moveX: 1, fly: i === 0 }, {}]);
     const f = fight.fighters[0]!;
     return { fight, f, cruise: Math.hypot(f.vx, f.vy) };
   };
@@ -295,6 +295,10 @@ describe('height', () => {
   it('glides: let go at cruise, it carries on for metres, slowing, where feet stop', () => {
     const { fight, f, cruise } = cruising();
     expect(cruise).toBeGreaterThan(RT_GROUND.flySpeed * 5);
+    // (still gaining near the top: it builds for seconds, not a moment)
+    const near = cruising();
+    run(near.fight, 30, () => [{ moveX: 1 }, {}]);
+    expect(Math.hypot(near.f.vx, near.f.vy)).toBeGreaterThan(cruise);
     const x = f.x;
     run(fight, 60, () => [{}, {}]);
     // a second's coast: most of RT_GROUND.flyCoast's glide, still moving at the end of it
@@ -303,13 +307,27 @@ describe('height', () => {
     expect(f.vx).toBeLessThan(cruise * 0.7);
   });
 
-  it('brakes against its way before it turns back, and does not take as long as a coast', () => {
-    const { fight, f } = cruising();
-    run(fight, 4, () => [{ moveX: -1 }, {}]);
-    // still going east, slowing (no snap round)
+  it('brakes against its way in a straight line, facing the new way, then sets off again from still', () => {
+    const { fight, f, cruise } = cruising();
+    const v0 = f.vx;
+    run(fight, 20, () => [{ moveX: -1 }, {}]);
+    // a third of a second in: still going east, slower, along the same line, braking toward the west
     expect(f.vx).toBeGreaterThan(0);
-    run(fight, 50, () => [{ moveX: -1 }, {}]);
+    expect(f.vx).toBeLessThan(v0);
+    expect(Math.abs(f.vy)).toBeLessThan(1e-6);
+    expect(Math.abs(Math.cos(f.braking ?? 0) + 1)).toBeLessThan(1e-6);
+    // the brake lasts most of a second from near top speed (not a snap round)
+    let steps = 20;
+    while (f.braking !== null && steps < 300) {
+      run(fight, 1, () => [{ moveX: -1 }, {}]);
+      steps++;
+    }
+    expect(steps).toBeGreaterThan(45);
+    // stopped, then going west from still: the speed it had is built again, not kept
+    expect(Math.abs(f.vx)).toBeLessThan(cruise * 0.2);
+    run(fight, 30, () => [{ moveX: -1 }, {}]);
     expect(f.vx).toBeLessThan(0);
+    expect(-f.vx).toBeLessThan(cruise * 0.6);
   });
 
   it('carves a turn at speed and pivots from slow', () => {
@@ -318,8 +336,11 @@ describe('height', () => {
     // a tenth of a second into a right-angle turn it is still going mostly east, on an arc
     expect(f.vy).toBeGreaterThan(0.3);
     expect(f.vx).toBeGreaterThan(cruise * 0.6);
-    run(fight, 60, () => [{ moveY: 1 }, {}]);
+    // a turn keeps its speed (no brake), carving round
+    expect(f.braking).toBeNull();
+    run(fight, 100, () => [{ moveY: 1 }, {}]);
     expect(f.vy).toBeGreaterThan(Math.abs(f.vx) * 3);
+    expect(Math.hypot(f.vx, f.vy)).toBeGreaterThan(cruise * 0.8);
     // from a hover it swings at once to the keys
     const still = duel('field');
     cliff(still.ground!, 1e9, 0);

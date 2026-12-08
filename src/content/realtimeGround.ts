@@ -105,23 +105,28 @@ export const RT_GROUND = {
    * How it glides (Jan: "Give flight momentum and inertia. Make it actually feel like gliding instead of just
    * hovering"; the shape is Asteroids' and Mario's, Game Feel ch. 12, and GMTK's three rates): a flyer has a heading
    * and a speed, and its way follows its heading a little behind, so a turn slides wide.
-   * - `flyThrust`: seconds the keys take it from still to cruise along its heading.
+   * - `flySpeed` is its top speed, and it builds to it (Jan: "Increase the max top speed more cuz the acceleration is
+   *   too boring"): quick off the mark and still gaining for seconds after, as `top · tanh(t ÷ flyThrust)` (half its
+   *   top in about `flyThrust` ÷ 2 seconds, nine tenths in about 1.5 × `flyThrust`).
    * - `flyCoast`: seconds its speed takes to fall to a third with the keys let go (it glides on).
-   * - `flyBrake`: seconds a key held against its way takes to stop it from cruise (stronger than thrust, so it is
-   *   never icy), after which it turns and goes.
+   * - `flyBrake`: seconds a key held against its way (past `flyBack` radians off it) takes to stop it from top
+   *   speed. It brakes in a straight line, facing the new way and leaning back into it (the view), then sets off
+   *   from still (Jan: "make sure its not snappy when switching directions suddenly so banks and actual turns are
+   *   encouraged": a turn keeps its speed, a reversal loses it all and builds it again).
    * - `flyTurn`: how hard it can turn, metres a second squared (× reach): its turn rate is this over its speed, so
-   *   slow it pivots and fast it carves (about 3 m of radius at cruise).
-   * - `flySnap`: below this share of cruise its heading swings straight to the keys.
+   *   slow it pivots and fast it carves (about 8 m of radius at top speed).
+   * - `flySnap`: below this share of top speed its heading swings straight to the keys.
    * - `flyDrift`: seconds its way takes to come round to its heading (the slide in a turn).
    * - `flyFlare`: metres (× reach) it rises braking and sinks thrusting, a glider trading speed for height.
    */
   flyHover: 2.2,
-  flySpeed: 1.3,
-  flyThrust: 0.6,
+  flySpeed: 2.2,
+  flyThrust: 1.6,
   flyCoast: 2,
-  flyBrake: 0.22,
+  flyBrake: 1.1,
+  flyBack: 2.1,
   flyTurn: 22,
-  flySnap: 0.3,
+  flySnap: 0.15,
   flyDrift: 0.18,
   flyFlare: 0.35,
   flyClimb: 14,
