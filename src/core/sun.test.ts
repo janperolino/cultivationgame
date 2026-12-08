@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BRANCHES, HOURS_PER_DAY } from '../content/hours.ts';
-import { shadowOf, sunAt } from './sun.ts';
+import { dayAtClock, shadowOf, sunAt } from './sun.ts';
 import { hourOfDay } from './wheel.ts';
 
 /** The world day at the middle of a double-hour. */
@@ -71,5 +71,15 @@ describe('the sun on the seat', () => {
     expect(sunAt(at(YOU + 1)).light).toBe(0);
     expect(sunAt(at(MAO - 1)).light).toBe(0);
     expect(sunAt(at(YOU) + 0.1 / HOURS_PER_DAY).light).toBeGreaterThan(0);
+  });
+});
+
+describe('a clock hour on the wheel', () => {
+  it('puts 23:00 at the start of 子, noon in the middle of 午 and 6:00 in the middle of 卯', () => {
+    expect(dayAtClock(23)).toBeCloseTo(0);
+    expect(hourOfDay(dayAtClock(12))).toBe(WU);
+    expect(dayAtClock(12)).toBeCloseTo(at(WU));
+    expect(dayAtClock(6)).toBeCloseTo(at(MAO));
+    expect(dayAtClock(0)).toBeCloseTo(at(ZI));
   });
 });

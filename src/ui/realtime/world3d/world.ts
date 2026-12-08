@@ -19,7 +19,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import type { RockMesh } from '../rockGround.ts';
 import { detail, loadImage } from '../rockBake.ts';
-import { BEFORE, LIGHT_START, LIGHTS, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
+import { BEFORE, BEFORE_ON, DEV_DAY, lightAt, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
 import { GRADE_SHADER, LIGHT_K, LOOK, RAMP, rockMaterial } from './look.ts';
 import { Things3d } from './things.ts';
 import type { Kit3d } from './kit.ts';
@@ -69,10 +69,9 @@ export class World3d {
   /** R5.10.7: the sky's light and the ground's bounce, the way the sun stands, and the light setup now (light.ts; K). */
   private readonly sky: THREE.HemisphereLight;
   private readonly sunFrom = SUN.from.clone();
-  lightAt = LIGHT_START;
-  get light(): LightRig {
-    return LIGHTS[this.lightAt]!;
-  }
+  /** The world day's moment the scene is lit at (the fight's start: RtDuelSetup's `day`), and its light. */
+  day = DEV_DAY;
+  light: LightRig = BEFORE_ON ? BEFORE : lightAt(DEV_DAY);
   private readonly rocks = new THREE.Group();
   private readonly sectors = new Map<string, THREE.Group>();
   private rock: { material: THREE.Material; time: { value: number } } | null = null;
@@ -122,7 +121,7 @@ export class World3d {
     SKY.uSunShadowMat.value = this.sun.shadow.matrix;
     this.sky = new THREE.HemisphereLight(SUN.sky, SUN.ground, SUN.skyPower);
     this.scene.add(this.sky);
-    this.setLight(this.lightAt);
+    this.setDay(this.day);
     this.cam.layers.enable(CARDS);
     this.ghostCam.layers.set(GHOST);
     this.depthMaterial = new THREE.ShaderMaterial({
@@ -416,11 +415,11 @@ export class World3d {
     this.setGrade();
   }
 
-  /** R5.10.7: lights the scene by setup `at` (light.ts LIGHTS): the sun, the sky, the rock's ramp, the cards, the grade. */
-  setLight(at: number) {
-    const n = LIGHTS.length;
-    this.lightAt = ((at % n) + n) % n;
-    const l = this.light;
+  /** R5.10.7: lights the scene at a moment of the world day (light.ts lightAt): the sun or moon, the sky, the rock's
+   *  ramp, the mist, the clouds and god rays, the cards, the grade. */
+  setDay(day: number) {
+    this.day = day;
+    const l = (this.light = BEFORE_ON ? BEFORE : lightAt(day));
     this.sunFrom.set(...l.from).normalize();
     this.sun.color.setRGB(...l.sun);
     this.sun.intensity = l.sunPower;
@@ -438,9 +437,9 @@ export class World3d {
     this.setGrade();
   }
 
-  /** The next light setup (K in the fight). */
-  nextLight() {
-    this.setLight(this.lightAt + 1);
+  /** The hour moved on by one double-hour (K in the fight, to look through the day). */
+  nextHour() {
+    this.setDay(this.day + 1 / 12);
   }
 
   /** The dressing cards (flat pictures, unlit) tinted by the light: each on the colour it was made with. */
@@ -568,3 +567,5 @@ const GHOST_MATERIAL = new THREE.MeshBasicMaterial({
 });
 // (seen through rock as it stands, not as it leans: world3d/upright.ts)
 uprightDepth(GHOST_MATERIAL);
+
+export { DEV_DAY } from './light.ts';

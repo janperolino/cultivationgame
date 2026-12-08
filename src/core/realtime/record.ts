@@ -88,6 +88,11 @@ export interface RtDuelSetup {
   allyStage?: number;
   foeKit?: RtKit;
   allyKit?: RtKit;
+  /**
+   * R5.10.7: the world day's moment the fight began at (its fraction the hour), which the view lights the scene by,
+   * so a record replays in the same light (the dev screen's morning when unset, as in a record made before it).
+   */
+  day?: number;
 }
 
 /** You (and your allies) against the foes, as the dev screen lays it out. */

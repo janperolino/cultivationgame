@@ -1,17 +1,19 @@
 // R5.10.7, the light (Jan, after the figure looks: "it doesnt make too much differences since its only on the
-// character ... should we do lighting first then?"). The fight's whole frame lit as the painted canyon is
-// (art/terrain/To paint/canyon-190m/outputs/canyon-190m.png): a low, raking golden sun with long shadows, sunlit tops
-// in warm gold, the shade and the canyon floor cool blue-grey under mist, and a bright, high-key frame. A few light
-// setups are carried side by side (K steps through them in the fight, &light=<name> opens on one) to judge beside
-// the painting at the fight's camera, as the figure looks are (fig3d/shade.ts, L).
+// character ... should we do lighting first then?"; then "Maybe add shadows and god rays to make it look more
+// cinematic/dramatic", and "it should depend on the time the fight started"). The fight's whole frame lit as the
+// painted canyon is (art/terrain/To paint/canyon-190m/outputs/canyon-190m.png) at its hour, and by the hour the fight
+// began at otherwise: dawn, golden hour, the painting's morning, noon, dusk and night are keyframes blended by how
+// high the sun stands (lightAt). K moves the hour on by one double-hour in the fight, to look through the day;
+// &hour= (a clock hour) opens on one, &light=before as it was before this phase.
 //
-// A setup is every number the light is made of, since the rock does not take the sun's light as it is: its
-// material reads how lit a point is and paints it through a ramp of four colours (look.ts RAMP), so the ramp is part
-// of the light. The rest: the sun (where it stands, its colour and strength, how dark its shadows fall), the sky's
-// light and the ground's bounce (which is what the figures' shade takes), the dressing cards' tint (they are flat
-// pictures, unlit), and the grade over the frame (exposure, saturation, contrast, the split of cool shade and warm
-// light, the vignette).
+// A light is every number it is made of, since the rock does not take the sun's light as it is: its material reads
+// how lit a point is and paints it through a ramp of four colours (look.ts RAMP), so the ramp is part of the light.
+// The rest: the sun (where it stands, its colour and strength, how dark its shadows fall), the sky's light and the
+// ground's bounce (which is what the figures' shade takes), the mist, the dressing cards' tint (they are flat
+// pictures, unlit), clouds and god rays, and the grade over the frame.
 import * as THREE from 'three';
+import { BRANCHES, HOURS_PER_DAY } from '../../../content/hours.ts';
+import { SUN_SIDE, sunAt } from '../../../core/sun.ts';
 
 type RGB = readonly [number, number, number];
 
@@ -68,118 +70,195 @@ export const BEFORE: LightRig = {
   grade: { exposure: 1, sat: 1.08, contrast: 1.06, vignette: 0.5, cool: [-0.01, 0, 0.035], warm: [0.03, 0.012, -0.03] },
 };
 
-export const LIGHTS: readonly LightRig[] = [
-  // the painting: the sun low from the left and a little toward the eye (about 27° up), so every wall's lit face
-  // and long shadow read; gold on the tops, a cool blue-grey shade, high-key, a light vignette
+/**
+ * The light by the hour (Jan: "it should depend on the time the fight started"). A fight is lit by the world day's
+ * moment it began at (RtDuelSetup's `day`), through core/sun.ts, the same sun the cultivation seat draws: it rises on
+ * the left mid-卯, stands highest mid-午 and sets on the right mid-酉, and at night a moon takes its place across the
+ * sky. Where it stands comes from the hour; everything else (colours, ramp, mist, clouds, god rays, grade) is blended
+ * between these keyframes by how high it stands, so dawn and dusk are alike and every hour between is a blend.
+ */
+const KEYS: readonly { at: number; rig: LightRig }[] = [
+  // night: a cool moon, the canyon in deep blue, faint moonbeams in the mist
   {
-    name: 'painting',
-    from: [-0.82, 0.5, 0.28],
-    sun: [1.0, 0.84, 0.6],
-    sunPower: 2.1,
-    shadow: 0.85,
-    sky: [0.5, 0.6, 0.95],
-    ground: [0.5, 0.38, 0.28],
-    skyPower: 0.55,
-    ramp: {
-      deep: [0.2, 0.22, 0.3],
-      shade: [0.46, 0.47, 0.55],
-      half: [1.08, 0.92, 0.7],
-      sun: [1.78, 1.42, 0.96],
-      mist: [0.74, 0.78, 0.86],
-      floor: [0.6, 0.68, 0.84],
+    at: -0.18,
+    rig: {
+      name: 'night',
+      from: [0, 1, 0],
+      sun: [0.55, 0.65, 1.0],
+      sunPower: 0.9,
+      shadow: 0.7,
+      sky: [0.2, 0.25, 0.5],
+      ground: [0.1, 0.1, 0.15],
+      skyPower: 0.35,
+      ramp: {
+        deep: [0.06, 0.07, 0.14],
+        shade: [0.14, 0.16, 0.3],
+        half: [0.35, 0.4, 0.6],
+        sun: [0.6, 0.7, 0.95],
+        mist: [0.3, 0.34, 0.48],
+        floor: [0.4, 0.45, 0.65],
+      },
+      mist: 1.1,
+      clouds: 0.4,
+      shafts: 0.6,
+      shaftTop: 14,
+      card: [0.45, 0.5, 0.7],
+      grade: { exposure: 0.95, sat: 0.8, contrast: 1.08, vignette: 0.55, cool: [-0.02, 0, 0.06], warm: [0, 0, 0] },
     },
-    mist: 0.55,
-    clouds: 0.55,
-    shafts: 0.5,
-    shaftTop: 14,
-    card: [1.08, 1.0, 0.88],
-    grade: { exposure: 1.0, sat: 1.12, contrast: 1.1, vignette: 0.28, cool: [-0.02, 0.0, 0.05], warm: [0.05, 0.02, -0.04] },
   },
-  // golden hour: lower still (about 18°), orange light, violet shade, the longest shadows
+  // dawn and dusk: the sun on the horizon, red-orange on the high lips only, the canyon in deep blue under heavy mist
   {
-    name: 'golden',
-    from: [-0.88, 0.33, 0.34],
-    sun: [1.0, 0.7, 0.42],
-    sunPower: 2.3,
-    shadow: 0.88,
-    sky: [0.45, 0.5, 0.95],
-    ground: [0.55, 0.36, 0.24],
-    skyPower: 0.5,
-    ramp: {
-      deep: [0.2, 0.16, 0.3],
-      shade: [0.46, 0.38, 0.55],
-      half: [1.12, 0.8, 0.55],
-      sun: [1.85, 1.25, 0.72],
-      mist: [0.8, 0.72, 0.78],
-      floor: [0.64, 0.63, 0.78],
+    at: -0.02,
+    rig: {
+      name: 'dusk',
+      from: [0, 1, 0],
+      sun: [1.0, 0.55, 0.32],
+      sunPower: 2.0,
+      shadow: 0.92,
+      sky: [0.35, 0.42, 0.85],
+      ground: [0.35, 0.25, 0.25],
+      skyPower: 0.6,
+      ramp: {
+        deep: [0.12, 0.12, 0.24],
+        shade: [0.3, 0.3, 0.48],
+        half: [0.95, 0.62, 0.45],
+        sun: [1.7, 1.0, 0.58],
+        mist: [0.5, 0.52, 0.7],
+        floor: [0.42, 0.46, 0.7],
+      },
+      mist: 1.1,
+      clouds: 0.3,
+      shafts: 1.2,
+      shaftTop: 16,
+      card: [0.85, 0.75, 0.75],
+      grade: { exposure: 1.0, sat: 1.1, contrast: 1.12, vignette: 0.45, cool: [-0.02, 0, 0.07], warm: [0.06, 0.01, -0.04] },
     },
-    mist: 0.7,
-    clouds: 0.45,
-    shafts: 1.1,
-    shaftTop: 16,
-    card: [1.12, 0.94, 0.78],
-    grade: { exposure: 1.05, sat: 1.16, contrast: 1.12, vignette: 0.35, cool: [-0.01, -0.01, 0.06], warm: [0.07, 0.02, -0.05] },
   },
-  // overcast: the sun high and soft behind cloud, little shadow, the colours quiet and even (the forms read by the
-  // paint alone)
+  // golden hour: orange light, violet shade, the longest shadows
   {
-    name: 'overcast',
-    from: [-0.35, 0.9, 0.25],
-    sun: [0.95, 0.93, 0.88],
-    sunPower: 1.4,
-    shadow: 0.45,
-    sky: [0.75, 0.8, 0.9],
-    ground: [0.45, 0.42, 0.38],
-    skyPower: 0.9,
-    ramp: {
-      deep: [0.32, 0.32, 0.36],
-      shade: [0.6, 0.6, 0.63],
-      half: [0.98, 0.93, 0.85],
-      sun: [1.3, 1.22, 1.08],
-      mist: [0.78, 0.8, 0.84],
-      floor: [0.7, 0.74, 0.8],
+    at: 0.22,
+    rig: {
+      name: 'golden',
+      from: [0, 1, 0],
+      sun: [1.0, 0.7, 0.42],
+      sunPower: 2.3,
+      shadow: 0.88,
+      sky: [0.45, 0.5, 0.95],
+      ground: [0.55, 0.36, 0.24],
+      skyPower: 0.5,
+      ramp: {
+        deep: [0.2, 0.16, 0.3],
+        shade: [0.46, 0.38, 0.55],
+        half: [1.12, 0.8, 0.55],
+        sun: [1.85, 1.25, 0.72],
+        mist: [0.8, 0.72, 0.78],
+        floor: [0.64, 0.63, 0.78],
+      },
+      mist: 0.7,
+      clouds: 0.45,
+      shafts: 1.1,
+      shaftTop: 16,
+      card: [1.12, 0.94, 0.78],
+      grade: { exposure: 1.05, sat: 1.16, contrast: 1.12, vignette: 0.35, cool: [-0.01, -0.01, 0.06], warm: [0.07, 0.02, -0.05] },
     },
-    mist: 0.8,
-    clouds: 0,
-    shafts: 0,
-    shaftTop: 12,
-    card: [0.98, 0.98, 0.96],
-    grade: { exposure: 1.06, sat: 0.92, contrast: 1.0, vignette: 0.3, cool: [0, 0, 0.02], warm: [0.01, 0.005, -0.01] },
   },
-  // dusk: the sun on the horizon, red-orange on the high lips only, the canyon in deep blue under heavy mist
+  // the painting's hour (about 30° up): gold on the tops, a cool blue-grey shade, high-key, a light vignette
   {
-    name: 'dusk',
-    from: [-0.92, 0.2, 0.33],
-    sun: [1.0, 0.55, 0.32],
-    sunPower: 2.0,
-    shadow: 0.92,
-    sky: [0.35, 0.42, 0.85],
-    ground: [0.35, 0.25, 0.25],
-    skyPower: 0.6,
-    ramp: {
-      deep: [0.12, 0.12, 0.24],
-      shade: [0.3, 0.3, 0.48],
-      half: [0.95, 0.62, 0.45],
-      sun: [1.7, 1.0, 0.58],
-      mist: [0.5, 0.52, 0.7],
-      floor: [0.42, 0.46, 0.7],
+    at: 0.5,
+    rig: {
+      name: 'painting',
+      from: [0, 1, 0],
+      sun: [1.0, 0.84, 0.6],
+      sunPower: 2.1,
+      shadow: 0.85,
+      sky: [0.5, 0.6, 0.95],
+      ground: [0.5, 0.38, 0.28],
+      skyPower: 0.55,
+      ramp: {
+        deep: [0.2, 0.22, 0.3],
+        shade: [0.46, 0.47, 0.55],
+        half: [1.08, 0.92, 0.7],
+        sun: [1.78, 1.42, 0.96],
+        mist: [0.74, 0.78, 0.86],
+        floor: [0.6, 0.68, 0.84],
+      },
+      mist: 0.55,
+      clouds: 0.55,
+      shafts: 0.5,
+      shaftTop: 14,
+      card: [1.08, 1.0, 0.88],
+      grade: { exposure: 1.0, sat: 1.12, contrast: 1.1, vignette: 0.28, cool: [-0.02, 0.0, 0.05], warm: [0.05, 0.02, -0.04] },
     },
-    mist: 1.1,
-    clouds: 0.3,
-    shafts: 1.2,
-    shaftTop: 16,
-    card: [0.85, 0.75, 0.75],
-    grade: { exposure: 1.0, sat: 1.1, contrast: 1.12, vignette: 0.45, cool: [-0.02, 0, 0.07], warm: [0.06, 0.01, -0.04] },
   },
-  BEFORE,
+  // noon: the sun high and near white, short shadows, the mist burnt off
+  {
+    at: 1,
+    rig: {
+      name: 'noon',
+      from: [0, 1, 0],
+      sun: [1.0, 0.95, 0.86],
+      sunPower: 2.0,
+      shadow: 0.8,
+      sky: [0.6, 0.7, 1.0],
+      ground: [0.5, 0.42, 0.34],
+      skyPower: 0.6,
+      ramp: {
+        deep: [0.24, 0.24, 0.3],
+        shade: [0.52, 0.5, 0.56],
+        half: [1.0, 0.9, 0.76],
+        sun: [1.6, 1.42, 1.1],
+        mist: [0.78, 0.8, 0.86],
+        floor: [0.66, 0.72, 0.84],
+      },
+      mist: 0.35,
+      clouds: 0.45,
+      shafts: 0.3,
+      shaftTop: 12,
+      card: [1.04, 1.0, 0.94],
+      grade: { exposure: 1.0, sat: 1.05, contrast: 1.06, vignette: 0.3, cool: [-0.01, 0, 0.03], warm: [0.03, 0.015, -0.02] },
+    },
+  },
 ];
 
-const Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
-/** The setup the fight opens on (&light=<name>, or the first). */
-export const LIGHT_START = Math.max(
-  0,
-  LIGHTS.findIndex((l) => l.name === Q?.get('light')),
-);
+/** A blend of two of the same shape (numbers, and arrays and records of them), `t` of the way from `a` to `b`. */
+function blend<T>(a: T, b: T, t: number): T {
+  if (typeof a === 'number') return (a + ((b as number) - a) * t) as T;
+  if (Array.isArray(a)) return a.map((x, i) => blend(x, (b as unknown[])[i], t)) as T;
+  if (a && typeof a === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(a)) out[k] = blend((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], t);
+    return out as T;
+  }
+  return (t < 0.5 ? a : b) as T;
+}
+
+/** The morning hour the dev screen opens on when no life is open: the sun about 30° up on the left, the painting's. */
+export const DEV_DAY = 4.5 / HOURS_PER_DAY;
+
+/** The light at a moment of the world day. */
+export function lightAt(day: number): LightRig {
+  const s = sunAt(day);
+  const alt = s.altitude;
+  let i = KEYS.findIndex((k) => k.at >= alt);
+  if (i < 0) i = KEYS.length - 1;
+  const rig =
+    i === 0 ? KEYS[0]!.rig : blend(KEYS[i - 1]!.rig, KEYS[i]!.rig, (alt - KEYS[i - 1]!.at) / (KEYS[i]!.at - KEYS[i - 1]!.at));
+  // where it stands: the sun along its arc (from the left at dawn, a little toward the eye so lit faces show), or
+  // under the horizon the moon across the sky from it; just under the horizon the sun still lights from its edge
+  const moon = alt < -0.1;
+  const phi = moon ? s.phi + Math.PI : s.phi;
+  const from: [number, number, number] = [SUN_SIDE * Math.cos(phi), Math.max(moon ? 0.25 : 0.1, Math.sin(phi)), 0.3];
+  return { ...rig, name: hourName(day), from };
+}
+
+/** The double-hour a moment falls in, as the dev line shows it: "辰 morning (7–9)". */
+export function hourName(day: number) {
+  const b = BRANCHES[Math.floor(sunAt(day).hour) % HOURS_PER_DAY]!;
+  return `${b.hanzi} ${b.time} (${b.clock})`;
+}
+
+/** The light the fight shows: the hour's, or as it was before this phase with &light=before, to compare. */
+export const BEFORE_ON = typeof location !== 'undefined' && new URLSearchParams(location.search).get('light') === 'before';
 
 /** Lays a setup's ramp on the rock's ramp colours (shared by every rock material as its uniforms). */
 export function setRamp(ramp: Record<string, THREE.Color>, r: LightRig['ramp']) {

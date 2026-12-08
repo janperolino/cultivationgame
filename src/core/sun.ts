@@ -82,3 +82,9 @@ export function shadowOf(s: Sun): Shadow | null {
     dirY: -0.22 * Math.cos(s.phi) ** 2 - 0.12,
   };
 }
+
+/** The world day's moment (0 to 1) at a clock hour, 0 to 24 (the wheel's 子 starts at 23, so 23:00 is 0). */
+export function dayAtClock(h: number): number {
+  const wheel = (((h + 1) / 2) % HOURS_PER_DAY + HOURS_PER_DAY) % HOURS_PER_DAY;
+  return wheel / HOURS_PER_DAY;
+}
