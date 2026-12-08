@@ -441,6 +441,18 @@ the face 8.1 against 17) with a clean manhua face; 10,608 vertices; 399 open edg
 `basebody-m.blend` (`base-import.py` at 1.75 m, no thickening), Stand and Walk_Loop with `straight` (he leaned 5.5
 degrees), the VRM 596 KB; the first male kept in `male/v1/`.
 
+**basebody-m, take three** (2026-12-07): take two's T-pose rest bulged: flaps down the sides of the ribcage and a lump
+on the right shoulder (seen on the T-pose measure sheet, `art/body-concepts/manhua-rework/tpose-lines-v1/`). Tripo's
+mesh was clean with the arms down; the bulges came from `base-import.py`'s inverse-skinning T, where Tripo's weights
+tie the chest sides ~45% to the upper arm. Two weight fixes (fading the upper arm off the torso) didn't land; the
+usual conversion (`base-tpose-smooth.py`: the arms posed up with Preserve Volume and a Corrective Smooth, applied)
+made a clean T but softened the chest with the arms down, with a crease under one pec. So Jan made him again in
+Tripo with its **T-pose** option on, as the female was made (`male/basebody-m3.glb`, 11,028 vertices, the arms 3
+degrees below level): `base-import.py` at 1.75 m, then Stand and Walk_Loop with `straight`, `base-export.py` and
+`fig3d-vrm.py` (616 KB). Clean in the T, standing, walking and on the male's Rush_Loop; a little leaner than take two.
+Take two is kept in `male/v2/` (its blend, the smoothed `basebody-m-tfix.blend`, and its VRM). **Generate bases in a
+T-pose**: an A-pose base can't give both a clean T rest and its own arms-down shape from Tripo's weights.
+
 Next: the other builds as shape keys (muscle, weight, bust, hips).
 
 ## Archived: the white dress and the bell-sleeve dress (2026-12-07)
