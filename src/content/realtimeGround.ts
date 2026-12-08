@@ -85,6 +85,13 @@ export type RtThingKind = keyof typeof RT_THINGS;
 export const RT_GROUND = {
   /** A rise a fighter steps up without leaping (× reach). */
   step: 0.55,
+  /**
+   * R5.10.13: metres more than the body's own radius it keeps from the hybrid's rock (Jan: "fix collisions. Player can
+   * clip through again. Remember that the player is a leaning more than the camera"): the figure leans up to 0.4 m
+   * into its way and holds its sword out, as the kit's 0.3 m set-back allowed for, and a model's footprint is stamped
+   * at the rules' cells' middles, up to half a cell inside its drawn edge.
+   */
+  rockPad: 0.55,
   /** Metres a leap carries you up (× reach): Qi Condensation 3, Foundation about 7, Core about 15. */
   leap: 3,
   /** A leap along the feet (the AI's hop) carries this share of its height across. */

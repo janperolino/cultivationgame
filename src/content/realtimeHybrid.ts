@@ -43,6 +43,19 @@ export interface RtPropLayer {
   heap?: { count: RtRange; spread: number; scale: RtRange; pieces?: readonly string[] };
   /** Never breaks (the map's edge). */
   solid?: boolean;
+  /**
+   * How much wider and deeper than its own shape each stands, rolled each way (1 its own; under 1 narrower, a pillar):
+   * with a mirror half the time, so the same model reads as many (Jan: "its looking repetitive").
+   */
+  stretch?: RtRange;
+}
+
+/** A step's character: its own pieces, and now and then a crown rock rising well past the lip as a spire. */
+export interface RtStepStyle {
+  name: string;
+  pieces: readonly string[];
+  top: readonly string[];
+  spire?: { odds: number; rise: RtRange; wide: RtRange };
 }
 
 /**
@@ -75,6 +88,8 @@ export interface RtWalls {
    * between two, and metres each stands past the drop it covers.
    */
   cover: { pieces: readonly string[]; gap: number; rise: number };
+  /** The characters a step is given, one each at random (none: every step is the rows' own). */
+  styles: readonly RtStepStyle[];
   /** The rows of rock on a step's face. */
   rows: {
     /** The models, and the tallest a row stands (a step taller takes another row on top). */
@@ -91,8 +106,9 @@ export interface RtWalls {
     /** Metres the top row rises past the ledge above, breaking its lip; the share of a row sunk into what is under it. */
     rise: RtRange;
     sink: number;
-    /** How far a rock turns off facing square out of its step (radians either way). */
+    /** How far a rock turns off facing square out of its step (radians either way), and its own stretch each way. */
     turn: number;
+    stretch: RtRange;
   };
 }
 
@@ -141,7 +157,8 @@ export const RT_PROP_TOUGH: readonly (readonly [string, number])[] = [
 export const CANYON_HYBRID: RtHybrid = {
   roll: { high: 1.6, size: 30, fine: 0.3, fineSize: 9, flatStarts: 6 },
   walls: {
-    floor: 0.18,
+    // (Jan: "Leave more open space in the middle for this terrain": the floor about 66 m across)
+    floor: 0.3,
     north: 3,
     south: 2,
     depth: [13, 20],
@@ -154,6 +171,16 @@ export const CANYON_HYBRID: RtHybrid = {
     ramp: { every: 95, wide: 10, run: 26 },
     climb: 3.5,
     cover: { pieces: ['T_butte_step', 'T_butte_peak', 'T_terrace_l'], gap: 3.5, rise: 1.5 },
+    // (Jan: "its looking repetitive ... Refer to mystical terrain ... Or real life terrain but more exaggerted": the
+    // steps take the characters of the landforms xianxia draws on, from the same few pieces)
+    styles: [
+      // Danxia: long bedded walls, layer on layer (Zhangye, Mount Langshan)
+      { name: 'bedded', pieces: ['T_terrace_l', 'T_terrace_l', 'T_terrace_l', 'T_butte_step'], top: ['T_terrace_l', 'T_terrace_l', 'T_butte_step'] },
+      // blocky buttresses, broad and stepped
+      { name: 'buttressed', pieces: ['T_butte_step', 'T_butte_step', 'T_terrace_l'], top: ['T_butte_step', 'T_butte_peak'], spire: { odds: 0.12, rise: [4, 9], wide: [0.7, 1] } },
+      // Zhangjiajie: a crown of spires over the wall, tall narrow towers standing out of it
+      { name: 'spired', pieces: ['T_butte_step', 'T_terrace_l', 'T_butte_peak'], top: ['T_butte_peak', 'T_butte_peak', 'Rock_1_N', 'Rock_1_O', 'Rock_1_P', 'Rock_1_Q'], spire: { odds: 0.35, rise: [8, 22], wide: [0.45, 0.7] } },
+    ],
     rows: {
       // (the faces from Jan's Tripo terrace and buttes only: they are bedded and stepped, so a row of them reads as a
       // cliff; KayKit's mounds read as a row of beads, and its bevelled blocks, at a cliff's size, as smooth humps)
@@ -167,6 +194,7 @@ export const CANYON_HYBRID: RtHybrid = {
       rise: [0.5, 3.5],
       sink: 0.12,
       turn: 0.5,
+      stretch: [0.8, 1.35],
     },
   },
   layers: [
@@ -182,15 +210,32 @@ export const CANYON_HYBRID: RtHybrid = {
       sink: 0.08,
       heap: { count: [2, 4], spread: 4, scale: [0.12, 0.25], pieces: BOULDERS },
       solid: true,
+      stretch: [0.75, 1.4],
+    },
+    {
+      // Zhangjiajie's sandstone pillars (Wulingyuan): tall narrow towers on the ledges and the edge, the old layered
+      // stacks drawn up thin
+      id: 'pillars',
+      pieces: ['Rock_1_N', 'Rock_1_O', 'Rock_1_P', 'Rock_1_Q', 'T_butte_peak'],
+      from: 0.3,
+      to: 1.05,
+      per: 1100,
+      high: [24, 52],
+      gap: 8,
+      clear: 15,
+      sink: 0.05,
+      stretch: [0.4, 0.65],
+      heap: { count: [2, 5], spread: 4, scale: [0.08, 0.16], pieces: [...BOULDERS, ...CHUNKS] },
     },
     {
       id: 'buttes',
       pieces: BUTTES,
-      from: 0.15,
+      from: 0.4,
       to: 0.85,
       per: 3200,
       high: [14, 30],
       gap: 12,
+      stretch: [0.75, 1.35],
       clear: 12,
       sink: 0.06,
       heap: { count: [3, 6], spread: 3, scale: [0.08, 0.2], pieces: [...BOULDERS, ...CHUNKS] },
@@ -198,11 +243,12 @@ export const CANYON_HYBRID: RtHybrid = {
     {
       id: 'stacks',
       pieces: STACKS,
-      from: 0.1,
+      from: 0.35,
       to: 0.9,
       per: 1800,
       high: [8, 18],
       gap: 9,
+      stretch: [0.6, 1.2],
       clear: 9,
       sink: 0.06,
       heap: { count: [2, 4], spread: 2, scale: [0.1, 0.25], pieces: [...BOULDERS, ...CHUNKS] },
@@ -210,11 +256,12 @@ export const CANYON_HYBRID: RtHybrid = {
     {
       id: 'boulders',
       pieces: BOULDERS,
-      from: 0,
+      from: 0.2,
       to: 0.9,
       per: 260,
       high: [2, 5],
       gap: 5,
+      stretch: [0.7, 1.4],
       clear: 6,
       sink: 0.12,
       heap: { count: [1, 4], spread: 1.4, scale: [0.2, 0.4], pieces: [...CHUNKS, ...STONES] },
@@ -227,6 +274,7 @@ export const CANYON_HYBRID: RtHybrid = {
       per: 90,
       high: [0.4, 1.2],
       gap: 1.5,
+      stretch: [0.7, 1.5],
       clear: 3,
       sink: 0.15,
     },

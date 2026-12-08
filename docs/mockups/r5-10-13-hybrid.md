@@ -158,3 +158,35 @@ targeting of the cursor. I think it hinged on the fixed heights before. Now its 
 
 **Tests:** eleven in `hybrid.test.ts`. The new ones check that steep ground is covered and that the cliffs stand over
 the trees. The tests now lay the dev fight's 95 m canyon.
+
+## Less repetitive, from the same few pieces, and collisions again (2026-12-08, latest)
+
+Jan: "now its looking repetitive. It also might just be we dont hve enough assets. Look for a fix temporarily ... Refer
+to mystical terrain/references. Or real life terrain but more exaggerted", "fix collisions. Player can clip through
+again. Remember that the player is a leaning more than the camera", and "lets just drop the floating rocks for now".
+
+![Varied: each step its own character, a stone pillar](r5-10-13-hybrid/varied-wide.webp)
+
+![Closer: the north walls](r5-10-13-hybrid/varied-close.webp)
+
+- **Every rock its own.** A placed model is stretched across and deep on its own (each way from its layer's range,
+  0.8–1.35 for the walls) and mirrored half the time. A model's scale is now three numbers (`s` up, `sx` and `sz`), read
+  the same by the rules' stamp, its volume and the view.
+- **Each step its own character** (`walls.styles`), after the landforms xianxia draws on:
+  - *bedded*, Danxia's long layered walls (Zhangye, Langshan), mostly the terrace piece;
+  - *buttressed*, broad and stepped, now and then a short spire;
+  - *spired*, a crown of narrow towers rising 8–22 m past the lip, after Zhangjiajie.
+- **Stone pillars** (a `pillars` layer, after Zhangjiajie's Wulingyuan): KayKit's layered stacks drawn up thin
+  (0.4–0.65 of their width), 24–52 m tall, on the ledges and at the edge, with rubble at their feet.
+- **Floating rocks:** dropped, by Jan's call (no assets or effects for them yet).
+- **Collisions.** On the hybrid the rules tested only the ground under a body's middle, so up to half a body stood in
+  rock, and the figure leans up to 0.4 m into its way with its sword out. Now the body's whole circle is stopped by
+  rock, as the kit's walls do (`bodyOut`), padded by `RT_GROUND.rockPad` (0.55 m) for the lean, the sword and the
+  footprint's half-cell. The walker test checks it stops with no rock taller than a step within its radius and pad.
+- **What it can't fix:** the light Tripo copies, stretched to a cliff's size, show their decimation as big angular facets
+  up close. More pieces, or less-decimated ones for the faces nearest the floor, are the real fix (Jan's assets, later).
+- **More open space in the middle** (Jan: "Leave more open space in the middle for this terrain"). The floor is now 30%
+  of the map's half width each side of its middle line (about 66 m across, from about 40). The lone buttes, stacks and
+  boulders keep off it (`from` 0.4, 0.35 and 0.2).
+
+![The open middle](r5-10-13-hybrid/open-middle.webp)

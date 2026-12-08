@@ -14,12 +14,17 @@ import type { RtRange } from '../../content/realtimeDress.ts';
 export interface RtProp {
   layer: string;
   name: string;
-  /** Its pivot on the map (metres), the height its own zero stands at, its turn (the view's yaw) and scale. */
+  /**
+   * Its pivot on the map (metres), the height its own zero stands at, its turn (the view's yaw), its scale up (`s`), and
+   * across and deep (`sx`, `sz`: each its own, so no two of a model look alike; `sx` below 0 is it mirrored).
+   */
   x: number;
   y: number;
   z: number;
   yaw: number;
   s: number;
+  sx: number;
+  sz: number;
   /** How far it reaches from its pivot (metres), and its top over the map's zero. */
   r: number;
   top: number;
@@ -72,8 +77,8 @@ export function propHeight(p: RtProp, x: number, y: number): number {
   const c = Math.cos(p.yaw);
   const s = Math.sin(p.yaw);
   // (the view turns a model's (x, z) to (x c + z s, z c − x s): undone here)
-  const lx = (dx * c - dy * s) / p.s;
-  const lz = (dx * s + dy * c) / p.s;
+  const lx = (dx * c - dy * s) / p.sx;
+  const lz = (dx * s + dy * c) / p.sz;
   const i = Math.floor(((lx - f.x0) / (f.x1 - f.x0)) * RT_FOOT);
   const j = Math.floor(((lz - f.z0) / (f.z1 - f.z0)) * RT_FOOT);
   if (i < 0 || j < 0 || i >= RT_FOOT || j >= RT_FOOT) return NaN;
@@ -90,7 +95,7 @@ export function propVolume(p: RtProp): number {
   const cell = ((f.x1 - f.x0) / RT_FOOT) * ((f.z1 - f.z0) / RT_FOOT);
   let v = 0;
   for (const t of f.top) if (!Number.isNaN(t)) v += t - f.y0;
-  return v * cell * p.s * p.s * p.s;
+  return v * cell * Math.abs(p.sx) * p.s * p.sz;
 }
 
 /** The square a placed model covers on the map (x0, y0, x1, y1). */
@@ -209,29 +214,48 @@ export function layoutHybrid(
   ground: ReturnType<typeof groundOf>,
 ): RtProp[] {
   const out: RtProp[] = [];
-  const reachOf = (name: string, s: number) => {
+  const reachOf = (name: string, sx: number, sz: number) => {
     const f = footOf(name);
     // (to its farthest corner: turned, a corner reaches past its sides)
-    return f ? s * Math.hypot(Math.max(Math.abs(f.x0), Math.abs(f.x1)), Math.max(Math.abs(f.z0), Math.abs(f.z1))) : 0;
+    return f ? Math.hypot(Math.abs(sx) * Math.max(Math.abs(f.x0), Math.abs(f.x1)), sz * Math.max(Math.abs(f.z0), Math.abs(f.z1))) : 0;
   };
-  /** A model of height `high` with its foot at `base`, centred at (x, y), if it has a footprint. */
-  const makeAt = (layer: string, name: string, x: number, y: number, base: number, high: number, yaw: number, solid = false): RtProp | null => {
+  /**
+   * A model of height `high` with its foot at `base`, centred at (x, y), if it has a footprint: `wide` and `deep` are
+   * how much wider and deeper than its own shape at that height (1 its own), `mirror` flips it across.
+   */
+  const makeAt = (
+    layer: string,
+    name: string,
+    x: number,
+    y: number,
+    base: number,
+    high: number,
+    yaw: number,
+    solid = false,
+    wide = 1,
+    deep = 1,
+    mirror = false,
+  ): RtProp | null => {
     const f = footOf(name);
     if (!f) return null;
     const s = high / Math.max(0.01, f.y1 - f.y0);
+    const sx = s * wide * (mirror ? -1 : 1);
+    const sz = s * deep;
     // (the footprint's middle on (x, y): a model's pivot needn't be its middle)
-    const mx = ((f.x0 + f.x1) / 2) * s;
-    const mz = ((f.z0 + f.z1) / 2) * s;
+    const mx = ((f.x0 + f.x1) / 2) * sx;
+    const mz = ((f.z0 + f.z1) / 2) * sz;
     const c = Math.cos(yaw);
     const sn = Math.sin(yaw);
     const px = x - (mx * c + mz * sn);
     const py = y - (mz * c - mx * sn);
     const z = base - f.y0 * s;
-    return { layer, name, x: px, y: py, z, yaw, s, r: reachOf(name, s), top: z + f.y1 * s, tough: toughOf(name), solid };
+    return { layer, name, x: px, y: py, z, yaw, s, sx, sz, r: reachOf(name, sx, sz), top: z + f.y1 * s, tough: toughOf(name), solid };
   };
+  /** Rolls a model's own stretch (from `range`, each way) and whether it is mirrored. */
+  const variant = (rng: Rng, range: RtRange = [1, 1]) => [roll(rng, range), roll(rng, range), rng.next() < 0.5] as const;
   /** The same, its foot sunk `sink` of its height into the ground there. */
-  const make = (layer: string, name: string, x: number, y: number, high: number, sink: number, yaw: number, solid = false) =>
-    makeAt(layer, name, x, y, ground.at(x, y) - sink * high, high, yaw, solid);
+  const make = (layer: string, name: string, x: number, y: number, high: number, sink: number, yaw: number, solid = false, v: readonly [number, number, boolean] = [1, 1, false]) =>
+    makeAt(layer, name, x, y, ground.at(x, y) - sink * high, high, yaw, solid, v[0], v[1], v[2]);
   const clearOfStarts = (x: number, y: number, r: number, clear: number) =>
     starts.every(([sx, sy]) => Math.hypot(x - sx, y - sy) - r > clear);
 
@@ -242,6 +266,10 @@ export function layoutHybrid(
     for (const s of ground.steps) {
       const rng = new Rng(hashSeed(`realtime/hybrid/${seed >>> 0}/rows/${s.side}/${s.k}`));
       const pick = (list: readonly string[]) => list[Math.min(list.length - 1, Math.floor(rng.next() * list.length))]!;
+      // (each step its own character, so no two read alike: Danxia's bedded walls, blocky buttresses, a spired crown)
+      const style = w.styles.length ? w.styles[Math.floor(rng.next() * w.styles.length)]! : null;
+      const pieces = style?.pieces ?? R.pieces;
+      const tops = style?.top ?? R.top;
       const rows = Math.max(1, Math.ceil(s.high / R.high));
       const rowH = s.high / rows;
       for (let x = -half * 1.15; x < half * 1.15; ) {
@@ -258,18 +286,21 @@ export function layoutHybrid(
         let width = 3;
         for (let r = 0; r < rows; r++) {
           const last = r === rows - 1;
-          const name = pick(last ? R.top : R.pieces);
-          const high = rowH * (r === 0 ? 1.35 : 1.25) + (last ? roll(rng, R.rise) : 0);
+          const name = pick(last ? tops : pieces);
+          // (a crown rock now and then rises well past the lip, a spire: Danxia's and Zhangjiajie's crenellated tops)
+          const spire = last && style?.spire && rng.next() < style.spire.odds ? roll(rng, style.spire.rise) : 0;
+          const high = rowH * (r === 0 ? 1.35 : 1.25) + (last ? roll(rng, R.rise) : 0) + spire;
           const yaw = Math.atan2(nx, ny) + (rng.next() * 2 - 1) * R.turn;
           const jog = (rng.next() - 0.5) * 0.4;
-          const probe = makeAt('walls', name, 0, 0, 0, high, yaw);
+          const [wide, deep, mirror] = variant(rng, spire ? style!.spire!.wide : R.stretch);
+          const probe = makeAt('walls', name, 0, 0, 0, high, yaw, false, wide, deep, mirror);
           if (!probe) continue;
           const into = probe.r * R.back - R.ahead + r * R.setback;
           const px = lx - nx * into + ny * jog * probe.r;
           const py = ly - ny * into - nx * jog * probe.r;
           const base = lower + r * rowH - R.sink * high;
           if (ramp > 0.5 || !clearOfStarts(px, py, probe.r, 4)) continue;
-          const p = makeAt('walls', name, px, py, base, high, yaw);
+          const p = makeAt('walls', name, px, py, base, high, yaw, false, wide, deep, mirror);
           if (!p) continue;
           out.push(p);
           if (r === 0) width = 2 * p.r * 0.75;
@@ -294,8 +325,9 @@ export function layoutHybrid(
       const high = L.high[0] + (L.high[1] - L.high[0]) * rng.next();
       const yaw = rng.next() * Math.PI * 2;
       const name = pick(L.pieces);
+      const v = variant(rng, L.stretch);
       if (Math.max(Math.abs(x), Math.abs(y)) < inner) continue;
-      const p = make(L.id, name, x, y, high, L.sink, yaw, !!L.solid);
+      const p = make(L.id, name, x, y, high, L.sink, yaw, !!L.solid, v);
       if (!p || !clearOfStarts(x, y, p.r, L.clear)) continue;
       if (own.some((o) => Math.hypot(o.x - x, o.y - y) - o.r - p.r < L.gap)) continue;
       if (out.some((o) => o.layer !== L.id && Math.hypot(o.x - x, o.y - y) < o.r + p.r * 0.5)) continue;
@@ -315,7 +347,7 @@ export function layoutHybrid(
         const dist = p.r * 0.75 + rng.next() * L.heap.spread;
         const hx = x + Math.cos(ang) * dist;
         const hy = y + Math.sin(ang) * dist;
-        const q = make(L.id, pick(L.heap.pieces ?? L.pieces), hx, hy, high * k, L.sink, rng.next() * Math.PI * 2);
+        const q = make(L.id, pick(L.heap.pieces ?? L.pieces), hx, hy, high * k, L.sink, rng.next() * Math.PI * 2, false, variant(rng, [0.8, 1.3]));
         if (q && clearOfStarts(hx, hy, q.r, L.clear / 2)) out.push(q);
       }
     }
@@ -334,7 +366,7 @@ function coverSteep(
   half: number,
   ground: ReturnType<typeof groundOf>,
   out: RtProp[],
-  makeAt: (layer: string, name: string, x: number, y: number, base: number, high: number, yaw: number) => RtProp | null,
+  makeAt: (layer: string, name: string, x: number, y: number, base: number, high: number, yaw: number, solid?: boolean, wide?: number, deep?: number, mirror?: boolean) => RtProp | null,
   clearOfStarts: (x: number, y: number, r: number, clear: number) => boolean,
 ) {
   const rng = new Rng(hashSeed(`realtime/hybrid/${seed >>> 0}/cover`));
@@ -372,7 +404,7 @@ function coverSteep(
       const tall = Math.max(2, high - low + w.cover.rise);
       const name = w.cover.pieces[Math.min(w.cover.pieces.length - 1, Math.floor(rng.next() * w.cover.pieces.length))]!;
       const yaw = Math.atan2(ux, uy) + (rng.next() - 0.5) * 0.8;
-      const p = makeAt('cover', name, x, y, low - 0.1 * tall, tall, yaw);
+      const p = makeAt('cover', name, x, y, low - 0.1 * tall, tall, yaw, false, 0.8 + rng.next() * 0.6, 0.8 + rng.next() * 0.6, rng.next() < 0.5);
       if (!p || !clearOfStarts(x, y, p.r, 3)) continue;
       placed.push(p);
       out.push(p);

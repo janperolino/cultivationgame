@@ -121,7 +121,7 @@ export class Hybrid3d {
     const b = new Buf();
     for (const p of this.bySector.get(id) ?? []) {
       if (p.chunk !== undefined && this.g.chunks[p.chunk]?.broken) continue;
-      putPiece(b, this.pieces.get(p.name)!, p.x, p.y, p.z, p.yaw, [p.s, p.s, p.s], true);
+      putPiece(b, this.pieces.get(p.name)!, p.x, p.y, p.z, p.yaw, [p.sx, p.s, p.sz], true);
     }
     const m = b.mesh(this.material);
     if (m) {
@@ -154,7 +154,7 @@ export class Hybrid3d {
         const y = p.y + Math.sin(a) * d;
         const k = Math.floor((y + g.half) / g.cell) * g.n + Math.floor((x + g.half) / g.cell);
         const s = Math.min(1.2, (p.top - p.z) * 0.12) * (0.5 + rnd() * 0.6);
-        const stone: RtProp = { layer: 'rubble', name: names[Math.floor(rnd() * names.length)]!, x, y, z: (g.heights[k] ?? 0) - 0.05, yaw: rnd() * 6.28, s, r: s, top: 0, tough: 1, solid: true };
+        const stone: RtProp = { layer: 'rubble', name: names[Math.floor(rnd() * names.length)]!, x, y, z: (g.heights[k] ?? 0) - 0.05, yaw: rnd() * 6.28, s, sx: s, sz: s, r: s, top: 0, tough: 1, solid: true };
         const ss = sectorOf(x, y);
         this.bySector.set(ss, [...(this.bySector.get(ss) ?? []), stone]);
         dirty.add(ss);
@@ -168,7 +168,7 @@ export class Hybrid3d {
     const piece = this.pieces.get(p.name);
     if (!piece) return;
     const b = new Buf();
-    putPiece(b, piece, p.x, p.y, p.z, p.yaw, [p.s, p.s, p.s], true);
+    putPiece(b, piece, p.x, p.y, p.z, p.yaw, [p.sx, p.s, p.sz], true);
     const tris = b.p.length / 9;
     if (!tris) return;
     const rnd = mulberry32((p.chunk ?? 0) * 104729 + 3);

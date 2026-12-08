@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFight, lineUp, noControls, stepFight, type RtControls, type RtFight } from './fight.ts';
 import { CANYON_SHAPE, breakChunk, hitChunk, makeGround, tierAt, type RtGround } from './ground.ts';
 import { propHeight, propVolume, toughOf } from './hybrid.ts';
-import { RT_FEEL_R2C } from '../../content/realtime.ts';
+import { RT_BODY, RT_FEEL_R2C } from '../../content/realtime.ts';
 import { RT_GROUND } from '../../content/realtimeGround.ts';
 import { CANYON_HYBRID } from '../../content/realtimeHybrid.ts';
 
@@ -133,6 +133,17 @@ describe('the hybrid ground', () => {
     // it walked up to the wall and stopped there, on the floor's level, not up the step
     expect(f.y).toBeLessThan(sy - 2);
     expect(f.z - z0).toBeLessThan(2);
+    // and short of the rock by its body and its pad, so the figure leaning in with its sword out stays clear of it
+    // (Jan: "fix collisions. Player can clip through again. Remember that the player is a leaning more")
+    const keep = RT_BODY.radius + RT_GROUND.rockPad;
+    for (let j = 0; j < g.n; j++)
+      for (let i = 0; i < g.n; i++) {
+        if (g.heights[j * g.n + i]! <= f.z + RT_GROUND.step) continue;
+        const ax = -g.half + i * g.cell;
+        const ay = -g.half + j * g.cell;
+        const d = Math.hypot(f.x - Math.max(ax, Math.min(ax + g.cell, f.x)), f.y - Math.max(ay, Math.min(ay + g.cell, f.y)));
+        expect(d).toBeGreaterThan(keep - 0.05);
+      }
   });
 
   it('breaks a model as rock: its integrity its volume times its kinds toughness, the edge never', () => {
@@ -145,9 +156,9 @@ describe('the hybrid ground', () => {
     expect(c.solid).toBe(false);
     expect(c.volume).toBeCloseTo(propVolume(b), 3);
     expect(c.hpMax).toBeCloseTo(g.rock * c.volume * toughOf(b.name), 3);
-    // (a bigger one of the same kind is that much tougher)
-    const big = boulders.filter((q) => q.name === b.name).sort((x, y) => y.s - x.s)[0]!;
-    expect(g.chunks[big.chunk!]!.hpMax / c.hpMax).toBeCloseTo((big.s / b.s) ** 3, 3);
+    // (a bigger one of the same kind is that much tougher, by its own volume, stretched as it stands)
+    const big = boulders.filter((q) => q.name === b.name).sort((x, y) => propVolume(y) - propVolume(x))[0]!;
+    expect(g.chunks[big.chunk!]!.hpMax / c.hpMax).toBeCloseTo(propVolume(big) / propVolume(b), 3);
     // a blow short of it holds; one past it brings the rock down to the ground under it
     expect(hitChunk(g, c, c.hp * 0.5, b.x, b.y, 0)).toBe(-1);
     expect(c.broken).toBe(false);
