@@ -643,6 +643,13 @@ basebody-m, `<n>` being Tripo's number. A folder holds Tripo's file as it came (
 left in Downloads) and front and side previews, then the fit, the bind and the export as they are made. The garments
 from before this route keep their folders (`black-gold-robe/`, `pink-robe/`, `red-gown/`).
 
+A garment folder's top holds only the keepers: the source (Tripo's model, or the blueprint and textures), the fit or
+draft, the finished `.blend`s, the exports and the VRMs. Everything a session makes on the way goes in `work/`
+(tidied so on 2026-12-07, Jan): `work/checks/` (red-skin renders), `work/pictures/` (before/after sheets),
+`work/motion/` (the garment with a clip loaded, `-Walk_Loop.blend`, `-sprung`), `work/experiments/` (variants and
+tries, the red gown's `rg-*` rigs) and `work/backups/` (Blender's `.blend1`). The scripts still write `checks/` and
+the clip files at the top; move them into `work/` when a round is done.
+
 What Tripo gives (smart mesh FBX): one untextured mesh scaled to 1 m tall, origin at its feet, so it is sized and
 placed on her by hand. First batch: female `45-sleeve-dress` (a short strapless dress with a stand collar, bell sleeves
 and long streamers and a train), `50-tattered-coat` (a ragged coat over what looks like Tripo's mannequin, arms ~30
