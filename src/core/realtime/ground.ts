@@ -1102,7 +1102,8 @@ export function makeGround(
     c.r = Math.sqrt((n * area) / Math.PI);
     let vol = 0;
     // (rock that never breaks needs no integrity: its volume is never asked, so the rock under it isn't walked)
-    if (c.solid) vol = n * area * c.top;
+    // (a placed model's volume is its own, from its footprint, set below: its rock isn't walked here)
+    if (c.solid || c.model) vol = n * area * c.top;
     else for (const k of c.cells) {
       const x = -g.half + ((k % g.n) + 0.5) * g.cell;
       const y = -g.half + (Math.floor(k / g.n) + 0.5) * g.cell;
@@ -1122,8 +1123,9 @@ export function makeGround(
   }
 
   layWaterAndFuel(g, seed);
-  // (on the hybrid the models are the rock: the rules' own boulders, stones and spires aren't stood as well)
-  placeThings(g, rng, size, starts, hybrid ? ['boulder', 'stone', 'rock', 'spire'] : []);
+  // (on the hybrid the models are the rock: the rules' own boulders, stones and spires aren't stood as well, nor the
+  // ancient trees, which stood taller than its cliffs)
+  placeThings(g, rng, size, starts, hybrid ? ['boulder', 'stone', 'rock', 'spire', 'ancient'] : []);
   return g;
 }
 

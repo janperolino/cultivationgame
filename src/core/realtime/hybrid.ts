@@ -320,5 +320,62 @@ export function layoutHybrid(
       }
     }
   }
+
+  // rock on ground too steep to walk that nothing covers (a ramp's sides, a gap in a row): so what can't be walked
+  // up reads as rock
+  if (w) coverSteep(w, seed, half, ground, out, makeAt, clearOfStarts);
   return out;
+}
+
+/** The rock laid over the ground's steep places nothing covers, each from the cover's stream. */
+function coverSteep(
+  w: RtWalls,
+  seed: number,
+  half: number,
+  ground: ReturnType<typeof groundOf>,
+  out: RtProp[],
+  makeAt: (layer: string, name: string, x: number, y: number, base: number, high: number, yaw: number) => RtProp | null,
+  clearOfStarts: (x: number, y: number, r: number, clear: number) => boolean,
+) {
+  const rng = new Rng(hashSeed(`realtime/hybrid/${seed >>> 0}/cover`));
+  // what stands where, by 8 m bucket, to ask whether a point is covered
+  const B = 8;
+  const near = new Map<string, RtProp[]>();
+  const add = (p: RtProp) => {
+    for (let by = Math.floor((p.y - p.r) / B); by <= Math.floor((p.y + p.r) / B); by++)
+      for (let bx = Math.floor((p.x - p.r) / B); bx <= Math.floor((p.x + p.r) / B); bx++) {
+        const k = `${bx},${by}`;
+        near.set(k, [...(near.get(k) ?? []), p]);
+      }
+  };
+  out.forEach(add);
+  const covered = (x: number, y: number, h: number) =>
+    (near.get(`${Math.floor(x / B)},${Math.floor(y / B)}`) ?? []).some((p) => propHeight(p, x, y) > h + 0.5);
+  const STEP = 1;
+  const e = 1;
+  const steep = 0.9;
+  const placed: RtProp[] = [];
+  for (let y = -half; y < half; y += STEP)
+    for (let x = -half; x < half; x += STEP) {
+      const h = ground.at(x, y);
+      const gx = (ground.at(x + e, y) - ground.at(x - e, y)) / (2 * e);
+      const gy = (ground.at(x, y + e) - ground.at(x, y - e)) / (2 * e);
+      const slope = Math.hypot(gx, gy);
+      if (slope <= steep) continue;
+      if (covered(x, y, h)) continue;
+      if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < w.cover.gap)) continue;
+      // as tall as the drop it stands on, over a few metres down its slope, and a little more
+      const ux = -gx / slope;
+      const uy = -gy / slope;
+      const low = ground.at(x + ux * 3, y + uy * 3);
+      const high = ground.at(x - ux * 3, y - uy * 3);
+      const tall = Math.max(2, high - low + w.cover.rise);
+      const name = w.cover.pieces[Math.min(w.cover.pieces.length - 1, Math.floor(rng.next() * w.cover.pieces.length))]!;
+      const yaw = Math.atan2(ux, uy) + (rng.next() - 0.5) * 0.8;
+      const p = makeAt('cover', name, x, y, low - 0.1 * tall, tall, yaw);
+      if (!p || !clearOfStarts(x, y, p.r, 3)) continue;
+      placed.push(p);
+      out.push(p);
+      add(p);
+    }
 }

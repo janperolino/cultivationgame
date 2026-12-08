@@ -10,7 +10,8 @@ import { RT_FEEL_R2C } from '../../content/realtime.ts';
 import { RT_GROUND } from '../../content/realtimeGround.ts';
 import { CANYON_HYBRID } from '../../content/realtimeHybrid.ts';
 
-const canyon = (seed: number, R = 45): RtGround => makeGround('canyon', seed, R, 0, () => 10)!;
+// (at the dev fight's canyon's size: a duel's arena of 95 m)
+const canyon = (seed: number, R = 95): RtGround => makeGround('canyon', seed, R, 0, () => 10)!;
 
 function duel(seed = 1): RtFight {
   return createFight(
@@ -166,6 +167,34 @@ describe('the hybrid ground', () => {
     // (and only that: a wall doesn't come down along its length from one rock)
     const fell = g.chunks.filter((c) => c.broken).length - before;
     expect(fell).toBeLessThan(1 + held.length * 4);
+  });
+
+  it('covers ground too steep to walk with rock, so what cannot be walked up reads as rock', () => {
+    const g = canyon(11);
+    const roll = g.roll!;
+    let steep = 0;
+    let under = 0;
+    for (let j = 1; j < g.n - 1; j++)
+      for (let i = 1; i < g.n - 1; i++) {
+        const k = j * g.n + i;
+        const gx = (roll[k + 1]! - roll[k - 1]!) / (2 * g.cell);
+        const gy = (roll[k + g.n]! - roll[k - g.n]!) / (2 * g.cell);
+        if (Math.hypot(gx, gy) <= RT_GROUND.steep * 1.2) continue;
+        steep++;
+        if (g.heights[k]! > roll[k]! + 0.5) under++;
+      }
+    expect(steep).toBeGreaterThan(100);
+    // (what is left bare is at rocks' edges, where a rock's surface comes down to meet the ground)
+    expect(under / steep).toBeGreaterThan(0.85);
+  });
+
+  it('stands its cliffs taller than its trees: no ancient trees, and the north rises well over a pine', () => {
+    const g = canyon(12);
+    expect(g.things.some((t) => t.kind === 'ancient')).toBe(false);
+    const pine = 11;
+    const steps = g.props!.filter((p) => p.layer === 'walls');
+    expect(steps.reduce((m, p) => Math.max(m, p.top - p.z), 0)).toBeGreaterThan(pine);
+    expect(g.peak).toBeGreaterThan(pine * 3);
   });
 
   it('keeps the tier kit when the switch is off', () => {

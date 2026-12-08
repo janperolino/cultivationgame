@@ -69,6 +69,12 @@ export interface RtWalls {
    * the ground's slope inside the rock models, never seen; Survival Kids, and the heightmap-and-rocks threads).
    */
   climb: number;
+  /**
+   * Rock on any ground too steep to walk that nothing covers yet (a ramp's sides, a step where its row left a gap;
+   * Jan: "there are slopes that are unwalkable up. They should have rocks then"): the models, the least metres
+   * between two, and metres each stands past the drop it covers.
+   */
+  cover: { pieces: readonly string[]; gap: number; rise: number };
   /** The rows of rock on a step's face. */
   rows: {
     /** The models, and the tallest a row stands (a step taller takes another row on top). */
@@ -119,41 +125,46 @@ export const RT_PROP_TOUGH: readonly (readonly [string, number])[] = [
   ['Rock_3_', 1.2],
   // Quaternius' rocks
   ['Q_Rock_', 1.4],
-  // Jan's Tripo buttes and terraces: soft, worn rock
+  // Jan's Tripo buttes and terraces (and their light copies, T_): soft, worn rock
+  ['T_', 0.8],
   ['butte_', 0.8],
   ['terrace_', 0.8],
 ];
 
 /**
  * The canyon as the hybrid: an open floor along the middle, terraces of stacked rock stepping up from it on both sides
- * (four steps north, two south), a wall of big masses at the map's edge, a few buttes and stacks standing on the
- * floor and the ledges, and boulders and stones out on it, the small heaped at the big's feet.
+ * (three steps north, two south), a wall of big masses at the map's edge, a few buttes and stacks standing on the
+ * floor and the ledges, and boulders and stones out on it, the small heaped at the big's feet. At the scale of a
+ * canyon (Jan: "the scale is still a little small ... The elevation doesnt feel grand enough ... Some trees are taller
+ * than the mountains"): steps of 10 to 18 m, so the north rises some 40 m over the floor, and the rim 35 to 70 m.
  */
 export const CANYON_HYBRID: RtHybrid = {
   roll: { high: 1.6, size: 30, fine: 0.3, fineSize: 9, flatStarts: 6 },
   walls: {
-    floor: 0.2,
-    north: 4,
+    floor: 0.18,
+    north: 3,
     south: 2,
-    depth: [7, 13],
-    step: [4, 8],
+    depth: [13, 20],
+    step: [10, 18],
     wobble: [
-      [3.5, 80],
-      [1.2, 24],
+      [5, 90],
+      [1.8, 28],
     ],
-    ramp: { every: 75, wide: 7, run: 12 },
-    climb: 2.5,
+    // (a ramp's slope under RT_GROUND.steep: 18 m over 26)
+    ramp: { every: 95, wide: 10, run: 26 },
+    climb: 3.5,
+    cover: { pieces: ['T_butte_step', 'T_butte_peak', 'T_terrace_l'], gap: 3.5, rise: 1.5 },
     rows: {
       // (the faces from Jan's Tripo terrace and buttes only: they are bedded and stepped, so a row of them reads as a
       // cliff; KayKit's mounds read as a row of beads, and its bevelled blocks, at a cliff's size, as smooth humps)
       pieces: ['T_terrace_l', 'T_terrace_l', 'T_terrace_l', 'T_butte_step', 'T_butte_step', 'T_butte_peak'],
       top: ['T_terrace_l', 'T_butte_step', 'T_butte_step', 'T_butte_peak'],
-      high: 6.5,
+      high: 10,
       spacing: [0.35, 0.55],
       back: 0.55,
-      ahead: 0.8,
-      setback: 0.7,
-      rise: [0, 1.6],
+      ahead: 1.2,
+      setback: 1.2,
+      rise: [0.5, 3.5],
       sink: 0.12,
       turn: 0.5,
     },
@@ -161,12 +172,12 @@ export const CANYON_HYBRID: RtHybrid = {
   layers: [
     {
       id: 'rim',
-      pieces: [...BUTTES, 'Rock_1_J', 'Rock_1_K', 'Rock_1_L', 'Rock_1_M'],
-      from: 0.82,
-      to: 1.15,
-      per: 120,
-      high: [14, 30],
-      gap: -6,
+      pieces: BUTTES,
+      from: 0.86,
+      to: 1.2,
+      per: 260,
+      high: [35, 70],
+      gap: -12,
       clear: 12,
       sink: 0.08,
       heap: { count: [2, 4], spread: 4, scale: [0.12, 0.25], pieces: BOULDERS },
@@ -177,9 +188,9 @@ export const CANYON_HYBRID: RtHybrid = {
       pieces: BUTTES,
       from: 0.15,
       to: 0.85,
-      per: 2400,
-      high: [7, 16],
-      gap: 10,
+      per: 3200,
+      high: [14, 30],
+      gap: 12,
       clear: 12,
       sink: 0.06,
       heap: { count: [3, 6], spread: 3, scale: [0.08, 0.2], pieces: [...BOULDERS, ...CHUNKS] },
@@ -189,9 +200,9 @@ export const CANYON_HYBRID: RtHybrid = {
       pieces: STACKS,
       from: 0.1,
       to: 0.9,
-      per: 1400,
-      high: [4, 9],
-      gap: 7,
+      per: 1800,
+      high: [8, 18],
+      gap: 9,
       clear: 9,
       sink: 0.06,
       heap: { count: [2, 4], spread: 2, scale: [0.1, 0.25], pieces: [...BOULDERS, ...CHUNKS] },
@@ -202,7 +213,7 @@ export const CANYON_HYBRID: RtHybrid = {
       from: 0,
       to: 0.9,
       per: 260,
-      high: [1.4, 3.5],
+      high: [2, 5],
       gap: 5,
       clear: 6,
       sink: 0.12,
@@ -214,7 +225,7 @@ export const CANYON_HYBRID: RtHybrid = {
       from: 0,
       to: 1,
       per: 90,
-      high: [0.3, 0.9],
+      high: [0.4, 1.2],
       gap: 1.5,
       clear: 3,
       sink: 0.15,

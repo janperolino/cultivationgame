@@ -120,3 +120,41 @@ they run out of hp".
 - A broken wall rock bares the ground's slope behind it as plain clay.
 - Pebbles smaller than a rules cell (0.85 m) aren't stamped, so they can't be hit.
 - The faces are three Tripo pieces repeated. More bedded pieces (Jan's model sheets 1 and 2) would vary them.
+
+## At a canyon's scale, rock on what can't be walked, and the cursor (2026-12-08, later still)
+
+Jan, after playing it: "the scale is still a little small tbh. The elevation doesnt feel grand enough and it feels too
+simple. Some trees are taller than the mountains/canyons", "there are slopes that are unwalkable up. They should have
+rocks then, to especially signify that they are unwalkable", "And genuinely, up the scale bro", and "fix the elevation
+targeting of the cursor. I think it hinged on the fixed heights before. Now its a little worse."
+
+![The canyon at its new scale](r5-10-13-hybrid/grand-wide.webp)
+
+![A fighter under the north cliffs](r5-10-13-hybrid/grand-close.webp)
+
+- **Scale.**
+  - Steps are 10–18 m now (they were 4–8), with ledges 13–20 m deep, three north and two south. The north rises
+    some 40 m over the floor.
+  - The face rows stand up to 10 m each and rise up to 3.5 m past the ledge above.
+  - The rim is 35–70 m (the peak is 110 m), lone buttes 14–30 m, stacks 8–18 m, boulders 2–5 m.
+  - Ramps are 10 m wide and 26 m long, so 18 m rises under the steep rule. With fewer, bigger rocks the triangles hold
+    (about 760 models, 920k).
+- **The trees.** A pine is 11 m, under any step. The ancient trees (45 m) are left off the hybrid.
+- **Rock on what can't be walked** (`walls.cover`, `coverSteep`). After everything else is placed, the ground is
+  walked at 1 m. Anywhere steeper than the steep rule that no rock covers by half a metre gets a Tripo rock, as tall as
+  the drop across it plus 1.5 m, facing down its slope, 3.5 m at least from the next one. That covers a ramp's sides
+  and the gaps a row leaves. About 260 of them on a canyon, and 89% of the steep ground is under rock. The rest is at
+  rocks' edges, where a rock's surface comes down to the ground.
+- **The cursor** (`standable` in `scene.ts`). On the tiers, a wall was one line, so the cursor found either a top or a
+  foot. On the hybrid, rock faces and the ground's climbs run over metres, so it often landed partway up a face, at a
+  height nobody stands at, and a movement art aimed there went to that height. Now a point too steep to stand on moves
+  up its face, within 6 m, to the first ground that can be stood on. In one view, 57% of cursor positions landed on
+  steep ground before and 8% now. The rest are bumps on rock tops.
+- **A cost found and cut.** The rules' integrity pass asked every rock layer under every cell of every model (about
+  800 × 1,000 × 800), and laying a canyon took several seconds. Models take their volume from their footprints, so
+  they skip it: about a second a ground now.
+- **A trap for later:** a function put between `import` lines is dropped by the dev server's transform (the cursor's
+  helper vanished until it moved below the imports).
+
+**Tests:** eleven in `hybrid.test.ts`. The new ones check that steep ground is covered and that the cliffs stand over
+the trees. The tests now lay the dev fight's 95 m canyon.
