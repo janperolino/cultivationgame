@@ -194,6 +194,9 @@ export function FightScreen() {
     // R5.10.1: the canyon is built from the kit (its cliffs on the rules' snapped grid); &cliffs=r57 lays it out and
     // draws it as R5.7 did, for the two side by side; &kitgrid draws where the rules stop a body
     CANYON_SHAPE.kit = q.get('cliffs') !== 'r57';
+    // R5.10.13 (Jan: "abandoning the layered heights and just using the hybrid properly"): rolling ground with models
+    // set into it; &kit lays the tier kit as before, &cliffs=r57 R5.7's layout
+    CANYON_SHAPE.hybrid = !q.has('kit') && q.get('cliffs') !== 'r57';
     KIT_VIEW.grid = q.has('kitgrid');
     // (Jan, 2026-12-08: "remove all the textures of the terrain for now and leave it as blank ... we need the shape to
     // look first": the ground is plain lit clay by default, its textures to come back one by one; &painted shows the

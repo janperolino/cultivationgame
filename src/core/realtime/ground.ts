@@ -25,6 +25,8 @@ import {
 import { kitCell, kitSize, snapKit, type KitMesa, type RtKit } from './kit.ts';
 import { RT_KIT_SETS } from '../../content/realtimeSets.ts';
 import { arenaKit, type RtArena } from './arena.ts';
+import { layoutHybrid, propBox, propHeight, rollOf, type RtProp } from './hybrid.ts';
+import { RT_HYBRID } from '../../content/realtimeHybrid.ts';
 
 /** One layer of rock: its height at a point (NaN where it isn't), and the chunk each grid cell of it belongs to. */
 export interface RtLayer {
@@ -171,6 +173,10 @@ export interface RtGround {
   burnt: number;
   /** R5.10.1: the layout snapped to the kit's grid (kit.ts), where the ground is built from a kit (the canyon). */
   kit?: RtKit;
+  /** R5.10.13: the hybrid ground's models (hybrid.ts), each stamped into the heights; set only on a hybrid ground. */
+  props?: RtProp[];
+  /** R5.10.13: the rolling ground under the models, n × n as `heights` (the view draws it as the floor). */
+  roll?: Float32Array;
 }
 
 // ── Queries ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -690,6 +696,12 @@ export const CANYON_SHAPE = {
    */
   kit: true,
   /**
+   * R5.10.13 (Jan: "abandoning the layered heights and just using the hybrid properly"): a kind with a hybrid entry
+   * (content/realtimeHybrid.ts) is laid as rolling ground with models set into it, in place of the tiers or the old
+   * layout. Off here, so the rules' own users keep their ground; the dev fight turns it on (`&kit` turns it off).
+   */
+  hybrid: false,
+  /**
    * Authored set pieces to stand in a kit canyon, by name (content/realtimeSets.ts) and the point they go nearest to
    * (model sheets: Jan's Tripo buttes and terraces); none by default. The dev fight's `&tripo` sets them.
    */
@@ -722,7 +734,8 @@ export function makeGround(
   const salt = hashSeed(`realtime/chunks/${kind}/${seed >>> 0}`) | 0;
   const half = R * 1.15;
   // (a kit's grid: the rules' cells nest in the kit's, and the map is a whole number of kit cells)
-  const kitted = !!arena || (kind === 'canyon' && CANYON_SHAPE.kit);
+  const hybrid = !arena && CANYON_SHAPE.hybrid ? RT_HYBRID[kind] : undefined;
+  const kitted = !hybrid && (!!arena || (kind === 'canyon' && CANYON_SHAPE.kit));
   const made = arena ? arenaKit(arena) : null;
   const ks = made ? { n: made.n, per: made.per, half: made.half } : kitted ? kitSize(half) : null;
   const N = ks ? ks.n * ks.per : GRID;
@@ -775,7 +788,7 @@ export function makeGround(
   };
   const u = () => rng.next();
 
-  switch (made ? 'none' : kind) {
+  switch (made || hybrid ? 'none' : kind) {
     case 'field': {
       // rolling ground: a few low rises you walk onto
       for (let i = 0; i < Math.round((E * E) / 1500) + 2; i++) {
@@ -1006,7 +1019,20 @@ export function makeGround(
   }
 
   if (made) layKitGrid(g, made);
-  else if (kitted) layKit(g, plans, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`), starts);
+  else if (hybrid) {
+    // R5.10.13: the rolling ground as one rock that never breaks, and each model its own, stamped by its footprint
+    const roll = rollOf(hybrid.roll, seed, starts);
+    const ground = newChunk(g, 0, true);
+    lay(g, (x, y) => Math.max(0.01, roll(x, y)), true, () => ground);
+    g.roll = g.heights.slice();
+    g.props = layoutHybrid(hybrid, seed, g.half, starts, roll);
+    for (const p of g.props) {
+      const c = newChunk(g, g.layers.length, true);
+      const [x0, y0, x1, y1] = propBox(p);
+      const cellIx = (v: number) => Math.floor((v + g.half) / g.cell);
+      lay(g, (x, y) => propHeight(p, x, y), true, () => c, [cellIx(x0), cellIx(y0), cellIx(x1), cellIx(y1)]);
+    }
+  } else if (kitted) layKit(g, plans, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`), starts);
   else {
     // The layers low to high, each cut into chunks: a jittered lattice's nearest point is a cell's chunk, so the
     // shapes are the seed's and the same rock is cut the same way whatever breaks first.
@@ -1065,7 +1091,8 @@ export function makeGround(
   }
 
   layWaterAndFuel(g, seed);
-  placeThings(g, rng, size, starts);
+  // (on the hybrid the models are the rock: the rules' own boulders, stones and spires aren't stood as well)
+  placeThings(g, rng, size, starts, hybrid ? ['boulder', 'stone', 'rock', 'spire'] : []);
   return g;
 }
 
@@ -1213,6 +1240,7 @@ function placeThings(
   rng: Rng,
   size: RtClassSize,
   starts: readonly (readonly [number, number])[],
+  without: readonly RtThingKind[] = [],
 ) {
   const R = g.radius;
   const lowest = g.realm - 2;
@@ -1280,6 +1308,7 @@ function placeThings(
   }
   const areaAll = Math.PI * R * R;
   for (const [k, per] of STANDS[g.kind as Exclude<RtGroundKind, 'none'>]) {
+    if (without.includes(k)) continue;
     const want = Math.min(RT_GROUND.things, Math.round(areaAll / per));
     for (let i = 0; i < want; i++)
       for (let tries = 0; tries < 6; tries++) {

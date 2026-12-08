@@ -274,7 +274,7 @@ export class GroundView {
     this.live = world;
     // R5.10.1: a ground laid on the kit's grid is built from the kit's pieces, not computed by the worker
     const r = this.rockState;
-    if (this.g.kit && r && !r.kit) {
+    if ((this.g.kit || this.g.props) && r && !r.kit) {
       r.worker?.terminate();
       r.worker = null;
       r.kit = true;

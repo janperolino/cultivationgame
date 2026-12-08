@@ -22,6 +22,7 @@ import { detail, loadImage } from '../rockBake.ts';
 import { GRADE_SHADER, LOOK, rockMaterial } from './look.ts';
 import { Things3d } from './things.ts';
 import type { Kit3d } from './kit.ts';
+import type { Hybrid3d } from './hybrid.ts';
 import { uprightDepth } from './upright.ts';
 import type { RtGround } from '../../../core/realtime/ground.ts';
 import { CANYON_KIT, RT_TERRAIN_KITS } from '../../../content/realtimeKit.ts';
@@ -70,7 +71,7 @@ export class World3d {
   /** The boulders, stones and trees (things.ts), once the rock's paint is in. */
   private things: Things3d | null = null;
   /** R5.10.1: the canyon's cliffs from the kit's pieces (kit.ts), in place of the sectors of computed rock. */
-  private kit: Kit3d | null = null;
+  private kit: Kit3d | Hybrid3d | null = null;
   /** R5.10.1: the kit's own painted material's mist clock, once it wears the kit's paint (kitArt.ts). */
   private kitTime: { value: number } | null = null;
   /** The rock's stand-in paint (the face strip and the ground patch), kept for the kit's material. */
@@ -176,7 +177,8 @@ export class World3d {
     const set = look.includes('b')
       ? (await import('../../../content/realtimeKit.ts')).CANYON_KIT_COLUMNS
       : (RT_TERRAIN_KITS[g.kind as keyof typeof RT_TERRAIN_KITS] ?? CANYON_KIT);
-    const pieces = await m.loadKit(set);
+    // (R5.10.13: the hybrid ground has no kit: its models come with its props)
+    const pieces = g.props ? new Map() : await m.loadKit(set);
     if (this.kit || !this.rock) return;
     // (clay: plain lit colour, the strata's tints and no painted textures or mist, to judge the shapes alone; painted:
     // the kit's own textures and doodads once they are painted, the rock's stand-ins until then)
@@ -196,10 +198,10 @@ export class World3d {
       if (this.kit || !this.rock) return;
       if (art && this.paintTex) {
         // (the look study's take A: the paint reads the kit's tiers, docs/mockups/r5-10-1-kit-look.md)
-        const k = g.kit!;
-        const tierTex = new THREE.DataTexture(Float32Array.from(k.tiers, (t) => t * k.tier), k.n, k.n, THREE.RedFormat, THREE.FloatType);
-        tierTex.needsUpdate = true;
-        const paint = look.includes('a') ? { ...art.paint, tiers: { tex: tierTex, half: k.half, cell: k.cell, n: k.n, tier: k.tier } } : art.paint;
+        const k = g.kit;
+        const tierTex = k ? new THREE.DataTexture(Float32Array.from(k.tiers, (t) => t * k.tier), k.n, k.n, THREE.RedFormat, THREE.FloatType) : null;
+        if (tierTex) tierTex.needsUpdate = true;
+        const paint = k && tierTex && look.includes('a') ? { ...art.paint, tiers: { tex: tierTex, half: k.half, cell: k.cell, n: k.n, tier: k.tier } } : art.paint;
         const lookMat = rockMaterial(this.paintTex.face, this.paintTex.top, look.includes('a') ? { ...LOOK, mistTop: 4 } : LOOK, paint);
         material = lookMat.material;
         this.kitTime = lookMat.time;
@@ -213,6 +215,23 @@ export class World3d {
           }),
         );
       }
+    }
+    if (g.props) {
+      // R5.10.13: the hybrid ground: its rolling floor and the models the rules placed, from their own folders
+      const { RT_FOOTPRINTS } = await import('../../../content/realtimeFootprints.ts');
+      const byDir = new Map<string, string[]>();
+      for (const nm of new Set(g.props.map((p) => p.name))) {
+        const dir = RT_FOOTPRINTS[nm]?.dir;
+        if (dir) byDir.set(dir, [...(byDir.get(dir) ?? []), nm]);
+      }
+      const models = new Map<string, import('./kit.ts').Piece>();
+      for (const [dir, names] of byDir) for (const [nm, p] of await m.loadPieces(dir, names)) models.set(nm, p);
+      const { Hybrid3d } = await import('./hybrid.ts');
+      if (this.kit || !this.rock) return;
+      this.kit = new Hybrid3d(g, material, models);
+      this.kitMaterial = material;
+      this.rocks.add(this.kit.group);
+      return;
     }
     // (the set pieces the rules stood: Jan's Tripo buttes and terraces, drawn from public/kit/tripo/)
     const sets = [...new Set(g.kit!.sets.map((s) => s.name))];
@@ -246,7 +265,7 @@ export class World3d {
    * with the same paint. Synchronous once the kit is up: the pieces and material are kept from setKit.
    */
   async rebuildKit(g: RtGround, grid = false) {
-    if (!this.kit || !this.kitMaterial || !this.kitPieces) return;
+    if (!this.kit || !this.kitMaterial || !this.kitPieces || g.props) return;
     const m = await import('./kit.ts');
     const set = RT_TERRAIN_KITS[g.kind as keyof typeof RT_TERRAIN_KITS] ?? CANYON_KIT;
     const old = this.kit;

@@ -127,7 +127,7 @@ const STRATA: [number, number, number][] = [
   [0.6, 0.45, 0.35],
 ];
 /** The tops' tint by height: the low ground cooler, the raised warmer. */
-const topTone = (h: number): [number, number, number] => {
+export const topTone = (h: number): [number, number, number] => {
   const t = Math.min(1, Math.max(0, h / 12));
   return [0.6 + 0.4 * t, 0.63 + 0.37 * t, 0.74 + 0.26 * t];
 };
@@ -157,7 +157,7 @@ const STRETCH = 1.4;
 const SECTOR = 32;
 
 /** Geometry being gathered: corners, normals, tints and the look's cues. */
-class Buf {
+export class Buf {
   p: number[] = [];
   n: number[] = [];
   c: number[] = [];
@@ -174,6 +174,41 @@ class Buf {
     m.castShadow = m.receiveShadow = true;
     m.matrixAutoUpdate = false;
     return m;
+  }
+}
+
+/**
+ * Sets a piece into a buffer turned to face `yaw` (0 faces south, +y), scaled by s (across, up, deep), its pivot at
+ * (x, y, base), with the painter's cues: what faces up takes the ground's tint by height, what stands the strata's,
+ * a cool foot, and a warm lip on a topmost piece (`lip`). The kit's and the hybrid's (hybrid.ts) pieces alike.
+ */
+export function putPiece(b: Buf, p: Piece, x: number, y: number, base: number, yaw: number, s: [number, number, number], lip: boolean) {
+  const m = new THREE.Matrix4()
+    .makeTranslation(x, base, y)
+    .multiply(new THREE.Matrix4().makeRotationY(yaw))
+    .multiply(new THREE.Matrix4().makeScale(...s));
+  const nm = new THREE.Matrix3().getNormalMatrix(m);
+  const v = new THREE.Vector3();
+  const top = base + p.h * s[1];
+  // (a mirrored piece's triangles wound the other way, so their fronts still face out)
+  const mirrored = s[0] * s[1] * s[2] < 0;
+  for (let o = 0; o < p.pos.length; o += 3) {
+    const corner = (o / 3) % 3;
+    const i = mirrored && corner ? o + (corner === 1 ? 3 : -3) : o;
+    v.set(p.pos[i]!, p.pos[i + 1]!, p.pos[i + 2]!).applyMatrix4(m);
+    b.p.push(v.x, v.y, v.z);
+    const wy = v.y;
+    v.set(p.nor[i]!, p.nor[i + 1]!, p.nor[i + 2]!).applyMatrix3(nm).normalize();
+    b.n.push(v.x, v.y, v.z);
+    // the painter's cues: a cool foot, a warm lip on the topmost piece; what faces up takes the painted ground
+    const t = (wy - base) / Math.max(0.1, top - base);
+    const foot = 1 - THREE.MathUtils.smoothstep(t, 0, 0.3);
+    const lp = lip ? THREE.MathUtils.smoothstep(t, 0.75, 1) : 0;
+    const up = v.y > 0.6;
+    const tone = up ? topTone(wy) : STRATA[Math.floor(hash(11, Math.floor(wy / 1.1), 6) * STRATA.length)]!;
+    b.c.push(tone[0] * (1 - 0.3 * foot + 0.08 * lp), tone[1] * (1 - 0.28 * foot + 0.04 * lp), tone[2] * (1 - 0.16 * foot - 0.02 * lp));
+    if (up) b.q.push(0, 0, lp * 0.4, 0);
+    else b.q.push(lp * 0.5, foot, 0, 1);
   }
 }
 
@@ -223,33 +258,7 @@ export class Kit3d {
   private put(b: Buf, name: string, x: number, y: number, base: number, yaw: number, s: [number, number, number], lip: boolean) {
     const p = this.pieces.get(name);
     if (!p) return;
-    const m = new THREE.Matrix4()
-      .makeTranslation(x, base, y)
-      .multiply(new THREE.Matrix4().makeRotationY(yaw))
-      .multiply(new THREE.Matrix4().makeScale(...s));
-    const nm = new THREE.Matrix3().getNormalMatrix(m);
-    const v = new THREE.Vector3();
-    const top = base + p.h * s[1];
-    // (a mirrored piece's triangles wound the other way, so their fronts still face out)
-    const mirrored = s[0] * s[1] * s[2] < 0;
-    for (let o = 0; o < p.pos.length; o += 3) {
-      const corner = (o / 3) % 3;
-      const i = mirrored && corner ? o + (corner === 1 ? 3 : -3) : o;
-      v.set(p.pos[i]!, p.pos[i + 1]!, p.pos[i + 2]!).applyMatrix4(m);
-      b.p.push(v.x, v.y, v.z);
-      const wy = v.y;
-      v.set(p.nor[i]!, p.nor[i + 1]!, p.nor[i + 2]!).applyMatrix3(nm).normalize();
-      b.n.push(v.x, v.y, v.z);
-      // the painter's cues: a cool foot, a warm lip on the topmost piece; what faces up takes the painted ground
-      const t = (wy - base) / Math.max(0.1, top - base);
-      const foot = 1 - THREE.MathUtils.smoothstep(t, 0, 0.3);
-      const lp = lip ? THREE.MathUtils.smoothstep(t, 0.75, 1) : 0;
-      const up = v.y > 0.6;
-      const tone = up ? topTone(wy) : STRATA[Math.floor(hash(11, Math.floor(wy / 1.1), 6) * STRATA.length)]!;
-      b.c.push(tone[0] * (1 - 0.3 * foot + 0.08 * lp), tone[1] * (1 - 0.28 * foot + 0.04 * lp), tone[2] * (1 - 0.16 * foot - 0.02 * lp));
-      if (up) b.q.push(0, 0, lp * 0.4, 0);
-      else b.q.push(lp * 0.5, foot, 0, 1);
-    }
+    putPiece(b, p, x, y, base, yaw, s, lip);
     this.placed++;
   }
 
