@@ -65,8 +65,11 @@ if sim and fine:
         q, _, fi, _ = tree.find_nearest(sim.matrix_world @ v.co)
         c = sum(vals[i] * w for i, w in zip(tris[fi], poly_3d_calc([co[i] for i in tris[fi]], q)))
         svg.add([v.index], min(max(c, 0.0), 1.0), 'REPLACE')
+for o in objs:            # a hidden object can't be selected, and use_selection then drops it (the armature, hidden
+    o.hide_set(False)     # by hand in the red gown's file, left the glb with no skeleton)
 for o in bpy.data.objects:
     o.select_set(o in objs)
+assert arm.select_get(), 'the armature could not be selected for the export'
 bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', export_animations=False, export_skins=True,
                           export_morph=True, export_yup=True, export_cameras=False, export_lights=False,
                           export_attributes=True, use_selection=True)

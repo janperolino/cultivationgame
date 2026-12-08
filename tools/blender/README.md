@@ -677,6 +677,19 @@ Lessons:
   something looks wrong with the body under a garment, render with the body hidden and with the body alone, tinted,
   before blaming the body.
 
+## The red gown, Jan's cleanup (2026-12-07): exported as it is
+
+Jan cleaned up `red-gown.blend` (the bound gown, `garment-bind.py`'s output: her skin's weights, no spring bones) and
+saved it with the Armature hidden. Its vertex count, weights and modifiers were untouched, so it is exported as it is:
+`garment-export.py` (with and without `body`) and `fig3d-vrm.py` to `public/fig3d/red-gown.vrm` and
+`basebody-f-red-gown.vrm` (552 KB and 1,145 KB, both load in three-vrm). Not in the wardrobe yet. At rest and arms down
+three small spots show (the navel, a hip at the back, one side of the chest); in motion its side slits leave the legs
+free and the panels follow the legs (its weights are her skin's: the R5.20 audit's leg-weighted skirt).
+
+- `garment-export.py` now unhides what it exports: a hidden armature can't be selected, and `use_selection` silently
+  wrote a glb with the mesh alone, no skeleton (`fig3d-vrm.py` then fails on `J_Bip_L_UpperArm`). The same fix was
+  on the unmerged `r5-12-garment-bind` (6fccb2d).
+
 ## The garment bind (R5.12, 2026-12-06): Chaos Clothing's Blender half
 
 Jan's route for a garment, after Stefan 3D AI's video (Unreal's Chaos Clothing: fit by hand, then the engine skins
