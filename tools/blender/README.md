@@ -837,6 +837,20 @@ for both the refit and hiding her body under it:
 - Checked: hidden skin on green from four sides (no holes), and the run, rush, jog, idle and walk with the springs
   running (no skin through anywhere but her bare hands, feet and thumbs). The old version is in
   `work/experiments/v1-before-cuffs-fill/`.
+- Recoloured to Jan's reference (`reference.webp` beside it: a white bodysuit, gold ornaments, sheer white panels):
+  ivory suit 238,234,226, pale silver coat 212,218,230 (opaque: see-through panels would need alpha blending and its
+  draw-order troubles), gold as before.
+
+**The running wind (2026-12-07; Jan, on the bodysuit coat at a run: up to about level with her hips, "its still very
+conservative").** A figure's springs hang from its hips (layer.ts sets their centre there) and feel only how its body
+moves under them, never its speed, so a coat swung with the legs and hardly trailed. `layer.ts`'s `COAT_WIND`/`blow()`
+adds a force from in front of the figure to every joint of its clothes' springs (not hair's): `lift` (0.52) times the
+joint's own stiffness and gravity, so every garment streams to the same slope, times its share of full speed (full at
+6 strides a second, as the hair's lift; all of it in the air or a dash). Shipped engines do the same (the character's
+velocity fed in as a wind: Houdini Vellum's reference frame, Flax's spring-bone external force). On the Blender
+check, `garment-spring-check.py ... lift=<share>`: 0.52 at the run and the rush, 0.31 at the jog, 0.1 at the walk.
+Tried on the bodysuit coat: a force of 2 threw the panels out flat, past Jan's lines; 0.6 (lift 0.52 on its 1.0 and
+0.15) slopes them down behind her as he drew.
 
 ## Garments from Marvelous Designer, back into Blender (`garment-md-import.py`, `garment-md-rig.py`)
 

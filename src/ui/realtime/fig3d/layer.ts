@@ -525,6 +525,43 @@ const WEAR = typeof location === 'undefined' ? null : new URLSearchParams(locati
 const SPRING_STEP = 1 / 60;
 const SPRING_GAP = 0.25;
 
+/**
+ * The air a figure runs through, blowing on its pieces' spring bones from in front of it, so a coat's panels and the
+ * backs of skirts and robes stream out behind it (Jan, on the bodysuit coat at a run: up to about level with her
+ * hips, "its still very conservative"). Its springs hang from its hips and feel only how its body moves under them
+ * (centre), never how fast it goes, so without this a coat only swung with the legs. Shipped engines do the same:
+ * the character's velocity fed in as a wind against it (Houdini Vellum's reference-frame velocity, Flax's spring
+ * bone external force). Only clothes' springs (a hair piece's own lift is hair.ts's). `lift`: the force along the
+ * figure's back at full speed, as a share of each joint's own stiffness and gravity, so every garment streams out at
+ * the same slope whatever its springs (0.52 on the bodysuit coat's 1.0 and 0.15: 0.6, Jan's lines, checked on the
+ * run and the rush with garment-spring-check.py's `lift=`); full at `full` strides a second (as the hair's lift:
+ * hair.ts), all of it in the air or a dash.
+ */
+export const COAT_WIND = { lift: 0.52, full: 6 };
+const BLOW = new WeakMap<object, { dir: Vector3; power: number }>();
+/** The spring bones that are clothes' (not hair's), for blow(). */
+const CLOTH_SPRINGS = new WeakSet<VRMSpringBoneManager>();
+const WIND_BACK = new Vector3();
+const PUSH = new Vector3();
+
+/** Sets the wind on a figure's clothes' spring bones: `share` of full speed, from in front of it. */
+function blow(fig: Fig, share: number) {
+  fig.inner.updateWorldMatrix(true, false);
+  WIND_BACK.set(0, 0, -fig.flip).transformDirection(fig.inner.matrixWorld);
+  for (const m of fig.springs) {
+    if (!CLOTH_SPRINGS.has(m)) continue;
+    for (const j of m.joints) {
+      let g = BLOW.get(j);
+      if (!g) BLOW.set(j, (g = { dir: j.settings.gravityDir.clone(), power: j.settings.gravityPower }));
+      const wind = COAT_WIND.lift * (j.settings.stiffness + g.power) * share;
+      PUSH.copy(g.dir).multiplyScalar(g.power).addScaledVector(WIND_BACK, wind);
+      const p = PUSH.length();
+      j.settings.gravityPower = p;
+      if (p > 1e-6) j.settings.gravityDir.copy(PUSH).divideScalar(p);
+    }
+  }
+}
+
 export class Fig3dLayer {
   readonly canvas: HTMLCanvasElement;
   private renderer!: WebGLRenderer;
@@ -708,6 +745,7 @@ export class Fig3dLayer {
         const put = wear(vrm, donor, piece);
         const sprung = put.length ? carrySprings(vrm, donor) : null;
         if (sprung) springs.push(sprung);
+        if (sprung && piece.slot !== 'hair') CLOTH_SPRINGS.add(sprung);
         // (on a base, fitted to its skin and given its builds)
         if (base) fit(vrm, put, `${piece.id}|${base.file}`, this.models.fits);
         if (piece.hides) tight.push(...put);
@@ -1000,6 +1038,7 @@ export class Fig3dLayer {
           bendBody(fig);
         }
         moveHair(fig.hair, speed, stride, up, fig.turn ?? 0, fig.held);
+        blow(fig, !f.alive ? 0 : up ? 1 : Math.min(1, speed / (COAT_WIND.full * Math.max(stride, 1e-3))));
         // the spring bones (its own and its pieces'): stepped finely, or set at rest where it now stands when it is
         // first drawn or after a long gap (else they swing from where it last was, or from the model's origin)
         if (!fig.fresh || fig.held > SPRING_GAP) {

@@ -7,6 +7,9 @@
 #   blender -b art/source/3d/garments/black-gold-robe/black-gold-robe-Walk_Loop.blend \
 #     -P tools/blender/garment-spring-check.py -- art/source/3d/garments/black-gold-robe walk 0,8,16,24
 #   (on the Stand file, `<dir> bend 0,20,40 bend`: forearms raised forward, out through the sleeves' slit)
+#   (`lift=<share>`: the game's running wind (layer.ts COAT_WIND), a force from in front of her (she faces -Y here),
+#   that share of each spring's stiffness and gravity: COAT_WIND.lift (0.52) times the gait's share of full speed,
+#   1 at the run and the rush, about 0.6 at the jog, 0.2 at the walk)
 # Writes <dir>/checks/spring-<tag>-f<frame>-<view>.png and saves the file with the chains keyed (<blend>-sprung.blend).
 # "Through" counts leg and hip skin outside the skirt (further from the hips' vertical line than the skirt is in that
 # direction, at that height); a direction with no skirt in it is the slit, and skipped.
@@ -20,6 +23,7 @@ import garment_lib as gl
 argv = sys.argv[sys.argv.index('--') + 1:]
 GD, TAG = os.path.abspath(argv[0]), argv[1]
 FRAMES = [int(x) for x in argv[2].split(',')] if len(argv) > 2 else None
+LIFT = next((float(a.split('=')[1]) for a in argv[3:] if a.startswith('lift=')), 0.0)
 BEND = 'bend' in argv[3:]          # on Stand: both forearms raised forward to level over 20 frames, held 20 (the sleeves' slit)
 LOOPS, SUB = (1 if BEND else 3), 3
 sc = bpy.context.scene
@@ -69,7 +73,7 @@ def step(world):
         rest_dir = (W.to_3x3() @ M0.to_3x3() @ Vector((0, 1, 0))).normalized()
         L = LEN[n]
         cur, prev = state.get(n, (head + rest_dir * L, head + rest_dir * L))
-        nxt = cur + (cur - prev) * (1 - s['drag']) + rest_dir * s['stiffness'] * dt + Vector((0, 0, -1)) * s['gravity'] * dt
+        nxt = cur + (cur - prev) * (1 - s['drag']) + rest_dir * s['stiffness'] * dt + Vector((0, 0, -1)) * s['gravity'] * dt + Vector((0, 1, 0)) * LIFT * (s['stiffness'] + s['gravity']) * dt
         nxt = head + (nxt - head).normalized() * L
         for i in s.get('colliders', range(len(C))):
             c, r = C[i]; rr = r + s['hit']
