@@ -6,7 +6,7 @@
 // squashed by cos(tilt) on y, so the floor and every Studio look lie on the ground like decals; a height z then sits
 // z·tan(tilt) up the container's y, which comes out on screen as z·sin(tilt), as it would in a real tilted camera.
 
-/** Degrees: the 3/4 preset V flips to, the slider's top and a [ or ] step (R4: the rig lies flat under any tilt). */
+/** Degrees: the 3/4 preset V flips to, the slider's top and a [ or ] step. */
 export const VIEW = { preset: 50, max: 65, step: 5 };
 
 /** Degrees a painted ground is painted at (Jan: a painting bakes in one tilt): the blockout B saves is drawn at it. */

@@ -1130,7 +1130,7 @@ export interface RtFeel {
    */
   backpedal?: number;
   /** Seconds after a cast and its recovery that a backpedal's pace still holds (the figure faces its aim that long,
-   *  rig.ts HEADING.hold, so it is still walking backward). Unset, 0. */
+   *  figureBody.ts HEADING.hold, so it is still walking backward). Unset, 0. */
   backpedalHold?: number;
 }
 

@@ -6,7 +6,8 @@
 //
 // Since RA2 it is our studio's first step (design § A studio of our own): it picks any art in the library (one with
 // no look of its own is drawn plain), plays a series' string into its finisher, and on the dev server Save writes the
-// look's sliders into the repo (ss/saved/<look>.json), where every fight's looks start from.
+// look's sliders into the repo (ss/saved/<look>.json), where every fight's looks start from. The caster and the foe
+// are the fight's 3D figures (fig3d/layer.ts).
 import { useEffect, useRef, useState } from 'react';
 import { Application } from 'pixi.js';
 import {
@@ -20,6 +21,7 @@ import {
 import { rtDodges } from '../../core/realtime/parts.ts';
 import { RT_ARTS, RT_ART_IDS, type RtArtId } from '../../content/realtime.ts';
 import { RtScene } from './scene.ts';
+import type { Fig3dLayer } from './fig3d/layer.ts';
 import {
   ART_LOOKS,
   knobsOf,
@@ -133,6 +135,9 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
     let raf = 0;
     const app = new Application();
     let scene: RtScene | null = null;
+    // the two fighters' 3D figures, as a fight draws them, loaded once the scene is
+    let figs: Fig3dLayer | null = null;
+    let figSize = 1;
     const fight = createFight(
       7,
       [
@@ -234,6 +239,25 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
       await scene.init();
       if (disposed) return;
       scene.load(fight, 0);
+      void import('./fig3d/layer.ts').then((m) => {
+        if (disposed) return;
+        figs = new m.Fig3dLayer(el);
+        figSize = m.FIG_SIZE;
+        void figs.load(
+          fight.fighters.map((f, i) =>
+            i === 0
+              ? { shape: null, look: m.DEFAULT }
+              : { shape: m.shapeOf(f.id), look: m.lookOf(f.id) },
+          ),
+        );
+      });
+      /** The 3D figures, moved on by `dt` and shown in the scene (as FightScreen's draw3d). */
+      const draw3d = (dt: number) => {
+        if (!figs || !scene) return;
+        scene.figure3d = { lean: figs.lean, size: figSize };
+        const tiles = figs.frame(dt, fight, scene);
+        scene.showFigures3d(tiles ? figs.canvas : null, tiles);
+      };
       const at = new URLSearchParams(location.search).get('at');
       if (at !== null) {
         const frames = Math.round(Number(at) / RT_DT);
@@ -256,6 +280,7 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
           stepped++;
         }
         if (!stepped) scene!.frame(0);
+        draw3d(stepped * RT_DT);
         app.renderer.render(app.stage);
       };
       const tick = (now: number) => {
@@ -290,6 +315,7 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
       disposed = true;
       cancelAnimationFrame(raf);
       window.clearInterval(poll);
+      figs?.destroy();
       scene?.destroy();
       if (app.renderer) app.destroy(true, { children: true });
     };

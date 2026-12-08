@@ -1,5 +1,5 @@
 // R5.6, the figure in 3D (plan.md): the look. A VRoid model comes with MToon, an anime shader (two flat tones and a
-// hard terminator, a thin black outline). The drawn rig's finish is ink and wash (finish.ts): a soft wash lit from up
+// hard terminator, a thin black outline). R4's drawn rig (removed) was finished in ink and wash: a soft wash lit from up
 // and to the left, the shade cool grey-teal, a fine warm ink line. This turns each MToon material toward that: the
 // terminator softened, the shade cooled off the cloth's own colour, the line an ink brown and a little heavier, the
 // rim and gloss taken off. A first pass by numbers; the spike's own shader, if it is built on, replaces MToon.
@@ -11,7 +11,7 @@ export const WASH3D = {
   toony: 0.35,
   /** Where the shade starts (−1 to 1; lower leaves more of the figure in the light). */
   shift: -0.15,
-  /** The shade: the cloth's colour times this (the drawn rig's cool shade). */
+  /** The shade: the cloth's colour times this (a cool shade, as R4's drawn rig had). */
   shade: [0.56, 0.62, 0.7] as readonly [number, number, number],
   ink: 0x2a221c,
   /** The line's width, as a share of what the model came with, and its least (m). */

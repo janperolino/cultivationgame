@@ -1,5 +1,7 @@
 # Garment repaints (R4.3)
 
+Retired 2026-12-08: the drawn 2D figures were removed (Jan's call), and with them the garment sheets in `src/ui/realtime/garments/`. Kept as history.
+
 Completed 2026-12-03: all fourteen repaints are installed in `src/ui/realtime/garments/<id>.png`. See [done.md](done.md) for the handoff and [generation.json](generation.json) for the prompts and targeted corrections.
 
 One request an outfit, to repaint its garment sheet with few large motifs now that the rig folds, tiers and ruffles the cloth itself (plan.md Log, R4.3; Jan: "the shapes in the texture should be bigger and fewer"). Each is the job's `request.md` as written into Jan's job folder (`cross-agent comms/garments/<id>-repaint/`, on the machine it was written on), kept here so it travels with the repo. Jan starts each job; nothing is painted until he does.

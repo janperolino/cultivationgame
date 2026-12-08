@@ -4,7 +4,7 @@
 // and every rock. Here that canvas is a texture of tiles, a figure's body in one and its shadow in another
 // (fig3d/layer.ts FigureTiles), and each is a piece of it drawn in the scene's order (over the
 // ground and the things on it, under the fog and the looks' upper layer), with the figure's depth, so rock nearer
-// the eye hides it by the pixel as it does the drawn rig (depth.ts); your own shows through as a faint silhouette.
+// the eye hides it by the pixel (depth.ts); your own shows through as a faint silhouette.
 import {
   Buffer,
   BufferUsage,

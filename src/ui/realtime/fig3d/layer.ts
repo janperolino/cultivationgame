@@ -113,7 +113,7 @@ const GAITS: readonly ({ clip: string; from: number; pace: number } & Pose)[] = 
 /**
  * Backing away (Jan: "there should be backpedalling on the gruond, slow, and a little faster. We dont need a strafe
  * cuz if its not backpedalling then its moving forward"): a figure moving against its facing (it faces its aim as it
- * strikes, rig.ts HEADING) plays the walk backward, and from `fast` m/s the jog backward, leaning a little back.
+ * strikes, figureBody.ts HEADING) plays the walk backward, and from `fast` m/s the jog backward, leaning a little back.
  * `from` is how far against its facing the way must be (the cosine).
  */
 const BACK = {

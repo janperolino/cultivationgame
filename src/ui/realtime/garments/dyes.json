@@ -1,6 +1,0 @@
-{
-  "note": "R4.2: the colours each painted garment sheet may be dyed (hex). A sheet not listed, or with an empty list, is worn only as painted. Pick colours that suit the painting: pale silks take soft dyes, never every colour.",
-  "sheets": {
-    "scholar": ["0xf2e9dc", "0xdfe6ee", "0xe9c9d2", "0xcfe0d6", "0xd9d1e8", "0xe8dcc0"]
-  }
-}

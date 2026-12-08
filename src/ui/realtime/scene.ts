@@ -46,17 +46,16 @@ import {
   drawThings,
   scarMark,
 } from './groundView.ts';
-import { FINISH, RIG, Rig, auraRadius, realmIndex, type RigTier } from './rig.ts';
+import { FIGURE, FigureBody, auraRadius, realmIndex } from './figureBody.ts';
 import { NEVER, syncRock } from './depth.ts';
 import { FigurePicture, type FigurePiece } from './figurePicture.ts';
 import type { FigureTiles } from './fig3d/layer.ts';
 import type { World3d } from './world3d/world.ts';
 import { FloatSwords } from './floatSword.ts';
-import { OUTFITS, outfitOf } from './outfits.ts';
 
 const SIDE_COLOURS = [
-  { robe: 0xd8dde6, trim: 0x4fb3a5, aura: new Color(127, 224, 208), glow: 0x7fe0d0 },
-  { robe: 0x6b2730, trim: 0xd9a441, aura: new Color(255, 122, 106), glow: 0xff7a6a },
+  { aura: new Color(127, 224, 208), glow: 0x7fe0d0 },
+  { aura: new Color(255, 122, 106), glow: 0xff7a6a },
 ];
 const SMOKE = new Color(42, 38, 34, 200);
 /** Dust off the ground: pale and warm, as the dry ground is. */
@@ -76,8 +75,8 @@ const BREAK = new Color(255, 250, 235);
 const drawnHeight = (b: RtBody) => b.z - RT_GROUND.chest + shotRise(b);
 /**
  * A bolt flies at the height of the chest it left, not along the ground at its caster's feet (Jan: "make projectiles
- * look 3d and have depth"): metres it is drawn over the ground plane for that, risen to over its first RISE seconds
- * so it leaves the look that formed it without a jump. A cut, a thrust or a wave stays with the hand or the ground.
+ * look 3d and have depth"): metres it is drawn over the ground plane for that, from the first, as the figures stand;
+ * its shadow shows over its first RISE seconds. A cut, a thrust or a wave stays with the hand or the ground.
  */
 const RISE = 0.12;
 /**
@@ -85,11 +84,10 @@ const RISE = 0.12;
  * lasts, metres the stride pushes the figure forward and back, and the camera's touch (u) at a run.
  */
 export const STEPS = { from: 1.5, streakFrom: 6.6, streak: 0.2, surge: 0.07, kick: 1.2 };
-/** What the rise goes by: the figures' scale on screen, whether they stand (3D), and how far up the screen a metre
- *  of a standing figure is drawn against a metre of the ground's height (Scene.figure3d), set by the scene each frame.
- *  A standing figure's hands are at its chest from the first, so its bolt is too (Jan: "bolts still come out from
- *  the feet"); the drawn rig lies in the ground's plane, so its bolt rises out of it. */
-const FIGS = { scale: 1, stand: false, up: 1 };
+/** What the rise goes by: the figures' scale on screen, and how far up the screen a metre of a standing figure is
+ *  drawn against a metre of the ground's height (Scene.figure3d), set by the scene each frame. A standing figure's
+ *  hands are at its chest from the first, so its bolt is too (Jan: "bolts still come out from the feet"). */
+const FIGS = { scale: 1, up: 1 };
 /** Metres over the chest a rune rests on its ring (Jan: Kindling Ring's "should shoot up diagonally instead of just
  *  side ways"): flung, it climbs there as it goes out, and loosed at a foe it dives from there. */
 const ORBIT_UP = 1.7;
@@ -104,7 +102,7 @@ const shotRise = (b: RtBody) => {
   if (b.parts[b.part]!.delivery === 'orbit') return chest + over * (1 - Math.exp(-b.t * 4.5));
   const dive = b.part > 0 && b.parts[b.part - 1]!.delivery === 'orbit';
   if (dive) return chest + over * Math.exp(-b.t * 3.5);
-  return chest * (FIGS.stand ? 1 : Math.min(1, b.t / RISE));
+  return chest;
 };
 /** The arts with looks of their own (ss/); any other is drawn plain, by its element (plainLook). */
 const LOOKED = new Set<string>([
@@ -129,9 +127,8 @@ const plainColour = (art: string) =>
   ELEMENT_COLOURS[RT_ARTS[art as RtArtId]?.element ?? 'qi'] ?? Color.WHITE;
 
 interface Figure {
-  /** R4: the cultivator's figure (rig.ts); R3's shadow on the ground. */
-  rig: Rig;
-  shadow: Graphics;
+  /** Where the cultivator's 3D figure stands and faces, and its hand (figureBody.ts). */
+  body: FigureBody;
   bars: Container;
   barBack: Sprite;
   barShield: Sprite;
@@ -173,12 +170,9 @@ export class RtScene implements LookWorld {
   private fogToken = 0;
   private readonly figures: Figure[] = [];
   private readonly figureLayer = new Container();
-  /** R4: the Dharma Avatars, faint and large, under the figures. */
-  private readonly avatarLayer = new Container();
-  /** R4: which outfit the first fighter wears (outfits.ts); each after it the next. O moves it on. */
-  outfitShift = 0;
-  /** R4: which tier the rigs draw at (by the figure's length on screen), kept with a margin so it doesn't flicker. */
-  private tier: RigTier = 'full';
+  /** Zoomed out past FIGURE.farPx a figure on screen, each fighter is drawn as its symbol (drawSymbols), kept with a
+   *  margin so it doesn't flicker. */
+  private far = false;
   /**
    * R5a: the ground (its lit tiers, the landing strips of what is about to fall), the shadows on it, the
    * things standing on it, the tree crowns over the figures, and the bars, kept over everything.
@@ -190,14 +184,10 @@ export class RtScene implements LookWorld {
   private readonly chunkLayer = new Graphics();
   private readonly chunkShadows = new Graphics();
   private debris: Debris | null = null;
-  /**
-   * R5: fire, ash and water over the ground; how hidden each figure's shadow is behind higher ground (0 to 1), and its
-   * figure too when drawn plain (R5.2 hides the finished figure by the pixel, depth.ts).
-   */
+  /** R5: fire, ash and water over the ground. */
   private fireView: FireView | null = null;
   private readonly fireLayer = new Container();
   private readonly flameLayer = new Container();
-  private readonly cover: number[] = [];
   private decalLean = -1;
   private scars = 0;
   /**
@@ -234,18 +224,15 @@ export class RtScene implements LookWorld {
   withTerrain = false;
   /** Degrees the camera tilts back from straight down (R3): 0 top-down, VIEW.preset the 3/4 view. */
   tiltDeg = 0;
-  /** R5.6: the figures are drawn in 3D over the canvas (fig3d/layer.ts), so the drawn rigs are hidden. */
-  figures3d = false;
-
-  /** The facing figure i is drawn at (the rig's: the way it moves, or its aim as it strikes), or null. */
+  /** The facing figure i is drawn at (its body's: the way it moves, or its aim as it strikes), or null. */
   figureFacing(i: number): number | null {
-    return this.figures[i]?.rig.facing ?? null;
+    return this.figures[i]?.body.facing ?? null;
   }
   /** R5.6: where fighter i's feet are drawn on the canvas (CSS px), how many px a metre of it is, and how it shows. */
   figureSpot(i: number): { x: number; y: number; ppm: number; alpha: number; drop: number } | null {
     const fig = this.figures[i];
     if (!fig) return null;
-    const root = fig.rig.root;
+    const root = fig.body.root;
     const p = root.getGlobalPosition();
     const wt = root.worldTransform;
     // (`drop`: px from there down to the ground under it, while it is in the air)
@@ -257,7 +244,7 @@ export class RtScene implements LookWorld {
     const fig = this.figures[i];
     const f = this.fight?.fighters[i];
     if (!fig || !f) return null;
-    const root = fig.rig.root;
+    const root = fig.body.root;
     const squash = Math.cos(Math.atan(this.lean));
     const wt = root.worldTransform;
     return {
@@ -390,8 +377,6 @@ export class RtScene implements LookWorld {
    * account for the lean. Just make sure its chest height").
    */
   figure3d = { lean: 0, size: 1 };
-  /** How much of the view's tilt the figures lean with it (0 drawn from straight above, 1 as the ground leans). */
-  figureLean = 1;
   /** The looks' layers, in the mod's units: under the figures, and over them. */
   private readonly under = new Batch();
   private readonly over = new Batch();
@@ -455,7 +440,6 @@ export class RtScene implements LookWorld {
       layer.scale.set(1 / U);
       layer.addChild(batch.container);
     }
-    this.figureLayer.sortableChildren = true;
     this.shadowLayer.addChild(this.thingShadows, this.chunkShadows, this.shotShadows);
     this.world.addChild(
       this.floor,
@@ -469,7 +453,6 @@ export class RtScene implements LookWorld {
       this.things,
       this.chunkLayer,
       this.flameLayer,
-      this.avatarLayer,
       this.fxLayerUnder,
       this.figureLayer,
       this.swords.under,
@@ -523,10 +506,8 @@ export class RtScene implements LookWorld {
     this.tells = [];
     this.locks = [];
     for (const f of this.figures) {
-      f.rig.root.destroy({ children: true });
-      f.rig.avatar?.destroy({ children: true });
+      f.body.root.destroy();
       f.bars.destroy({ children: true });
-      f.shadow.destroy();
     }
     this.figures.length = 0;
     this.drawFloor(fight);
@@ -535,7 +516,6 @@ export class RtScene implements LookWorld {
     this.fireLayer.removeChildren();
     this.flameLayer.removeChildren();
     this.fireView = null;
-    this.cover.length = 0;
     this.groundView?.destroy();
     this.groundView = null;
     this.debris = null;
@@ -564,6 +544,8 @@ export class RtScene implements LookWorld {
     this.targets = fight.fighters.map((f) => new FighterTarget(f));
     this.kits = fight.fighters.map((f) => {
       const iron = new IronEdgeLook(this, f.index);
+      // (R5.6: the blade floats by the 3D figure, floatSword.ts, not in the hand)
+      iron.floating = true;
       const shard = new IceShardLook(this, f.index);
       const ring = new KindlingLook(this, f.index);
       const water = new WaterEscapeLook(this, f.index);
@@ -637,17 +619,7 @@ export class RtScene implements LookWorld {
   }
 
   private makeFigure(f: RtFighter): Figure {
-    const col = SIDE_COLOURS[f.side % 2]!;
-    const rig = new Rig(
-      f,
-      { robe: col.robe, trim: col.trim, aura: col.glow },
-      outfitOf(f.index + this.outfitShift),
-    );
-    const r = RT_BODY.radius;
-    const shadow = new Graphics();
-    shadow.ellipse(0, 0, r * 1.05, r * 1.05).fill({ color: 0x000000, alpha: 0.4 });
-    shadow.visible = false;
-    this.shadowLayer.addChild(shadow);
+    const body = new FigureBody(f);
     const bars = new Container();
     const barBack = new Sprite(Texture.WHITE);
     const barShield = new Sprite(Texture.WHITE);
@@ -660,12 +632,10 @@ export class RtScene implements LookWorld {
       s.anchor.set(0, 0.5);
       bars.addChild(s);
     }
-    this.figureLayer.addChild(rig.root);
-    if (rig.avatar) this.avatarLayer.addChild(rig.avatar);
+    this.figureLayer.addChild(body.root);
     this.barLayer.addChild(bars);
     return {
-      rig,
-      shadow,
+      body,
       bars,
       barBack,
       barShield,
@@ -705,7 +675,7 @@ export class RtScene implements LookWorld {
         const fig = this.figures[e.fighter];
         if (fig) {
           fig.flash = 1;
-          fig.rig.struck(e.angle);
+          fig.body.struck(e.angle);
         }
       }
       if (e.kind === 'tell') this.tells.push({ body: e.body, target: e.target, t: TELL_SECONDS });
@@ -719,7 +689,7 @@ export class RtScene implements LookWorld {
           this.basics.push({ fighter: e.fighter, art: e.art, t: 0, windup: c.windup, rel: null });
       }
       if (e.kind === 'release') {
-        this.figures[e.fighter]?.rig.released(e.art);
+        this.figures[e.fighter]?.body.released(e.art);
         const b = this.basics.find((x) => x.fighter === e.fighter && x.art === e.art && !x.rel);
         if (b) {
           b.rel = { x: e.x, y: e.y, f: e.angle };
@@ -879,13 +849,12 @@ export class RtScene implements LookWorld {
     const ground = this.withTerrain ? this.groundView : null;
     syncRock(ground?.sprite ?? null, fight.ground?.half ?? 1, this.lean);
     FIGS.scale = this.figureScale();
-    FIGS.stand = this.figures3d;
     // a metre up a standing figure against a metre of the ground's height: it leans back from the eye by its own
     // angle on top of the view's, and is its own size, so what leaves its chest leaves the chest as drawn (Jan: "make
     // it actually come out of the chest")
     const tilt = Math.atan(this.lean);
     FIGS.up =
-      this.figures3d && this.lean > 0.05
+      this.lean > 0.05
         ? (this.figure3d.size * Math.sin(tilt + (this.figure3d.lean * Math.PI) / 180)) / Math.sin(tilt)
         : 1;
     this.markDepths(fight);
@@ -992,10 +961,10 @@ export class RtScene implements LookWorld {
         if (!f.alive || f.fled) continue;
         const u = Math.min(1, b.t / Math.max(0.03, b.windup));
         const deg = (f.facing * 180) / Math.PI;
-        // the hand: a small bright mark sweeping across the front of the body (R4: the rig's own hand, once it draws)
+        // the hand: a small bright mark sweeping across the front of the body, while the fighter is its symbol
         const sweep = deg - 55 + 75 * u;
         const hr = (RT_BODY.radius + 0.12) * U * k;
-        if (this.tier === 'symbol')
+        if (this.far)
           M.blob(
             f.x * U + Math.cos((sweep * Math.PI) / 180) * hr,
             f.y * U + Math.sin((sweep * Math.PI) / 180) * hr,
@@ -1035,7 +1004,7 @@ export class RtScene implements LookWorld {
 
   /**
    * The aura (R4): soft light under a living fighter in its side's colour, as wide as its realm makes it (Qi
-   * Condensation 1.5 m across, Foundation 3, Core Formation 6, Nascent Soul 15). Zoomed out past the rig's last tier
+   * Condensation 1.5 m across, Foundation 3, Core Formation 6, Nascent Soul 15). Zoomed out past the figures
    * it is the symbol standing for the figure (drawSymbols), never smaller than a mark on the screen.
    */
   private drawAuras(fight: RtFight) {
@@ -1044,7 +1013,7 @@ export class RtScene implements LookWorld {
       if (!f.alive || f.fled) continue;
       const fig = this.figures[f.index]!;
       const col = fig.flash > 0 ? Color.WHITE : SIDE_COLOURS[f.side % 2]!.aura;
-      const r = Math.max(auraRadius(f) * U, this.tier === 'symbol' ? (14 / ppm) * U : 0);
+      const r = Math.max(auraRadius(f) * U, this.far ? (14 / ppm) * U : 0);
       const x = f.x * U;
       const y = (f.y - this.zOf(f.index) * this.lean) * U;
       const a = (f.dash ? this.kits[f.index]!.water.bodyAlpha() : 1) * fig.fade;
@@ -1058,7 +1027,7 @@ export class RtScene implements LookWorld {
    * for each major realm; from Nascent Soul its Dharma Avatar's outline stands behind it. Sized in screen px.
    */
   private drawSymbols(fight: RtFight) {
-    if (this.tier !== 'symbol') return;
+    if (!this.far) return;
     const px = U / (this.world.scale.x || 1);
     for (const f of fight.fighters) {
       if (!f.alive || f.fled) continue;
@@ -1070,10 +1039,10 @@ export class RtScene implements LookWorld {
       const a = fig.fade * (f.dash ? this.kits[f.index]!.water.bodyAlpha() : 1);
       const deg = (f.facing * 180) / Math.PI;
       const realm = realmIndex(f.realm);
-      if (realm >= realmIndex(RIG.avatarFrom)) {
+      if (realm >= realmIndex(FIGURE.avatarFrom)) {
         // the avatar's outline: a tall robe and a head, behind the disc, along the facing
         const L = Math.max(
-          RIG.length * (RIG.avatarSize + RIG.avatarGrow * (realm - realmIndex(RIG.avatarFrom))) * U,
+          FIGURE.length * (FIGURE.avatarSize + FIGURE.avatarGrow * (realm - realmIndex(FIGURE.avatarFrom))) * U,
           34 * px,
         );
         const fx = Math.cos(f.facing);
@@ -1173,7 +1142,7 @@ export class RtScene implements LookWorld {
    * looks' upper layer, after the lower one (rings and circles on the ground) is drawn. unlift puts them back.
    */
   private liftToChest(fight: RtFight, way: 1 | -1) {
-    if (!this.lifted || !FIGS.stand || !STAND.on) return;
+    if (!this.lifted || !STAND.on) return;
     const up = RT_GROUND.chest * FIGS.scale * FIGS.up * this.lean * way;
     for (const f of fight.fighters) f.y -= up;
   }
@@ -1547,110 +1516,64 @@ export class RtScene implements LookWorld {
     return Math.max(1, 16 / (RT_BODY.radius * 2 * ppm));
   }
 
-  /** R4: the rig's tier by how long a figure is on screen, with a 10% margin either way so it doesn't flicker. */
-  private stepTier() {
-    const px = RIG.length * (this.world.scale.x || 1);
-    const m = this.tier;
-    const full = RIG.tierFull * (m === 'full' ? 0.9 : 1.1);
-    const sym = RIG.tierSymbol * (m === 'symbol' ? 1.1 : 0.9);
-    this.tier = px >= full ? 'full' : px >= sym ? 'frozen' : 'symbol';
+  /** Whether the figures are so small on screen that each fighter is drawn as its symbol, with a 10% margin either
+   *  way so it doesn't flicker. */
+  private stepFar() {
+    const px = FIGURE.length * (this.world.scale.x || 1);
+    this.far = px < FIGURE.farPx * (this.far ? 1.1 : 0.9);
   }
 
-  /** O (R4's dev screen): everyone into the next outfit; says which the first fighter wears. */
-  cycleOutfits(): string {
-    this.outfitShift = (this.outfitShift + 1) % OUTFITS.length;
-    this.figures.forEach((fig, i) => fig.rig.setOutfit(outfitOf(i + this.outfitShift)));
-    return outfitOf(this.outfitShift).name;
-  }
-
-  /** Where a fighter's right hand is in u while its rig draws, for the blade it holds (LookWorld.handOf). */
+  /** Where a fighter's right hand is in u, for the blade it holds (LookWorld.handOf); null while it is its symbol. */
   handOf(fighter: number): Vec | null {
-    const h = this.figures[fighter]?.rig.handAt();
+    const h = this.figures[fighter]?.body.handAt();
     return h ? { x: h.x * U, y: h.y * U } : null;
   }
 
+  /** Each fighter's figure body placed and stepped (the 3D figures stand where it is: fig3d/layer.ts), and its bars. */
   private drawFigures(fight: RtFight, dt: number) {
     const least = this.figureScale();
     const k = this.lean;
     const squash = Math.cos(Math.atan(k));
     this.figureLayer.scale.set(1, 1 / squash);
-    this.stepTier();
+    this.stepFar();
     for (const f of fight.fighters) {
       const fig = this.figures[f.index]!;
-      const rig = fig.rig;
+      const body = fig.body;
       if (!f.alive || f.fled) fig.fade = Math.max(0, fig.fade - dt * (f.fled ? 3 : 0.6));
       // (R2c: a staggered fighter reels)
       const sway = f.stagger > 0 && f.alive ? Math.sin(this.now * 9 + f.index) * 0.14 : 0;
-      // R3: drawn at its height (looking straight down, a touch bigger the higher it is, its shadow cast off by the
-      // sun); R4: the rig lies in the ground's plane, so a tilt squashes it with the ground
+      // R3: placed at its height, up the screen by it
       const z = f.z;
       const fy = this.lifted ? (this.trueY[f.index] ?? f.y) : f.y;
       const ground = fight.ground ? groundAt(fight.ground, f.x, fy) : 0;
       const air = Math.max(0, z - ground);
       this.airOf[f.index] = air;
-      // R5.2: rock nearer the eye hides the figure by the pixel (depth.ts), your own as a faint silhouette (Jan's
-      // call); its shadow fades as the ground it falls on goes behind rock, and a figure drawn plain fades whole
-      const view = fight.ground && this.withTerrain ? this.groundView : null;
-      const margin = this.figureMargin();
-      const off = sunOffset(air, this.topDown);
-      const hid = !!view && view.hides(f.x + off.x, fy + off.y, ground, margin);
-      const cv = (this.cover[f.index] = Math.max(
-        0,
-        Math.min(1, (this.cover[f.index] ?? 0) + (hid ? dt : -dt) * 8),
-      ));
-      const plain = !FINISH.on && !!view && view.hides(f.x, fy, z + RT_GROUND.chest, margin);
-      const alpha = fig.fade * this.kits[f.index]!.water.bodyAlpha() * (plain ? 0.22 : 1);
-      const rc = rig.recoil;
+      const alpha = fig.fade * this.kits[f.index]!.water.bodyAlpha();
+      const rc = body.recoil;
       const x = f.x + rc.x;
       const y = fy - z * k + rc.y;
-      // (the figures' layer undoes the lean's squash, so a cultivator is drawn as from straight above)
+      // (the figures' layer undoes the lean's squash)
       // the stride's push: the figure drives forward off each step and settles as the next lands (STEPS.surge)
       const sp = Math.hypot(f.vx, f.vy);
-      const push = sp > 0.5 && air < 0.05 ? (rig.surge * STEPS.surge * Math.min(1, sp / 5) * this.figureScale()) / sp : 0;
-      rig.root.position.set(x + f.vx * push, (y + f.vy * push) * squash);
-      const faced = rig.face(f, dt);
-      rig.root.rotation = faced + sway;
-      rig.root.scale.set(1 + Math.min(0.28, 0.045 * air));
-      rig.root.alpha = alpha;
-      rig.root.zIndex = fy + (z > 0.4 ? 10000 : 0);
-      rig.blade = this.kits[f.index]!.iron.bladeAngle;
-      this.kits[f.index]!.iron.floating = this.figures3d;
-      rig.lean = k * this.figureLean;
-      // (the rig is told where the figure stands on the ground, not how high it is drawn: a leap's rise up the
-      // screen is not the figure flying north, and its cloth must not whip as if it were)
-      rig.step(f, dt, dt * f.tempo, x, fy + rc.y, air);
-      rig.stepAvatar(dt, x, y, faced);
-      if (rig.footfalls !== (this.stepsSeen[f.index] ?? 0)) {
-        this.stepsSeen[f.index] = rig.footfalls;
-        if (sp > STEPS.from && this.tier !== 'symbol' && fig.fade > 0.5)
-          this.footfall(f, fy - ground * k, sp, rig.footfalls % 2 === 1);
+      const push = sp > 0.5 && air < 0.05 ? (body.surge * STEPS.surge * Math.min(1, sp / 5) * this.figureScale()) / sp : 0;
+      body.root.position.set(x + f.vx * push, (y + f.vy * push) * squash);
+      const faced = body.face(f, dt);
+      body.root.rotation = faced + sway;
+      body.root.scale.set(1 + Math.min(0.28, 0.045 * air));
+      body.root.alpha = alpha;
+      body.blade = this.kits[f.index]!.iron.bladeAngle;
+      body.lean = k;
+      // (the body is told where the figure stands on the ground, not how high it is drawn: a leap's rise up the
+      // screen is not the figure flying north)
+      body.step(f, dt, dt * f.tempo, x, fy + rc.y, air);
+      if (body.footfalls !== (this.stepsSeen[f.index] ?? 0)) {
+        this.stepsSeen[f.index] = body.footfalls;
+        if (sp > STEPS.from && !this.far && fig.fade > 0.5)
+          this.footfall(f, fy - ground * k, sp, body.footfalls % 2 === 1);
       }
-      if (rig.avatar) rig.avatar.alpha = RIG.avatarAlpha * alpha;
-      rig.draw(this.tier, f.index);
-      // R5.6: while the figures are drawn in 3D (fig3d/layer.ts) the drawn rig still steps (the hand that places
-      // the blade, the avatar) but isn't shown
-      rig.root.renderable = !this.figures3d;
-      rig.setDepth(view ? fy + margin : 1e7, z + 0.3, f.index === this.focus ? SIDE_COLOURS[f.side % 2]!.glow : null);
-      // (a figure in 3D throws its own shadow, its shape laid on the ground: fig3d/layer.ts)
-      const shadowOn = !!fight.ground && this.withTerrain && this.tier !== 'symbol' && !this.figures3d;
-      fig.shadow.visible = shadowOn && alpha > 0.05;
-      if (shadowOn) {
-        fig.shadow.position.set(f.x + off.x, fy - ground * k + off.y);
-        fig.shadow.scale.set(1 / (1 + 0.08 * air));
-        fig.shadow.alpha = alpha * (1 - cv);
-      }
+      // (drawn far out as its symbol, it has no hand to hold a blade: handAt)
+      body.root.visible = !this.far;
       fig.flash = Math.max(0, fig.flash - dt * 6);
-      // (R2c: a staggered fighter reels, drawn a dim gold; one gathering its Shield glows pale blue)
-      rig.tint =
-        fig.flash > 0.5
-          ? 0xfff0e0
-          : !f.alive
-            ? 0x666666
-            : f.stagger > 0
-              ? 0xd8b060
-              : f.gathering > 0
-                ? 0x9fd8ff
-                : 0xffffff;
       // Bars over the head (kept unsquashed by the tilt).
       const w = 1.4 * least;
       // (not over your own: Jan, "lose the health bar and mana bar on the character... They already see it on the
@@ -1658,7 +1581,7 @@ export class RtScene implements LookWorld {
       fig.bars.visible = f.alive && !f.fled && f.index !== this.focus;
       fig.bars.position.set(
         f.x - w / 2,
-        fy - z * k - (this.tier === 'symbol' ? 1.1 * least : 1.3),
+        fy - z * k - (this.far ? 1.1 * least : 1.3),
       );
       fig.bars.scale.set(1, 1 / Math.cos(Math.atan(k)));
       fig.barBack.width = w;

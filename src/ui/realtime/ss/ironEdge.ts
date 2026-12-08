@@ -448,12 +448,12 @@ export class IronEdgeLook extends Look {
     if (!cutting && this.gatherQ() < 0 && this.settleT >= 1) return null;
     return { a: this.facing() + this.bladeRel, cutting, forming: !cutting && this.gatherQ() >= 0, sign: cutting ? cur.sign : this.nextSign(), out: cutting ? this.headOut : undefined, head: cutting ? this.headAt : undefined };
   }
-  /** The blade's angle off the facing in degrees (toward the hand's side), for the rig's arm (R4). */
+  /** The blade's angle off the facing in degrees (toward the hand's side), for the figure's arm (figureBody.ts). */
   get bladeAngle(): number | null {
     return this.bladeRel;
   }
   private hand(): Vec {
-    // R4: the rig's hand holds it, once the rig draws
+    // the figure's hand holds it (figureBody.ts handAt), once the figure has stepped
     const held = this.w.handOf?.(this.fi);
     if (held) return held;
     const l = this.loc();

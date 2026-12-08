@@ -5,7 +5,8 @@
 // stand (the wheel or Q and E pick among Water Escape, Wind Step and Mountain Leap; a
 // move breaks off a windup unless that art casts on the move). Alt toggles the slow-down, which spends
 // focus. Esc leaves the fight. Ctrl and the wheel zoom. R3's view test: V flips top-down and the 3/4 view, [ and ]
-// tilt the camera. R5a: the launcher picks the ground. R4: O puts everyone in the next outfit.
+// tilt the camera. R5a: the launcher picks the ground. The fighters are the 3D figures (fig3d/layer.ts): O puts
+// everyone in the next outfit along the wardrobe, H in the next hairstyle.
 //
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
@@ -59,15 +60,13 @@ import {
 } from '../../core/realtime/record.ts';
 import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
 import { RtScene } from './scene.ts';
-import { DIRS, HEADING } from './rig.ts';
+import { DIRS, HEADING } from './figureBody.ts';
 import { PAINT_TILT, VIEW } from './view.ts';
 import { KIT_VIEW, PAINT } from './groundView.ts';
-import { OUTFITS } from './outfits.ts';
 import { LookViewer } from './LookViewer.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
 import type { World3d } from './world3d/world.ts';
 import { groundTone } from './groundView.ts';
-import { RigGallery } from './RigGallery.tsx';
 const Fig3dGallery = lazy(() =>
   import('./fig3d/Fig3dGallery.tsx').then((m) => ({ default: m.Fig3dGallery })),
 );
@@ -94,8 +93,6 @@ interface Setup extends RtDuelSetup {
   impact: boolean;
   /** R3: degrees the camera tilts back from straight down (0 top-down; V flips it mid-fight). */
   tilt: number;
-  /** How much of that tilt the figures lean with the ground (0 flat from above, 1 as the ground does). */
-  figLean: number;
   /** R5a: the ground a duel is fought on. */
   ground: RtGroundKind;
   /** The Loadout tab's: the arts on your bar's keys 1 to 6 (RA1), and the movement arts Space cycles, in order. */
@@ -133,7 +130,6 @@ const START: Setup = {
   // R3's pick (Jan, 2026-12-02): top-down. R5a leans it a little so a cliff shows its face (the figures stay drawn
   // from straight above); V flips to flat
   tilt: 20,
-  figLean: 1,
   clock: 'mine',
   feel: RT_FEEL_NOW,
   impact: true,
@@ -188,7 +184,7 @@ class Samples {
 
 export function FightScreen() {
   const setOpen = useRtOpen((s) => s.setOpen);
-  // (?rt&f3d opens a duel straight away with its fighters in 3D, R5.6's spike; &tilt=40 sets the view's tilt,
+  // (?rt&f3d opens a duel straight away; &tilt=40 sets the view's tilt,
   // &ground=village the ground; &crowd=16 opens the stress test with that many instead, for the figures' cost)
   const [setup, setSetup] = useState<Setup>(() => {
     const q = new URLSearchParams(location.search);
@@ -260,8 +256,6 @@ export function FightScreen() {
   }, [editor]);
   // ?rt&look=ice-shard opens the look viewer straight away (with &at=seconds, paused there; &dist=metres)
   const [viewer, setViewer] = useState(() => new URLSearchParams(location.search).has('look'));
-  // ?rt&rigs opens R4.2's rig gallery (the outfits in the reference sheet's poses)
-  const [gallery, setGallery] = useState(() => new URLSearchParams(location.search).has('rigs'));
   // ?rt&fig3d opens R5.6's stage (one figure in 3D, live, under the tilted camera); three.js loads only then
   const [fig3d, setFig3d] = useState(() => new URLSearchParams(location.search).has('fig3d'));
   return (
@@ -270,8 +264,6 @@ export function FightScreen() {
         <Suspense fallback={null}>
           <Fig3dGallery onBack={() => setFig3d(false)} />
         </Suspense>
-      ) : gallery ? (
-        <RigGallery onBack={() => setGallery(false)} />
       ) : viewer ? (
         <LookViewer map={setup.map} onBack={() => setViewer(false)} />
       ) : mode ? (
@@ -337,7 +329,6 @@ export function FightScreen() {
           }}
           onClose={() => setOpen(false)}
           onViewer={() => setViewer(true)}
-          onGallery={() => setGallery(true)}
         />
       )}
     </div>
@@ -407,7 +398,6 @@ function Launcher(props: {
   onReplay(record: RtRecord): void;
   onClose(): void;
   onViewer(): void;
-  onGallery(): void;
 }) {
   const s = props.setup;
   const set = (patch: Partial<Setup>) => props.onChange({ ...s, ...patch });
@@ -647,29 +637,9 @@ function Launcher(props: {
                 R3&apos;s test: in a fight V flips top-down and the tilt, [ and ] tilt
               </span>
             </label>
-            <label className="rt-field">
-              <span>Figures</span>
-              <input
-                type="range"
-                min={0}
-                max={1.5}
-                step={0.25}
-                value={s.figLean}
-                onChange={(e) => set({ figLean: Number(e.target.value) })}
-              />
-              <span className="rt-num">
-                {s.figLean === 0
-                  ? 'drawn from straight above'
-                  : `lean ${Math.round(s.figLean * 100)}% of the view's tilt (${Math.round(s.tilt * s.figLean)}°)`}{' '}
-                · head over shoulders over hem, as the ground shows a cliff&apos;s face
-              </span>
-            </label>
             <div className="rt-actions">
               <button type="button" className="button" onClick={props.onViewer}>
                 Look viewer
-              </button>
-              <button type="button" className="button" onClick={props.onGallery}>
-                Rig gallery
               </button>
             </div>
             <h3>Stress test</h3>
@@ -1213,57 +1183,52 @@ function FightCanvas(props: {
     let disposed = false;
     let raf = 0;
     const app = new Application();
-    // R5.6: the figures in 3D (fig3d/layer.ts), made the first time G asks for them (or ?rt&f3d); three.js loads then
+    // R5.6: the figures in 3D (fig3d/layer.ts), loaded as the fight starts; until they are in, none are drawn
     let fig3d: Fig3dLayer | null = null;
     let fig3dSize = 1;
     // R5.10: the fight drawn in 3D (world3d/world.ts): a canyon's ground, rock and figures in one three.js scene on
     // the canvas, Pixi's layer (effects, marks, the UI) over it on the same WebGL context. &no3d draws it as R5.7 did.
     let world3d: World3d | null = null;
-    let want3d = new URLSearchParams(location.search).has('f3d');
     // O and H: everyone a gown or outfit, and a hairstyle, further along the wardrobe's lists (fig3d/look.ts shiftLook)
     let wearShift = 0;
     let hairShift = 0;
     let dress: (() => void) | null = null;
     /** What the first fighter wears now, for the dev line. */
     let wearing = '';
-    const flip3d = (on = !want3d) => {
-      want3d = on;
-      if (on && !fig3d)
-        void import('./fig3d/layer.ts').then((m) => {
-          if (disposed || fig3d) return;
-          fig3dSize = m.FIG_SIZE;
-          fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined, world3d?.figures ?? null);
-          (window as unknown as { __rtFigs?: unknown }).__rtFigs = fig3d;
-          // (you stand as the model is; the rest are their own height, build and colours, and with &kids every
-          // third a child)
-          const kids = new URLSearchParams(location.search).has('kids');
-          const buildQ = new URLSearchParams(location.search).get('build');
-          const build = buildQ
-            ? Object.fromEntries(buildQ.split(',').map((kv) => [kv.split(':')[0]!, Number(kv.split(':')[1] ?? 1)]))
-            : null;
-          dress = () => {
-            const looks = fight.fighters.map((f, i) =>
-              i === me ? m.DEFAULT : { ...m.lookOf(f.id), ...(build ? { build } : {}) },
-            );
-            const shifted = looks.map((l) => m.shiftLook(l, wearShift, hairShift));
-            wearing = (shifted[0]?.wear ?? []).join(' + ');
-            void fig3d?.load(
-              fight.fighters.map((f, i) =>
-                i === me
-                  ? // (you stand as the model is, in what O and H put you in)
-                    { shape: null, look: shifted[i]! }
-                  : {
-                      shape: kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
-                      // (&build=muscle:1,bust:1 sets everyone's build, to check the builds and the fit)
-                      look: shifted[i]!,
-                    },
-              ),
-            );
-          };
-          dress();
-        });
-
-    };
+    const load3d = () =>
+      void import('./fig3d/layer.ts').then((m) => {
+        if (disposed || fig3d) return;
+        fig3dSize = m.FIG_SIZE;
+        fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined, world3d?.figures ?? null);
+        (window as unknown as { __rtFigs?: unknown }).__rtFigs = fig3d;
+        // (you stand as the model is; the rest are their own height, build and colours, and with &kids every
+        // third a child)
+        const kids = new URLSearchParams(location.search).has('kids');
+        const buildQ = new URLSearchParams(location.search).get('build');
+        const build = buildQ
+          ? Object.fromEntries(buildQ.split(',').map((kv) => [kv.split(':')[0]!, Number(kv.split(':')[1] ?? 1)]))
+          : null;
+        dress = () => {
+          const looks = fight.fighters.map((f, i) =>
+            i === me ? m.DEFAULT : { ...m.lookOf(f.id), ...(build ? { build } : {}) },
+          );
+          const shifted = looks.map((l) => m.shiftLook(l, wearShift, hairShift));
+          wearing = (shifted[0]?.wear ?? []).join(' + ');
+          void fig3d?.load(
+            fight.fighters.map((f, i) =>
+              i === me
+                ? // (you stand as the model is, in what O and H put you in)
+                  { shape: null, look: shifted[i]! }
+                : {
+                    shape: kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
+                    // (&build=muscle:1,bust:1 sets everyone's build, to check the builds and the fit)
+                    look: shifted[i]!,
+                  },
+            ),
+          );
+        };
+        dress();
+      });
     const controls = controlsFor(fight);
     // (the editor has no one to follow: its camera moves free, as the stress test's does)
     const me = mode.kind === 'stress' || editor ? -1 : 0;
@@ -1351,8 +1316,6 @@ function FightCanvas(props: {
         // The rule stays, for the foes that leap by themselves)
         // X takes off, and X again comes down (flight)
         if (k === 'x' && !keys.has(k)) pressed.fly = true;
-        // R5.6: G draws the fighters as figures in 3D, over the canvas (the spike; G again for the drawn rig)
-        if (k === 'g' && !keys.has(k)) flip3d();
         // B saves the ground's blockout (its shape in plain greys at the painted tilt), for a painter to paint over
         if (k === 'b' && !keys.has(k)) {
           const b = scene?.blockout(PAINT_TILT);
@@ -1373,19 +1336,18 @@ function FightCanvas(props: {
           else if (!PAINT.study) PAINT.study = true;
           else PAINT.on = PAINT.study = false;
         }
-        // N holds the figures to four facings, and lets them go again (rig.ts, DIRS)
+        // N holds the figures to four facings, and lets them go again (figureBody.ts, DIRS)
         if (k === 'n' && !keys.has(k)) DIRS.four = !DIRS.four;
-        // M: the body faces the way it moves and turns to the aim to strike, or always faces the aim (rig.ts, HEADING)
+        // M: the body faces the way it moves and turns to the aim to strike, or always faces the aim (figureBody.ts,
+        // HEADING)
         if (k === 'm' && !keys.has(k)) HEADING.on = !HEADING.on;
-        // R4: O puts everyone in the next outfit (outfits.ts); with the 3D figures, the next gown or outfit, and H the
-        // next hairstyle (fig3d/look.ts shiftLook)
-        if (k === 'o' && !keys.has(k)) {
-          if (want3d && dress) {
-            wearShift++;
-            dress();
-          } else scene?.cycleOutfits();
+        // O puts everyone in the next gown or outfit along the wardrobe, and H in the next hairstyle (fig3d/look.ts
+        // shiftLook)
+        if (k === 'o' && !keys.has(k) && dress) {
+          wearShift++;
+          dress();
         }
-        if (k === 'h' && !keys.has(k) && want3d && dress) {
+        if (k === 'h' && !keys.has(k) && dress) {
           hairShift++;
           dress();
         }
@@ -1513,9 +1475,8 @@ function FightCanvas(props: {
     const fig3dT = new Samples();
     const draw3d = (dt: number) => {
       if (!scene) return;
-      scene.figures3d = want3d && !!fig3d;
       if (fig3d) scene.figure3d = { lean: fig3d.lean, size: fig3dSize };
-      const tiles = scene.figures3d ? fig3d!.frame(dt, fight, scene) : null;
+      const tiles = fig3d ? fig3d.frame(dt, fight, scene) : null;
       scene.showFigures3d(tiles ? fig3d!.canvas : null, tiles);
     };
     /** R5.10: the 3D scene first (under the camera the Pixi world has this frame), then Pixi's layer over it. */
@@ -1556,8 +1517,6 @@ function FightCanvas(props: {
         if (disposed) return;
         world3d = new m.World3d(0x07080b);
         world3d.setSize(w, h, resolution);
-        // (the figures are the scene's own: drawn live in it)
-        want3d = true;
       }
       await app.init({
         ...(world3d
@@ -1592,7 +1551,6 @@ function FightCanvas(props: {
       scene.lookScale = lookScale;
       scene.withTerrain = mode.kind !== 'stress';
       scene.tiltDeg = tilt.current.now;
-      scene.figureLean = setup.figLean ?? 1;
       // (&zoom=3 opens closer in, for a still)
       scene.zoom = Number(new URLSearchParams(location.search).get('zoom')) || scene.zoom;
       // R5.7: &paint=grey wears a painted arena's blockout until its paintings are made (the line-up's check)
@@ -1618,7 +1576,8 @@ function FightCanvas(props: {
       };
       // A first camera pass, so the first mouse position maps to the arena.
       scene.frame(0);
-      if (want3d) flip3d(true);
+      // (with the 3D scene the figures are its own, drawn live in it)
+      load3d();
 
       /** R5.10.6: the editor's frame: the ground laid again after a stroke (at most every 120 ms mid-stroke), the brush drawn. */
       let relayAt = 0;
@@ -1748,7 +1707,7 @@ function FightCanvas(props: {
         const t3 = performance.now();
         drawAll(frameDt);
         // (R5.6: the figures in 3D are timed apart from the fight's own drawing)
-        fig3dT.push(scene.figures3d ? t3 - t2 : 0);
+        fig3dT.push(fig3d ? t3 - t2 : 0);
         stepT.push(t1 - t0);
         drawT.push(t2 - t1 + (performance.now() - t3));
         updateHud(hudEl, fight, me);
@@ -1761,10 +1720,10 @@ function FightCanvas(props: {
           if (perf)
             perf.textContent =
               `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · worst ${f.max.toFixed(1)}\n` +
-              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${scene.figures3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.kitStats ? `   kit ${world3d.kitStats.placed} pieces ${Math.round(world3d.kitStats.tris / 1000)}k tris` : ''}\n` +
+              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${fig3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.kitStats ? `   kit ${world3d.kitStats.placed} pieces ${Math.round(world3d.kitStats.tris / 1000)}k tris` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · G 3D figures · ${scene.figures3d ? `O outfit · H hair: ${wearing}` : `O outfit: ${OUTFITS[scene.outfitShift]!.name}`}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · O outfit · H hair: ${wearing}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {
@@ -1838,7 +1797,7 @@ function FightCanvas(props: {
       if (app.renderer) app.destroy(true, { children: true });
       world3d?.dispose();
     };
-  }, [fight, mode, lookScale, setup.clock, setup.impact, setup.figLean, setup.seed, atStart, hotbar, moves, editor]);
+  }, [fight, mode, lookScale, setup.clock, setup.impact, setup.seed, atStart, hotbar, moves, editor]);
 
   return (
     <div className="rt-fight">
