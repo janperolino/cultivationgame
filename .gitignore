@@ -37,8 +37,6 @@ art/map/*/places/takes/
 # Codex worktrees
 .worktrees/
 
-# R5.6: a figure's model while the spike runs (Jan's VRoid cultivator, 16 MB as exported; slimmed before any ships)
-public/fig3d/*.vrm
 
 # Codex rig-kit exports (big: the zip, the Godot project); rebuilt by tools/export-cultivator-kit.cjs
 art/rig-kits/
