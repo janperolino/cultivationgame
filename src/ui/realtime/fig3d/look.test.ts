@@ -40,4 +40,15 @@ describe('a figure look (R5.8)', () => {
     expect(shiftLook(him, 1, 5).wear).toEqual([...OUTFITS_M[1]!]);
     expect(shiftLook(him, OUTFITS_M.length, 0).wear).toEqual(him.wear);
   });
+  it('makes a person the body asked for, dressed from that body’s own lists only', () => {
+    for (let k = 0; k < 12; k++) {
+      const him = lookOf(`p${k}`, 'male');
+      expect(him.body).toBe('male');
+      expect(OUTFITS_M.some((o) => JSON.stringify(o) === JSON.stringify(him.wear))).toBe(true);
+      const her = lookOf(`p${k}`, 'female');
+      expect(her.body).toBe('female');
+      expect(GOWNS.includes(her.wear![0]!) && HAIRSTYLES.includes(her.wear![1]!)).toBe(true);
+      expect(her.robe).toEqual(him.robe);
+    }
+  });
 });

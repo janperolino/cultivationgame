@@ -98,8 +98,12 @@ export function shiftLook(look: Look, outfit: number, hair: number): Look {
   return { ...look, wear };
 }
 
-/** The look of the person a key names (a fighter's id, an NPC's seed). */
-export function lookOf(key: string): Look {
+/**
+ * The look of the person a key names (a fighter's id, an NPC's seed). `as` makes them that body whatever it rolls
+ * (the fight's switch between the male and female models): its clothes, hair and build then come from that body's
+ * own lists, the rest as it would be.
+ */
+export function lookOf(key: string, as?: 'male' | 'female'): Look {
   const roll = mulberry32(hashSeed(`figure/look/${key}`));
   const robe = ROBES[Math.floor(roll() * ROBES.length)]!;
   const total = HAIRS.reduce((s, h) => s + h.weight, 0);
@@ -113,7 +117,8 @@ export function lookOf(key: string): Look {
     }
   }
   // the wardrobe: a body, and what is worn over it
-  const body = roll() < 0.5 ? 'male' : 'female';
+  const rolled = roll() < 0.5 ? 'male' : 'female';
+  const body = as ?? rolled;
   const pick = (from: readonly string[]) => from[Math.floor(roll() * from.length)]!;
   // (a man's outfit from a stream of its own, so the rolls after it, his build, stay as they were before he had any)
   const outfit = mulberry32(hashSeed(`figure/outfit/${key}`));

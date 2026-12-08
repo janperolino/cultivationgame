@@ -377,6 +377,8 @@ export class World3d {
     const target = new THREE.WebGLRenderTarget(this.w * this.res, this.h * this.res, {
       samples: 4,
       type: THREE.HalfFloatType,
+      // (the figures mark their pixels, so the ghost shows only where rock hides one: GHOST_MATERIAL)
+      stencilBuffer: true,
     });
     const composer = new EffectComposer(this.renderer, target);
     composer.setPixelRatio(this.res);
@@ -473,13 +475,24 @@ export class World3d {
   }
 }
 
-/** Your own figure where rock hides it: a cool faint shape, drawn only where something nearer the eye is. */
+/** The stencil value a figure's pixels are marked with as the scene is drawn (fig3d/layer.ts). */
+export const FIGURE_STENCIL = 1;
+
+/**
+ * Your own figure where rock hides it: a cool faint shape, drawn only where something nearer the eye is, and not where
+ * that something is a figure: a figure's own coat in front of its body counted, and its body showed grey over the
+ * clothes (Jan: "fix that so its only terrain and not clothes too"). The figures mark their pixels in the stencil.
+ */
 const GHOST_MATERIAL = new THREE.MeshBasicMaterial({
   color: new THREE.Color(0.78, 0.86, 1.0).multiplyScalar(0.26),
   transparent: true,
   opacity: 0.3,
   depthFunc: THREE.GreaterDepth,
   depthWrite: false,
+  stencilWrite: true,
+  stencilRef: FIGURE_STENCIL,
+  stencilFunc: THREE.NotEqualStencilFunc,
+  stencilWriteMask: 0,
   // (pulled toward the eye, so the figure's own surface, at the same depth, never passes)
   polygonOffset: true,
   polygonOffsetFactor: -2,

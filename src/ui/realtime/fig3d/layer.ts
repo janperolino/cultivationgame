@@ -6,6 +6,7 @@
 // and hits have no motion of their own yet.
 import type { VRM, VRMSpringBoneManager } from '@pixiv/three-vrm';
 import {
+  AlwaysStencilFunc,
   type AnimationAction,
   AnimationMixer,
   Group,
@@ -506,6 +507,8 @@ export interface SpotSource {
 
 /** R5.10: the scene's layer your own figure is drawn on again, faint, where rock hides it (world3d/world.ts GHOST). */
 const GHOST_LAYER = 2;
+/** The stencil value a figure marks its pixels with in the 3D world, so the ghost skips them (world3d/world.ts FIGURE_STENCIL). */
+const FIGURE_STENCIL = 1;
 /** A person to draw: its shape (shape.ts) and its look (look.ts); either null leaves the model as it is. */
 export interface Person {
   shape: Shape | null;
@@ -538,6 +541,14 @@ const SPRING_GAP = 0.25;
  * hair.ts), all of it in the air or a dash.
  */
 export const COAT_WIND = { lift: 0.52, full: 6 };
+/**
+ * In flight the legs don't swing the cloth, so it hung stiff in the wind (Jan: "the flight should make the back of
+ * robes/coats or whatever flutter just like running on ground. But less bouncy"): the wind there comes in slow gusts,
+ * its share of full speed moved `amp` up and down by two waves of `rates` a second (out of step, so it never repeats
+ * plainly), and never below `least` while it is up (hovering still, a light stir).
+ */
+export const FLIGHT_FLUTTER = { amp: 0.3, rates: [1.3, 2.9] as const, least: 0.15 };
+const WIND_UP = new Vector3();
 const BLOW = new WeakMap<object, { dir: Vector3; power: number }>();
 /** The spring bones that are clothes' (not hair's), for blow(). */
 const CLOTH_SPRINGS = new WeakSet<VRMSpringBoneManager>();
@@ -548,6 +559,10 @@ const PUSH = new Vector3();
 function blow(fig: Fig, share: number) {
   fig.inner.updateWorldMatrix(true, false);
   WIND_BACK.set(0, 0, -fig.flip).transformDirection(fig.inner.matrixWorld);
+  // (level, whatever the figure's tilt: flying, it tips forward a third of a right angle, and its back pointed up)
+  WIND_UP.set(0, 1, 0).transformDirection(fig.spot.matrixWorld);
+  WIND_BACK.addScaledVector(WIND_UP, -WIND_BACK.dot(WIND_UP));
+  if (WIND_BACK.lengthSq() > 1e-8) WIND_BACK.normalize();
   for (const m of fig.springs) {
     if (!CLOTH_SPRINGS.has(m)) continue;
     for (const j of m.joints) {
@@ -778,6 +793,15 @@ export class Fig3dLayer {
           o.castShadow = true;
           o.receiveShadow = false;
         }
+        // (in the 3D world, a figure marks its pixels, so your own ghost shows only through rock, never through its
+        // own clothes: world3d/world.ts GHOST_MATERIAL)
+        if (this.live && (o as Mesh).isMesh)
+          for (const m of [(o as Mesh).material].flat()) {
+            m.stencilWrite = true;
+            m.stencilRef = FIGURE_STENCIL;
+            m.stencilFunc = AlwaysStencilFunc;
+            m.stencilZPass = ReplaceStencilOp;
+          }
       });
       const spot = new Group();
       const inner = new Group();
@@ -1045,7 +1069,14 @@ export class Fig3dLayer {
           bendBody(fig);
         }
         moveHair(fig.hair, speed, stride, up, fig.turn ?? 0, fig.held);
-        blow(fig, !f.alive ? 0 : up ? 1 : Math.min(1, speed / (COAT_WIND.full * Math.max(stride, 1e-3))));
+        {
+          const run = Math.min(1, speed / (COAT_WIND.full * Math.max(stride, 1e-3)));
+          // (a dash is all wind; flight, its speed's share in slow gusts; on the ground, its speed's share)
+          const t = performance.now() / 1000 + f.index * 1.7;
+          const [r1, r2] = FLIGHT_FLUTTER.rates;
+          const gust = 1 + FLIGHT_FLUTTER.amp * (0.6 * Math.sin(t * r1 * 2 * Math.PI) + 0.4 * Math.sin(t * r2 * 2 * Math.PI));
+          blow(fig, !f.alive ? 0 : f.dash ? 1 : f.air ? Math.max(FLIGHT_FLUTTER.least, run) * gust : run);
+        }
         // the spring bones (its own and its pieces'): stepped finely, or set at rest where it now stands when it is
         // first drawn or after a long gap (else they swing from where it last was, or from the model's origin)
         if (!fig.fresh || fig.held > SPRING_GAP) {
