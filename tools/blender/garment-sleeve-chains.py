@@ -22,7 +22,7 @@ argv = sys.argv[sys.argv.index('--') + 1:]
 OUT, NAME = os.path.abspath(argv[0]), argv[1]
 O = dict(near=0.06, blend=0.06, chains=4, bones=4, stiffness=0.5, gravity=0.4, drag=0.5, hit=0.03, upper=1)
 for kv in argv[2:]:
-    k, v = kv.split('=', 1); O[k] = float(v)
+    k, v = kv.split('=', 1); O[k] = v if k == 'measure' else float(v)   # (`along` below)
 arm = bpy.data.objects['Armature']; body = bpy.data.objects['Body']; g = bpy.data.objects[NAME]
 for b in arm.pose.bones: b.matrix_basis.identity()
 if arm.animation_data: arm.animation_data.action = None
@@ -33,12 +33,67 @@ T = lambda n: W @ arm.data.bones[n].tail_local
 me = g.data
 P = np.array([(g.matrix_world @ v.co)[:] for v in me.vertices])
 ht, hr = np.zeros(len(P)), np.zeros(len(P))
-me.attributes['_hang_t'].data.foreach_get('value', ht); me.attributes['_hang_r'].data.foreach_get('value', hr)
+# `measure=<fragment>,...` (off by default; the sheer hanfu, #44, whose wide sleeves Tripo modelled with the arms down,
+# so garment-sleeve-hang.py never ran and wrote no `_hang_t`/`_hang_r`): measured here instead, at rest, for the
+# vertices of faces whose material's name holds a fragment (the sleeves; every other vertex 0, off the bells): metres
+# along her arm's line from the upper arm's joint, and off it. The bind brought the sleeves back to rest with her arm,
+# so they hang off the arm's line as they hung off the lowered arm.
+if 'measure' in O:
+    sl = np.zeros(len(P), bool)
+    for f in me.polygons:
+        m = me.materials[f.material_index]
+        if m and any(x in m.name for x in O['measure'].split(',')): sl[list(f.vertices)] = True
+    for s, sg in (('L', 1), ('R', -1)):
+        a0 = np.array(H(f'J_Bip_{s}_UpperArm')[:]); ad = np.array((H(f'J_Bip_{s}_Hand') - H(f'J_Bip_{s}_UpperArm')).normalized()[:])
+        mine = sl & (sg * P[:, 0] > 0)
+        t = (P[mine] - a0) @ ad
+        ht[mine] = t; hr[mine] = np.linalg.norm(P[mine] - a0 - np.outer(t, ad), axis=1)
+else:
+    me.attributes['_hang_t'].data.foreach_get('value', ht); me.attributes['_hang_r'].data.foreach_get('value', hr)
 NC, NB = int(O['chains']), int(O['bones'])
 gn = {x.index: x.name for x in g.vertex_groups}
 ws = [{gn[x.group]: x.weight for x in v.groups if gn[x.group] != 'cloth'} for v in me.vertices]
 chains = []
-for s, sg in (('L', 1), ('R', -1)):
+# `along=<t0>` (off by default; the sheer hanfu, #44, with `measure`): a hanfu sleeve modelled with the arms down is a
+# wide tube round the whole arm whose bag hangs on past the hand (at rest, 40 cm beyond it along the arm's line, only
+# 5-20 cm off it), not a bell hanging off the arm's side, so `near` took the tube round his upper arm onto the chains
+# and it flapped off his shoulder. Here only the cloth past t0 m along the arm (the forearm's end) goes on chains:
+# `chains` evenly round the arm (the first under it), each from the cloth at t0 along the sleeve to its end in `bones`
+# bones; each vertex on the two chains either side of it round the arm, along by how far past t0, blended in over
+# `blend` past t0.
+for s, sg in ((('L', 1), ('R', -1)) if 'along' in O else ()):
+    t0 = O['along']; side = (hr > 0) & (sg * P[:, 0] > 0) & (ht > t0)
+    if not side.any(): continue
+    a0 = H(f'J_Bip_{s}_UpperArm'); ad = (H(f'J_Bip_{s}_Hand') - a0).normalized()
+    dn = Vector((0, 0, -1)); u = (dn - ad * dn.dot(ad)).normalized(); w_ = ad.cross(u)
+    Q = P - np.array(a0[:]); phi = np.arctan2(Q @ np.array(w_[:]), Q @ np.array(u[:]))
+    tmax = float(np.quantile(ht[side], 0.97)); tl = [t0 + (tmax - t0) * j / NB for j in range(NB + 1)]
+    phs = [((2 * math.pi * k / NC) + math.pi) % (2 * math.pi) - math.pi for k in range(NC)]
+    dph = lambda a, b: (a - b + math.pi) % (2 * math.pi) - math.pi
+    mine = []
+    for k, ph in enumerate(phs):
+        col = side & (np.abs(dph(phi, ph)) < 1.2 * math.pi / NC)
+        if not col.any(): col = side
+        pts = []
+        for tj in tl:
+            nr = col & (np.abs(ht - tj) < 0.6 * (tmax - t0) / NB)
+            if not nr.any(): nr = col & (np.abs(ht - tj) == np.abs(ht[col] - tj).min())
+            pts.append(Vector(np.median(P[nr], 0)))
+        par = f'J_Bip_{s}_UpperArm' if O['upper'] else f'J_Bip_{s}_LowerArm'
+        nm = f'J_Sec_{NAME}_Sleeve{s}{k + 1}'
+        mine.append((nm, par, pts, t0, tl)); chains.append(mine[-1])
+    for i in np.nonzero(side)[0]:
+        x = (dph(phi[i], phs[0]) % (2 * math.pi)) / (2 * math.pi / NC); k = int(math.floor(x)) % NC; f = x - math.floor(x)
+        acc = {}
+        for kk, wk in ((k, 1 - f), ((k + 1) % NC, f)):
+            c = min(max(float(np.interp(ht[i], tl, range(NB + 1))) - 0.5, 0), NB - 1); j = int(math.floor(c)); fj = c - j
+            for b, wb in ((j, 1 - fj), (min(j + 1, NB - 1), fj)):
+                n = f'{mine[kk][0]}_{b + 1:02d}'; acc[n] = acc.get(n, 0) + wk * wb
+        fb = min(max((ht[i] - t0) / O['blend'], 0), 1); fb = fb * fb * (3 - 2 * fb)
+        tw = sum(ws[i].values()) or 1
+        ws[i] = {**{n: x_ / tw * (1 - fb) for n, x_ in ws[i].items()}, **{n: x_ * fb for n, x_ in acc.items()}}
+    print(f'{s} sleeve: {int(side.sum())} vertices past {t0:.2f} m along the arm (to {tmax:.2f}) on {NC} chains of {NB} round it')
+for s, sg in ((('L', 1), ('R', -1)) if 'along' not in O else ()):
     bell = (hr > O['near']) & (sg * P[:, 0] > 0)
     if not bell.any(): continue
     a0 = H(f'J_Bip_{s}_UpperArm'); ad = (H(f'J_Bip_{s}_Hand') - a0).normalized()

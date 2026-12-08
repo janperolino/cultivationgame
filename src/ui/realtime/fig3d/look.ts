@@ -74,6 +74,7 @@ export const OUTFITS_M: readonly (readonly string[])[] = [
   ['trousers'],
   ['trousers', 'long-robe'],
   ['trousers', 'open-robe'],
+  ['trousers', 'sheer-hanfu'],
 ];
 
 /** The look of the person a key names (a fighter's id, an NPC's seed). */

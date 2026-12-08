@@ -1188,6 +1188,91 @@ the middle panel (P01) and are cut off under 0.37 m. Bare feet. Decisions taken 
   cloth-on-cloth collision beyond the shared chains; 25,800 vertices, the most of any piece (the cuts over the coarse
   robe and skirt).
 
+## The sheer hanfu (#44) over the trousers, game ready on basebody-m (2026-12-08, overnight, Jan asleep)
+
+Tripo's "Male Clothes #44" (`44-sheer-hanfu-tripo.glb`, its **HD mesh**: 120 MB, 2.5 million vertices in 20 segmented
+parts, no UVs) on basebody-m take three, worn over the trousers (#53): a black hanfu, its torso in two halves (`BodyL`,
+`BodyR`) under a crossed front (`Cross`), a stand collar with the grey inner collar of the V (`Collar`), a wide sash,
+two wide hanging sleeves (`SleeveL`, `SleeveR`: one mesh each, a tube round the arm whose bag hangs on past the hand;
+Tripo made no separate fitted sleeve or cuff), a pleated skirt in two overlapping parts (`Skirt`, `SkirtR`), a
+front panel (`Front`), a side ribbon (`Ribbon`) and four silver pendant chains (`ChainR`, `ChainL`, `Chain2`, `Chain3`).
+Modelled arms down, about 15 degrees out. Dropped: hem debris at the floor (P14, P17, P18), a 2 mm bead (P19) and a
+pin hanging behind the right sleeve (P16). Decisions taken without Jan: worn over the trousers (the skirt trails back at
+the run and the rush, and bare legs would show; `wear=sheer-hanfu` alone also loads); no slits; the sheer layers drawn
+opaque (no alpha blending, which brings draw-order trouble), a shade lighter than the robe; colours by eye from
+`reference.webp`; men's fourth outfit, `['trousers', 'sheer-hanfu']`. The whole run is `work/run44.sh` beside the
+garment (`STEP=`/`END=`; needs run53.sh's trousers fit), the motion checks `work/motion44.sh`:
+
+    blender -b .../53-trousers-fit.blend -P tools/blender/garment-tripo-start.py -- .../44-sheer-hanfu-tripo.glb \
+      .../44-placed.blend SheerHanfu 1.65 drop=<P14,P16,P17,P18,P19> names=<tripo_part_N:Name,...> decimate=14000 \
+      decmin=120 arms=14 widen=1.18 move=tripo_part_2:0/-0.04/0,tripo_part_3:0/-0.04/0
+    blender -b .../44-placed.blend -P tools/blender/garment-shrinkfit.py -- .../44-fit0.blend SheerHanfu chest=1.25,1.42 \
+      armfree=1 under=Trousers over=Collar,BodyL,BodyR,Cross,Skirt,SkirtR,Front,Sash,Ribbon,SleeveL,SleeveR overorder=1 \
+      pull=Collar,BodyL,BodyR,Cross,Sash flare=Collar:J_Bip_C_Neck:0.01 undergap=0.015 underrounds=8 radial=1.15 \
+      radialrounds=8 loose=SleeveL,SleeveR cutall=none cutsmooth=1 relax=16 relaxsmooth=8 below=0.95 \
+      seams=SleeveL:BodyL,SleeveR:BodyR,BodyL:BodyR,BodyL:Cross,BodyR:Cross,BodyL:Collar,BodyR:Collar,Collar:Cross,\
+      BodyL:Sash,BodyR:Sash,Cross:Sash
+    blender -b .../44-fit0.blend -P tools/blender/garment-colours.py -- .../44-fit1.blend .../44-sheer-hanfu-colours.json
+    blender -b .../44-fit1.blend -P tools/blender/garment-fill.py -- .../44-sheer-hanfu-fit.blend islands=1 dx=0.2 \
+      below=-0.05 above=0.2 skip=Trousers colour=BodyL
+    blender -b .../44-sheer-hanfu-fit.blend -P tools/blender/garment-bind.py -- .../44-bound.blend SheerHanfu \
+      .../44-sheer-hanfu-bind.json   ({"cuffs": 1, "trunk": [skirts, front, ribbon, chains], "under": ["Trousers"]})
+    blender -b .../44-bound.blend -P tools/blender/garment-coat-chains.py -- .../44-chained.blend SheerHanfu mats=Panel \
+      closed=1 legscale=1.35
+    blender -b .../44-chained.blend -P tools/blender/garment-sleeve-chains.py -- .../44-sheer-hanfu.blend SheerHanfu \
+      measure=Sleeve along=0.4 chains=6 bones=4 stiffness=0.3 gravity=0.6
+    (garment-export.py with and without `body`, fig3d-vrm.py: public/fig3d/sheer-hanfu.vrm, 1.4 MB, 23,640 vertices,
+    22 spring chains (10 of 5 for the skirt and what hangs with it, 12 of 4 for the sleeves); `sheer-hanfu` in PIECES,
+    slot over, hides, hidesNot ['_Sleeve_', '_Collar_', 'Panel_'], bodies ['male'], and look.ts `OUTFITS_M`)
+
+- **Tripo's HD mesh, decimated first** (`garment-tripo-start.py decimate=<vertices>`, `decmin`): every part cut down by
+  Blender's Decimate (collapse) to its share of 14,000 vertices by surface area, at least 120 a part (the pendant
+  chains), before anything else: 2.5 million vertices became 15,800 in 40 s, the outline and the big folds kept, the
+  embroidery's relief mostly gone. The fit's long-edge cuts near his skin bring it to 22,300; cutting every long edge of
+  the skirts as well (`cutall`, the open robe's way) took it to 45,000, so they are cut only near him. The HD parts are
+  partly thick shells (two surfaces 5-7 mm apart over about half their faces): left as they are, one colour a part.
+- **His numbers**: Tripo's height here is collar to floor, so scale 1.65 with no lift puts the sash on his waist (1.07 to
+  1.21 m), the hem on the floor and the collar top at 1.62 m (flared about his neck). The mannequin was slim: its chest
+  was 20% narrower than his and its sleeves hung 3.5 cm inside and 4 cm behind his arms, so `widen=1.18` (x only,
+  about his middle) and the sleeves moved 4 cm forward. Without it his shoulders and upper arms came through and the
+  left sleeve was pulled into a tight short sleeve.
+- **Sleeves last, and loose**: `overorder` keeps each over part outside the ones before it, so with the sleeves listed
+  before the skirts the skirts were pushed out round the hanging sleeves and ballooned at the sides. The sleeves come
+  last and are `loose` (only pushed out of him).
+- **Seams closed** (`garment-shrinkfit.py seams=<A>:<B>,...`, new): Tripo's parts met edge to edge, and each pulled or
+  pushed on its own they parted by 6-25 mm (the back's middle seam, the armholes, the neckline, the sash's edges), his
+  skin showing in lines. Each A edge vertex within 5 cm of B goes onto B's nearest point and 3 mm on toward his skin,
+  the ring inside it half as far: A's edge tucked under B.
+- **The sleeves' bags on chains** (`garment-sleeve-chains.py measure=`, `along=`, new): the sleeve dress's chains need
+  `_hang_t`/`_hang_r` from `garment-sleeve-hang.py`, which only runs on T-posed bells; `measure=Sleeve` works them out
+  at rest from the Sleeve-coloured faces. First try (the sleeve dress's way, cloth more than `near` off the arm's line
+  on chains across the arm): a hanfu sleeve is a wide tube round the whole arm (5-10 cm off its line) whose bag hangs on
+  40 cm past the hand, so the tube round his upper arm went on the chains, flapped off his shoulder at the jog and
+  showed his arm. `along=0.4` puts only the cloth past 0.4 m along the arm (the end of his forearm) on chains: 6 round
+  the sleeve from under it, 4 bones each to its end, all on the upper arm, soft (stiffness 0.3, gravity 0.6, as VRM
+  bells are). Standing they hang by his legs; at the run and the rush they stream back behind his arms.
+- **One set of chains for what hangs** (`garment-coat-chains.py mats=Panel closed=1`): the skirts, the front panel, the
+  ribbon and the pendant chains all have `Panel` colours, so they swing together (the open robe's rule) and none of
+  them hides skin.
+- **Colours** (`44-sheer-hanfu-colours.json`; `garment-colours.py`'s `below` now also takes a list of `[z, colour]`
+  bands, highest first): black 22,22,26 (body, cross front, stand collar over 1.5 m), sash 26,26,30, front panel
+  20,20,24, grey inner collar 92,92,100, sleeves and skirt 44,44,52 (the sheer layers, opaque, a shade lighter), the
+  skirt paler to the hem (66,66,74 under 0.6 m, 100,100,110 under 0.28 m: Tripo's coarse faces give the bands ragged
+  edges, which reads as a fade), ribbon 150,150,160, silver 184,186,194 (pendants). Not done: the silver embroidery on
+  the shoulders and down the panels, the silver cuffs, the sash's ornaments, real see-through.
+- Checked, running first, worn over the trousers: Rush_Loop and Run_Loop from `rush-m.blend` (lift 0.52), then
+  Jog_Fwd_Loop (0.31), Idle_Loop and Walk_Loop (0.1). At the run and the rush the skirt, panel and chains stream back to
+  about hip height, sloping down, his white trousers showing in front; the sleeves trail behind his arms. Hidden skin on
+  green standing and at the rush: no holes. The VRM parses and its springs step in three-vrm under Node (3 s, arms
+  lowered: every joint finite, median 8 degrees off straight down). `garment-spring-check.py`'s "through" counts
+  measure the first mesh in the file, here the layered trousers, so they mean nothing for this outfit. Sheet:
+  `44-sheer-hanfu/work/pictures/sheer-hanfu-sheet.png`; `work/greenhide.py` renders a sprung file with the wardrobe's
+  hiding rule (on green, or a grey "look").
+- Rough: the torso is lumpy (the HD mesh's embroidery and folds decimated, then pulled onto a wider chest); a strip of
+  skin shows at the front of each armpit once his arms move (the sleeve is weighted on the arm, the body's armhole on
+  the trunk, and the seam opens); the skirt's grey bands are ragged; at the jog the sleeve bags bend round the raised
+  forearms; the pendant chains are thin bars; no cloth-on-cloth collision beyond the shared chains.
+
 ## Garments from Marvelous Designer, back into Blender (`garment-md-import.py`, `garment-md-rig.py`)
 
 Made for Robe 1, Jan's MD dress, archived on 2026-12-07: the scripts' full description and Robe 1's run are in

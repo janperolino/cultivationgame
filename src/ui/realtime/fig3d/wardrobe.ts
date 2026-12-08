@@ -104,6 +104,18 @@ export const PIECES: readonly Piece[] = [
     hides: true,
     hidesNot: ['_Sleeve_', 'Collar_', 'Panel_'],
   },
+  // basebody-m's sheer hanfu (#44, 2026-12-08), worn over the trousers: a black hanfu with grey cross collars and a
+  // black sash, its wide sleeves' bags past the wrists on chains, its skirt (dark grey, paler to the hem: the sheer
+  // layer drawn opaque), front panel, ribbon and silver pendants on one set of chains; what hangs hides no skin
+  {
+    id: 'sheer-hanfu',
+    file: 'sheer-hanfu.vrm',
+    slot: 'over',
+    mats: ['SheerHanfu_'],
+    bodies: ['male'],
+    hides: true,
+    hidesNot: ['_Sleeve_', '_Collar_', 'Panel_'],
+  },
   { id: 'hair1', file: 'hair1-f.vrm', slot: 'hair', mats: ['Hair1_'], bodies: ['female'] },
   { id: 'hair2', file: 'hair2-f.vrm', slot: 'hair', mats: ['Hair2_'], bodies: ['female'] },
   { id: 'hair3', file: 'hair3-f.vrm', slot: 'hair', mats: ['Hair3_'], bodies: ['female'] },

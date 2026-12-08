@@ -40,10 +40,12 @@ for o in parts:
     o.data.materials.clear(); o.data.materials.append(mats[c])
     for p in o.data.polygons: p.material_index = 0
     count[c] = count.get(c, 0) + 1
-    if o.name in SPEC.get('below', {}):
-        z, c2 = SPEC['below'][o.name]; o.data.materials.append(mats[c2]); n = 0
+    # (a list of [z, colour] bands, highest first, also works: the sheer hanfu's skirt, #44, fading to grey at the hem)
+    bands = SPEC.get('below', {}).get(o.name)
+    for k, (z, c2) in enumerate(([bands] if bands and not isinstance(bands[0], list) else bands or [])):
+        o.data.materials.append(mats[c2]); n = 0
         for p in o.data.polygons:
-            if (o.matrix_world @ p.center).z < z: p.material_index = 1; n += 1
+            if (o.matrix_world @ p.center).z < z: p.material_index = k + 1; n += 1
         print(f'{o.name}: {n} faces under {z} m in {c2}')
 print('colours:', ', '.join(f'{c} on {n} part(s)' for c, n in count.items()))
 # "above": {"<part>": [<z>, "<colour>"]} and "arms": {"<part>": "<colour>"} (optional; the long robe, #52): that part's

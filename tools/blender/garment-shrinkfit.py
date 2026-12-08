@@ -57,6 +57,7 @@ for kv in argv[2:]:
     if k == 'over': OVER = v.split(','); continue
     if k == 'under': UNDER = v.split(','); continue
     if k == 'cutall': CUTALL = v.split(','); continue
+    if k == 'seams': continue                       # (step 7, read there)
     if k == 'gaps': GAPS = {x.split(':')[0]: float(x.split(':')[1]) for x in v.split(',')}; continue
     if k == 'loose': LOOSE = v.split(','); continue
     if k in ('flare', 'ride', 'pull'): {'flare': FLARE, 'ride': RIDE, 'pull': PULL}[k][:] = v.split(','); continue
@@ -588,5 +589,33 @@ print(f'pulled: {int((wgt > 0).sum())} vertices within {O["tight"] * 100:.0f} cm
 for o, a in zip(parts, start[:-1]):
     for v, p in zip(o.data.vertices, G2[a:]): v.co = Vector(p)
     o.data.update()
+# 7. `seams=<A>:<B>,...` (off by default; the sheer hanfu, #44, Tripo's HD mesh in 20 parts): the gaps the fit opened
+#    between parts that met (each pulled or pushed on its own: 6-25 mm at the back's seam, the armholes, the neckline
+#    and the sash, his skin showing through them) closed by tucking A's open edge under B: every boundary vertex of A
+#    within `seamgap` (5 cm) of B moved onto B's nearest point and `seamtuck` (3 mm) on toward his skin, half that move
+#    on the ring of vertices inside it
+if any(a.startswith('seams=') for a in argv[2:]):
+    spec = next(a.split('=', 1)[1] for a in argv[2:] if a.startswith('seams='))
+    for pair in spec.split(','):
+        an, bn = pair.split(':'); A_, B_ = bpy.data.objects[an], bpy.data.objects[bn]
+        tb = BVHTree.FromPolygons([v.co.copy() for v in B_.data.vertices], [p.vertices[:] for p in B_.data.polygons])
+        bm = bmesh.new(); bm.from_mesh(A_.data); bm.verts.ensure_lookup_table()
+        mv = {}
+        for v in bm.verts:
+            if not v.is_boundary: continue
+            q, _, _, d = tb.find_nearest(v.co)
+            if q is None or d > O.get('seamgap', 0.05): continue
+            s_ = tree.find_nearest(q)[0]
+            t_ = (s_ - q).normalized() * O.get('seamtuck', 0.003) if s_ is not None else Vector()
+            mv[v.index] = q + t_ - v.co
+        ring = {}
+        for i, m in mv.items():
+            for e in bm.verts[i].link_edges:
+                j = e.other_vert(bm.verts[i]).index
+                if j not in mv: ring.setdefault(j, []).append(m)
+        for i, m in mv.items(): bm.verts[i].co += m
+        for j, ms in ring.items(): bm.verts[j].co += sum(ms, Vector()) / len(ms) * 0.5
+        bm.to_mesh(A_.data); bm.free(); A_.data.update()
+        print(f'seam {an} under {bn}: {len(mv)} edge vertices moved, up to {max((m.length for m in mv.values()), default=0) * 1000:.0f} mm')
 bpy.ops.wm.save_as_mainfile(filepath=OUT)
 print('saved', OUT)

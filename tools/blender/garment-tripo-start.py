@@ -21,6 +21,9 @@
 #   cut=<part>:<z>          a part's faces under that height deleted (the boots fused to the open robe's panel, #16);
 #   arms=<deg>              her arms posed that far from straight down, instead of the slope measured from the
 #                           sleeves (hanging drapes under a sleeve read as arms pointing down).
+# For Tripo's HD mesh (the sheer hanfu, #44; off by default):
+#   decimate=<vertices>     every part decimated to its share of that many vertices by area (`decmin` a part, 60);
+#   widen=<x>               the garment that much wider across, about her middle (a slimmer mannequin than him).
 # (Parts that are one piece in the model but coloured apart, a bodice and its corset,
 # stay one: garment-colours.py colours them by height after the fit. Cut apart first, each half was fitted on its own
 # and a gap opened along the cut.)
@@ -63,6 +66,21 @@ for x in [p for p in parts if p.name in drop]:
     print(f'dropped {x.name} ({len(x.data.vertices)} vertices)')
 parts, gone = [p for p in parts if p.name not in drop], [p for p in parts if p.name in drop]
 for x in gone: bpy.data.objects.remove(x)
+# `decimate=<vertices>` (off by default; the sheer hanfu, #44, Tripo's HD mesh: 2.5 million vertices in 20 parts, far
+# too heavy for the game and for the fit's checks): every part cut down by Blender's Decimate (collapse, which keeps
+# the outline and the big folds) to its share of that many vertices by surface area, never under `decmin` (60) a part
+# (the pendants), before anything else is done to it
+if 'decimate' in opts:
+    tot, mn = float(opts['decimate']), int(opts.get('decmin', 60))
+    area = {o.name: sum(p.area for p in o.data.polygons) for o in parts}; At = sum(area.values())
+    dg = bpy.context.evaluated_depsgraph_get(); n0 = sum(len(o.data.vertices) for o in parts)
+    for o in parts:
+        want = max(mn, tot * area[o.name] / At)
+        if want >= len(o.data.vertices): continue
+        m = o.modifiers.new('decimate', 'DECIMATE'); m.decimate_type = 'COLLAPSE'; m.ratio = want / len(o.data.vertices)
+        dg.update(); me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.remove(m)
+        old = o.data; o.data = me; me.name = o.name; bpy.data.meshes.remove(old)
+    print(f'decimated: {n0} -> {sum(len(o.data.vertices) for o in parts)} vertices')
 G =np.concatenate([np.array([v.co[:] for v in o.data.vertices]) for o in parts]) * s
 band = lambda P, z0, z1: P[(P[:, 2] > z0) & (P[:, 2] < z1) & (np.abs(P[:, 0]) < 0.2)]
 lift = float(opts.get('lift', 0))
@@ -75,6 +93,14 @@ for o in parts:
     for v in o.data.vertices: v.co = Vector(np.array(v.co[:]) * s + off)
     o.data.update(); o.data.materials.clear(); o.data.materials.append(mat)
 G[:, :2] += off[:2]
+# `widen=<x>` (off by default; the sheer hanfu, #44): the whole garment that much wider (x only, about her middle):
+# Tripo's slim mannequin was 20% narrower across the chest than basebody-m, and its sleeves hung 3.5 cm inside his arms
+if 'widen' in opts:
+    wx, cx = float(opts['widen']), (B[:, 0].min() + B[:, 0].max()) / 2
+    for o in parts:
+        for v in o.data.vertices: v.co.x = cx + (v.co.x - cx) * wx
+        o.data.update()
+    G[:, 0] = cx + (G[:, 0] - cx) * wx
 for spec in [x for x in opts.get('move', '').split(',') if x]:
     nm, d = spec.split(':'); d = [float(x) for x in d.split('/')]; sz = d[3] if len(d) > 3 else 1.0; d = Vector(d[:3])
     vs = bpy.data.objects[nm].data.vertices; z0_ = min(v.co.z for v in vs)
