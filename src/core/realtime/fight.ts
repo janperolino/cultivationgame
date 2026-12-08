@@ -2570,7 +2570,7 @@ function dashOverGround(
   }
   if (h > f.z + step || trunkAt(g, nx, ny, f.z, RT_BODY.radius)) return true;
   // (on a kit's grid, the body's edge meets the wall line)
-  if (g.kit && bodyOut(g, nx, ny, f.z + step, RT_BODY.radius)) return true;
+  if ((g.kit || g.props) && bodyOut(g, nx, ny, f.z + step, bodyRadius(g))) return true;
   // (over a drop it skims on at its height, and falls once it ends)
   if (h >= f.z - step) f.z = h;
   return false;
@@ -2606,7 +2606,7 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
   if (f.air) {
     // (a flyer that meets a face remembers how high it stands over it, and rises up it: flightStep)
     f.rise = f.flying ? Math.max(0, groundAt(g, f.x, f.y) - f.z) : 0;
-    if (g.kit) {
+    if (g.kit || g.props) {
       const wall = kitWall(fight, g, f, f.z + 0.05);
       if (wall > 0 && f.flying) f.rise = Math.max(f.rise, wall - f.z);
     }
@@ -2635,7 +2635,8 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
   }
   const step = RT_GROUND.step * f.reach;
   // R5.10.1: on a kit's grid the body's circle stops on the wall line, where the wall is drawn
-  const wall = g.kit ? kitWall(fight, g, f, f.z + step) : 0;
+  // (and on the hybrid: its rock stops the body's whole circle, kept clear of the figure's lean and sword)
+  const wall = g.kit || g.props ? kitWall(fight, g, f, f.z + step) : 0;
   let h = groundAt(g, f.x, f.y);
   // A slope too steep to walk (Jan: "its walking into the cliff"): the grid's cells are small, so a face that leans
   // back a little is a stair of steps each low enough to take, and feet went up it. What rises faster than
@@ -2682,13 +2683,16 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
   } else f.z = h;
 }
 
+/** The body's circle against the rock: its radius, and on the hybrid its pad (RT_GROUND.rockPad) more. */
+const bodyRadius = (g: RtGround) => RT_BODY.radius + (g.props ? RT_GROUND.rockPad : 0);
+
 /**
  * R5.10.1: the body's circle against the walls of a kit's grid (bodyOut): pushed back onto the wall line and sliding
  * along it, its way into the wall taken off its speed; hurled into it, the rock takes the blow. The height of the
  * rock it met (0 none).
  */
 function kitWall(fight: RtFight, g: RtGround, f: RtFighter, top: number): number {
-  const out = bodyOut(g, f.x, f.y, top, RT_BODY.radius);
+  const out = bodyOut(g, f.x, f.y, top, bodyRadius(g));
   if (!out) return 0;
   const sp = Math.hypot(f.kx, f.ky);
   if (sp > 2) {

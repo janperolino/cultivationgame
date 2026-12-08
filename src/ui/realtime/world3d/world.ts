@@ -23,6 +23,7 @@ import { BEFORE, BEFORE_ON, DEV_DAY, lightAt, type LightRig, rockGain, setRamp, 
 import { GRADE_SHADER, LIGHT_K, LOOK, RAMP, rockMaterial } from './look.ts';
 import { Things3d } from './things.ts';
 import type { Kit3d } from './kit.ts';
+import type { Hybrid3d } from './hybrid.ts';
 import { uprightDepth } from './upright.ts';
 import type { RtGround } from '../../../core/realtime/ground.ts';
 import { CANYON_KIT, RT_TERRAIN_KITS } from '../../../content/realtimeKit.ts';
@@ -79,7 +80,7 @@ export class World3d {
   /** The boulders, stones and trees (things.ts), once the rock's paint is in. */
   private things: Things3d | null = null;
   /** R5.10.1: the canyon's cliffs from the kit's pieces (kit.ts), in place of the sectors of computed rock. */
-  private kit: Kit3d | null = null;
+  private kit: Kit3d | Hybrid3d | null = null;
   /** R5.10.1: the kit's own painted material's mist clock, once it wears the kit's paint (kitArt.ts). */
   private kitTime: { value: number } | null = null;
   /** The rock's stand-in paint (the face strip and the ground patch), kept for the kit's material. */
@@ -182,7 +183,7 @@ export class World3d {
   }
 
   /** R5.10.1: builds the ground from the kit's pieces on the rules' snapped grid (after paint()). */
-  async setKit(g: RtGround, grid = false, clay = false, look = '') {
+  async setKit(g: RtGround, grid = false, clay = false, look = '', dress = true) {
     if (!this.rock || this.kit) return;
     const m = await import('./kit.ts');
     // (the ground kind's own kit, R5.10.6's registry; the canyon's stands in for a kind that has none yet; &kitlook=b
@@ -190,21 +191,31 @@ export class World3d {
     const set = look.includes('b')
       ? (await import('../../../content/realtimeKit.ts')).CANYON_KIT_COLUMNS
       : (RT_TERRAIN_KITS[g.kind as keyof typeof RT_TERRAIN_KITS] ?? CANYON_KIT);
-    const pieces = await m.loadKit(set);
+    // (R5.10.13: the hybrid ground has no kit: its models come with its props)
+    const pieces = g.props ? new Map() : await m.loadKit(set);
     if (this.kit || !this.rock) return;
     // (clay: plain lit colour, the strata's tints and no painted textures or mist, to judge the shapes alone; painted:
     // the kit's own textures and doodads once they are painted, the rock's stand-ins until then)
     let material: THREE.Material = this.rock.material;
-    if (clay) material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    else {
+    if (clay) {
+      material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      // (blank means all of it: the things on the ground take the clay too, and the painted cards stay off)
+      if (this.things) {
+        this.scene.remove(this.things.group);
+        this.things.dispose();
+      }
+      this.things = new Things3d(material);
+      this.scene.add(this.things.group);
+      this.cards = [];
+    } else {
       const art = await (await import('./kitArt.ts')).loadKitArt();
       if (this.kit || !this.rock) return;
       if (art && this.paintTex) {
         // (the look study's take A: the paint reads the kit's tiers, docs/mockups/r5-10-1-kit-look.md)
-        const k = g.kit!;
-        const tierTex = new THREE.DataTexture(Float32Array.from(k.tiers, (t) => t * k.tier), k.n, k.n, THREE.RedFormat, THREE.FloatType);
-        tierTex.needsUpdate = true;
-        const paint = look.includes('a') ? { ...art.paint, tiers: { tex: tierTex, half: k.half, cell: k.cell, n: k.n, tier: k.tier } } : art.paint;
+        const k = g.kit;
+        const tierTex = k ? new THREE.DataTexture(Float32Array.from(k.tiers, (t) => t * k.tier), k.n, k.n, THREE.RedFormat, THREE.FloatType) : null;
+        if (tierTex) tierTex.needsUpdate = true;
+        const paint = k && tierTex && look.includes('a') ? { ...art.paint, tiers: { tex: tierTex, half: k.half, cell: k.cell, n: k.n, tier: k.tier } } : art.paint;
         const lookMat = rockMaterial(this.paintTex.face, this.paintTex.top, look.includes('a') ? { ...LOOK, mistTop: 4 } : LOOK, paint);
         material = lookMat.material;
         this.kitTime = lookMat.time;
@@ -220,10 +231,40 @@ export class World3d {
         this.tintCards();
       }
     }
+    if (g.props) {
+      // R5.10.13: the hybrid ground: its rolling floor and the models the rules placed, from their own folders
+      const { RT_FOOTPRINTS } = await import('../../../content/realtimeFootprints.ts');
+      const byDir = new Map<string, string[]>();
+      for (const nm of new Set(g.props.map((p) => p.name))) {
+        const dir = RT_FOOTPRINTS[nm]?.dir;
+        if (dir) byDir.set(dir, [...(byDir.get(dir) ?? []), nm]);
+      }
+      const models = new Map<string, import('./kit.ts').Piece>();
+      for (const [dir, names] of byDir) for (const [nm, p] of await m.loadPieces(dir, names)) models.set(nm, p);
+      const { Hybrid3d } = await import('./hybrid.ts');
+      if (this.kit || !this.rock) return;
+      this.kit = new Hybrid3d(g, material, models);
+      this.kitMaterial = material;
+      this.rocks.add(this.kit.group);
+      return;
+    }
     // (the set pieces the rules stood: Jan's Tripo buttes and terraces, drawn from public/kit/tripo/)
     const sets = [...new Set(g.kit!.sets.map((s) => s.name))];
-    const all = sets.length ? new Map([...pieces, ...(await m.loadPieces('kit/tripo/', sets))]) : pieces;
-    this.kit = new m.Kit3d(g, material, all, set, grid);
+    const all = new Map([...pieces, ...(sets.length ? await m.loadPieces('kit/tripo/', sets) : [])]);
+    // (R5.10.12: the kind's dressing, the canyon's standing in for a kind with none yet; its glTF pieces from
+    // public/kit/dress/, its own blocks made here; &nodress leaves it off)
+    const { RT_DRESS, CANYON_DRESS, RT_DRESS_DIR } = await import('../../../content/realtimeDress.ts');
+    const layers = dress ? (RT_DRESS[g.kind as keyof typeof RT_DRESS] ?? CANYON_DRESS) : [];
+    const names = [...new Set(layers.flatMap((l) => l.pieces))];
+    const files = names.filter((nm) => !nm.startsWith('block:'));
+    if (files.length) for (const [nm, p] of await m.loadPieces(RT_DRESS_DIR, files)) all.set(nm, p);
+    if (names.length > files.length) {
+      const { dressBlock } = await import('./dressBlocks.ts');
+      for (const nm of names) if (nm.startsWith('block:')) all.set(nm, dressBlock(Number(nm.slice(6))));
+    }
+    if (this.kit || !this.rock) return;
+    this.kitDress = layers;
+    this.kit = new m.Kit3d(g, material, all, set, grid, layers);
     this.kitMaterial = material;
     this.kitPieces = all;
     this.addCards(this.kit.group, this.kit.dress);
@@ -231,6 +272,7 @@ export class World3d {
   }
 
   private kitMaterial: THREE.Material | null = null;
+  private kitDress: readonly import('../../../content/realtimeDress.ts').RtDressLayer[] = [];
   private kitPieces: Awaited<ReturnType<typeof import('./kit.ts').loadKit>> | null = null;
 
   /**
@@ -238,13 +280,13 @@ export class World3d {
    * with the same paint. Synchronous once the kit is up: the pieces and material are kept from setKit.
    */
   async rebuildKit(g: RtGround, grid = false) {
-    if (!this.kit || !this.kitMaterial || !this.kitPieces) return;
+    if (!this.kit || !this.kitMaterial || !this.kitPieces || g.props) return;
     const m = await import('./kit.ts');
     const set = RT_TERRAIN_KITS[g.kind as keyof typeof RT_TERRAIN_KITS] ?? CANYON_KIT;
     const old = this.kit;
     this.rocks.remove(old.group);
     old.dispose();
-    this.kit = new m.Kit3d(g, this.kitMaterial, this.kitPieces, set, grid);
+    this.kit = new m.Kit3d(g, this.kitMaterial, this.kitPieces, set, grid, this.kitDress);
     this.addCards(this.kit.group, this.kit.dress);
     this.rocks.add(this.kit.group);
   }
@@ -469,6 +511,8 @@ export class World3d {
     if (this.rock) this.rock.time.value += dt;
     SKY.uCloudT.value += dt;
     if (this.kitTime) this.kitTime.value += dt;
+    // (R5.10.13: a broken model's fragments fly and sink)
+    if (this.kit && 'tick' in this.kit) this.kit.tick(dt);
     if (!this.composer) this.makeComposer();
     this.composer!.render(dt);
     this.lastMs = performance.now() - t;

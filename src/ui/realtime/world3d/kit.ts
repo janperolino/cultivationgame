@@ -12,6 +12,8 @@
 import * as THREE from 'three';
 import { rtWear, type RtGround } from '../../../core/realtime/ground.ts';
 import type { RtKit } from '../../../core/realtime/kit.ts';
+import { dressKit, type RtDressPut } from '../../../core/realtime/dress.ts';
+import type { RtDressLayer } from '../../../content/realtimeDress.ts';
 import { CANYON_KIT, type RtKitPieces } from '../../../content/realtimeKit.ts';
 import { RT_KIT } from '../../../content/realtimeGround.ts';
 import { CARDS } from './world.ts';
@@ -20,7 +22,7 @@ import { CARDS } from './world.ts';
  * A piece of the kit: its corners (flat, three a triangle), their normals, its size (x across, y up, z deep), how far
  * its face comes forward of its pivot (+z, toward the low side), and how far it reaches to each side (x).
  */
-interface Piece {
+export interface Piece {
   pos: Float32Array;
   nor: Float32Array;
   w: number;
@@ -125,7 +127,7 @@ const STRATA: [number, number, number][] = [
   [0.6, 0.45, 0.35],
 ];
 /** The tops' tint by height: the low ground cooler, the raised warmer. */
-const topTone = (h: number): [number, number, number] => {
+export const topTone = (h: number): [number, number, number] => {
   const t = Math.min(1, Math.max(0, h / 12));
   return [0.6 + 0.4 * t, 0.63 + 0.37 * t, 0.74 + 0.26 * t];
 };
@@ -149,11 +151,13 @@ const reach = (p: Piece | undefined) => (p ? Math.max(p.left, p.right, p.front, 
  * (metres), how low and high it goes (metres, mostly dips), and how far from a wall or block it fades in.
  */
 const RELIEF = { sub: 2, size: 5, low: -0.3, high: 0.1, fade: 1.6 };
+/** The most a piece of dressing is stretched off its own proportions (R5.10.12). */
+const STRETCH = 1.4;
 /** Metres a sector of merged geometry is on a side (culled whole). */
 const SECTOR = 32;
 
 /** Geometry being gathered: corners, normals, tints and the look's cues. */
-class Buf {
+export class Buf {
   p: number[] = [];
   n: number[] = [];
   c: number[] = [];
@@ -173,6 +177,41 @@ class Buf {
   }
 }
 
+/**
+ * Sets a piece into a buffer turned to face `yaw` (0 faces south, +y), scaled by s (across, up, deep), its pivot at
+ * (x, y, base), with the painter's cues: what faces up takes the ground's tint by height, what stands the strata's,
+ * a cool foot, and a warm lip on a topmost piece (`lip`). The kit's and the hybrid's (hybrid.ts) pieces alike.
+ */
+export function putPiece(b: Buf, p: Piece, x: number, y: number, base: number, yaw: number, s: [number, number, number], lip: boolean) {
+  const m = new THREE.Matrix4()
+    .makeTranslation(x, base, y)
+    .multiply(new THREE.Matrix4().makeRotationY(yaw))
+    .multiply(new THREE.Matrix4().makeScale(...s));
+  const nm = new THREE.Matrix3().getNormalMatrix(m);
+  const v = new THREE.Vector3();
+  const top = base + p.h * s[1];
+  // (a mirrored piece's triangles wound the other way, so their fronts still face out)
+  const mirrored = s[0] * s[1] * s[2] < 0;
+  for (let o = 0; o < p.pos.length; o += 3) {
+    const corner = (o / 3) % 3;
+    const i = mirrored && corner ? o + (corner === 1 ? 3 : -3) : o;
+    v.set(p.pos[i]!, p.pos[i + 1]!, p.pos[i + 2]!).applyMatrix4(m);
+    b.p.push(v.x, v.y, v.z);
+    const wy = v.y;
+    v.set(p.nor[i]!, p.nor[i + 1]!, p.nor[i + 2]!).applyMatrix3(nm).normalize();
+    b.n.push(v.x, v.y, v.z);
+    // the painter's cues: a cool foot, a warm lip on the topmost piece; what faces up takes the painted ground
+    const t = (wy - base) / Math.max(0.1, top - base);
+    const foot = 1 - THREE.MathUtils.smoothstep(t, 0, 0.3);
+    const lp = lip ? THREE.MathUtils.smoothstep(t, 0.75, 1) : 0;
+    const up = v.y > 0.6;
+    const tone = up ? topTone(wy) : STRATA[Math.floor(hash(11, Math.floor(wy / 1.1), 6) * STRATA.length)]!;
+    b.c.push(tone[0] * (1 - 0.3 * foot + 0.08 * lp), tone[1] * (1 - 0.28 * foot + 0.04 * lp), tone[2] * (1 - 0.16 * foot - 0.02 * lp));
+    if (up) b.q.push(0, 0, lp * 0.4, 0);
+    else b.q.push(lp * 0.5, foot, 0, 1);
+  }
+}
+
 export class Kit3d {
   readonly group = new THREE.Group();
   private readonly statics = new THREE.Group();
@@ -185,6 +224,8 @@ export class Kit3d {
   dress = new Float32Array(0);
   /** Pieces set, and triangles drawn (for the readout). */
   placed = 0;
+  /** Pieces of dressing set (R5.10.12), of `placed`. */
+  dressed = 0;
   tris = 0;
 
   constructor(
@@ -193,6 +234,8 @@ export class Kit3d {
     private readonly pieces: Map<string, Piece>,
     private readonly set: RtKitPieces = CANYON_KIT,
     grid = false,
+    /** R5.10.12: the terrain kind's dressing layers (content/realtimeDress.ts), placed by core/realtime/dress.ts. */
+    private readonly dressing: readonly RtDressLayer[] = [],
   ) {
     this.kit = g.kit!;
     this.group.add(this.statics, this.props);
@@ -215,34 +258,27 @@ export class Kit3d {
   private put(b: Buf, name: string, x: number, y: number, base: number, yaw: number, s: [number, number, number], lip: boolean) {
     const p = this.pieces.get(name);
     if (!p) return;
-    const m = new THREE.Matrix4()
-      .makeTranslation(x, base, y)
-      .multiply(new THREE.Matrix4().makeRotationY(yaw))
-      .multiply(new THREE.Matrix4().makeScale(...s));
-    const nm = new THREE.Matrix3().getNormalMatrix(m);
-    const v = new THREE.Vector3();
-    const top = base + p.h * s[1];
-    // (a mirrored piece's triangles wound the other way, so their fronts still face out)
-    const mirrored = s[0] * s[1] * s[2] < 0;
-    for (let o = 0; o < p.pos.length; o += 3) {
-      const corner = (o / 3) % 3;
-      const i = mirrored && corner ? o + (corner === 1 ? 3 : -3) : o;
-      v.set(p.pos[i]!, p.pos[i + 1]!, p.pos[i + 2]!).applyMatrix4(m);
-      b.p.push(v.x, v.y, v.z);
-      const wy = v.y;
-      v.set(p.nor[i]!, p.nor[i + 1]!, p.nor[i + 2]!).applyMatrix3(nm).normalize();
-      b.n.push(v.x, v.y, v.z);
-      // the painter's cues: a cool foot, a warm lip on the topmost piece; what faces up takes the painted ground
-      const t = (wy - base) / Math.max(0.1, top - base);
-      const foot = 1 - THREE.MathUtils.smoothstep(t, 0, 0.3);
-      const lp = lip ? THREE.MathUtils.smoothstep(t, 0.75, 1) : 0;
-      const up = v.y > 0.6;
-      const tone = up ? topTone(wy) : STRATA[Math.floor(hash(11, Math.floor(wy / 1.1), 6) * STRATA.length)]!;
-      b.c.push(tone[0] * (1 - 0.3 * foot + 0.08 * lp), tone[1] * (1 - 0.28 * foot + 0.04 * lp), tone[2] * (1 - 0.16 * foot - 0.02 * lp));
-      if (up) b.q.push(0, 0, lp * 0.4, 0);
-      else b.q.push(lp * 0.5, foot, 0, 1);
-    }
+    putPiece(b, p, x, y, base, yaw, s, lip);
     this.placed++;
+  }
+
+  /** A piece of dressing (core/realtime/dress.ts): stretched to its rolled size, its own middle on its (x, y). */
+  private putDress(d: RtDressPut) {
+    const p = this.pieces.get(d.piece);
+    if (!p) return;
+    // (stretched to its rolled size, but never more than STRETCH off its own shape: a stack pulled tall reads as a pole)
+    // (the view's own blocks are a unit box, made to be stretched)
+    const k = d.piece.startsWith('block:') ? Infinity : STRETCH;
+    const sy = d.h / Math.max(0.05, p.h);
+    const sx = THREE.MathUtils.clamp(d.w / Math.max(0.05, p.w), sy / k, sy * k);
+    const sz = THREE.MathUtils.clamp(d.d / Math.max(0.05, p.d), sy / k, sy * k);
+    // (its middle's offset from its pivot, turned with it: a turn by yaw takes (x, z) to (x c + z s, z c - x s))
+    const mx = ((p.right - p.left) / 2) * sx;
+    const mz = (p.front - p.d / 2) * sz;
+    const c = Math.cos(d.yaw);
+    const s = Math.sin(d.yaw);
+    this.put(this.buf(d.x, d.y), d.piece, d.x - (mx * c + mz * s), d.y - (mz * c - mx * s), d.z, d.yaw, [sx, sy, sz], true);
+    this.dressed++;
   }
 
   /**
@@ -493,6 +529,9 @@ export class Kit3d {
         }
       }
     }
+
+    // R5.10.12: the dressing's rock along the cliffs, by its layers' rules
+    for (const p of dressKit(k, this.dressing)) this.putDress(p);
 
     // the dressing: a tuft at a lip now and then, scrub at a wall's foot, a few on the tops
     const dress: number[] = [];

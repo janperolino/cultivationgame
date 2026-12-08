@@ -1,0 +1,413 @@
+// R5.10.13, the hybrid ground (plan.md): rolling ground, and the height that reads (terraces of stacked rock, buttes,
+// stacks, boulders, the stones at their feet) put there by models set into it. Lays out the ground's steps and where
+// each model stands, each from its own stream (content/realtimeHybrid.ts), and answers how high a placed model's
+// surface stands at a point, from its top-down shape (content/realtimeFootprints.ts, made from the model by
+// tools/prop-footprints.mjs), turned and scaled as the view draws it. ground.ts stamps that into the rules' heights,
+// so a body stops at the rock as drawn and stands on its top, and breaks it as rock (each model a chunk of its own,
+// its integrity its volume × its kind's toughness). No React, no network.
+import { Rng, hashSeed } from '../rng.ts';
+import { RT_FOOT, RT_FOOTPRINTS } from '../../content/realtimeFootprints.ts';
+import { RT_PROP_TOUGH, type RtHybrid, type RtRoll, type RtWalls } from '../../content/realtimeHybrid.ts';
+import type { RtRange } from '../../content/realtimeDress.ts';
+
+/** A model placed on the hybrid ground. */
+export interface RtProp {
+  layer: string;
+  name: string;
+  /**
+   * Its pivot on the map (metres), the height its own zero stands at, its turn (the view's yaw), its scale up (`s`), and
+   * across and deep (`sx`, `sz`: each its own, so no two of a model look alike; `sx` below 0 is it mirrored).
+   */
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  s: number;
+  sx: number;
+  sz: number;
+  /** How far it reaches from its pivot (metres), and its top over the map's zero. */
+  r: number;
+  top: number;
+  /** How tough its rock is (RT_PROP_TOUGH), and whether it never breaks. */
+  tough: number;
+  solid: boolean;
+  /** Its chunk in the rules' rock (set by ground.ts as it stamps it). */
+  chunk?: number;
+}
+
+/** A footprint unpacked: its bounds and the highest its surface stands in each cell (NaN where nothing does). */
+interface Foot {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  y0: number;
+  y1: number;
+  top: Float32Array;
+}
+const feet = new Map<string, Foot | null>();
+/** A model's footprint, or null if it has none (run tools/prop-footprints.mjs). */
+export function footOf(name: string): Foot | null {
+  let f = feet.get(name);
+  if (f !== undefined) return f;
+  const fp = RT_FOOTPRINTS[name];
+  if (!fp) f = null;
+  else {
+    const bytes = atob(fp.top);
+    const top = new Float32Array(RT_FOOT * RT_FOOT);
+    for (let k = 0; k < top.length; k++) {
+      const q = bytes.charCodeAt(k);
+      top[k] = q === 0 ? NaN : fp.y0 + ((q - 1) / 254) * (fp.y1 - fp.y0);
+    }
+    f = { x0: fp.x0, x1: fp.x1, z0: fp.z0, z1: fp.z1, y0: fp.y0, y1: fp.y1, top };
+  }
+  feet.set(name, f);
+  return f;
+}
+
+/** How tough a model's rock is, by its name (RT_PROP_TOUGH; 1 if none matches). */
+export const toughOf = (name: string) => RT_PROP_TOUGH.find(([p]) => name.startsWith(p))?.[1] ?? 1;
+
+/** How high a placed model's surface stands at (x, y) on the map, or NaN off it. */
+export function propHeight(p: RtProp, x: number, y: number): number {
+  const f = footOf(p.name);
+  if (!f) return NaN;
+  const dx = x - p.x;
+  const dy = y - p.y;
+  const c = Math.cos(p.yaw);
+  const s = Math.sin(p.yaw);
+  // (the view turns a model's (x, z) to (x c + z s, z c − x s): undone here)
+  const lx = (dx * c - dy * s) / p.sx;
+  const lz = (dx * s + dy * c) / p.sz;
+  const i = Math.floor(((lx - f.x0) / (f.x1 - f.x0)) * RT_FOOT);
+  const j = Math.floor(((lz - f.z0) / (f.z1 - f.z0)) * RT_FOOT);
+  if (i < 0 || j < 0 || i >= RT_FOOT || j >= RT_FOOT) return NaN;
+  return p.z + f.top[j * RT_FOOT + i]! * p.s;
+}
+
+/**
+ * A placed model's own volume (cubic metres), from its footprint: how much rock it is, wherever it stands (Jan: "Each
+ * one will have its own hp based on size and type"), so one half sunk into a step is no weaker for it.
+ */
+export function propVolume(p: RtProp): number {
+  const f = footOf(p.name);
+  if (!f) return 0;
+  const cell = ((f.x1 - f.x0) / RT_FOOT) * ((f.z1 - f.z0) / RT_FOOT);
+  let v = 0;
+  for (const t of f.top) if (!Number.isNaN(t)) v += t - f.y0;
+  return v * cell * Math.abs(p.sx) * p.s * p.sz;
+}
+
+/** The square a placed model covers on the map (x0, y0, x1, y1). */
+export const propBox = (p: RtProp): [number, number, number, number] => [p.x - p.r, p.y - p.r, p.x + p.r, p.y + p.r];
+
+/** A smooth value noise in about 0 to 1, from a salt, at (x, y) in its own units. */
+function noise(salt: number, x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const v = (a: number, b: number) => {
+    let h = Math.imul((ix + a) ^ salt, 0x27d4eb2d) ^ Math.imul(iy + b, 0x165667b1);
+    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  return (v(0, 0) * (1 - sx) + v(1, 0) * sx) * (1 - sy) + (v(0, 1) * (1 - sx) + v(1, 1) * sx) * sy;
+}
+
+/** The rolling ground's height at a point (metres, 0 at its lowest), held near level round the starts. */
+export function rollOf(roll: RtRoll, seed: number, starts: readonly (readonly [number, number])[]) {
+  const salt = hashSeed(`realtime/hybrid/roll/${seed >>> 0}`) | 0;
+  const raw = (x: number, y: number) =>
+    roll.high * ((1 - roll.fine) * noise(salt, x / roll.size, y / roll.size) + roll.fine * noise(salt ^ 0x5bd1e995, x / roll.fineSize, y / roll.fineSize));
+  const at = starts.map(([x, y]) => raw(x, y));
+  return (x: number, y: number) => {
+    let h = raw(x, y);
+    starts.forEach(([sx, sy], i) => {
+      const d = Math.hypot(x - sx, y - sy) / roll.flatStarts;
+      if (d < 2) {
+        const t = d <= 1 ? 1 : 1 - (d - 1) * (d - 1) * (3 - 2 * (d - 1));
+        h += (at[i]! - h) * t;
+      }
+    });
+    return h;
+  };
+}
+
+const roll = (rng: Rng, r: RtRange) => r[0] + (r[1] - r[0]) * rng.next();
+
+/** One step of a terrace: which side of the floor, its height, where its line runs, and where its ramps are. */
+export interface RtStep {
+  /** −1 north (−y), 1 south (+y); its place counting out from the floor (0 the floor's own edge). */
+  side: number;
+  k: number;
+  high: number;
+  /** How far from the map's middle line its face stands at x (metres, always more than the step before). */
+  at: (x: number) => number;
+  /** The middles (x) of its ramps. */
+  ramps: number[];
+}
+
+/** The terraces' steps, each side's from its own stream. */
+export function stepsOf(w: RtWalls, seed: number, half: number): RtStep[] {
+  const out: RtStep[] = [];
+  for (const side of [-1, 1]) {
+    const rng = new Rng(hashSeed(`realtime/hybrid/${seed >>> 0}/steps/${side}`));
+    let prev: (x: number) => number = () => 0;
+    const count = side < 0 ? w.north : w.south;
+    for (let k = 0; k < count; k++) {
+      const depth = k === 0 ? w.floor * half : roll(rng, w.depth);
+      const swells = w.wobble.map(([a, l]) => [a, l, rng.next() * Math.PI * 2] as const);
+      const before = prev;
+      const at = (x: number) => before(x) + Math.max(3, depth + swells.reduce((v, [a, l, ph]) => v + a * Math.sin((x / l) * Math.PI * 2 + ph), 0));
+      const ramps: number[] = [];
+      for (let x = -half * 1.2 + w.ramp.every * (0.3 + rng.next() * 0.6); x < half * 1.2; x += w.ramp.every * (0.75 + rng.next() * 0.5)) ramps.push(x);
+      out.push({ side, k, high: roll(rng, w.step), at, ramps });
+      prev = at;
+    }
+  }
+  return out;
+}
+
+/** Where along a step a ramp is: 0 none, 1 in the ramp, between at its edges. */
+const rampAt = (s: RtStep, w: RtWalls, x: number) => {
+  let most = 0;
+  for (const c of s.ramps) {
+    const d = Math.abs(x - c) - w.ramp.wide / 2;
+    most = Math.max(most, d <= 0 ? 1 : d < 1.5 ? 1 - d / 1.5 : 0);
+  }
+  return most;
+};
+
+/** The ground under everything: the rolling ground, and the terraces' steps on it. */
+export function groundOf(h: RtHybrid, seed: number, half: number, starts: readonly (readonly [number, number])[]) {
+  const rolling = rollOf(h.roll, seed, starts);
+  const w = h.walls;
+  const steps = w ? stepsOf(w, seed, half) : [];
+  const at = (x: number, y: number) => {
+    let v = rolling(x, y);
+    const side = y < 0 ? -1 : 1;
+    const d = Math.abs(y);
+    for (const s of steps) {
+      if (s.side !== side) continue;
+      const line = s.at(x);
+      // (the step climbs over `climb` metres behind its line, inside the rock that stands in front of it)
+      const hard = Math.min(1, Math.max(0, (d - line) / w!.climb));
+      const ramp = rampAt(s, w!, x);
+      const soft = Math.min(1, Math.max(0, (d - (line - w!.ramp.run / 2)) / w!.ramp.run));
+      v += s.high * (hard * (1 - ramp) + soft * ramp);
+    }
+    return v;
+  };
+  return { at, steps };
+}
+
+/** Where every model of a ground's hybrid stands: the terraces' rows first, then its layers (biggest first). */
+export function layoutHybrid(
+  h: RtHybrid,
+  seed: number,
+  half: number,
+  starts: readonly (readonly [number, number])[],
+  ground: ReturnType<typeof groundOf>,
+): RtProp[] {
+  const out: RtProp[] = [];
+  const reachOf = (name: string, sx: number, sz: number) => {
+    const f = footOf(name);
+    // (to its farthest corner: turned, a corner reaches past its sides)
+    return f ? Math.hypot(Math.abs(sx) * Math.max(Math.abs(f.x0), Math.abs(f.x1)), sz * Math.max(Math.abs(f.z0), Math.abs(f.z1))) : 0;
+  };
+  /**
+   * A model of height `high` with its foot at `base`, centred at (x, y), if it has a footprint: `wide` and `deep` are
+   * how much wider and deeper than its own shape at that height (1 its own), `mirror` flips it across.
+   */
+  const makeAt = (
+    layer: string,
+    name: string,
+    x: number,
+    y: number,
+    base: number,
+    high: number,
+    yaw: number,
+    solid = false,
+    wide = 1,
+    deep = 1,
+    mirror = false,
+  ): RtProp | null => {
+    const f = footOf(name);
+    if (!f) return null;
+    const s = high / Math.max(0.01, f.y1 - f.y0);
+    const sx = s * wide * (mirror ? -1 : 1);
+    const sz = s * deep;
+    // (the footprint's middle on (x, y): a model's pivot needn't be its middle)
+    const mx = ((f.x0 + f.x1) / 2) * sx;
+    const mz = ((f.z0 + f.z1) / 2) * sz;
+    const c = Math.cos(yaw);
+    const sn = Math.sin(yaw);
+    const px = x - (mx * c + mz * sn);
+    const py = y - (mz * c - mx * sn);
+    const z = base - f.y0 * s;
+    return { layer, name, x: px, y: py, z, yaw, s, sx, sz, r: reachOf(name, sx, sz), top: z + f.y1 * s, tough: toughOf(name), solid };
+  };
+  /** Rolls a model's own stretch (from `range`, each way) and whether it is mirrored. */
+  const variant = (rng: Rng, range: RtRange = [1, 1]) => [roll(rng, range), roll(rng, range), rng.next() < 0.5] as const;
+  /** The same, its foot sunk `sink` of its height into the ground there. */
+  const make = (layer: string, name: string, x: number, y: number, high: number, sink: number, yaw: number, solid = false, v: readonly [number, number, boolean] = [1, 1, false]) =>
+    makeAt(layer, name, x, y, ground.at(x, y) - sink * high, high, yaw, solid, v[0], v[1], v[2]);
+  const clearOfStarts = (x: number, y: number, r: number, clear: number) =>
+    starts.every(([sx, sy]) => Math.hypot(x - sx, y - sy) - r > clear);
+
+  // the terraces: along each step's line, rocks overlapping, stacked in rows to its height, each row set back
+  const w = h.walls;
+  if (w) {
+    const R = w.rows;
+    for (const s of ground.steps) {
+      const rng = new Rng(hashSeed(`realtime/hybrid/${seed >>> 0}/rows/${s.side}/${s.k}`));
+      const pick = (list: readonly string[]) => list[Math.min(list.length - 1, Math.floor(rng.next() * list.length))]!;
+      // (each step its own character, so no two read alike: Danxia's bedded walls, blocky buttresses, a spired crown)
+      const style = w.styles.length ? w.styles[Math.floor(rng.next() * w.styles.length)]! : null;
+      const pieces = style?.pieces ?? R.pieces;
+      const tops = style?.top ?? R.top;
+      const rows = Math.max(1, Math.ceil(s.high / R.high));
+      const rowH = s.high / rows;
+      for (let x = -half * 1.15; x < half * 1.15; ) {
+        const ramp = rampAt(s, w, x);
+        // (the way the step faces: its line's slope, turned toward the floor)
+        const e = 0.5;
+        const slope = (s.at(x + e) - s.at(x - e)) / (2 * e);
+        const l = Math.hypot(1, slope);
+        const nx = slope / l;
+        const ny = -s.side / l;
+        const lx = x;
+        const ly = s.side * s.at(x);
+        const lower = ground.at(lx + nx * 1.5, ly + ny * 1.5);
+        let width = 3;
+        for (let r = 0; r < rows; r++) {
+          const last = r === rows - 1;
+          const name = pick(last ? tops : pieces);
+          // (a crown rock now and then rises well past the lip, a spire: Danxia's and Zhangjiajie's crenellated tops)
+          const spire = last && style?.spire && rng.next() < style.spire.odds ? roll(rng, style.spire.rise) : 0;
+          const high = rowH * (r === 0 ? 1.35 : 1.25) + (last ? roll(rng, R.rise) : 0) + spire;
+          const yaw = Math.atan2(nx, ny) + (rng.next() * 2 - 1) * R.turn;
+          const jog = (rng.next() - 0.5) * 0.4;
+          const [wide, deep, mirror] = variant(rng, spire ? style!.spire!.wide : R.stretch);
+          const probe = makeAt('walls', name, 0, 0, 0, high, yaw, false, wide, deep, mirror);
+          if (!probe) continue;
+          const into = probe.r * R.back - R.ahead + r * R.setback;
+          const px = lx - nx * into + ny * jog * probe.r;
+          const py = ly - ny * into - nx * jog * probe.r;
+          const base = lower + r * rowH - R.sink * high;
+          if (ramp > 0.5 || !clearOfStarts(px, py, probe.r, 4)) continue;
+          const p = makeAt('walls', name, px, py, base, high, yaw, false, wide, deep, mirror);
+          if (!p) continue;
+          out.push(p);
+          if (r === 0) width = 2 * p.r * 0.75;
+        }
+        x += Math.max(1.5, width * roll(rng, R.spacing));
+      }
+    }
+  }
+
+  for (const L of h.layers) {
+    if (!L.pieces.length) continue;
+    const rng = new Rng(hashSeed(`realtime/hybrid/${seed >>> 0}/${L.id}`));
+    const pick = (list: readonly string[]) => list[Math.min(list.length - 1, Math.floor(rng.next() * list.length))]!;
+    // its band: the square ring between `from` and `to` of the half width, as many as its area holds
+    const outer = L.to * half;
+    const inner = L.from * half;
+    const want = Math.round((4 * (outer * outer - inner * inner)) / L.per);
+    const own: RtProp[] = [];
+    for (let n = 0; n < want; n++) {
+      const x = (rng.next() * 2 - 1) * outer;
+      const y = (rng.next() * 2 - 1) * outer;
+      const high = L.high[0] + (L.high[1] - L.high[0]) * rng.next();
+      const yaw = rng.next() * Math.PI * 2;
+      const name = pick(L.pieces);
+      const v = variant(rng, L.stretch);
+      if (Math.max(Math.abs(x), Math.abs(y)) < inner) continue;
+      const p = make(L.id, name, x, y, high, L.sink, yaw, !!L.solid, v);
+      if (!p || !clearOfStarts(x, y, p.r, L.clear)) continue;
+      if (own.some((o) => Math.hypot(o.x - x, o.y - y) - o.r - p.r < L.gap)) continue;
+      if (out.some((o) => o.layer !== L.id && Math.hypot(o.x - x, o.y - y) < o.r + p.r * 0.5)) continue;
+      // (off a step's edge: what stands on a ledge stands on one ledge, not over the drop; the rim stands where it will)
+      if (!L.solid) {
+        const under = [0, 1, 2, 3].map((a) => ground.at(x + Math.cos(a * 1.571) * p.r * 0.6, y + Math.sin(a * 1.571) * p.r * 0.6));
+        if (Math.max(...under) - Math.min(...under) > 1.5) continue;
+      }
+      own.push(p);
+      out.push(p);
+      // the small ones at its foot
+      if (!L.heap) continue;
+      const many = Math.round(L.heap.count[0] + (L.heap.count[1] - L.heap.count[0]) * rng.next());
+      for (let m = 0; m < many; m++) {
+        const k = L.heap.scale[0] + (L.heap.scale[1] - L.heap.scale[0]) * rng.next();
+        const ang = rng.next() * Math.PI * 2;
+        const dist = p.r * 0.75 + rng.next() * L.heap.spread;
+        const hx = x + Math.cos(ang) * dist;
+        const hy = y + Math.sin(ang) * dist;
+        const q = make(L.id, pick(L.heap.pieces ?? L.pieces), hx, hy, high * k, L.sink, rng.next() * Math.PI * 2, false, variant(rng, [0.8, 1.3]));
+        if (q && clearOfStarts(hx, hy, q.r, L.clear / 2)) out.push(q);
+      }
+    }
+  }
+
+  // rock on ground too steep to walk that nothing covers (a ramp's sides, a gap in a row): so what can't be walked
+  // up reads as rock
+  if (w) coverSteep(w, seed, half, ground, out, makeAt, clearOfStarts);
+  return out;
+}
+
+/** The rock laid over the ground's steep places nothing covers, each from the cover's stream. */
+function coverSteep(
+  w: RtWalls,
+  seed: number,
+  half: number,
+  ground: ReturnType<typeof groundOf>,
+  out: RtProp[],
+  makeAt: (layer: string, name: string, x: number, y: number, base: number, high: number, yaw: number, solid?: boolean, wide?: number, deep?: number, mirror?: boolean) => RtProp | null,
+  clearOfStarts: (x: number, y: number, r: number, clear: number) => boolean,
+) {
+  const rng = new Rng(hashSeed(`realtime/hybrid/${seed >>> 0}/cover`));
+  // what stands where, by 8 m bucket, to ask whether a point is covered
+  const B = 8;
+  const near = new Map<string, RtProp[]>();
+  const add = (p: RtProp) => {
+    for (let by = Math.floor((p.y - p.r) / B); by <= Math.floor((p.y + p.r) / B); by++)
+      for (let bx = Math.floor((p.x - p.r) / B); bx <= Math.floor((p.x + p.r) / B); bx++) {
+        const k = `${bx},${by}`;
+        near.set(k, [...(near.get(k) ?? []), p]);
+      }
+  };
+  out.forEach(add);
+  const covered = (x: number, y: number, h: number) =>
+    (near.get(`${Math.floor(x / B)},${Math.floor(y / B)}`) ?? []).some((p) => propHeight(p, x, y) > h + 0.5);
+  const STEP = 1;
+  const e = 1;
+  const steep = 0.9;
+  const placed: RtProp[] = [];
+  for (let y = -half; y < half; y += STEP)
+    for (let x = -half; x < half; x += STEP) {
+      const h = ground.at(x, y);
+      const gx = (ground.at(x + e, y) - ground.at(x - e, y)) / (2 * e);
+      const gy = (ground.at(x, y + e) - ground.at(x, y - e)) / (2 * e);
+      const slope = Math.hypot(gx, gy);
+      if (slope <= steep) continue;
+      if (covered(x, y, h)) continue;
+      if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < w.cover.gap)) continue;
+      // as tall as the drop it stands on, over a few metres down its slope, and a little more
+      const ux = -gx / slope;
+      const uy = -gy / slope;
+      const low = ground.at(x + ux * 3, y + uy * 3);
+      const high = ground.at(x - ux * 3, y - uy * 3);
+      const tall = Math.max(2, high - low + w.cover.rise);
+      const name = w.cover.pieces[Math.min(w.cover.pieces.length - 1, Math.floor(rng.next() * w.cover.pieces.length))]!;
+      const yaw = Math.atan2(ux, uy) + (rng.next() - 0.5) * 0.8;
+      const p = makeAt('cover', name, x, y, low - 0.1 * tall, tall, yaw, false, 0.8 + rng.next() * 0.6, 0.8 + rng.next() * 0.6, rng.next() < 0.5);
+      if (!p || !clearOfStarts(x, y, p.r, 3)) continue;
+      placed.push(p);
+      out.push(p);
+      add(p);
+    }
+}

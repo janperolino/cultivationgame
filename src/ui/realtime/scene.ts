@@ -35,6 +35,7 @@ import { buildEdgeFog, driftEdgeFog } from './edgeFog.ts';
 import { VIEW, sunOffset } from './view.ts';
 import { groundAt, type RtGroundEvent } from '../../core/realtime/ground.ts';
 import { RT_GROUND } from '../../content/realtimeGround.ts';
+
 import {
   Debris,
   FireView,
@@ -53,6 +54,29 @@ import { FigurePicture, type FigurePiece } from './figurePicture.ts';
 import type { FigureTiles } from './fig3d/layer.ts';
 import type { World3d } from './world3d/world.ts';
 import { FloatSwords } from './floatSword.ts';
+
+/**
+ * R5.10.13: the ground meant at a point the cursor found: itself if it can be stood on, else the first ground up the
+ * face it lies on that can (the hybrid's rock faces and steps run over metres, where the kit's tiers were one line, so
+ * the cursor would land partway up a face, at a height no one stands at; Jan: "fix the elevation targeting").
+ */
+function standable(g: NonNullable<RtFight['ground']>, x: number, y: number): { x: number; y: number } {
+  const flat = (px: number, py: number) => {
+    const h = groundAt(g, px, py);
+    const e = g.cell;
+    const most = Math.max(
+      Math.abs(groundAt(g, px + e, py) - h),
+      Math.abs(groundAt(g, px - e, py) - h),
+      Math.abs(groundAt(g, px, py + e) - h),
+      Math.abs(groundAt(g, px, py - e) - h),
+    );
+    return most / e <= RT_GROUND.steep;
+  };
+  if (flat(x, y)) return { x, y };
+  // (up the screen is up the face: a step's or a rock's top lies north of its face, as the view leans)
+  for (let d = g.cell * 0.5; d <= 6; d += g.cell * 0.5) if (flat(x, y - d) && groundAt(g, x, y - d) >= groundAt(g, x, y)) return { x, y: y - d };
+  return { x, y };
+}
 
 const SIDE_COLOURS = [
   { aura: new Color(127, 224, 208), glow: 0x7fe0d0 },
@@ -1767,7 +1791,7 @@ export class RtScene implements LookWorld {
     const k = this.lean;
     if (!g || k <= 0) return { x, y };
     const step = g.cell * 0.5;
-    for (let wy = y + g.peak * k; wy > y; wy -= step) if (wy - groundAt(g, x, wy) * k <= y) return { x, y: wy };
+    for (let wy = y + g.peak * k; wy > y; wy -= step) if (wy - groundAt(g, x, wy) * k <= y) return standable(g, x, wy);
     return { x, y };
   }
 

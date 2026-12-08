@@ -17,6 +17,7 @@
     "sim": "tsx sim/run.ts",
     "atlas:build": "tsx tools/atlas-build.ts",
     "atlas:serve": "node tools/atlas-serve.cjs",
+    "props:footprints": "node tools/prop-footprints.mjs",
     "art": "tsx tools/art.ts",
     "sound": "tsx tools/sound.ts",
     "sound:find": "tsx tools/sound-find.ts",
