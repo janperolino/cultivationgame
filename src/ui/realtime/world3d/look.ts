@@ -15,6 +15,7 @@
 // Kept from R5.7 (rockBake.ts): the painted face strip laid across the walls by world height, its broad light
 // taken out; the painted ground on the tops; the procedural strata relief.
 import * as THREE from 'three';
+import { CLOUD_GLSL, SKY } from './light.ts';
 
 /** The look's switches and numbers (the study's flags; the fight takes the defaults). */
 export interface LookOptions {
@@ -41,6 +42,13 @@ export const RAMP = {
   /** The canyon floor's cool slate (the painting's floor is grey-blue under warm walls). */
   floor: new THREE.Color(0.66, 0.72, 0.84),
 };
+
+/**
+ * R5.10.7, the light setups (light.ts): every rock material's share of them. `gain` scales how lit a point reads, so
+ * flat ground in the sun stays lit however low the sun stands (a painter keeps sunlit ground bright at golden hour;
+ * only the faces turned away go dark), and `mist` how thick the low ground's mist lies.
+ */
+export const LIGHT_K = { gain: { value: 1 }, mist: { value: 1 } };
 
 /** The strata's relief, per pixel (rockBake.ts's: each layer a lit ledge over an undercut, cracks). */
 export const RELIEF = /* glsl */ `
@@ -118,6 +126,9 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
     sh.uniforms.uMist = { value: RAMP.mist };
     sh.uniforms.uFloor = { value: RAMP.floor };
     sh.uniforms.uBrush = { value: o.brush };
+    sh.uniforms.uLitGain = LIGHT_K.gain;
+    Object.assign(sh.uniforms, SKY);
+    sh.uniforms.uMistK = LIGHT_K.mist;
     sh.uniforms.uMistBand = { value: new THREE.Vector2(o.mistFloor, o.mistTop) };
     sh.defines = {
       ...(sh.defines ?? {}),
@@ -137,7 +148,7 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
         uniform sampler2D tTop;
         uniform float uTime;
         uniform vec3 uDeep, uShade, uHalf, uSun, uMist, uFloor;
-        uniform float uBrush;
+        uniform float uBrush, uLitGain, uMistK;
         uniform vec2 uMistBand;
         varying vec3 vWP;
         varying vec3 vWN;
@@ -156,6 +167,10 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
         }
         #endif
         ${RELIEF}
+        ${CLOUD_GLSL}
+        uniform float uShaftK, uShaftTop;
+        uniform vec3 uShaftCol;
+        uniform mat4 uSunShadowMat;
         vec3 rampOf(float l) {
           vec3 c = mix(uDeep, uShade, smoothstep(0.0, 0.25, l));
           c = mix(c, uHalf, smoothstep(0.25, 0.6, l));
@@ -324,8 +339,10 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
         {
           // how lit the point is (the light over the albedo), nudged by world noise, through the painted ramp
           vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3));
-          float l = dot(lit, vec3(0.3, 0.55, 0.15));
+          float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
           l += (fbm(vWP.xz * 0.9 + vWP.y * 0.7) - 0.5) * uBrush * 2.0;
+          // (a cloud over the sun takes the lit ground down toward the shade; what was in shade stays)
+          l = mix(l, min(l, 0.3), cloudAt(vWP));
           outgoingLight = diffuseColor.rgb * rampOf(max(l, 0.0));
         }
         #endif
@@ -340,7 +357,36 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
           #else
           float m = clamp(low * wisp * 0.6, 0.0, 0.6);
           #endif
-          outgoingLight = mix(outgoingLight, uMist, m);
+          outgoingLight = mix(outgoingLight, uMist, m * uMistK);
+        }
+        #endif
+        #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
+        if (uShaftK > 0.0 && vWP.y < uShaftTop) {
+          // God rays (R5.10.7): the air between this point and the eye, up to uShaftTop, marched in steps; each step
+          // asks the sun's shadow map whether the sun reaches it. Sunlit air glows warm, air in a wall's shadow
+          // doesn't, so where rock breaks the low sun the light falls through the canyon in shafts. Thicker low down,
+          // thinned by the clouds, the steps jittered per pixel so ten read as many.
+          vec3 toEye = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
+          float len = (uShaftTop - vWP.y) / max(0.2, toEye.y);
+          float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          float lit = 0.0, air = 0.0;
+          for (int i = 0; i < 10; i++) {
+            vec3 q = vWP + toEye * len * ((float(i) + j) / 10.0);
+            float d = 1.0 - smoothstep(0.0, uShaftTop, q.y);
+            vec4 sc = uSunShadowMat * vec4(q, 1.0);
+            sc.xyz /= sc.w;
+            float sun = 1.0;
+            if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0)
+              sun = texture(directionalShadowMap[0], vec3(sc.xy, sc.z - 0.002));
+            sun *= 1.0 - cloudAt(q);
+            lit += sun * d;
+            air += d;
+          }
+          lit /= 10.0;
+          air /= 10.0;
+          // (sunlit air adds a warm glow; air in shadow cools and dims what is behind it a little)
+          outgoingLight += uShaftCol * lit * uShaftK * 0.1;
+          outgoingLight *= 1.0 - (air - lit) * uShaftK * 0.32;
         }
         #endif
         #include <opaque_fragment>`,
@@ -357,6 +403,9 @@ export const GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     uVignette: { value: 0.55 },
+    uExposure: { value: 1 },
+    uCool: { value: new THREE.Vector3(-0.01, 0.0, 0.035) },
+    uWarm: { value: new THREE.Vector3(0.03, 0.012, -0.03) },
     uSat: { value: 1.08 },
     uContrast: { value: 1.06 },
     uAspect: { value: 16 / 9 },
@@ -366,14 +415,15 @@ export const GRADE_SHADER = {
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uVignette, uSat, uContrast, uAspect;
+    uniform float uVignette, uSat, uContrast, uAspect, uExposure;
+    uniform vec3 uCool, uWarm;
     varying vec2 vUv;
     void main() {
       vec4 t = texture2D(tDiffuse, vUv);
-      vec3 c = t.rgb;
+      vec3 c = t.rgb * uExposure;
       float l = dot(c, vec3(0.299, 0.587, 0.114));
       // split tone: cool shadows, warm light
-      c += mix(vec3(-0.01, 0.0, 0.035), vec3(0.03, 0.012, -0.03), smoothstep(0.15, 0.75, l));
+      c += mix(uCool, uWarm, smoothstep(0.15, 0.75, l));
       c = mix(vec3(l), c, uSat);
       c = (c - 0.5) * uContrast + 0.5;
       vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);

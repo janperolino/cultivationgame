@@ -19,7 +19,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import type { RockMesh } from '../rockGround.ts';
 import { detail, loadImage } from '../rockBake.ts';
-import { GRADE_SHADER, LOOK, rockMaterial } from './look.ts';
+import { BEFORE, LIGHT_START, LIGHTS, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
+import { GRADE_SHADER, LIGHT_K, LOOK, RAMP, rockMaterial } from './look.ts';
 import { Things3d } from './things.ts';
 import type { Kit3d } from './kit.ts';
 import { uprightDepth } from './upright.ts';
@@ -38,6 +39,8 @@ const SUN = {
   /** Texels of the shadow map, and metres of the view's own size it reaches past each edge. */
   res: 2048,
   margin: 12,
+  /** The tallest rock (m) whose shadow the box must reach (a low sun's light setups, light.ts). */
+  tall: 16,
 };
 
 /** Layers: the cards (left out of the depth pass), and your own figure seen through rock. */
@@ -63,6 +66,13 @@ export class World3d {
   private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
   private readonly ghostCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
   private readonly sun: THREE.DirectionalLight;
+  /** R5.10.7: the sky's light and the ground's bounce, the way the sun stands, and the light setup now (light.ts; K). */
+  private readonly sky: THREE.HemisphereLight;
+  private readonly sunFrom = SUN.from.clone();
+  lightAt = LIGHT_START;
+  get light(): LightRig {
+    return LIGHTS[this.lightAt]!;
+  }
   private readonly rocks = new THREE.Group();
   private readonly sectors = new Map<string, THREE.Group>();
   private rock: { material: THREE.Material; time: { value: number } } | null = null;
@@ -108,7 +118,11 @@ export class World3d {
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 1200;
     this.scene.add(this.sun, this.sun.target);
-    this.scene.add(new THREE.HemisphereLight(SUN.sky, SUN.ground, SUN.skyPower));
+    // (the god rays read the sun's own shadow matrix, which three updates as it draws the shadow)
+    SKY.uSunShadowMat.value = this.sun.shadow.matrix;
+    this.sky = new THREE.HemisphereLight(SUN.sky, SUN.ground, SUN.skyPower);
+    this.scene.add(this.sky);
+    this.setLight(this.lightAt);
     this.cam.layers.enable(CARDS);
     this.ghostCam.layers.set(GHOST);
     this.depthMaterial = new THREE.ShaderMaterial({
@@ -153,6 +167,7 @@ export class World3d {
         return new THREE.SpriteMaterial({ map: t, color: 0xd8c8b0, alphaTest: 0.3 });
       }),
     );
+    this.tintCards();
     this.things = new Things3d(this.rock.material);
     this.scene.add(this.things.group);
     this.hasRock = true;
@@ -203,6 +218,7 @@ export class World3d {
             return mat;
           }),
         );
+        this.tintCards();
       }
     }
     // (the set pieces the rules stood: Jan's Tripo buttes and terraces, drawn from public/kit/tripo/)
@@ -358,7 +374,11 @@ export class World3d {
       cam.updateMatrixWorld();
     }
     // the sun's shadow: a box round what the view shows (its ground reaches further north by the rock's height)
-    const reach = Math.max(v.width, v.height / Math.max(0.3, cos)) / s / 2 + SUN.margin;
+    // (a sun lower than the old one casts longer shadows, from rock further off: the box grows by how much further a
+    // tall wall's shadow now reaches)
+    const tan = (h: number) => h / Math.sqrt(Math.max(1e-4, 1 - h * h));
+    const longer = Math.max(0, SUN.tall / Math.max(0.2, tan(sunHeight(this.light))) - SUN.tall / tan(sunHeight(BEFORE)));
+    const reach = Math.max(v.width, v.height / Math.max(0.3, cos)) / s / 2 + SUN.margin + longer;
     const c = new THREE.Vector3(x0, 0, y0 - reach * 0.25);
     const sc = this.sun.shadow.camera;
     // (snapped to whole texels, so the shadow's edges don't crawl as the view moves)
@@ -368,7 +388,7 @@ export class World3d {
     sc.left = sc.bottom = -reach * 1.3;
     sc.right = sc.top = reach * 1.3;
     sc.updateProjectionMatrix();
-    this.sun.position.copy(c).addScaledVector(SUN.from, 500);
+    this.sun.position.copy(c).addScaledVector(this.sunFrom, 500);
     this.sun.target.position.copy(c);
     this.sun.target.updateMatrixWorld();
   }
@@ -391,9 +411,56 @@ export class World3d {
     composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GRADE_SHADER);
     this.grade.uniforms.uAspect!.value = this.w / Math.max(1, this.h);
-    this.grade.uniforms.uVignette!.value = 0.5;
     composer.addPass(this.grade);
     this.composer = composer;
+    this.setGrade();
+  }
+
+  /** R5.10.7: lights the scene by setup `at` (light.ts LIGHTS): the sun, the sky, the rock's ramp, the cards, the grade. */
+  setLight(at: number) {
+    const n = LIGHTS.length;
+    this.lightAt = ((at % n) + n) % n;
+    const l = this.light;
+    this.sunFrom.set(...l.from).normalize();
+    this.sun.color.setRGB(...l.sun);
+    this.sun.intensity = l.sunPower;
+    this.sun.shadow.intensity = l.shadow;
+    // (a low sun grazes the ground, so its shadow needs more bias or flat ground shades itself in blotches)
+    this.sun.shadow.normalBias = 0.04 * Math.min(4, sunHeight(BEFORE) / Math.max(0.15, sunHeight(l)));
+    this.sky.color.setRGB(...l.sky);
+    this.sky.groundColor.setRGB(...l.ground);
+    this.sky.intensity = l.skyPower;
+    setRamp(RAMP, l.ramp);
+    LIGHT_K.gain.value = rockGain(l);
+    LIGHT_K.mist.value = l.mist;
+    setSky(l);
+    this.tintCards();
+    this.setGrade();
+  }
+
+  /** The next light setup (K in the fight). */
+  nextLight() {
+    this.setLight(this.lightAt + 1);
+  }
+
+  /** The dressing cards (flat pictures, unlit) tinted by the light: each on the colour it was made with. */
+  private tintCards() {
+    for (const m of this.cards.flat()) {
+      const base = (m.userData.base as THREE.Color | undefined) ?? (m.userData.base = m.color.clone());
+      m.color.copy(base).multiply(new THREE.Color(...this.light.card));
+    }
+  }
+
+  private setGrade() {
+    const u = this.grade?.uniforms;
+    if (!u) return;
+    const g = this.light.grade;
+    u.uExposure!.value = g.exposure;
+    u.uSat!.value = g.sat;
+    u.uContrast!.value = g.contrast;
+    u.uVignette!.value = g.vignette;
+    (u.uCool!.value as THREE.Vector3).set(...g.cool);
+    (u.uWarm!.value as THREE.Vector3).set(...g.warm);
   }
 
   /** Draws the scene on the canvas (after the renderer's state is reset: Pixi drew last). `dt` moves the mist. */
@@ -401,6 +468,7 @@ export class World3d {
     const t = performance.now();
     this.renderer.resetState();
     if (this.rock) this.rock.time.value += dt;
+    SKY.uCloudT.value += dt;
     if (this.kitTime) this.kitTime.value += dt;
     if (!this.composer) this.makeComposer();
     this.composer!.render(dt);

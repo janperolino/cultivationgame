@@ -7,7 +7,7 @@
 // focus. Esc leaves the fight. Ctrl and the wheel zoom. R3's view test: V flips top-down and the 3/4 view, [ and ]
 // tilt the camera. R5a: the launcher picks the ground. The fighters are the 3D figures (fig3d/layer.ts): O puts
 // everyone in the next outfit along the wardrobe, H in the next hairstyle, L the figures in the next of the
-// looks being tried (R5.10.7, fig3d/shade.ts).
+// looks being tried (R5.10.7, fig3d/shade.ts), K the scene in the next light setup (world3d/light.ts).
 //
 // The loop steps the rules at a fixed 60 Hz and draws once a frame, and times each part: the
 // readout shows the rules, the drawing (our updates plus Pixi's render call) and the whole frame.
@@ -1383,6 +1383,8 @@ function FightCanvas(props: {
         }
         // L: the figures in the next of the looks being tried (fig3d/shade.ts FIG_LOOKS)
         if (k === 'l' && !keys.has(k)) figLook?.next();
+        // K: the scene in the next of the light setups being tried (world3d/light.ts LIGHTS)
+        if (k === 'k' && !keys.has(k)) world3d?.nextLight();
         // J: everyone the other body, the male model for the female and back, in that body's clothes and hair
         if (k === 'j' && !keys.has(k) && dress) {
           swapped = !swapped;
@@ -1789,7 +1791,7 @@ function FightCanvas(props: {
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${fig3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.kitStats ? `   kit ${world3d.kitStats.placed} pieces ${Math.round(world3d.kitStats.tris / 1000)}k tris` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}${world3d ? ` · K light: ${world3d.light.name}` : ''}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {

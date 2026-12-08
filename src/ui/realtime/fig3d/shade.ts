@@ -22,6 +22,7 @@
 // The garments' own colours wait for Jan's painted textures (his call); this shades whatever colour they carry.
 import type { VRM } from '@pixiv/three-vrm';
 import { Color, type Material, type Mesh, Vector2, type WebGLRenderer } from 'three';
+import { CLOUD_GLSL, SKY } from '../world3d/light.ts';
 
 /** A figure look's numbers. */
 export interface FigLook {
@@ -186,6 +187,9 @@ interface MToonLike extends Material {
 
 const FRAG_PARS = /* glsl */ `
 varying vec3 vFigRest;
+varying vec3 vFigWorld;
+${CLOUD_GLSL}
+float figCloud = 0.0;
 uniform float figOn;
 uniform vec3 figDeep;
 uniform vec3 figShade;
@@ -224,6 +228,7 @@ vec3 figPaint( vec3 base, float s ) {
 
 const VERT_PARS = /* glsl */ `
 varying vec3 vFigRest;
+varying vec3 vFigWorld;
 uniform float figLinePx;
 uniform float figViewH;
 `;
@@ -245,10 +250,11 @@ export function shadeFigure(vrm: VRM) {
       const key = m.customProgramCacheKey.bind(m);
       m.onBeforeCompile = (shader, renderer) => {
         before.call(m, shader, renderer);
-        Object.assign(shader.uniforms, U);
+        Object.assign(shader.uniforms, U, SKY);
         shader.vertexShader = shader.vertexShader
           .replace('void main() {', `${VERT_PARS}\nvoid main() {`)
           .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vFigRest = position;')
+          .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n  vFigWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;')
           .replace(
             'vec3 outlineOffset = outlineWidthFactor * worldNormalLength * objectNormal;',
             // (a width in screen pixels: an orthographic camera spans 2 / P[1][1] world units over the view's height)
@@ -263,7 +269,7 @@ export function shadeFigure(vrm: VRM) {
             `  shading = shading + shadingShift;
   if ( figOn > 0.5 ) {
     shading = dotNL + figShift + ( figN - 0.5 ) * figBrush;
-    shading = linearstep( -figSoft, figSoft, shading );
+    shading = linearstep( -figSoft, figSoft, shading ) * ( 1.0 - figCloud );
   } else {
     shading = linearstep( -1.0 + shadingToonyFactor, 1.0 - shadingToonyFactor, shading );
   }`,
@@ -283,6 +289,7 @@ export function shadeFigure(vrm: VRM) {
     // (the brush: two octaves of noise on the rest pose, stretched down the body by figStreak)
     vec3 bp = vFigRest * figGrain * vec3( 1.0, 1.0 / figStreak, 1.0 );
     figN = figNoise( bp ) * 0.65 + figNoise( bp * 2.3 + 11.0 ) * 0.35;
+    figCloud = cloudAt( vFigWorld );
   }`,
           );
       };
