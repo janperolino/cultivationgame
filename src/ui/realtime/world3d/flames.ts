@@ -12,19 +12,25 @@ import { fireX, fireY, type RtGround } from '../../../core/realtime/ground.ts';
 import { RAMP } from './look.ts';
 
 /** How many flame pieces, glows, smoke puffs and embers at most. */
-const CAP = { flames: 1600, glow: 160, smoke: 160, embers: 220 };
+const CAP = { flames: 2400, glow: 160, smoke: 200, embers: 320 };
 /** Smoke: puffs a second for each burning patch (up to `most`), how long one lives, and how fast it rises (m/s). */
-const SMOKE = { each: 0.3, most: 12, life: [2.0, 3.2], rise: [1.4, 2.2], size: [0.8, 1.5], grow: 1.4 } as const;
+const SMOKE = { each: 0.5, most: 16, life: [2.5, 4.0], rise: [1.0, 1.6], size: [0.35, 0.6], grow: 0.9 } as const;
 /**
  * A flame piece: how many a second a burning patch throws (fewer each when many burn, so the whole holds `CAP`), how
  * long one lives (s), how fast it rises (m/s, faster as it goes by `lift`), its size at birth (in cells) and the share
  * of it left at its end, and how far it sways (m).
  */
-const PIECE = { each: 40, life: [0.3, 0.6], rise: [0.6, 1.1], lift: 1.4, size: [0.32, 0.48], end: 0.15, sway: 0.12 } as const;
+const PIECE = { each: 80, life: [0.45, 0.8], rise: [0.55, 1.1], lift: 1.5, size: [0.2, 0.32], end: 0.25, sway: 0.12 } as const;
 
-/** A card that faces the eye, its depth taken as if it stood upright; `aPos` its foot, `aSize` its width and height. */
+/**
+ * A card that faces the eye. `aPos` is the ground under it, `aLift` how high above that it is, `aSize` its width and
+ * height. Its height is drawn up the screen, leaning back to the eye as the figures do (the camera looks nearly
+ * straight down, so a fire rising in true height shrank to a third and every fire was a ball), and its depth is taken
+ * as if it stood upright where it is, so rock in front hides it and rock behind doesn't.
+ */
 const CARD_VERT = /* glsl */ `
 attribute vec3 aPos;
+attribute float aLift;
 attribute vec2 aSize;
 attribute float aSeed;
 attribute float aFade;
@@ -38,46 +44,55 @@ void main() {
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   vec3 side = right * position.x * aSize.x;
-  vec4 face = projectionMatrix * viewMatrix * vec4(aPos + side + up * position.y * aSize.y, 1.0);
-  vec4 stand = projectionMatrix * viewMatrix * vec4(aPos + side + vec3(0.0, position.y * aSize.y, 0.0), 1.0);
+  float tall = aLift + position.y * aSize.y;
+  vec4 face = projectionMatrix * viewMatrix * vec4(aPos + side + up * tall, 1.0);
+  vec4 stand = projectionMatrix * viewMatrix * vec4(aPos + side + vec3(0.0, tall, 0.0), 1.0);
   gl_Position = face;
   gl_Position.z = stand.z / stand.w * face.w;
 }`;
 
-const NOISE = /* glsl */ `
-float fH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float fN(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(fH(i), fH(i + vec2(1.0, 0.0)), f.x), mix(fH(i + vec2(0.0, 1.0)), fH(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float fB(vec2 p) { return fN(p) * 0.55 + fN(p * 2.1 + 1.7) * 0.3 + fN(p * 4.3 + 4.1) * 0.15; }`;
+/**
+ * A low-poly chunk (Jan's campfire, of the teardrops: "its too sharp"): a hexagon turning slowly about its middle,
+ * shaded as a little cube seen corner-on (its top face lightest, its left between, its right darkest). `chunk(p)`
+ * gives the hexagon's distance (1 at its edge) in `.x` and the face's tone in `.y`.
+ */
+const CHUNK = /* glsl */ `
+vec2 chunk(vec2 p, float turn) {
+  float c = cos(turn), s = sin(turn);
+  p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+  vec2 q = abs(p);
+  float d = max(q.x, dot(q, vec2(0.5, 0.8660254)));
+  float a = atan(p.y, p.x);
+  float tone = a > 0.5236 && a < 2.618 ? 1.15 : (a >= 2.618 || a < -1.5708 ? 1.0 : 0.8);
+  return vec2(d, tone);
+}`;
 
 /**
- * A flame piece: a soft-cornered teardrop pointing up, its colour by its age (`vFade` here runs from 0 at its birth
- * to 1 at its end): a pale yellow core when new, yellow, orange, then a deep red as it rises and fades. Its own light.
+ * A flame piece: a glowing chunk, its colour by its age (`vFade` here runs from 0 at its birth to 1 at its end): a
+ * pale yellow when new, yellow, then orange as it rises and fades; a soft glow round it, so where pieces crowd the fire
+ * is one bright soft mass. Its own light.
  */
 const FLAME_FRAG = /* glsl */ `
+uniform float uTime;
 varying vec2 vUv;
 varying float vSeed;
 varying float vFade;
+${CHUNK}
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 void main() {
   float u = vFade;
-  vec2 p = vUv - vec2(0.5, 0.32);
-  // round below, drawn to a point above (the point leans a little, each piece its own way)
-  p.x -= (vSeed - 0.5) * 0.25 * max(p.y, 0.0);
-  float w = p.y < 0.0 ? 0.3 : 0.3 * pow(max(1.0 - p.y / 0.68, 0.0), 0.8);
-  float d = p.y < 0.0 ? length(p / vec2(0.3, 0.32)) : abs(p.x) / max(w, 1e-3);
-  float inside = 1.0 - smoothstep(0.55, 1.0, d);
-  float a = inside * (1.0 - smoothstep(0.65, 1.0, u));
+  vec2 k = chunk((vUv - vec2(0.5)) / 0.3, vSeed * 6.283 + uTime * (vSeed - 0.5) * 3.0);
+  float body = 1.0 - smoothstep(0.88, 1.0, k.x);
+  float glow = 1.0 - smoothstep(1.0, 1.65, k.x);
+  glow *= glow;
+  float fade = 1.0 - smoothstep(0.6, 1.0, u);
+  float a = max(body, glow * 0.7) * fade;
   if (a < 0.02) discard;
-  vec3 c = mix(vec3(1.0, 0.95, 0.72), vec3(1.0, 0.78, 0.28), smoothstep(0.0, 0.22, u));
-  c = mix(c, vec3(0.98, 0.46, 0.12), smoothstep(0.2, 0.5, u));
-  c = mix(c, vec3(0.72, 0.16, 0.07), smoothstep(0.5, 0.85, u));
-  // (the middle of a piece hotter than its rim)
-  c = mix(c, vec3(1.0, 0.92, 0.65), (1.0 - smoothstep(0.0, 0.55, d)) * (1.0 - u) * 0.5);
-  gl_FragColor = vec4(lin(c) * 1.1, a);
+  vec3 c = mix(vec3(1.0, 0.84, 0.36), vec3(1.0, 0.6, 0.14), smoothstep(0.0, 0.35, u));
+  c = mix(c, vec3(0.95, 0.34, 0.07), smoothstep(0.35, 0.85, u));
+  // (the facets only just show: a glowing chunk, not a lit die)
+  c = mix(c * 1.1, c * mix(1.0, k.y, 0.35), body);
+  gl_FragColor = vec4(lin(c) * 1.2, a);
 }`;
 
 /** A painted glow round a fire: a soft warm halo laid over what is behind it, as a painter brushes light on. */
@@ -95,42 +110,44 @@ void main() {
   gl_FragColor = vec4(vec3(1.0, 0.42, 0.12) * a * 0.38, 1.0);
 }`;
 
-/** An ember: a tiny bright speck rising off a fire, flickering out. */
+/** An ember: a tiny bright square spark turning as it rises off a fire, flickering out, with a small glow. */
 const EMBER_FRAG = /* glsl */ `
 uniform float uTime;
 varying vec2 vUv;
 varying float vSeed;
 varying float vFade;
 void main() {
-  float d = length(vUv - vec2(0.5)) * 2.0;
-  float flick = 0.6 + 0.4 * sin(uTime * 17.0 + vSeed * 31.0);
-  float a = pow(max(1.0 - d, 0.0), 1.6) * flick * vFade;
+  vec2 p = vUv - vec2(0.5);
+  float t = vSeed * 6.283 + uTime * 4.0;
+  float c = cos(t), s = sin(t);
+  p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+  float d = max(abs(p.x), abs(p.y)) / 0.2;
+  float flick = 0.65 + 0.35 * sin(uTime * 17.0 + vSeed * 31.0);
+  float a = max(1.0 - smoothstep(0.85, 1.0, d), (1.0 - smoothstep(1.0, 2.4, d)) * 0.35) * flick * vFade;
   if (a < 0.01) discard;
-  gl_FragColor = vec4(vec3(1.0, 0.62, 0.22) * a * 1.6, 1.0);
+  gl_FragColor = vec4(vec3(1.0, 0.78, 0.35) * a * 1.8, 1.0);
 }`;
 
-/** A soft puff of smoke, lit by the hour's ramp (shade to half-light), thinning as it rises. */
+/** A chunk of smoke: a grey cube, lit by the hour's ramp (shade to half-light), tumbling up and thinning. */
 const SMOKE_FRAG = /* glsl */ `
 uniform float uTime;
 uniform vec3 uShade, uHalf;
 varying vec2 vUv;
 varying float vSeed;
 varying float vFade;
-${NOISE}
+${CHUNK}
 void main() {
-  vec2 p = vUv - vec2(0.5);
-  float d = length(p * vec2(1.0, 1.15)) * 2.0;
-  float n = fB(vUv * 2.4 + vec2(vSeed * 5.0, -uTime * 0.25));
-  float a = (1.0 - smoothstep(0.35, 1.0, d + (n - 0.5) * 0.6)) * vFade;
-  a = smoothstep(0.05, 0.35, a) * 0.32 * vFade;
+  vec2 k = chunk((vUv - vec2(0.5)) / 0.42, vSeed * 6.283 + uTime * (vSeed - 5.0) * 0.12);
+  float a = (1.0 - smoothstep(0.9, 1.0, k.x)) * 0.85 * vFade;
   if (a < 0.01) discard;
-  gl_FragColor = vec4(mix(uShade, uHalf, 0.35 + 0.3 * n) * 0.75, a);
+  gl_FragColor = vec4(mix(uShade, uHalf, 0.55) * 0.85 * k.y, a);
 }`;
 
 /** A set of cards drawn in one call: their feet, sizes, seeds and fades, up to `cap`. */
 class Cards {
   readonly mesh: THREE.Mesh;
   readonly pos: Float32Array;
+  readonly lift: Float32Array;
   readonly size: Float32Array;
   readonly seed: Float32Array;
   readonly fade: Float32Array;
@@ -145,10 +162,12 @@ class Cards {
     geo.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
     geo.setIndex([0, 1, 2, 0, 2, 3]);
     this.pos = new Float32Array(cap * 3);
+    this.lift = new Float32Array(cap);
     this.size = new Float32Array(cap * 2);
     this.seed = new Float32Array(cap);
     this.fade = new Float32Array(cap);
     geo.setAttribute('aPos', new THREE.InstancedBufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aLift', new THREE.InstancedBufferAttribute(this.lift, 1).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aSize', new THREE.InstancedBufferAttribute(this.size, 2).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(this.seed, 1).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aFade', new THREE.InstancedBufferAttribute(this.fade, 1).setUsage(THREE.DynamicDrawUsage));
@@ -164,12 +183,14 @@ class Cards {
     this.n = 0;
   }
 
-  add(x: number, h: number, y: number, w: number, tall: number, seed: number, fade = 1) {
+  /** A card over the ground at (x, h, y), `lift` metres up. */
+  add(x: number, h: number, y: number, lift: number, w: number, tall: number, seed: number, fade = 1) {
     if (this.n >= this.cap) return;
     const i = this.n++;
     this.pos[i * 3] = x;
     this.pos[i * 3 + 1] = h;
     this.pos[i * 3 + 2] = y;
+    this.lift[i] = lift;
     this.size[i * 2] = w;
     this.size[i * 2 + 1] = tall;
     this.seed[i] = seed;
@@ -181,7 +202,7 @@ class Cards {
     this.geo.instanceCount = this.n;
     this.mesh.visible = this.n > 0;
     if (!this.n) return;
-    for (const name of ['aPos', 'aSize', 'aSeed', 'aFade']) {
+    for (const name of ['aPos', 'aLift', 'aSize', 'aSeed', 'aFade']) {
       const a = this.geo.getAttribute(name) as THREE.InstancedBufferAttribute;
       a.clearUpdateRanges();
       a.addUpdateRange(0, this.n * a.itemSize);
@@ -197,7 +218,9 @@ class Cards {
 
 interface Bit {
   x: number;
+  /** The ground under it, and how high above that it is. */
   h: number;
+  lift: number;
   y: number;
   vx: number;
   vy: number;
@@ -221,15 +244,17 @@ interface Rising {
   from: number;
 }
 
-/** Embers: small bright specks rising off the fire quickly, flickering out. */
-const EMBERS: Rising = { each: 1.2, most: 40, life: [0.8, 1.8], rise: [2.4, 3.8], drift: 1.0, size: [0.07, 0.13], grow: -0.5, from: 0.5 };
-const SMOKES: Rising = { ...SMOKE, drift: 0.3, from: 1.6 };
+/** Embers: small bright square sparks rising in a column off the fire, flickering out. */
+const EMBERS: Rising = { each: 3, most: 80, life: [1.0, 2.4], rise: [1.6, 3.0], drift: 0.6, size: [0.14, 0.24], grow: -0.4, from: 0.8 };
+const SMOKES: Rising = { ...SMOKE, drift: 0.35, from: 1.8 };
 
 /** Where fire comes from this frame: a point on the ground (or up a burning thing) and the radius it spreads over. */
 interface Source {
   x: number;
   y: number;
+  /** The ground under it, and how high above that it is (up a burning thing). */
   h: number;
+  lift: number;
   r: number;
 }
 
@@ -296,14 +321,14 @@ export class Flames3d {
         const a = ((cell * 0.618 + k * 0.5) % 1) * Math.PI * 2;
         const x = fireX(g, cell) + Math.cos(a) * g.fcell * 0.28;
         const y = fireY(g, cell) + Math.sin(a) * g.fcell * 0.28;
-        out.push({ x, y, h: this.heightAt(x, y), r: g.fcell * 0.1 });
+        out.push({ x, y, h: this.heightAt(x, y), lift: 0, r: g.fcell * 0.22 });
       }
     for (const list of [g.things, g.dress])
       for (const t of list) {
         if (t.fire <= 0) continue;
         const wide = Math.max(Math.min(t.w, t.d) * 0.3, t.crown * 0.2, 0.3);
         const n = Math.max(2, Math.min(6, Math.round(t.h / 2.5)));
-        for (let i = 0; i < n; i++) out.push({ x: t.x, y: t.y, h: t.base + (t.h * 0.85 * i) / n, r: wide });
+        for (let i = 0; i < n; i++) out.push({ x: t.x, y: t.y, h: t.base, lift: (t.h * 0.85 * i) / n, r: wide });
       }
     return out;
   }
@@ -328,6 +353,7 @@ export class Flames3d {
           x: s.x + Math.cos(a) * d,
           y: s.y + Math.sin(a) * d,
           h: s.h,
+          lift: s.lift,
           vx: 0,
           vy: 0,
           rise: this.span(PIECE.rise),
@@ -348,10 +374,10 @@ export class Flames3d {
       if (p.age >= p.life) continue;
       this.pieces[kept++] = p;
       const u = p.age / p.life;
-      p.h += p.rise * (1 + PIECE.lift * u) * dt;
+      p.lift += p.rise * (1 + PIECE.lift * u) * dt;
       const sway = Math.sin(this.time.value * 5 + p.seed * 40) * PIECE.sway * u;
       const s = p.size * (1 - (1 - PIECE.end) * u);
-      fl.add(p.x + sway, p.h, p.y, s, s * 1.5, p.seed, u);
+      fl.add(p.x + sway, p.h, p.y, p.lift, s, s, p.seed, u);
     }
     this.pieces.length = kept;
     fl.end();
@@ -362,7 +388,7 @@ export class Flames3d {
     for (let i = 0; i < src.length; i += stride) {
       const s = src[i]!;
       const k = Math.sqrt(stride);
-      gl.add(s.x, s.h - c * 0.6 * k, s.y, c * 3.2 * k, c * 3.4 * k, i * 0.37, 0.9);
+      gl.add(s.x, s.h, s.y, s.lift - c * 0.6 * k, c * 3.2 * k, c * 3.4 * k, i * 0.37, 0.9);
     }
     gl.end();
     this.rising(this.embers, this.sparks, EMBERS, 'embers', dt, CAP.embers);
@@ -382,7 +408,8 @@ export class Flames3d {
       list.push({
         x,
         y,
-        h: this.heightAt(x, y) + g.fcell * k.from,
+        h: this.heightAt(x, y),
+        lift: g.fcell * k.from,
         vx: (0.4 + this.rnd() * 0.6) * k.drift,
         vy: (this.rnd() - 0.5) * k.drift,
         rise: this.span(k.rise),
@@ -404,10 +431,10 @@ export class Flames3d {
       const u = p.age / p.life;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.h += p.rise * dt;
+      p.lift += p.rise * dt;
       const s = p.size * (1 + k.grow * u);
       // (in, then thinning away)
-      cards.add(p.x, p.h - s * 0.5, p.y, s, s, p.seed, Math.min(1, u * 5) * (1 - u));
+      cards.add(p.x, p.h, p.y, p.lift - s * 0.5, s, s, p.seed, Math.min(1, u * 5) * (1 - u));
     }
     cards.end();
   }
