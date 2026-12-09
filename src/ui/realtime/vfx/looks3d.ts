@@ -17,14 +17,25 @@ import { U } from '../ss/engine.ts';
 /** The scene's answer: the 3D point (metres: x across, h up, y down the map) a look's drawn point (u) stands for. */
 export type LookPlace = (xu: number, yu: number, out: { x: number; h: number; y: number }) => void;
 
+/** The smallest a blob is drawn, its radius in screen pixels (BLOB_VERT). */
+const MIN_PX = 3;
+/** Screen pixels a metre is drawn at (set by the world each frame: World3d.view). */
+export const LOOKS_U = { uPx: { value: 40 } };
+
 const BLOB_VERT = /* glsl */ `
 attribute vec4 aCol;
+uniform float uPx;
 varying vec4 vCol;
 varying vec3 vN;
 varying vec3 vV;
 void main() {
   vCol = aCol;
-  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  // (never under MIN_PX pixels across its radius: an ember of a few pixels covered one or two and flickered as hard
+  // dots, Jan: "The trail is too pixelly". Drawn bigger, it is dimmed by the same area, so its light is the same)
+  float r = max(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz)) * uPx;
+  float k = max(1.0, ${MIN_PX.toFixed(1)} / max(r, 1e-3));
+  vCol.a /= k * k;
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position * k, 1.0);
   // (an ellipsoid's normal: the sphere's, through the inverse of its stretch)
   mat3 m = mat3(modelMatrix) * mat3(instanceMatrix);
   vN = normalize(transpose(inverse(m)) * normal);
@@ -92,6 +103,7 @@ class Draw {
       geo.setAttribute('aRing', this.ring);
     }
     const mat = new THREE.ShaderMaterial({
+      uniforms: LOOKS_U,
       vertexShader: vert,
       fragmentShader: frag,
       defines: add ? { ADD: 1 } : {},
