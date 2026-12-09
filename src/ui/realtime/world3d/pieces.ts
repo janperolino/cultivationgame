@@ -1,0 +1,185 @@
+// R5.10, the ground's models drawn (plan.md): glTF pieces loaded as geometry (the look paints them), and set into
+// merged buffers with the painter's cues, turned and scaled as the rules placed them. Made for R5.10.1's tier kit
+// (gone in R5.10.16); the hybrid ground (hybrid.ts) draws every model through it.
+import * as THREE from 'three';
+import { markEdges } from './edges.ts';
+
+/**
+ * A model: its corners (flat, three a triangle), their normals, its size (x across, y up, z deep), how far its face
+ * comes forward of its pivot (+z), and how far it reaches to each side (x).
+ */
+export interface Piece {
+  pos: Float32Array;
+  nor: Float32Array;
+  w: number;
+  h: number;
+  d: number;
+  front: number;
+  left: number;
+  right: number;
+}
+
+/** Loads named pieces from a folder under the site's base. */
+export async function loadPieces(
+  dir: string,
+  names: readonly string[],
+): Promise<Map<string, Piece>> {
+  const list = await Promise.all(
+    names.map(
+      async (n) => [n, await loadPiece(`${import.meta.env.BASE_URL}${dir}${n}.gltf`)] as const,
+    ),
+  );
+  return new Map(list);
+}
+
+async function loadPiece(url: string): Promise<Piece> {
+  type Gltf = {
+    buffers: { uri: string }[];
+    bufferViews: { byteOffset?: number }[];
+    accessors: { bufferView: number; byteOffset?: number; count: number; componentType: number }[];
+    meshes: {
+      primitives: { attributes: { POSITION: number; NORMAL?: number }; indices: number }[];
+    }[];
+  };
+  const g = (await (await fetch(url)).json()) as Gltf;
+  const bin = await (
+    await fetch(new URL(g.buffers[0]!.uri, new URL(url, location.href)))
+  ).arrayBuffer();
+  const prim = g.meshes[0]!.primitives[0]!;
+  const view = (i: number) => {
+    const a = g.accessors[i]!;
+    return { at: (g.bufferViews[a.bufferView]!.byteOffset ?? 0) + (a.byteOffset ?? 0), a };
+  };
+  const pv = view(prim.attributes.POSITION);
+  const pos = new Float32Array(bin, pv.at, pv.a.count * 3).slice();
+  const iv = view(prim.indices);
+  const src =
+    iv.a.componentType === 5125
+      ? new Uint32Array(bin, iv.at, iv.a.count)
+      : new Uint16Array(bin, iv.at, iv.a.count);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(src), 1));
+  // (a piece that brings its own normals keeps them: the look study's rounded columns, smooth with sharp crowns)
+  if (prim.attributes.NORMAL !== undefined) {
+    const nv = view(prim.attributes.NORMAL);
+    geo.setAttribute(
+      'normal',
+      new THREE.BufferAttribute(new Float32Array(bin, nv.at, nv.a.count * 3).slice(), 3),
+    );
+  }
+  // one vertex per corner and flat normals: the chiselled facets are the point
+  const flat = geo.toNonIndexed();
+  if (prim.attributes.NORMAL === undefined) flat.computeVertexNormals();
+  const box = new THREE.Box3().setFromArray(pos);
+  const size = box.getSize(new THREE.Vector3());
+  return {
+    front: box.max.z,
+    left: -box.min.x,
+    right: box.max.x,
+    pos: flat.getAttribute('position').array as Float32Array,
+    nor: flat.getAttribute('normal').array as Float32Array,
+    w: size.x,
+    h: size.y,
+    d: size.z,
+  };
+}
+
+/** A seeded number in 0 to 1 for the layout's salt and a few integers. */
+function hash(salt: number, a: number, b: number, c = 0): number {
+  let h =
+    Math.imul(a ^ salt, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** The strata's tints (R5.7's rock palette): what stands takes a stratum's by its absolute height. */
+const STRATA: [number, number, number][] = [
+  [0.63, 0.41, 0.26],
+  [0.67, 0.47, 0.29],
+  [0.69, 0.52, 0.36],
+  [0.57, 0.41, 0.3],
+  [0.65, 0.44, 0.28],
+  [0.6, 0.45, 0.35],
+];
+/** The tops' tint by height: the low ground cooler, the raised warmer. */
+export const topTone = (h: number): [number, number, number] => {
+  const t = Math.min(1, Math.max(0, h / 12));
+  return [0.6 + 0.4 * t, 0.63 + 0.37 * t, 0.74 + 0.26 * t];
+};
+
+/** Geometry being gathered: corners, normals, tints and the look's cues. */
+export class Buf {
+  p: number[] = [];
+  n: number[] = [];
+  c: number[] = [];
+  q: number[] = [];
+  mesh(material: THREE.Material): THREE.Mesh | null {
+    if (!this.p.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('cue', new THREE.Float32BufferAttribute(this.q, 4));
+    g.computeBoundingSphere();
+    // (the clay's lines along the sharp edges, R5.10.7's styles: edges.ts)
+    if (material.userData.edges) markEdges(g);
+    const m = new THREE.Mesh(g, material);
+    m.castShadow = m.receiveShadow = true;
+    m.matrixAutoUpdate = false;
+    return m;
+  }
+}
+
+/**
+ * Sets a piece into a buffer turned to face `yaw` (0 faces south, +y), scaled by s (across, up, deep), its pivot at
+ * (x, y, base), with the painter's cues: what faces up takes the ground's tint by height, what stands the strata's,
+ * a cool foot, and a warm lip on a topmost piece (`lip`).
+ */
+export function putPiece(
+  b: Buf,
+  p: Piece,
+  x: number,
+  y: number,
+  base: number,
+  yaw: number,
+  s: [number, number, number],
+  lip: boolean,
+) {
+  const m = new THREE.Matrix4()
+    .makeTranslation(x, base, y)
+    .multiply(new THREE.Matrix4().makeRotationY(yaw))
+    .multiply(new THREE.Matrix4().makeScale(...s));
+  const nm = new THREE.Matrix3().getNormalMatrix(m);
+  const v = new THREE.Vector3();
+  const top = base + p.h * s[1];
+  // (a mirrored piece's triangles wound the other way, so their fronts still face out)
+  const mirrored = s[0] * s[1] * s[2] < 0;
+  for (let o = 0; o < p.pos.length; o += 3) {
+    const corner = (o / 3) % 3;
+    const i = mirrored && corner ? o + (corner === 1 ? 3 : -3) : o;
+    v.set(p.pos[i]!, p.pos[i + 1]!, p.pos[i + 2]!).applyMatrix4(m);
+    b.p.push(v.x, v.y, v.z);
+    const wy = v.y;
+    v.set(p.nor[i]!, p.nor[i + 1]!, p.nor[i + 2]!)
+      .applyMatrix3(nm)
+      .normalize();
+    b.n.push(v.x, v.y, v.z);
+    // the painter's cues: a cool foot, a warm lip on the topmost piece; what faces up takes the painted ground
+    const t = (wy - base) / Math.max(0.1, top - base);
+    const foot = 1 - THREE.MathUtils.smoothstep(t, 0, 0.3);
+    const lp = lip ? THREE.MathUtils.smoothstep(t, 0.75, 1) : 0;
+    const up = v.y > 0.6;
+    const tone = up
+      ? topTone(wy)
+      : STRATA[Math.floor(hash(11, Math.floor(wy / 1.1), 6) * STRATA.length)]!;
+    b.c.push(
+      tone[0] * (1 - 0.3 * foot + 0.08 * lp),
+      tone[1] * (1 - 0.28 * foot + 0.04 * lp),
+      tone[2] * (1 - 0.16 * foot - 0.02 * lp),
+    );
+    if (up) b.q.push(0, 0, lp * 0.4, 0);
+    else b.q.push(lp * 0.5, foot, 0, 1);
+  }
+}

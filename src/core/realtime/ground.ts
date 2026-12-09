@@ -4,12 +4,12 @@
 // the scale of the environment, not the size"): a canyon's wall is 40 m at Qi Condensation and at Core Formation, and
 // a higher realm's wider arena is a wider window on the same place (design § The fight map at scale).
 //
-// The ground is layers of rock, each at its height (a canyon's floor is zero; a ledge, a terrace, the rim, a mesa),
-// kept as a height grid. Every layer is cut into chunks, whole columns of rock whose shapes are ours (a seeded
-// Voronoi), each with its own integrity by its volume (Jan: destruction "in chunks, with exposed ones having their
-// own hp", so nothing floats and no odd pillar is left). A chunk that breaks comes down to the rock under it as
-// rubble, baring the chunks behind it; one left standing alone and thin crumbles too. Things stand on the ground
-// (boulders, trees, houses), each with the realm that breaks it (design § Scale of destruction).
+// The ground is layers of rock kept as a height grid (R5.10.16: every kind the hybrid ground, R5.10.13): the rolling
+// ground under everything, one rock that never breaks, and each model set into it a layer and a chunk of its own,
+// stamped by its footprint, with its own integrity by its volume and kind (Jan: destruction "in chunks, with exposed
+// ones having their own hp"). A chunk that breaks comes down to the rock under it as rubble, and takes what it holds
+// up down with it. Things stand on the ground (trees, houses, carts), each with the realm that breaks it (design §
+// Scale of destruction).
 //
 // Laid out by a seed keyed by the ground and the fight, so the fighters' own streams never shift.
 import { Rng, hashSeed } from '../rng.ts';
@@ -22,9 +22,6 @@ import {
   type RtThingFall,
   type RtThingKind,
 } from '../../content/realtimeGround.ts';
-import { kitCell, kitSize, snapKit, type KitMesa, type RtKit } from './kit.ts';
-import { RT_KIT_SETS } from '../../content/realtimeSets.ts';
-import { arenaKit, type RtArena } from './arena.ts';
 import { groundOf, layoutHybrid, propBox, propHeight, propVolume, type RtProp } from './hybrid.ts';
 import { RT_HYBRID } from '../../content/realtimeHybrid.ts';
 
@@ -55,8 +52,6 @@ export interface RtChunk {
   solid: boolean;
   /** R5.10.13: the chunks standing on this one (a model stacked on it), which come down when it does. */
   holds?: number[];
-  /** R5.10.13: a placed model's rock: it comes down by what holds it up, not by standing alone and thin. */
-  model?: boolean;
 }
 
 export type RtThingState =
@@ -175,12 +170,10 @@ export interface RtGround {
   broken: Partial<Record<RtThingKind, number>>;
   rockDown: number;
   burnt: number;
-  /** R5.10.1: the layout snapped to the kit's grid (kit.ts), where the ground is built from a kit (the canyon). */
-  kit?: RtKit;
-  /** R5.10.13: the hybrid ground's models (hybrid.ts), each stamped into the heights; set only on a hybrid ground. */
-  props?: RtProp[];
+  /** R5.10.13: the hybrid ground's models (hybrid.ts), each stamped into the heights (R5.10.16: every ground's). */
+  props: RtProp[];
   /** R5.10.13: the rolling ground under the models, n × n as `heights` (the view draws it as the floor). */
-  roll?: Float32Array;
+  roll: Float32Array;
 }
 
 // ── Queries ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -237,7 +230,8 @@ export function groundAt(g: RtGround, x: number, y: number): number {
  * R5.10.1, a body against the walls (the kit study's red line): a body `r` round at (x, y), against the rock standing
  * higher than `top` on the grid's cells, is pushed out of every such cell it overlaps, the deepest first. So it stops
  * with its edge on the cell's edge, which is where a kit's wall is drawn, and slides along it. Where it ends, how high
- * the rock it met stands, and that rock's chunk (−1 the floor); null if it met none.
+ * the rock it met stands, and that rock's chunk (−1 the floor); null if it met none. Ground that only rises as fast
+ * as a walkable slope (RT_GROUND.steep) from the body's middle isn't a wall.
  */
 export function bodyOut(
   g: RtGround,
@@ -266,6 +260,9 @@ export function bodyOut(
         const dx = x - Math.max(ax, Math.min(ax + g.cell, x));
         const dy = y - Math.max(ay, Math.min(ay + g.cell, y));
         const d = Math.hypot(dx, dy);
+        // (R5.10.16: ground rising no faster than a walkable slope is walked, not a wall to the body's padded edge: a
+        // rolling hill's far side, a ramp; the feet's own steep check stops what is steeper)
+        if (g.heights[k]! <= top + d * RT_GROUND.steep) continue;
         let depth: number;
         let ux: number;
         let uy: number;
@@ -404,8 +401,8 @@ function under(g: RtGround, c: RtChunk, k: number): [number, number] {
 }
 
 /**
- * Breaks a chunk: its rock comes down to what lay under it, as rubble; what stood on it drops with it; and any
- * neighbour left standing alone and thin crumbles after it (no pillars of what is left).
+ * Breaks a chunk: its rock comes down to what lay under it, as rubble; what stood on it drops with it, and a model
+ * stacked on it comes down too.
  */
 export function breakChunk(g: RtGround, c: RtChunk, dir: number) {
   const queue = [c];
@@ -417,7 +414,6 @@ export function breakChunk(g: RtGround, c: RtChunk, dir: number) {
     g.rockDown += b.volume;
     flattenDress(g, b.x, b.y, b.r * 1.3, b.top, dir);
     let drop = 0;
-    const near = new Set<number>();
     for (const k of b.cells) {
       if (g.top[k] !== b.id) continue;
       const [h, id] = under(g, b, k);
@@ -426,39 +422,15 @@ export function breakChunk(g: RtGround, c: RtChunk, dir: number) {
       g.top[k] = id;
       g.rubble[k] = 1;
     }
-    for (const k of b.cells)
-      for (const q of [k - 1, k + 1, k - g.n, k + g.n]) {
-        const o = q >= 0 && q < g.top.length ? g.top[q]! : -1;
-        if (o >= 0 && o !== b.id) near.add(o);
-      }
     g.changed.push(b.id);
     g.events.push({ kind: 'rockfall', chunk: b.id, dir, drop });
     for (const t of g.things)
       if (Math.hypot(t.x - b.x, t.y - b.y) < b.r * 1.6)
         t.base = Math.min(t.base, tierAt(g, t.x, t.y));
     g.thingRev++;
-    for (const id of near) {
-      const o = g.chunks[id]!;
-      if (!o.broken && !o.solid && !o.model && alone(g, o)) queue.push(o);
-    }
     // (R5.10.13: a model stacked on it comes down with it)
     for (const id of b.holds ?? []) queue.push(g.chunks[id]!);
   }
-}
-
-/** A chunk nothing stands beside any more, taller over the ground round it than it is wide: it won't stand. */
-function alone(g: RtGround, c: RtChunk): boolean {
-  let high = 0;
-  for (const k of c.cells) {
-    if (g.top[k] !== c.id) continue;
-    for (const q of [k - 1, k + 1, k - g.n, k + g.n]) {
-      if (q < 0 || q >= g.top.length || g.top[q] === c.id) continue;
-      const h = g.heights[q]!;
-      if (h >= c.top - RT_GROUND.step) return false;
-      high = Math.max(high, h);
-    }
-  }
-  return c.top - high > c.r * 2.4;
 }
 
 /**
@@ -635,16 +607,6 @@ function jitter(ix: number, iy: number, salt: number): [number, number] {
   return [a, b];
 }
 
-/** What a layer is made from before the grid: its height at a point (NaN where it isn't), and whether it is a ramp. */
-interface Plan {
-  at: (x: number, y: number) => number;
-  solid?: boolean;
-  /** The most it stands, for sorting the layers low to high. */
-  top: number;
-  /** R5.10.1: the square it stands within (x0, y0, x1, y1), if it is local, so a sample asks only the plans near it. */
-  box?: readonly [number, number, number, number];
-}
-
 /** A wavering line: a sum of two sines of x in metres, by the seed. */
 function waver(rng: Rng, a1: number, l1: number, a2: number, l2: number): (x: number) => number {
   const p1 = rng.next() * Math.PI * 2;
@@ -652,99 +614,16 @@ function waver(rng: Rng, a1: number, l1: number, a2: number, l2: number): (x: nu
   return (x) => a1 * Math.sin(x / l1 + p1) + a2 * Math.sin(x / l2 + p2);
 }
 
-/** A lobed blob round (cx, cy), radii rx and ry, `h` high. */
-function blob(
-  rng: Rng,
-  cx: number,
-  cy: number,
-  rx: number,
-  ry: number,
-  h: number,
-  rough = 0.16,
-): Plan {
-  const p1 = rng.next() * Math.PI * 2;
-  const p2 = rng.next() * Math.PI * 2;
-  const reach = Math.sqrt(1.6);
-  return {
-    top: h,
-    box: [cx - rx * reach, cy - ry * reach, cx + rx * reach, cy + ry * reach],
-    at: (x, y) => {
-      const dx = (x - cx) / rx;
-      const dy = (y - cy) / ry;
-      const d2 = dx * dx + dy * dy;
-      if (d2 > 1.6) return NaN;
-      const a = Math.atan2(dy, dx);
-      const k = 1 + rough * (0.6 * Math.sin(3 * a + p1) + 0.4 * Math.sin(5 * a + p2));
-      return d2 <= k * k ? h : NaN;
-    },
-  };
-}
-
-/** A plan that only asks its blob inside a square round it (a map of many hills lays out fast). */
-function boxed(p: Plan, cx: number, cy: number, r: number): Plan {
-  return {
-    ...p,
-    box: [cx - r, cy - r, cx + r, cy + r],
-    at: (x, y) => (Math.abs(x - cx) > r || Math.abs(y - cy) > r ? NaN : p.at(x, y)),
-  };
-}
-
-/** A ramp `w` wide from (x0, y0) at h0 up to (x1, y1) at h1. */
-function ramp(
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  w: number,
-  h0: number,
-  h1: number,
-): Plan {
-  const lx = x1 - x0;
-  const ly = y1 - y0;
-  const len2 = lx * lx + ly * ly;
-  const len = Math.sqrt(len2);
-  return {
-    top: Math.max(h0, h1),
-    solid: true,
-    at: (x, y) => {
-      const u = ((x - x0) * lx + (y - y0) * ly) / len2;
-      if (u < 0 || u > 1) return NaN;
-      const across = Math.abs((x - x0) * ly - (y - y0) * lx) / len;
-      return across <= w / 2 ? h0 + (h1 - h0) * u : NaN;
-    },
-  };
-}
-
 /**
  * Lays out a ground for an arena of radius R whose strongest fighter is of realm index `realm`, from the fight's
  * seed, at the world's true size. `size` gives a thing class's realm size. The ground keeps clear the spots the
  * fighters start on, `starts` (by default (±0.35 R, 0), lineUp's duel on R2's maps).
+ *
+ * R5.10.16 (Jan, 2026-12-09: "every terrain on the 3D ground, and the 2D gone"): every kind is the hybrid ground
+ * (R5.10.13), from its entry in RT_HYBRID: rolling ground laid as one rock that never breaks, and each model the
+ * kind's layers place stamped into the heights by its footprint, a chunk of its own (Jan: "Each one will have its own
+ * hp based on size and type"), but the map's edge.
  */
-/**
- * R5.7 (Jan, of the rock built from the layout: "Sure try smoothing it and let me see"): how much a canyon's cliff lines
- * are smoothed into longer, cleaner runs, as the painter of the canyon did, 0 (as laid out) to 1. It only scales and
- * averages the lines, never rolls, so everything else lands where it did. The dev fight's `&smooth=` sets it.
- */
-export const CANYON_SHAPE = {
-  smooth: 0,
-  /**
-   * R5.10.1 (Jan: "lets do the kit"): the canyon snapped to the kit's grid (kit.ts), its walls on cells' edges and
-   * built from the kit's pieces; off, R5.7's layout and computed rock (the dev fight's `&kit=0`).
-   */
-  kit: true,
-  /**
-   * R5.10.13 (Jan: "abandoning the layered heights and just using the hybrid properly"): a kind with a hybrid entry
-   * (content/realtimeHybrid.ts) is laid as rolling ground with models set into it, in place of the tiers or the old
-   * layout. Off here, so the rules' own users keep their ground; the dev fight turns it on (`&kit` turns it off).
-   */
-  hybrid: false,
-  /**
-   * Authored set pieces to stand in a kit canyon, by name (content/realtimeSets.ts) and the point they go nearest to
-   * (model sheets: Jan's Tripo buttes and terraces); none by default. The dev fight's `&tripo` sets them.
-   */
-  sets: [] as { name: string; near: readonly [number, number] }[],
-};
-
 export function makeGround(
   kind: RtGroundKind,
   seed: number,
@@ -755,35 +634,20 @@ export function makeGround(
     [-0.35 * R, 0],
     [0.35 * R, 0],
   ],
-  cut: { chunk: number; tough: number } = { chunk: 1, tough: 1 },
-  /**
-   * R5.10.6: an arena made by hand (arena.ts): its tier grid and blocks are laid in place of the seeded layout, its
-   * kind and seed stand in for the fight's, and its grid is the whole map. Collision comes from the same grid.
-   */
-  arena?: RtArena,
+  cut: { tough: number } = { tough: 1 },
 ): RtGround | null {
-  if (arena) {
-    kind = arena.kind;
-    seed = arena.seed;
-  }
   if (kind === 'none') return null;
+  const hybrid = RT_HYBRID[kind];
   const rng = new Rng(hashSeed(`realtime/ground/${kind}/${seed >>> 0}`));
-  const salt = hashSeed(`realtime/chunks/${kind}/${seed >>> 0}`) | 0;
   const half = R * 1.15;
-  // (a kit's grid: the rules' cells nest in the kit's, and the map is a whole number of kit cells)
-  const hybrid = !arena && CANYON_SHAPE.hybrid ? RT_HYBRID[kind] : undefined;
-  const kitted = !hybrid && (!!arena || (kind === 'canyon' && CANYON_SHAPE.kit));
-  const made = arena ? arenaKit(arena) : null;
-  const ks = made ? { n: made.n, per: made.per, half: made.half } : kitted ? kitSize(half) : null;
-  const N = ks ? ks.n * ks.per : GRID;
-  const gh = ks ? ks.half : half;
+  const N = GRID;
   const g: RtGround = {
     kind,
     radius: R,
     realm,
     n: N,
-    cell: (gh * 2) / N,
-    half: gh,
+    cell: (half * 2) / N,
+    half,
     heights: new Float32Array(N * N),
     top: new Int32Array(N * N).fill(-1),
     rubble: new Uint8Array(N * N),
@@ -797,7 +661,7 @@ export function makeGround(
     events: [],
     dress: [],
     fn: FIRE,
-    fcell: (gh * 2) / FIRE,
+    fcell: (half * 2) / FIRE,
     fuel: new Uint8Array(FIRE * FIRE),
     water: new Uint8Array(FIRE * FIRE),
     fire: new Float32Array(FIRE * FIRE),
@@ -811,392 +675,57 @@ export function makeGround(
     broken: {},
     rockDown: 0,
     burnt: 0,
+    props: [],
+    roll: new Float32Array(0),
   };
-  const E = half;
-  const clearOfStarts = (x: number, y: number, r: number) =>
-    starts.every(([sx, sy]) => Math.hypot(x - sx, y - sy) > r + 3);
-  const plans: Plan[] = [];
-  /** A band of rock from a wavering line outward: north of y = −edge(x) (side −1) or south of y = edge(x). */
-  const band = (side: number, edge: (x: number) => number, h: number) =>
-    plans.push({ top: h, at: (x, y) => (side * y >= edge(x) ? h : NaN) });
-  /** Features set along x every `gap` metres across the whole map, each from its own roll. */
-  const along = (gap: number, make: (x: number) => void) => {
-    for (let x = -Math.ceil(E / gap) * gap; x <= E; x += gap)
-      make(x + (rng.next() - 0.5) * gap * 0.6);
-  };
-  const u = () => rng.next();
 
-  switch (made || hybrid ? 'none' : kind) {
-    case 'field': {
-      // rolling ground: a few low rises you walk onto
-      for (let i = 0; i < Math.round((E * E) / 1500) + 2; i++) {
-        const x = (u() - 0.5) * 2 * E;
-        const y = (u() - 0.5) * 2 * E;
-        const r = 6 + u() * 10;
-        if (clearOfStarts(x, y, r))
-          plans.push(blob(rng, x, y, r, r * (0.6 + u() * 0.4), 0.4 + u() * 0.1, 0.25));
+  const ground = groundOf(hybrid, seed, g.half, starts);
+  const floor = newChunk(g, 0, true);
+  lay(
+    g,
+    (x, y) => Math.max(0.01, ground.at(x, y)),
+    true,
+    () => floor,
+  );
+  g.roll = g.heights.slice();
+  g.props = layoutHybrid(hybrid, seed, g.half, starts, ground);
+  const cellIx = (v: number) => Math.max(0, Math.min(g.n - 1, Math.floor((v + g.half) / g.cell)));
+  for (const p of g.props) {
+    if (p.scenery) continue;
+    const c = newChunk(g, g.layers.length, p.solid);
+    p.chunk = c;
+    const [x0, y0, x1, y1] = propBox(p);
+    const span = [cellIx(x0), cellIx(y0), cellIx(x1), cellIx(y1)] as const;
+    // (what it stands on: a model under its foot, rising into it, holds it up, and takes it down with it; one whose
+    // top stands past its own middle is beside it, a neighbour in its row, not under it)
+    const on = new Set<number>();
+    const middle = p.z + 0.6 * (p.top - p.z);
+    for (let j = span[1]; j <= span[3]; j++)
+      for (let i = span[0]; i <= span[2]; i++) {
+        const k = j * g.n + i;
+        const o = g.top[k]!;
+        if (o === floor || o < 0 || g.heights[k]! < p.z + 0.25 || g.chunks[o]!.top > middle)
+          continue;
+        if (
+          !Number.isNaN(propHeight(p, -g.half + (i + 0.5) * g.cell, -g.half + (j + 0.5) * g.cell))
+        )
+          on.add(o);
       }
-      break;
-    }
-    case 'forest': {
-      for (let i = 0; i < Math.round((E * E) / 900) + 3; i++) {
-        const x = (u() - 0.5) * 2 * E;
-        const y = (u() - 0.5) * 2 * E;
-        const r = 5 + u() * 8;
-        if (clearOfStarts(x, y, r)) plans.push(blob(rng, x, y, r, r * 0.7, 0.45, 0.3));
-      }
-      // an outcrop of rock here and there, a few metres high
-      for (let i = 0; i < Math.round((E * E) / 2500) + 1; i++) {
-        const x = (u() - 0.5) * 2 * E;
-        const y = (u() - 0.5) * 2 * E;
-        const r = 3 + u() * 4;
-        if (clearOfStarts(x, y, r)) plans.push(blob(rng, x, y, r, r * 0.8, 2 + u() * 3, 0.25));
-      }
-      break;
-    }
-    case 'village':
-      break;
-    case 'highlands': {
-      // Tall and uneven (Jan: "higher and wayyy more varied elevation"): hills that climb in steps, each step a
-      // leap or two, so their tops are reached; sheer mesas and spires that are not; a gorge cut across. A wider
-      // arena has the same number of bigger hills, so a high realm's map is mountains where a low one's is crags.
-      const s = Math.max(1, E / 45);
-      const wide = s ** 0.75;
-      const tall = s ** 0.6;
-      const near = (px: number, py: number, pad: number) => !clearOfStarts(px, py, pad);
-      const hills = Math.min(46, Math.round((E * E) / (700 * wide * wide)) + 8);
-      for (let i = 0; i < hills; i++) {
-        let x = (u() - 0.5) * 2 * E;
-        let y = (u() - 0.5) * 2 * E;
-        let r = (7 + u() * 13) * wide;
-        if (near(x, y, r)) continue;
-        const steps = 2 + Math.floor(u() * 6);
-        let h = 0;
-        for (let q = 0; q < steps && r > 1.6 * wide; q++) {
-          h += (1.6 + u() * 4.4) * tall;
-          plans.push(boxed(blob(rng, x, y, r, r * (0.65 + u() * 0.35), h, 0.2), x, y, r * 1.5));
-          // the next step stands on this one, off to a side
-          const a = u() * Math.PI * 2;
-          const shrink = 0.55 + u() * 0.25;
-          x += Math.cos(a) * r * (1 - shrink) * 0.8;
-          y += Math.sin(a) * r * (1 - shrink) * 0.8;
-          r *= shrink;
-        }
-      }
-      // sheer mesas, too high to leap from the floor
-      for (let i = 0; i < Math.min(14, Math.round(hills / 3)); i++) {
-        const x = (u() - 0.5) * 2 * E;
-        const y = (u() - 0.5) * 2 * E;
-        const r = (4 + u() * 7) * wide;
-        if (!near(x, y, r))
-          plans.push(
-            boxed(blob(rng, x, y, r, r * 0.8, (14 + u() * 30) * tall, 0.18), x, y, r * 1.5),
-          );
-      }
-      // spires
-      for (let i = 0; i < Math.min(18, Math.round(hills / 2)); i++) {
-        const x = (u() - 0.5) * 2 * E;
-        const y = (u() - 0.5) * 2 * E;
-        const r = (1.6 + u() * 2.2) * wide;
-        if (!near(x, y, r))
-          plans.push(
-            boxed(blob(rng, x, y, r, r * 0.85, (18 + u() * 50) * tall, 0.15), x, y, r * 1.5),
-          );
-      }
-      break;
-    }
-    case 'pass': {
-      // a pass between two walls, 30 m and 36 m, a ledge at the north wall's foot and ramps up to it
-      const wn = waver(rng, 3, 31, 1.5, 11);
-      const ws = waver(rng, 3, 27, 1.5, 9);
-      const ln = waver(rng, 2, 17, 1, 7);
-      band(-1, (x) => 15 + wn(x), 3.5);
-      band(-1, (x) => 20 + wn(x) + ln(x), 30);
-      band(1, (x) => 16 + ws(x), 36);
-      along(48, (x) => plans.push(ramp(x, -(11 + wn(x)), x + 2, -(17 + wn(x)), 3.5, 0, 3.5)));
-      // rocks fallen from the walls: low blocks on the floor
-      along(26, (x) => {
-        const y = (u() - 0.5) * 20;
-        const r = 2 + u() * 2.5;
-        if (clearOfStarts(x, y, r)) plans.push(blob(rng, x, y, r, r * 0.8, 1.6 + u() * 2.4, 0.22));
-      });
-      break;
-    }
-    case 'canyon': {
-      // The floor winds between two walls that step up in terraces: north 4 m, 12 m, 24 m and the rim at 40 m; south
-      // 3 m, 9 m and the rim at 30 m. Past the rims the plateau carries buttes. All in true metres.
-      // R5.7 (Jan: "Lets do indestructible terrain generally... We can still do marks", "i want rocks to shatter"):
-      // the walls, their terraces, the noses off the banks and the buttes never break, so a painting of the canyon
-      // stays true; only the mesas and stacks standing in the floor crack and come down.
-      // Independent erosion profiles instead of repeated sine-wave ribbons.
-      // Broad bends, short angular shoulders, alcoves and benches have different scales.
-      const profile = (gap: number, low: number, high: number) => {
-        const count = Math.ceil((2 * E) / gap) + 3;
-        const points = Array.from({ length: count }, () => low + u() * (high - low));
-        return (x: number) => {
-          const q = Math.max(0, Math.min(count - 1.001, (x + E) / gap));
-          const i = Math.floor(q);
-          const t = q - i;
-          const ease = t * 0.55 + t * t * (3 - 2 * t) * 0.45;
-          return points[i]! * (1 - ease) + points[i + 1]! * ease;
-        };
-      };
-      // (smoothed: a line averaged over `w` metres each side, the teeth gone, the fracture chips smaller)
-      const sm = Math.max(0, Math.min(1, CANYON_SHAPE.smooth));
-      const soft = (f: (x: number) => number, w: number) =>
-        sm > 0
-          ? (x: number) =>
-              (f(x - w * sm) +
-                f(x - w * sm * 0.5) +
-                2 * f(x) +
-                f(x + w * sm * 0.5) +
-                f(x + w * sm)) /
-              6
-          : f;
-      const bend = soft(profile(28, -10, 10), 10);
-      const north = soft(profile(15, 9, 24), 9);
-      const south = soft(profile(19, 9, 26), 9);
-      const teethNRaw = profile(4.5, -1.8, 1.8);
-      const teethSRaw = profile(5.5, -2, 2);
-      const teethN = (x: number) => teethNRaw(x) * (1 - sm);
-      const teethS = (x: number) => teethSRaw(x) * (1 - sm);
-      const a1 = soft(profile(13, -5, 11), 8);
-      const a2 = soft(profile(21, -8, 15), 10);
-      const a3 = soft(profile(27, -9, 18), 12);
-      const b1 = soft(profile(17, -6, 12), 8);
-      const b2 = soft(profile(23, -9, 16), 10);
-      // Unevenly spaced broken shoulders, independent for every lip. A separate
-      // stream keeps the larger landforms and props where the previous pass put them.
-      const edgeRng = new Rng(hashSeed(`canyon/fractures/${seed >>> 0}`));
-      const chippedEdge = (amplitude: number) => {
-        const points: { x: number; y: number }[] = [];
-        for (let x = -E - 8; x < E + 14; x += 1.8 + edgeRng.next() * 6.5) {
-          const fracture = edgeRng.next();
-          points.push({ x, y: (fracture - 0.45) * amplitude * (fracture < 0.65 ? 0.22 : 1.15) });
-        }
-        return (x: number) => {
-          let lo = 0,
-            hi = points.length - 1;
-          while (hi - lo > 1) {
-            const mid = (lo + hi) >> 1;
-            if (points[mid]!.x <= x) lo = mid;
-            else hi = mid;
-          }
-          const a = points[lo]!,
-            b = points[hi]!;
-          const t = Math.max(0, Math.min(1, ((x - a.x) / (b.x - a.x) - 0.18) / 0.64));
-          return a.y + (b.y - a.y) * t;
-        };
-      };
-      const chips = Array.from({ length: 7 }, (_, i) => {
-        const c = chippedEdge(i < 2 ? 3.4 : 4.2);
-        return (x: number) => c(x) * (1 - 0.8 * sm);
-      });
-      const n0 = (x: number) => Math.max(6, north(x) - bend(x) + teethN(x) + chips[0]!(x));
-      const s0 = (x: number) => Math.max(6, south(x) + bend(x) + teethS(x) + chips[1]!(x));
-      const n1 = (x: number) => n0(x) + Math.max(0.8, 4 + a1(x) + chips[2]!(x));
-      const n2 = (x: number) => Math.max(n1(x) + 0.8, n0(x) + 14 + a2(x) + chips[3]!(x));
-      const n3 = (x: number) => Math.max(n2(x) + 1, n0(x) + 28 + a3(x) + chips[4]!(x));
-      const s1 = (x: number) => s0(x) + Math.max(0.8, 5 + b1(x) + chips[5]!(x));
-      const s2 = (x: number) => Math.max(s1(x) + 1, s0(x) + 17 + b2(x) + chips[6]!(x));
-      // Modest relief belongs to the shelf itself, not a row of extra rocks on top.
-      // Broad two-dimensional rises and dips vary the lip elevation and the top plane.
-      const relief = (x: number, y: number, base: number) => {
-        if (base === 0) return 0;
-        const fx = x / 13,
-          fy = y / 19;
-        const ix = Math.floor(fx),
-          iy = Math.floor(fy);
-        const tx = fx - ix,
-          ty = fy - iy;
-        const sx = tx * tx * (3 - 2 * tx),
-          sy = ty * ty * (3 - 2 * ty);
-        const value = (i: number, j: number) => jitter(i, j, salt + Math.round(base) * 173)[0];
-        const a = value(ix, iy) * (1 - sx) + value(ix + 1, iy) * sx;
-        const b = value(ix, iy + 1) * (1 - sx) + value(ix + 1, iy + 1) * sx;
-        return base + ((a * (1 - sy) + b * sy) * 2 - 1) * Math.min(4, base * 0.3);
-      };
-      const shelf = (side: number, edge: (x: number) => number, base: number, lower: number) => {
-        plans.push({
-          top: base + Math.min(4, base * 0.3),
-          solid: true,
-          at: (x, y) => (side * y >= edge(x) ? relief(x, y, base) : NaN),
-        });
-        if (base < 9) return;
-        // Discontinuous shoulders BELOW the existing lip break a sheer extrusion
-        // into overlapping slabs. They never add a crown above the shelf.
-        plans.push({
-          top: (base + lower) / 2 + 4,
-          solid: true,
-          at: (x, y) => {
-            const [a, b] = jitter(Math.floor(x / 7), Math.round(base), salt + 431);
-            if (a < 0.4 + 0.45 * sm || side * y < edge(x) - (0.5 + b * 2.8)) return NaN;
-            return (relief(x, y, base) + relief(x, y, lower)) / 2;
-          },
-        });
-      };
-      const wayUp = (
-        x0: number,
-        y0: number,
-        x1: number,
-        y1: number,
-        w: number,
-        h0: number,
-        h1: number,
-      ) => {
-        // (the kit has no ramps: a tier is leapt)
-        if (!kitted) plans.push(ramp(x0, y0, x1, y1, w, relief(x0, y0, h0), relief(x1, y1, h1)));
-      };
-      shelf(-1, n0, 4, 0);
-      shelf(-1, n1, 12, 4);
-      shelf(-1, n2, 24, 12);
-      shelf(-1, n3, 40, 24);
-      shelf(1, s0, 3, 0);
-      shelf(1, s1, 9, 3);
-      shelf(1, s2, 30, 9);
-      // ways up: the floor to the first ledge each side, and the first ledge to the second, here and there
-      along(52, (x) => wayUp(x, -(n0(x) - 5), x + 3, -(n0(x + 3) + 2), 3.5, 0, 4));
-      along(58, (x) => wayUp(x, s0(x) - 4, x - 3, s0(x - 3) + 2, 3.5, 0, 3));
-      along(90, (x) => wayUp(x, -(n0(x) + 0.5), x + 4, -(n1(x + 4) + 1), 3, 4, 12));
-      // Broken noses of rock project from the banks, with open pockets between them.
-      along(22, (x) => {
-        const side = u() < 0.5 ? -1 : 1;
-        const edge = side < 0 ? n0(x) : s0(x);
-        const r = 2 + u() * 4;
-        const y = side * (edge + r * 0.3);
-        if (clearOfStarts(x, y, r))
-          plans.push({
-            ...blob(rng, x, y, r, r * (0.65 + u() * 0.5), side < 0 ? 4 : 3, 0.35),
-            solid: true,
-          });
-      });
-      // mesas and stacks standing in the floor
-      along(30, (x) => {
-        const y = bend(x) + (u() - 0.5) * 12;
-        const r = 2.5 + u() * 4;
-        const h = 2.5 + u() * 5;
-        if (!clearOfStarts(x, y, r)) return;
-        plans.push(blob(rng, x, y, r, r * (0.7 + u() * 0.3), h, 0.38));
-        if (u() < 0.5)
-          plans.push(blob(rng, x + r * 0.9, y + r * 0.7, r * 0.6, r * 0.5, h * 0.4, 0.2));
-      });
-      // buttes on the plateaus
-      along(70, (x) => {
-        const r = 8 + u() * 12;
-        plans.push({
-          ...blob(rng, x, -(n0(x) + 60 + u() * 60), r, r * 0.8, 40 + 15 + u() * 30),
-          solid: true,
-        });
-        plans.push({
-          ...blob(rng, x + 20, s0(x) + 50 + u() * 60, r, r * 0.7, 30 + 12 + u() * 25),
-          solid: true,
-        });
-      });
-      break;
-    }
+    for (const o of on) (g.chunks[o]!.holds ??= []).push(c);
+    lay(g, walkTop(g, p, span), p.solid, () => c, span);
   }
-
-  if (made) layKitGrid(g, made);
-  else if (hybrid) {
-    // R5.10.13: the ground (rolling, stepped by the terraces) as one rock that never breaks, and each model its own
-    // chunk, stamped by its footprint: rock that breaks (Jan: "Each one will have its own hp based on size and type"),
-    // but the map's edge
-    const ground = groundOf(hybrid, seed, g.half, starts);
-    const floor = newChunk(g, 0, true);
-    lay(
-      g,
-      (x, y) => Math.max(0.01, ground.at(x, y)),
-      true,
-      () => floor,
-    );
-    g.roll = g.heights.slice();
-    g.props = layoutHybrid(hybrid, seed, g.half, starts, ground);
-    const cellIx = (v: number) => Math.max(0, Math.min(g.n - 1, Math.floor((v + g.half) / g.cell)));
-    for (const p of g.props) {
-      if (p.scenery) continue;
-      const c = newChunk(g, g.layers.length, p.solid);
-      p.chunk = c;
-      g.chunks[c]!.model = true;
-      const [x0, y0, x1, y1] = propBox(p);
-      const span = [cellIx(x0), cellIx(y0), cellIx(x1), cellIx(y1)] as const;
-      // (what it stands on: a model under its foot, rising into it, holds it up, and takes it down with it; one whose
-      // top stands past its own middle is beside it, a neighbour in its row, not under it)
-      const on = new Set<number>();
-      const middle = p.z + 0.6 * (p.top - p.z);
-      for (let j = span[1]; j <= span[3]; j++)
-        for (let i = span[0]; i <= span[2]; i++) {
-          const k = j * g.n + i;
-          const o = g.top[k]!;
-          if (o === floor || o < 0 || g.heights[k]! < p.z + 0.25 || g.chunks[o]!.top > middle)
-            continue;
-          if (
-            !Number.isNaN(propHeight(p, -g.half + (i + 0.5) * g.cell, -g.half + (j + 0.5) * g.cell))
-          )
-            on.add(o);
-        }
-      for (const o of on) (g.chunks[o]!.holds ??= []).push(c);
-      lay(g, walkTop(g, p, span), p.solid, () => c, span);
-    }
-  } else if (kitted) layKit(g, plans, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`), starts);
-  else {
-    // The layers low to high, each cut into chunks: a jittered lattice's nearest point is a cell's chunk, so the
-    // shapes are the seed's and the same rock is cut the same way whatever breaks first.
-    plans.sort((a, b) => a.top - b.top);
-    const spacing = Math.max(RT_GROUND.chunk, g.cell * 2.6) * cut.chunk;
-    plans.forEach((plan, li) => {
-      const ids = new Map<number, number>();
-      let rampChunk = -1;
-      lay(g, plan.at, !!plan.solid, (x, y) => {
-        if (plan.solid) {
-          if (rampChunk < 0) rampChunk = newChunk(g, li, true);
-          return rampChunk;
-        }
-        const gx = Math.floor(x / spacing);
-        const gy = Math.floor(y / spacing);
-        let best = 0;
-        let bd = Infinity;
-        for (let oy = -1; oy <= 1; oy++)
-          for (let ox = -1; ox <= 1; ox++) {
-            const [jx, jy] = jitter(gx + ox, gy + oy, salt + li * 7919);
-            const px = (gx + ox + 0.04 + jx * 0.92) * spacing;
-            const py = (gy + oy + 0.04 + jy * 0.92) * spacing;
-            const d = (px - x) ** 2 + (py - y) ** 2;
-            if (d < bd) {
-              bd = d;
-              best = (gx + ox + 4096) * 8192 + (gy + oy + 4096);
-            }
-          }
-        let got = ids.get(best);
-        if (got === undefined) {
-          got = newChunk(g, li, false);
-          ids.set(best, got);
-        }
-        return got;
-      });
-    });
-  }
-  // each chunk's middle, width and integrity: its volume over the rock under it
+  // each chunk's middle and width; the floor never breaks
   const area = g.cell * g.cell;
   for (const c of g.chunks) {
     const n = c.cells.length || 1;
     c.x /= n;
     c.y /= n;
     c.r = Math.sqrt((n * area) / Math.PI);
-    let vol = 0;
-    // (rock that never breaks needs no integrity: its volume is never asked, so the rock under it isn't walked)
-    // (a placed model's volume is its own, from its footprint, set below: its rock isn't walked here)
-    if (c.solid || c.model) vol = n * area * c.top;
-    else
-      for (const k of c.cells) {
-        const x = -g.half + ((k % g.n) + 0.5) * g.cell;
-        const y = -g.half + (Math.floor(k / g.n) + 0.5) * g.cell;
-        vol += (g.layers[c.layer]!.at(x, y) - under(g, c, k)[0]) * area;
-      }
-    c.volume = Math.max(vol, 0.5);
+    c.volume = Math.max(n * area * c.top, 0.5);
     c.hpMax = c.hp = c.solid ? Infinity : g.rock * c.volume;
   }
   // R5.10.13: a model's rock is its own volume, as tough as its kind
-  for (const p of g.props ?? []) {
+  for (const p of g.props) {
     if (p.chunk === undefined) continue;
     const c = g.chunks[p.chunk]!;
     c.volume = Math.max(0.5, propVolume(p));
@@ -1207,9 +736,8 @@ export function makeGround(
   }
 
   layWaterAndFuel(g, seed);
-  // (on the hybrid the models are the rock: the rules' own boulders, stones and spires aren't stood as well, nor the
-  // ancient trees, which stood taller than its cliffs)
-  placeThings(g, rng, size, starts, hybrid ? ['boulder', 'stone', 'rock', 'spire', 'ancient'] : []);
+  // (the models are the rock: the rules' own rock isn't stood as well, nor what the kind leaves off, RtHybrid.without)
+  placeThings(g, rng, size, starts, hybrid.without);
   return g;
 }
 
@@ -1304,102 +832,6 @@ function lay(
     }
   }
 }
-
-/**
- * R5.10.1: the layout snapped to the kit's grid (kit.ts) and laid as the rules' rock: the rock that never breaks as
- * one layer of whole tiers, and the breakable blocks a layer a level, a block's level
- * one chunk.
- */
-function layKit(
-  g: RtGround,
-  plans: readonly Plan[],
-  salt: number,
-  starts: readonly (readonly [number, number])[],
-) {
-  // the rock that never breaks, the local plans in buckets so a sample asks only those near it
-  const BUCKET = 16;
-  const wide: Plan[] = [];
-  const near = new Map<number, Plan[]>();
-  const bucket = (bx: number, by: number) => (bx + 4096) * 8192 + by + 4096;
-  for (const p of plans) {
-    if (!p.solid) continue;
-    if (!p.box) {
-      wide.push(p);
-      continue;
-    }
-    const [x0, y0, x1, y1] = p.box;
-    for (let by = Math.floor(y0 / BUCKET); by <= Math.floor(y1 / BUCKET); by++)
-      for (let bx = Math.floor(x0 / BUCKET); bx <= Math.floor(x1 / BUCKET); bx++) {
-        const k = bucket(bx, by);
-        const list = near.get(k);
-        if (list) list.push(p);
-        else near.set(k, [p]);
-      }
-  }
-  // (each list highest first: a plan that stands no higher than what is found already isn't asked)
-  wide.sort((a, b) => b.top - a.top);
-  for (const list of near.values()) list.sort((a, b) => b.top - a.top);
-  const mesas: KitMesa[] = plans.filter((p) => !p.solid);
-  const kit = snapKit(
-    g.half,
-    salt,
-    (x, y) => {
-      let h = 0;
-      for (const p of near.get(bucket(Math.floor(x / BUCKET), Math.floor(y / BUCKET))) ?? []) {
-        if (p.top <= h) break;
-        const v = p.at(x, y);
-        if (v > h) h = v;
-      }
-      for (const p of wide) {
-        if (p.top <= h) break;
-        const v = p.at(x, y);
-        if (v > h) h = v;
-      }
-      return h;
-    },
-    mesas,
-    CANYON_SHAPE.sets.flatMap((w) => {
-      const def = RT_KIT_SETS.find((d) => d.name === w.name);
-      return def ? [{ def, near: w.near }] : [];
-    }),
-    starts,
-  );
-  layKitGrid(g, kit);
-}
-
-/** Lays a kit grid as the rules' rock (a seeded layout snapped to it, or an arena made by hand). */
-function layKitGrid(g: RtGround, kit: RtKit) {
-  g.kit = kit;
-  const rock = newChunk(g, 0, true);
-  lay(
-    g,
-    (x, y) => {
-      const c = kitCell(kit, x, y);
-      return c < 0 || !kit.tiers[c] ? NaN : kit.tiers[c]! * kit.tier;
-    },
-    true,
-    () => rock,
-  );
-  for (let level = 1; level <= RT_KIT_LEVELS(kit); level++) {
-    const li = g.layers.length;
-    lay(
-      g,
-      (x, y) => {
-        const c = kitCell(kit, x, y);
-        const b = c < 0 ? -1 : kit.blockOf[c]!;
-        return b >= 0 && kit.blocks[b]!.levels >= level ? level * kit.tier : NaN;
-      },
-      false,
-      (x, y) => {
-        const b = kit.blocks[kit.blockOf[kitCell(kit, x, y)]!]!;
-        return (b.chunks[level - 1] ??= newChunk(g, li, false));
-      },
-    );
-  }
-}
-
-/** The most levels any block of the kit stands. */
-const RT_KIT_LEVELS = (kit: RtKit) => kit.blocks.reduce((m, b) => Math.max(m, b.levels), 0);
 
 function newChunk(g: RtGround, layer: number, solid: boolean): number {
   const id = g.chunks.length;
@@ -1679,7 +1111,9 @@ function layWaterAndFuel(g: RtGround, seed: number) {
   for (let k = 0; k < g.fn * g.fn; k++) {
     const x = fireX(g, k);
     const y = fireY(g, k);
-    const h = tierAt(g, x, y);
+    // (how far over the rolling ground: on it, water and grass; on a model's rock, neither)
+    const c = cellOf(g, x, y);
+    const h = tierAt(g, x, y) - (c < 0 ? 0 : g.roll[c]!);
     if (h < 0.05 && wet(x, y)) {
       g.water[k] = 1;
       continue;

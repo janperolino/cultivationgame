@@ -3,9 +3,9 @@
 // and the UI, R5.11's to bring in) drawn over it on the same WebGL context, each renderer's state reset between them
 // (Pixi's guide, "Mixing PixiJS and Three.js").
 //
-// What it holds: the canyon's rock, built from the layout (rockGround.ts, in GroundView's worker) and drawn live, a
-// sector a mesh, in the painterly look (look.ts); the dressing as painted cards standing in it; and the 3D figures
-// (fig3d/layer.ts, live), so rock nearer the eye hides them by the depth buffer. The sun casts real shadows over
+// What it holds: the ground (R5.10.16: every kind the hybrid ground, world3d/hybrid.ts), its rolling floor and the
+// models the rules placed, in the lit clay (look.ts); the things on it (things.ts); and the 3D figures (fig3d/layer.ts,
+// live), so rock nearer the eye hides them by the depth buffer. The sun casts real shadows over
 // what the view sees. The camera is the Pixi world's own: a point on the ground at height h is drawn y·cos − h·sin
 // down the screen (view.ts), which is what an orthographic camera tilted back from straight down by the view's tilt
 // draws.
@@ -17,19 +17,16 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import type { RockMesh } from '../rockGround.ts';
-import { detail, loadImage } from '../rockBake.ts';
 import { BEFORE, BEFORE_ON, DEV_DAY, lightAt, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
-import { clayMaterial, GRADE_SHADER, LIGHT_K, LOOK, RAMP, rockMaterial } from './look.ts';
+import { clayMaterial, GRADE_SHADER, LIGHT_K, RAMP } from './look.ts';
 import { setWorldStyle, styleRig, WORLD_STYLE } from './style.ts';
 import { Things3d } from './things.ts';
-import type { Kit3d } from './kit.ts';
 import type { Hybrid3d } from './hybrid.ts';
+import { loadPieces, type Piece } from './pieces.ts';
 import { uprightDepth } from './upright.ts';
 import type { RtGround } from '../../../core/realtime/ground.ts';
-import { CANYON_KIT, RT_TERRAIN_KITS } from '../../../content/realtimeKit.ts';
 
-/** The sun: the painter's (rockBake.ts's), warm and low from the front left; the sky cool; how dark its shadows are. */
+/** The sun: the painter's (R5.7's), warm and low from the front left; the sky cool; how dark its shadows are. */
 const SUN = {
   from: new THREE.Vector3(-0.62, 0.74, 0.28).normalize(),
   color: new THREE.Color(1.0, 0.8, 0.58),
@@ -45,8 +42,7 @@ const SUN = {
   tall: 16,
 };
 
-/** Layers: the cards (left out of the depth pass), and your own figure seen through rock. */
-export const CARDS = 1;
+/** Layer: your own figure seen through rock. */
 export const GHOST = 2;
 
 /** How the Pixi world lies on the screen this frame (CSS px): its place, its x scale, and the view's lean (tan tilt). */
@@ -75,17 +71,10 @@ export class World3d {
   day = DEV_DAY;
   light: LightRig = BEFORE_ON ? BEFORE : lightAt(DEV_DAY);
   private readonly rocks = new THREE.Group();
-  private readonly sectors = new Map<string, THREE.Group>();
-  private rock: { material: THREE.Material; time: { value: number } } | null = null;
-  private cards: THREE.SpriteMaterial[][] = [];
-  /** The boulders, stones and trees (things.ts), once the rock's paint is in. */
+  /** The trees, houses and carts (things.ts), once the ground is set. */
   private things: Things3d | null = null;
-  /** R5.10.1: the canyon's cliffs from the kit's pieces (kit.ts), in place of the sectors of computed rock. */
-  private kit: Kit3d | Hybrid3d | null = null;
-  /** R5.10.1: the kit's own painted material's mist clock, once it wears the kit's paint (kitArt.ts). */
-  private kitTime: { value: number } | null = null;
-  /** The rock's stand-in paint (the face strip and the ground patch), kept for the kit's material. */
-  private paintTex: { face: THREE.Texture; top: THREE.Texture } | null = null;
+  /** The ground: its rolling floor and its models (hybrid.ts). */
+  private ground: Hybrid3d | null = null;
   private composer: EffectComposer | null = null;
   private grade: ShaderPass | null = null;
   private readonly depthMaterial: THREE.ShaderMaterial;
@@ -95,8 +84,6 @@ export class World3d {
   private res = 1;
   /** Metres the map is to each side (the depth picture covers it). */
   private half = 100;
-  /** Whether there is rock to draw (a canyon): without it the scene draws only the figures, over a clear canvas. */
-  hasRock = false;
   /** Timings (ms) of the last frame's draw on the page's thread. */
   lastMs = 0;
 
@@ -146,7 +133,6 @@ export class World3d {
     this.sky = new THREE.HemisphereLight(SUN.sky, SUN.ground, SUN.skyPower);
     this.scene.add(this.sky);
     this.setDay(this.day);
-    this.cam.layers.enable(CARDS);
     this.ghostCam.layers.set(GHOST);
     this.depthMaterial = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
@@ -170,30 +156,30 @@ export class World3d {
     });
   }
 
-  /** The rock's paint (the stand-ins: the painted face strip and ground, until Codex paints the strata material). */
-  async paint(half: number, faceUrl: string, topUrl: string, cards: HTMLCanvasElement[][]) {
-    this.half = half;
-    this.depthMaterial.uniforms.uHalf!.value = half;
-    const face = await detail(faceUrl, 18);
-    const image = await loadImage(topUrl);
-    const top = new THREE.Texture(image);
-    top.wrapS = top.wrapT = THREE.RepeatWrapping;
-    top.colorSpace = THREE.SRGBColorSpace;
-    top.anisotropy = 8;
-    top.needsUpdate = true;
-    this.paintTex = { face, top };
-    this.rock = rockMaterial(face, top, LOOK);
-    this.cards = cards.map((row) =>
-      row.map((cv) => {
-        const t = new THREE.CanvasTexture(cv);
-        t.colorSpace = THREE.SRGBColorSpace;
-        return new THREE.SpriteMaterial({ map: t, color: 0xd8c8b0, alphaTest: 0.3 });
-      }),
-    );
-    this.tintCards();
-    this.things = new Things3d(this.rock.material);
+  /**
+   * The ground built in the scene (R5.10.13's hybrid; R5.10.16: every kind): its rolling floor and the models the
+   * rules placed, from their own folders, in the clay lit by the hour (Jan, 2026-12-08: "leave it as blank ... we need
+   * the shape to look first"), the things on it in the same.
+   */
+  async setGround(g: RtGround) {
+    if (this.ground) return;
+    this.half = g.half;
+    this.depthMaterial.uniforms.uHalf!.value = g.half;
+    const material = clayMaterial();
+    const { RT_FOOTPRINTS } = await import('../../../content/realtimeFootprints.ts');
+    const byDir = new Map<string, string[]>();
+    for (const nm of new Set(g.props.map((p) => p.name))) {
+      const dir = RT_FOOTPRINTS[nm]?.dir;
+      if (dir) byDir.set(dir, [...(byDir.get(dir) ?? []), nm]);
+    }
+    const models = new Map<string, Piece>();
+    for (const [dir, names] of byDir) for (const [nm, p] of await loadPieces(dir, names)) models.set(nm, p);
+    const { Hybrid3d } = await import('./hybrid.ts');
+    if (this.ground) return;
+    this.things = new Things3d(material);
     this.scene.add(this.things.group);
-    this.hasRock = true;
+    this.ground = new Hybrid3d(g, material, models);
+    this.rocks.add(this.ground.group);
   }
 
   /** Brings the things on the ground up to the rules' (things.ts). */
@@ -201,209 +187,14 @@ export class World3d {
     this.things?.sync(g);
   }
 
-  get painted() {
-    return !!this.rock;
+  /** The ground's broken models brought up to the rules' (they crumble). */
+  syncGround() {
+    this.ground?.sync();
   }
 
-  /** R5.10.1: builds the ground from the kit's pieces on the rules' snapped grid (after paint()). */
-  async setKit(g: RtGround, grid = false, clay = false, look = '', dress = true) {
-    if (!this.rock || this.kit) return;
-    const m = await import('./kit.ts');
-    // (the ground kind's own kit, R5.10.6's registry; the canyon's stands in for a kind that has none yet; &kitlook=b
-    // the look study's jointed columns)
-    const set = look.includes('b')
-      ? (await import('../../../content/realtimeKit.ts')).CANYON_KIT_COLUMNS
-      : (RT_TERRAIN_KITS[g.kind as keyof typeof RT_TERRAIN_KITS] ?? CANYON_KIT);
-    // (R5.10.13: the hybrid ground has no kit: its models come with its props)
-    const pieces = g.props ? new Map() : await m.loadKit(set);
-    if (this.kit || !this.rock) return;
-    // (clay: plain lit colour, the strata's tints and no painted textures or mist, to judge the shapes alone; painted:
-    // the kit's own textures and doodads once they are painted, the rock's stand-ins until then)
-    let material: THREE.Material = this.rock.material;
-    if (clay) {
-      // (lit by the hour as the rock is: look.ts clayMaterial)
-      material = clayMaterial();
-      // (blank means all of it: the things on the ground take the clay too, and the painted cards stay off)
-      if (this.things) {
-        this.scene.remove(this.things.group);
-        this.things.dispose();
-      }
-      this.things = new Things3d(material);
-      this.scene.add(this.things.group);
-      this.cards = [];
-    } else {
-      const art = await (await import('./kitArt.ts')).loadKitArt();
-      if (this.kit || !this.rock) return;
-      if (art && this.paintTex) {
-        // (the look study's take A: the paint reads the kit's tiers, docs/mockups/r5-10-1-kit-look.md)
-        const k = g.kit;
-        const tierTex = k ? new THREE.DataTexture(Float32Array.from(k.tiers, (t) => t * k.tier), k.n, k.n, THREE.RedFormat, THREE.FloatType) : null;
-        if (tierTex) tierTex.needsUpdate = true;
-        const paint = k && tierTex && look.includes('a') ? { ...art.paint, tiers: { tex: tierTex, half: k.half, cell: k.cell, n: k.n, tier: k.tier } } : art.paint;
-        const lookMat = rockMaterial(this.paintTex.face, this.paintTex.top, look.includes('a') ? { ...LOOK, mistTop: 4 } : LOOK, paint);
-        material = lookMat.material;
-        this.kitTime = lookMat.time;
-        this.cards = art.cards.map((row) =>
-          row.map((c) => {
-            const t = new THREE.CanvasTexture(c.canvas);
-            t.colorSpace = THREE.SRGBColorSpace;
-            const mat = new THREE.SpriteMaterial({ map: t, alphaTest: 0.3 });
-            mat.userData = { w: c.w, h: c.h };
-            return mat;
-          }),
-        );
-        this.tintCards();
-      }
-    }
-    if (g.props) {
-      // R5.10.13: the hybrid ground: its rolling floor and the models the rules placed, from their own folders
-      const { RT_FOOTPRINTS } = await import('../../../content/realtimeFootprints.ts');
-      const byDir = new Map<string, string[]>();
-      for (const nm of new Set(g.props.map((p) => p.name))) {
-        const dir = RT_FOOTPRINTS[nm]?.dir;
-        if (dir) byDir.set(dir, [...(byDir.get(dir) ?? []), nm]);
-      }
-      const models = new Map<string, import('./kit.ts').Piece>();
-      for (const [dir, names] of byDir) for (const [nm, p] of await m.loadPieces(dir, names)) models.set(nm, p);
-      const { Hybrid3d } = await import('./hybrid.ts');
-      if (this.kit || !this.rock) return;
-      this.kit = new Hybrid3d(g, material, models);
-      this.kitMaterial = material;
-      this.rocks.add(this.kit.group);
-      return;
-    }
-    // (the set pieces the rules stood: Jan's Tripo buttes and terraces, drawn from public/kit/tripo/)
-    const sets = [...new Set(g.kit!.sets.map((s) => s.name))];
-    const all = new Map([...pieces, ...(sets.length ? await m.loadPieces('kit/tripo/', sets) : [])]);
-    // (R5.10.12: the kind's dressing, the canyon's standing in for a kind with none yet; its glTF pieces from
-    // public/kit/dress/, its own blocks made here; &nodress leaves it off)
-    const { RT_DRESS, CANYON_DRESS, RT_DRESS_DIR } = await import('../../../content/realtimeDress.ts');
-    const layers = dress ? (RT_DRESS[g.kind as keyof typeof RT_DRESS] ?? CANYON_DRESS) : [];
-    const names = [...new Set(layers.flatMap((l) => l.pieces))];
-    const files = names.filter((nm) => !nm.startsWith('block:'));
-    if (files.length) for (const [nm, p] of await m.loadPieces(RT_DRESS_DIR, files)) all.set(nm, p);
-    if (names.length > files.length) {
-      const { dressBlock } = await import('./dressBlocks.ts');
-      for (const nm of names) if (nm.startsWith('block:')) all.set(nm, dressBlock(Number(nm.slice(6))));
-    }
-    if (this.kit || !this.rock) return;
-    this.kitDress = layers;
-    this.kit = new m.Kit3d(g, material, all, set, grid, layers);
-    this.kitMaterial = material;
-    this.kitPieces = all;
-    this.addCards(this.kit.group, this.kit.dress);
-    this.rocks.add(this.kit.group);
-  }
-
-  private kitMaterial: THREE.Material | null = null;
-  private kitDress: readonly import('../../../content/realtimeDress.ts').RtDressLayer[] = [];
-  private kitPieces: Awaited<ReturnType<typeof import('./kit.ts').loadKit>> | null = null;
-
-  /**
-   * R5.10.6, the arena editor: builds the kit's cliffs again from the ground's grid as it now stands (after a stroke),
-   * with the same paint. Synchronous once the kit is up: the pieces and material are kept from setKit.
-   */
-  async rebuildKit(g: RtGround, grid = false) {
-    if (!this.kit || !this.kitMaterial || !this.kitPieces || g.props) return;
-    const m = await import('./kit.ts');
-    const set = RT_TERRAIN_KITS[g.kind as keyof typeof RT_TERRAIN_KITS] ?? CANYON_KIT;
-    const old = this.kit;
-    this.rocks.remove(old.group);
-    old.dispose();
-    this.kit = new m.Kit3d(g, this.kitMaterial, this.kitPieces, set, grid, this.kitDress);
-    this.addCards(this.kit.group, this.kit.dress);
-    this.rocks.add(this.kit.group);
-  }
-
-  private cursorMesh: THREE.LineSegments | null = null;
-  /**
-   * R5.10.6, the arena editor's brush: an outline of the cells it paints, drawn over everything at the height it
-   * stands (x0, y0, x1, y1 in metres on the ground), or none.
-   */
-  cursor(box: readonly [number, number, number, number] | null, h = 0, color = 0xfff1c8) {
-    if (!box) {
-      if (this.cursorMesh) this.cursorMesh.visible = false;
-      return;
-    }
-    if (!this.cursorMesh) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(8 * 3 * 2), 3));
-      const mat = new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
-      this.cursorMesh = new THREE.LineSegments(geo, mat);
-      this.cursorMesh.renderOrder = 20;
-      this.cursorMesh.frustumCulled = false;
-      this.cursorMesh.layers.set(CARDS);
-      this.scene.add(this.cursorMesh);
-    }
-    const [x0, y0, x1, y1] = box;
-    const y = h + 0.05;
-    // (the square at its height, and its corners dropped to the floor so a raised brush reads)
-    const p = [x0, y, y0, x1, y, y0, x1, y, y0, x1, y, y1, x1, y, y1, x0, y, y1, x0, y, y1, x0, y, y0];
-    for (const [cx, cz] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as const) p.push(cx, y, cz, cx, 0, cz);
-    const attr = this.cursorMesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-    (attr.array as Float32Array).set(p);
-    attr.needsUpdate = true;
-    (this.cursorMesh.material as THREE.LineBasicMaterial).color.setHex(color);
-    this.cursorMesh.visible = true;
-  }
-
-  /** R5.10.1: the kit's breakable blocks brought up to the rules' (whole, cracked, rubble). */
-  syncKit() {
-    this.kit?.sync();
-  }
-
-  /** R5.10.1: the kit's counts, for the readout (pieces set, triangles), or null without one. */
-  get kitStats(): { placed: number; tris: number } | null {
-    return this.kit ? { placed: this.kit.placed, tris: this.kit.tris } : null;
-  }
-
-  /** Puts a sector's rock in (replacing what it had), with its dressing as cards. */
-  setSector(at: [number, number], m: RockMesh) {
-    const id = `${at[0]},${at[1]}`;
-    const old = this.sectors.get(id);
-    if (old) {
-      this.rocks.remove(old);
-      old.traverse((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.dispose());
-      this.sectors.delete(id);
-    }
-    if (!m.position.length || !this.rock) return;
-    const group = new THREE.Group();
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(m.position, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(m.color, 3));
-    g.setAttribute('cue', new THREE.BufferAttribute(m.cue, 4));
-    g.computeBoundingSphere();
-    const mesh = new THREE.Mesh(g, this.rock.material);
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.matrixAutoUpdate = false;
-    group.add(mesh);
-    this.addCards(group, m.dress);
-    this.rocks.add(group);
-    this.sectors.set(id, group);
-  }
-
-  /** The dressing as painted cards (rockGround.ts's dress: x, y, z, kind, size, five a card). */
-  private addCards(group: THREE.Group, d: Float32Array) {
-    for (let i = 0; i + 4 < d.length; i += 5) {
-      const mats = this.cards[d[i + 3]!] ?? this.cards[0];
-      if (!mats?.length) break;
-      const mat = mats[Math.floor(i / 5) % mats.length]!;
-      const s = new THREE.Sprite(mat);
-      const size = d[i + 4]! * 1.6;
-      // (a painted card has its own size in metres and stands on its foot; a drawn stand-in is a square)
-      const m = mat.userData as { w?: number; h?: number };
-      if (m.w && m.h) {
-        s.center.set(0.5, 0.02);
-        s.scale.set(m.w * d[i + 4]!, m.h * d[i + 4]!, 1);
-      } else {
-        s.center.set(0.5, 0.1);
-        s.scale.set(size, size * 0.8, 1);
-      }
-      s.position.set(d[i]!, d[i + 2]!, d[i + 1]!);
-      s.layers.set(CARDS);
-      group.add(s);
-    }
+  /** The ground's counts, for the readout (models placed, triangles), or null before it is set. */
+  get groundStats(): { placed: number; tris: number } | null {
+    return this.ground ? { placed: this.ground.placed, tris: this.ground.tris } : null;
   }
 
   /** The canvas's size in CSS px, and its resolution. */
@@ -498,7 +289,7 @@ export class World3d {
   }
 
   /** R5.10.7: lights the scene at a moment of the world day (light.ts lightAt): the sun or moon, the sky, the rock's
-   *  ramp, the mist, the clouds and god rays, the cards, the grade. */
+   *  ramp, the mist, the clouds and god rays, the grade. */
   setDay(day: number) {
     this.day = day;
     const l = (this.light = styleRig(BEFORE_ON ? BEFORE : lightAt(day)));
@@ -515,7 +306,6 @@ export class World3d {
     LIGHT_K.gain.value = rockGain(l);
     LIGHT_K.mist.value = l.mist;
     setSky(l);
-    this.tintCards();
     this.setGrade();
   }
 
@@ -546,14 +336,6 @@ export class World3d {
     return { fog: (ch(0) << 16) | (ch(1) << 8) | ch(2), vignette: l.grade.vignette };
   }
 
-  /** The dressing cards (flat pictures, unlit) tinted by the light: each on the colour it was made with. */
-  private tintCards() {
-    for (const m of this.cards.flat()) {
-      const base = (m.userData.base as THREE.Color | undefined) ?? (m.userData.base = m.color.clone());
-      m.color.copy(base).multiply(new THREE.Color(...this.light.card));
-    }
-  }
-
   private setGrade() {
     const u = this.grade?.uniforms;
     if (!u) return;
@@ -571,11 +353,9 @@ export class World3d {
   render(dt: number) {
     const t = performance.now();
     this.renderer.resetState();
-    if (this.rock) this.rock.time.value += dt;
     SKY.uCloudT.value += dt;
-    if (this.kitTime) this.kitTime.value += dt;
     // (R5.10.13: a broken model's fragments fly and sink)
-    if (this.kit && 'tick' in this.kit) this.kit.tick(dt);
+    this.ground?.tick(dt);
     if (!this.composer) this.makeComposer();
     this.composer!.render(dt);
     this.lastMs = performance.now() - t;
@@ -636,14 +416,10 @@ export class World3d {
   }
 
   dispose() {
-    for (const g of this.sectors.values())
-      g.traverse((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.dispose());
-    this.sectors.clear();
-    this.kit?.dispose();
+    this.ground?.dispose();
     this.composer?.dispose();
     this.depthTarget?.dispose();
     this.depthMaterial.dispose();
-    this.rock?.material.dispose();
     this.things?.dispose();
     this.renderer.dispose();
   }

@@ -401,7 +401,6 @@ export const RT_GROUND = {
    * read them; within a realm a blow's worth follows the fighter's size.
    */
   blow: [6, 250, 12000, 600000],
-  chunk: 3.2,
   things: 170,
   /** A fighter knocked into a thing hits it with this × its knock speed (m/s ÷ reach) × the knocker's size. */
   impact: 0.15,
@@ -469,44 +468,4 @@ export const RT_FUEL: Record<RtGroundKind, number> = {
   canyon: 0.22,
   village: 0.4,
   highlands: 0.3,
-};
-
-/**
- * R5.10.1, the canyon kit (plan.md; docs/mockups/r5-10-1-kit-study.md; Jan's calls at its talk, 2026-12-05): the
- * canyon's layout snapped to a grid of `cell`-metre cells with heights in tiers of `tier` metres, so the rules and
- * the kit's pieces read one grid and a wall stands on a cell's edge. A patch of fewer than `patch` cells merges into
- * its neighbours (no lone pillars or pits). No ramps (Jan: "the ramps dont even work. Just take them out"): a tier is
- * leapt. The breakable
- * mesas and stacks are blocks `block` cells square and a tier high, at most `blockLevels` stacked.
- */
-export const RT_KIT = {
-  cell: 2,
-  tier: 4,
-  patch: 8,
-  block: 2,
-  blockLevels: 2,
-};
-
-/**
- * The canyon as terrace bands (a study, docs/mockups/r5-10-terraces.md; Jan: "just stay with the bands then. and yeah
- * slopes"): the shape of core/realtime/terraces.ts's layout, read against the painted arena (three to five thin
- * bands stacked roughly parallel north of a broad floor, a handful of stumps on it, a rolling upland south of it).
- */
-export const RT_TERRACES = {
-  bands: 5,
-  ledge: [4, 10] as const,
-  wall: [5, 10] as const,
-  wobble: 4,
-  wobbleLength: 13,
-  floor: 0.3,
-  wander: 9,
-  warp: 12,
-  warpLength: 50,
-  upland: 8,
-  rise: 16,
-  scallop: 8,
-  roll: 0.45,
-  stumps: [4, 6] as const,
-  stumpRadius: [2, 3.5] as const,
-  stumpTiers: [1, 2] as const,
 };

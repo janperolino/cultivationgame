@@ -11,7 +11,6 @@ import {
   type RtFight,
 } from './fight.ts';
 import {
-  CANYON_SHAPE,
   breakChunk,
   chunkAt,
   douseAt,
@@ -91,6 +90,13 @@ function put(fight: RtFight, i: number, x: number, y: number) {
   f.vx = f.vy = 0;
 }
 
+/** How far the rock stands over the rolling ground at a point (0 on the ground itself). */
+function overRoll(g: RtGround, x: number, y: number): number {
+  const i = Math.floor((x + g.half) / g.cell);
+  const j = Math.floor((y + g.half) / g.cell);
+  return tierAt(g, x, y) - (g.roll[j * g.n + i] ?? 0);
+}
+
 /** The first chunk of rock met walking from (x, 0) north. */
 function firstChunkNorth(g: RtGround, x = 0): RtChunk {
   for (let y = 0; y > -g.radius; y -= g.cell) {
@@ -101,27 +107,6 @@ function firstChunkNorth(g: RtGround, x = 0): RtChunk {
 }
 
 describe('grounds', () => {
-  it('varies the cliff surfaces themselves while retaining steep edges', () => {
-    // (R5.7's layout, its layers as laid out; the kit's are whole tiers, kit.test.ts)
-    CANYON_SHAPE.kit = false;
-    const g = makeGround('canyon', 42, 45, 0, () => 10)!;
-    CANYON_SHAPE.kit = true;
-    let unevenLayers = 0;
-    // (R5.7: the canyon's terraces are solid now, never breaking, so they count; a ramp is solid too, and slopes
-    // with no steep edge, so a layer counts only with one)
-    for (let l = 0; l < g.layers.length; l++) {
-      const cells = g.chunks.filter(c => c.layer === l).flatMap(c => c.cells);
-      const exposed = cells.filter(q => g.top[q]! >= 0 && g.chunks[g.top[q]!]!.layer === l);
-      if (exposed.length < 2) continue;
-      const heights = exposed.map(q => g.heights[q]!);
-      if (Math.max(...heights) - Math.min(...heights) < 0.5) continue;
-      const steep = exposed.some(q => [q - 1, q + 1, q - g.n, q + g.n].some(n =>
-        n >= 0 && n < g.heights.length && g.heights[q]! - g.heights[n]! > RT_GROUND.step,
-      ));
-      if (steep) unevenLayers++;
-    }
-    expect(unevenLayers).toBeGreaterThanOrEqual(3);
-  });
   it('leaves a walkable canyon route between the starts across varied layouts', () => {
     for (const radius of [23, 45, 90]) for (const seed of [1, 7, 42]) {
       const g = makeGround('canyon', seed, radius, 0, () => 10)!;
@@ -159,8 +144,9 @@ describe('grounds', () => {
       expect(a!.things.map((t) => [t.kind, t.x, t.y])).toEqual(b!.things.map((t) => [t.kind, t.x, t.y]));
       expect(Array.from(a!.heights)).toEqual(Array.from(b!.heights));
       expect(Array.from(a!.top)).toEqual(Array.from(b!.top));
-      expect(JSON.stringify(a!.things.map((t) => [t.x, t.y]))).not.toEqual(
-        JSON.stringify(c!.things.map((t) => [t.x, t.y])),
+      expect(a!.props).toEqual(b!.props);
+      expect(JSON.stringify(a!.props.map((p) => [p.x, p.y]))).not.toEqual(
+        JSON.stringify(c!.props.map((p) => [p.x, p.y])),
       );
     }
   });
@@ -179,22 +165,27 @@ describe('grounds', () => {
         const fight = duel(id, realm);
         const g = fight.ground;
         if (!g) continue;
-        for (const f of fight.fighters) expect(groundAt(g, f.x, f.y)).toBeLessThan(RT_GROUND.step);
+        // (on the rolling ground, under no rock)
+        for (const f of fight.fighters) expect(overRoll(g, f.x, f.y), id).toBeLessThan(RT_GROUND.step);
         for (const t of g.things) expect(Math.hypot(t.x, t.y)).toBeLessThan(fight.radius);
         expect(g.things.length).toBeLessThanOrEqual(RT_GROUND.things);
       }
-  });
+    // (twelve grounds laid, six of them at Core Formation's width)
+  }, 120_000);
 
   it('keeps the world at its true size whatever the realm: a wider arena is a wider window on it', () => {
     const qc = duel('canyon', 'qi-condensation').ground!;
     const core = duel('canyon', 'core-formation').ground!;
-    // the same canyon: its first ledges a tier (4 m) up at both, and the 40 m rim inside Core Formation's window
-    // (R5.10.1: snapped to the kit's 4 m tiers, so the south's 3 m ledge stands 4 m)
-    const levels = (g: RtGround) => new Set(Array.from(g.heights).map((h) => Math.round(h)));
-    expect(levels(qc).has(4)).toBe(true);
-    expect(levels(core).has(4)).toBe(true);
-    expect(levels(core).has(40)).toBe(true);
-    expect(qc.peak).toBeLessThan(core.peak);
+    // the same canyon: its terraces' rock as tall at both (R5.10.13's steps of 10 to 18 m), and more of it, taller, in
+    // Core Formation's wider window
+    const step = (g: RtGround) => Math.max(...g.props.filter((p) => p.layer === 'walls').map((p) => p.top - p.z));
+    for (const g of [qc, core]) {
+      expect(step(g)).toBeGreaterThan(10);
+      expect(step(g)).toBeLessThan(40);
+    }
+    expect(core.radius).toBeGreaterThan(qc.radius * 2);
+    expect(core.props.length).toBeGreaterThan(qc.props.length);
+    expect(qc.peak).toBeLessThanOrEqual(core.peak);
     // a boulder is a boulder at every realm; what is more than two realms under the arena's is ground
     const found = duel('field', 'foundation-establishment').ground!;
     for (const t of found.things) expect(t.w).toBe(RT_THINGS[t.kind].w);
@@ -230,7 +221,8 @@ describe('height', () => {
     run(fight, 6, () => [{ moveX: 1 }, {}]);
     expect(fight.fighters[0]!.z).toBe(0);
     expect(fight.fighters[0]!.x).toBeLessThan(0);
-    put(fight, 0, -1.2, 0);
+    // (from far enough back that the body's padded edge clears the lip on the way up: RT_GROUND.rockPad)
+    put(fight, 0, -2.5, 0);
     const ev = run(fight, 90, (i) => [{ moveX: 1, leap: i === 0 }, {}]);
     expect(ev).toContain('jump');
     expect(fight.fighters[0]!.z).toBeCloseTo(2);
@@ -242,7 +234,7 @@ describe('height', () => {
     const f = fight.fighters[0]!;
     const L = RT_GROUND.leap * f.reach;
     cliff(fight.ground!, 0, 2.6 * L);
-    put(fight, 0, -2, 0);
+    put(fight, 0, -4, 0);
     put(fight, 1, -8, 8);
     run(fight, 120, (i) => [{ aimX: 1.5, aimY: 0, leap: i === 0, leapAlong: false }, {}]);
     expect(f.z).toBeCloseTo(2.6 * L);
@@ -486,7 +478,9 @@ describe('rock in chunks', () => {
   it("gives a chunk its integrity by its volume, and breaks it by the blow's worth", () => {
     const g = duel('highlands').ground!;
     const c = firstChunkNorth(g);
-    expect(c.hpMax).toBeCloseTo(g.rock * c.volume);
+    // (R5.10.13: a model's rock, as tough as its kind)
+    const p = g.props.find((q) => q.chunk === c.id)!;
+    expect(c.hpMax).toBeCloseTo(g.rock * c.volume * p.tough);
     // A jagged chunk's centroid can fall outside its exposed footprint.
     // Check destruction at a cell belonging to the rock actually struck.
     const q = c.cells.find(q => g.top[q] === c.id)!;
@@ -505,59 +499,11 @@ describe('rock in chunks', () => {
     expect(g.events.some((e) => e.kind === 'rockfall')).toBe(true);
   });
 
-  it('bares the rock behind a broken chunk and brings a higher one down onto the rock under it', () => {
-    const g = duel('highlands', 'foundation-establishment').ground!;
-    // A higher terrace breaks down to the actual uneven ledge beneath it.
-    const high = g.chunks.find((c) => !c.solid && c.top > 8 && c.top < 16 && g.top[c.cells[0]!] === c.id)!;
-    const k = high.cells.find((q) => g.top[q] === high.id)!;
-    const x = -g.half + (k % g.n + 0.5) * g.cell;
-    const y = -g.half + (Math.floor(k / g.n) + 0.5) * g.cell;
-    const under = Math.max(0, ...g.layers.filter((_, l) => l !== high.layer)
-      .map(l => l.at(x, y)).filter(h => Number.isFinite(h) && h < g.heights[k]!));
-    expect(under).toBeGreaterThan(0);
-    breakChunk(g, high, 0);
-    expect(g.heights[k]!).toBeCloseTo(under);
-    expect(g.top[k]!).toBeGreaterThanOrEqual(0);
-    expect(g.chunks[g.top[k]!]!.broken).toBe(false);
-  });
-
-  it('leaves no pillar: the last chunk of a stack, alone and thin, crumbles with the one beside it', () => {
-    let tried = 0;
-    for (let seed = 1; seed <= 12; seed++) {
-      // (R5.7's layout, its mesas cut in a seeded Voronoi; the kit's are whole blocks, kit.test.ts)
-      CANYON_SHAPE.kit = false;
-      const g = duel('canyon', 'qi-condensation', seed).ground!;
-      CANYON_SHAPE.kit = true;
-      // a mesa in the floor: one layer's chunks, at least 5 m high, two or more of them
-      for (let l = 0; l < g.layers.length; l++) {
-        const stack = g.chunks.filter((c) => c.layer === l && !c.solid);
-        if (stack.length < 2 || stack.length > 6 || stack[0]!.top < 5 || stack[0]!.top > 8) continue;
-        tried++;
-        for (const c of stack.slice(0, -1)) breakChunk(g, c, 0);
-        const last = stack[stack.length - 1]!;
-        // thin against its height, it went with them; wide, it may stand
-        if (last.top > last.r * 2.4 + RT_GROUND.step) expect(last.broken).toBe(true);
-      }
-    }
-    expect(tried).toBeGreaterThan(0);
-  });
-
-  it('never breaks a ramp', () => {
+  it('never breaks the ground under the rock', () => {
     const g = duel('canyon', 'foundation-establishment').ground!;
-    const ramp = g.chunks.find((c) => c.solid)!;
-    expect(hitChunk(g, ramp, 1e12, ramp.x, ramp.y, 0)).toBe(-1);
-    expect(ramp.broken).toBe(false);
-  });
-
-  it("R5.7: a canyon's walls and terraces never break; the mesas in its floor still do", () => {
-    const g = duel('canyon').ground!;
-    const wall = chunkAt(g, 0, -g.radius * 0.6)!;
-    expect(wall.solid).toBe(true);
-    expect(hitChunk(g, wall, 1e12, wall.x, wall.y, 0)).toBe(-1);
-    const mesa = g.chunks.find((c) => !c.solid && Math.abs(c.y) < g.radius * 0.4)!;
-    expect(mesa).toBeDefined();
-    breakChunk(g, mesa, 0);
-    expect(mesa.broken).toBe(true);
+    const floor = g.chunks.find((c) => c.solid)!;
+    expect(hitChunk(g, floor, 1e12, floor.x, floor.y, 0)).toBe(-1);
+    expect(floor.broken).toBe(false);
   });
 
   it('breaks rock with a shot, and a blow worth more flies on into the rock behind', () => {
@@ -813,7 +759,7 @@ describe('thrown into terrain', () => {
     let c: RtChunk | null = null;
     for (; y > -g.radius && !c; y -= 0.1) {
       const o = chunkAt(g, 0, y - 0.4);
-      if (tierAt(g, 0, y) < 0.01 && o && !o.solid && tierAt(g, 0, y - 0.4) > 1.5) c = o;
+      if (overRoll(g, 0, y) < 0.01 && o && !o.solid && overRoll(g, 0, y - 0.4) > 1.5) c = o;
     }
     if (!c) throw new Error('no wall north of the floor');
     put(fight, 0, 0, y + 8);

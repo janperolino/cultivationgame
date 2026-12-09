@@ -156,6 +156,59 @@ The gap between realms widens as you climb, as in the novels: about ninefold fro
 - NPC generation follows "How common" (and How many live there): a frontier town has Qi Condensation drifters, a capital has a Core Formation patron, and on the frontier a Nascent Soul arrives as a plot event.
 - The engine scales area effects and collateral damage by realm.
 
+## Arenas: where a real-time fight happens
+
+Designed 2026-12-09 with Jan, for the Border Wilds first (Jan: "narrow it down. Lets not worry about the rest for
+now"); the rest of the world comes later from the same tools. The full list, with every place, variant and asset, is
+`docs/mockups/r5-10-14-arenas.md`. Every arena is the 3D hybrid ground (R5.10.13): rolling ground with models set into
+it, laid by seeded rules from data. The old 2D ground goes.
+
+**The one rule: the place decides what's there, the realm decides how big the fight is** (Jan: "higher realm arenas
+should also depend on context. It cant always be like that after all").
+
+- The realm sets the arena's size, how much of the fight is in the air, and how small the place's things become: a
+  house is cover at Qi Condensation and rubble at Core Formation, as Scale of destruction has it.
+- The context sets the ground: the place on the world map, the road you are on, the region around it, the secret
+  realm you are inside.
+- A place smaller than the fight grows into its surroundings: a village becomes the village, its fields, the hills
+  and the road out. It never turns into clouds. Clouds below come only where the place is really high (the needle
+  peaks' and the stone forest's tops): a sea of mist, or a far image of the ground that can't be reached.
+
+**The families.**
+
+- *Wild terrain*, each a cultivation version of a real landform, exaggerated, and each with variants: karst hills,
+  sinkholes, needle peaks, stone forest, gorges, hills, grassland, bamboo forest, marsh, coast, and the Wall of Piled
+  Bones as a level of its own.
+- *Roads* through any terrain, by rank: footpath, cart road, the military road along the Wall; a bridge or a ferry
+  where they meet water. A fight that starts on a road takes the place's terrain with the road laid through it along
+  its line.
+- *Built places*: farming, fishing, stilt, cave and herder villages, fort towns, the Nameless Market, four cities
+  (River-Bend's rooftops, the Guarded Mouth's walls, Heaven's Eye terraced down its sinkhole, Ebb Harbor), sect
+  grounds, training grounds with plum-blossom stakes, tournament rings won by ring-out, the Temple of the Quiet Bell,
+  the Starfall ruins.
+- *Interiors*: the Black Jade Vein mine, the cave clans' caves, sect halls; ceilings cut away for the 40° camera.
+- *Secret realms*: a kit plus the one twist its atlas entry describes (the Realm of Mingled Blood, the Starfall
+  Remnant). A realm that admits only one band sizes its arena for it.
+- *Beast tide defence*: a long strip of the Wall and the bonefield, the tide in waves, defenders on the wall top, the
+  Wall able to breach.
+- *Dungeon realms*: a run of arenas chained, after single arenas work.
+
+**Variation, in three layers.** Variants (set-ups of one terrain, each a data entry: the karst's river valley, tower
+cluster, cave-riddled towers, dry rubble valley), the seed (the same variant laid anew each fight), and modifiers on
+any variant (season, weather, time of day, the tide, the aftermath of a fire or a beast tide).
+
+**Arenas that scale.** An arena takes its shape from the encounter (a round duel, a strip along the Wall, a corridor
+along a road), as a width and a depth. The rules' ground is laid in tiles of one resolution, built as things come
+near, so a long wall keeps fine collision. It is drawn by distance (full models near, light copies further, pictures
+or the backdrop furthest, models drawn as instances), and crowds come in tiers: full fighters near the player, cheap
+movers on a shared flow field further out, a drawn mass furthest, each moving up a tier as it nears. Each step is
+measured against the frame budget in a visible window.
+
+**Assets.** Rock by rule (the pillars' method) and Jan's Tripo pieces smoothed (`tools/blender/smooth-props.py`);
+trees and plants from the free packs and by rule; buildings, walls, gates and bridges by rule in Blender (boxes,
+posts and curved tiled roofs suit a script); Tripo for statues, furnaces and the Wall's giant bones; ruins made from
+the whole pieces by the breaking the rules already have.
+
 ## The world map
 
 The world is original, enormous and nested. Each area feels like everything until you reach its top, then the map pulls back to show how small it was.
