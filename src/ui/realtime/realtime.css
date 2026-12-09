@@ -529,3 +529,51 @@
   border-color: #f2c46d;
   box-shadow: inset 0 -3px 0 #f2c46d;
 }
+
+/* The VFX library's lab (&vfx; vfx/VfxLab.tsx): a panel at the left over the fight. */
+.rt-vfxlab {
+  position: absolute;
+  left: 24px;
+  top: 90px;
+  width: 300px;
+  padding: 12px 14px;
+  background: rgba(10, 12, 16, 0.82);
+  border: 1px solid rgba(233, 225, 204, 0.18);
+  border-radius: 8px;
+  color: #e9e1cc;
+  font-size: 15px;
+  z-index: 5;
+}
+.rt-vfxlab h4 {
+  margin: 4px 0 6px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+.rt-vfxlab-list,
+.rt-vfxlab-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.rt-vfxlab button {
+  padding: 4px 9px;
+  font: inherit;
+  color: inherit;
+  background: rgba(233, 225, 204, 0.08);
+  border: 1px solid rgba(233, 225, 204, 0.2);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.rt-vfxlab button.is-on {
+  background: rgba(214, 178, 96, 0.35);
+  border-color: rgba(214, 178, 96, 0.8);
+}
+.rt-vfxlab-note {
+  margin: 4px 0 10px;
+  font-size: 14px;
+  line-height: 1.4;
+  opacity: 0.85;
+}

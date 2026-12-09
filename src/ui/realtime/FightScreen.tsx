@@ -65,6 +65,7 @@ import { RtScene } from './scene.ts';
 import { DIRS, HEADING } from './figureBody.ts';
 import { VIEW } from './view.ts';
 import { LookViewer } from './LookViewer.tsx';
+import { VfxLab } from './vfx/VfxLab.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
 import type { World3d } from './world3d/world.ts';
 import { groundTone } from './groundView.ts';
@@ -1110,6 +1111,9 @@ function FightCanvas(props: {
   // the loadout as the fight began (it can't change mid-fight)
   const [{ hotbar, moves }] = useState(() => ({ hotbar: setup.hotbar, moves: setup.moves }));
   const [fight] = useState(() => makeFight(setup, mode));
+  // the VFX library's lab over the fight (&vfx; vfx/VfxLab.tsx), and the 3D scene it plays in once it is made
+  const [vfxLab] = useState(() => new URLSearchParams(location.search).has('vfx'));
+  const world3dRef = useRef<World3d | null>(null);
   // the duel's settings as it began, for its record
   const [atStart] = useState(() => duelSetup(setup));
   const back = useRef(props.onBack);
@@ -1389,6 +1393,7 @@ function FightCanvas(props: {
         const m = await import('./world3d/world.ts');
         if (disposed) return;
         world3d = new m.World3d(0x07080b);
+        world3dRef.current = world3d;
         // (lit by the hour the fight began at)
         world3d.setDay((mode.kind === 'replay' ? mode.record.setup.day : setup.day) ?? m.DEV_DAY);
         world3d.setSize(w, h, resolution);
@@ -1646,6 +1651,7 @@ function FightCanvas(props: {
   return (
     <div className="rt-fight">
       <div className="rt-canvas" ref={host} />
+      {vfxLab && !loading && <VfxLab fight={fight} world={world3dRef} />}
       <div className="rt-hud" ref={hud}>
         <div className="rt-title">{title}</div>
         <pre className="rt-perf" />

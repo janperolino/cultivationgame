@@ -1,0 +1,368 @@
+// The VFX library's player (docs/vfx/library.md): plays an effect (content/vfx.ts, a recipe of layers) at a point in
+// the 3D scene, throwing each layer's pieces of its block when its time comes, moving them on, and laying them into the
+// blocks' draws (blocks.ts), one draw a block for every effect playing. Lights are a fixed pool of real point lights
+// (three recompiles every lit material when the count of lights changes, so the pool never grows or shrinks; an idle
+// light is dark), and flames are handed to the fight's fire (world3d/flames.ts), so they are its tongues.
+//
+// Its randomness is its own seeded stream (mulberry32): it is only for looks, and never touches the rules' rolls.
+import * as THREE from 'three';
+import { mulberry32 } from '../../../core/rng.ts';
+import {
+  VFX_PALETTE_IDS,
+  VFX_PALETTES,
+  type VfxEffect,
+  type VfxLayer,
+  type VfxSpan,
+} from '../../../content/vfx.ts';
+import { BlockDraw, DRAWN_BLOCKS, VFX_U, type DrawnBlock } from './blocks.ts';
+import { UPRIGHT } from '../world3d/upright.ts';
+import type { Flames3d } from '../world3d/flames.ts';
+
+/** How many real lights the effects share. */
+const LIGHTS = 4;
+
+/** Where an effect plays: the ground point under its heart, in the scene's own metres (x across, h the ground's
+ *  height, y down the map), and the way it faces (radians, as a fighter's `facing`). */
+export interface VfxAt {
+  x: number;
+  h: number;
+  y: number;
+  facing: number;
+}
+
+interface Piece {
+  block: DrawnBlock;
+  x: number;
+  /** Height above the map's zero (the ground under the heart plus its lift). */
+  z: number;
+  y: number;
+  vx: number;
+  vz: number;
+  vy: number;
+  gravity: number;
+  drag: number;
+  age: number;
+  life: number;
+  size: number;
+  grow: number;
+  seed: number;
+  pal: number;
+  strength: number;
+  shape: number;
+  face: 'ground' | 'upright' | 'free';
+  /** Its turn about the way it faces, its spin (rad/s) and spin's axis, and its yaw (radians about up). */
+  turn: number;
+  spin: number;
+  axis: THREE.Vector3;
+  yaw: number;
+}
+
+interface Emitter {
+  layer: VfxLayer;
+  at: VfxAt;
+  t: number;
+  made: number;
+  count: number;
+}
+
+interface LightSlot {
+  light: THREE.PointLight;
+  age: number;
+  life: number;
+  strength: number;
+  seed: number;
+}
+
+const ZERO_Q = new THREE.Quaternion();
+
+export class Vfx3d {
+  readonly group = new THREE.Group();
+  /** The fight's fire, for flame layers (set by the world once its fire is made). */
+  flames: Flames3d | null = null;
+  private readonly draws = {} as Record<DrawnBlock, BlockDraw>;
+  private readonly pieces: Piece[] = [];
+  private readonly emitters: Emitter[] = [];
+  private readonly lights: LightSlot[] = [];
+  private rnd = mulberry32(0x5eed_f00d);
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly q2 = new THREE.Quaternion();
+  private readonly p = new THREE.Vector3();
+  private readonly s = new THREE.Vector3();
+  private readonly X = new THREE.Vector3(1, 0, 0);
+  private readonly Y = new THREE.Vector3(0, 1, 0);
+  private readonly Z = new THREE.Vector3(0, 0, 1);
+
+  constructor() {
+    for (const b of DRAWN_BLOCKS) {
+      this.draws[b] = new BlockDraw(b);
+      this.group.add(this.draws[b].mesh);
+    }
+    for (let i = 0; i < LIGHTS; i++) {
+      const light = new THREE.PointLight(0xffffff, 0, 8, 2);
+      this.group.add(light);
+      this.lights.push({ light, age: 1, life: 1, strength: 0, seed: 0 });
+    }
+  }
+
+  /** How many pieces are in the air now, and how many effects are still throwing. */
+  get stats() {
+    return { pieces: this.pieces.length, emitting: this.emitters.length };
+  }
+
+  /** Starts the next plays from the same rolls (so a replayed effect looks the same). */
+  reseed(seed: number) {
+    this.rnd = mulberry32(seed);
+  }
+
+  /** Plays an effect at a point. */
+  play(effect: VfxEffect, at: VfxAt) {
+    for (const layer of effect.layers)
+      this.emitters.push({ layer, at, t: -(layer.at ?? 0), made: 0, count: layer.count ?? 1 });
+  }
+
+  /** How fast the effects run (the lab's slow motion; 1 in a fight). */
+  timeScale = 1;
+
+  setSpeed(s: number) {
+    this.timeScale = s;
+  }
+
+  /** Moves everything on by `dt` seconds and lays this frame's draws. */
+  step(dt: number) {
+    dt *= this.timeScale;
+    VFX_U.uTime.value += dt;
+    let kept = 0;
+    for (const e of this.emitters) {
+      e.t += dt;
+      if (e.t >= 0) {
+        const over = e.layer.over ?? 0;
+        const due = over > 0 ? Math.min(e.count, Math.ceil((e.count * e.t) / over)) : e.count;
+        while (e.made < due) {
+          this.spawn(e.layer, e.at);
+          e.made++;
+        }
+      }
+      if (e.made < e.count) this.emitters[kept++] = e;
+    }
+    this.emitters.length = kept;
+    for (const b of DRAWN_BLOCKS) this.draws[b].begin();
+    kept = 0;
+    for (const p of this.pieces) {
+      p.age += dt;
+      if (p.age >= p.life) continue;
+      this.pieces[kept++] = p;
+      if (p.drag) {
+        const k = Math.exp(-p.drag * dt);
+        p.vx *= k;
+        p.vy *= k;
+        p.vz *= k;
+      }
+      p.vz -= p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.turn += p.spin * dt;
+      this.lay(p);
+    }
+    this.pieces.length = kept;
+    for (const b of DRAWN_BLOCKS) this.draws[b].end();
+    for (const l of this.lights) {
+      l.age += dt;
+      const u = Math.min(1, l.age / l.life);
+      const flicker = 0.85 + 0.15 * Math.sin(VFX_U.uTime.value * 23 + l.seed * 50) * Math.sin(VFX_U.uTime.value * 7.3 + l.seed * 9);
+      l.light.intensity = u >= 1 ? 0 : l.strength * (1 - u) * (1 - u) * flicker;
+    }
+  }
+
+  private span(v: VfxSpan | undefined, or = 0): number {
+    if (v === undefined) return or;
+    if (typeof v === 'number') return v;
+    return v[0] + this.rnd() * (v[1] - v[0]);
+  }
+
+  private spawn(l: VfxLayer, at: VfxAt) {
+    const pal = VFX_PALETTE_IDS.indexOf(l.palette);
+    const life = Math.max(0.01, this.span(l.life));
+    const size = this.span(l.size);
+    const radius = this.span(l.radius);
+    const lift = this.span(l.lift);
+    const speed = this.span(l.speed);
+    const up = this.span(l.up);
+    // where across the ground it starts, and which way it goes
+    const a = this.rnd() * Math.PI * 2;
+    let x = at.x + Math.cos(a) * radius;
+    let y = at.y + Math.sin(a) * radius;
+    let vx = 0;
+    let vy = 0;
+    let vz = up;
+    switch (l.dir ?? 'none') {
+      case 'out':
+        vx = Math.cos(a) * speed;
+        vy = Math.sin(a) * speed;
+        break;
+      case 'in': {
+        const d = Math.hypot(at.x - x, at.y - y) || 1;
+        const dz = -lift * 0.5;
+        vx = ((at.x - x) / d) * speed;
+        vy = ((at.y - y) / d) * speed;
+        vz += dz;
+        break;
+      }
+      case 'up':
+        vz += speed;
+        break;
+      case 'forward': {
+        const f = at.facing + (this.rnd() - 0.5) * (l.spread ?? 0.3) * 2;
+        vx = Math.cos(f) * speed;
+        vy = Math.sin(f) * speed;
+        if (radius) {
+          // (from the edge the effect reaches, the way it faces)
+          x = at.x + Math.cos(f) * radius;
+          y = at.y + Math.sin(f) * radius;
+        }
+        break;
+      }
+      case 'none':
+        break;
+    }
+    if (l.dir === 'up' && l.spread) {
+      const f = this.rnd() * Math.PI * 2;
+      vx += Math.cos(f) * l.spread * speed * this.rnd();
+      vy += Math.sin(f) * l.spread * speed * this.rnd();
+    }
+    const seed = this.rnd();
+    const strength = l.strength ?? 1;
+    if (l.block === 'light') return this.addLight(l, at, x, y, lift, life, size, strength, seed);
+    if (l.block === 'flame') {
+      this.flames?.piece(x, at.h, y, lift, vx, vy, vz, life, size, {
+        upAcc: (Math.max(vz, 0.3) * 0.9) / life,
+        end: l.grow ?? 0.4,
+        sway: 0.06,
+      });
+      return;
+    }
+    const axis = new THREE.Vector3(this.rnd() - 0.5, this.rnd() - 0.5, this.rnd() - 0.5).normalize();
+    this.pieces.push({
+      block: l.block,
+      x,
+      y,
+      z: at.h + lift,
+      vx,
+      vy,
+      vz,
+      gravity: l.gravity ?? 0,
+      drag: l.drag ?? 0,
+      age: 0,
+      life,
+      size,
+      grow: l.grow ?? 1,
+      seed,
+      pal,
+      strength,
+      shape: l.shape ?? (l.block === 'arc' ? Math.PI : l.block === 'ring' ? 0.25 : l.block === 'spark' ? 0.06 : 0),
+      face: l.face ?? (l.block === 'mark' ? 'ground' : 'free'),
+      turn: l.block === 'shard' || l.block === 'puff' ? seed * Math.PI * 2 : 0,
+      spin: this.span(l.spin) * (l.block === 'shard' && this.rnd() < 0.5 ? -1 : 1),
+      axis,
+      yaw: at.facing,
+    });
+  }
+
+  private addLight(l: VfxLayer, at: VfxAt, x: number, y: number, lift: number, life: number, size: number, strength: number, seed: number) {
+    // (the slot nearest its end)
+    let best = this.lights[0]!;
+    for (const s of this.lights) if (s.age / s.life > best.age / best.life) best = s;
+    best.age = 0;
+    best.life = life;
+    best.strength = strength;
+    best.seed = seed;
+    const [core, body] = VFX_PALETTES[l.palette];
+    best.light.color.set(core).lerp(new THREE.Color(body), 0.5);
+    best.light.distance = size;
+    best.light.position.set(x, at.h + lift, y);
+  }
+
+  /** Lays a piece into its block's draw. */
+  private lay(p: Piece) {
+    const u = p.age / p.life;
+    const size = p.size * (1 + (p.grow - 1) * u);
+    const q = this.q;
+    const s = this.s;
+    let z = p.z;
+    // (a fighter's facing f points along (cos f, sin f) on the map, which is the scene's (cos f, 0, sin f); a turn
+    // about up by −f carries the shapes' own +x there)
+    this.q2.setFromAxisAngle(this.Y, -p.yaw);
+    switch (p.block) {
+      case 'glow':
+      case 'spark':
+        q.copy(ZERO_Q);
+        s.setScalar(size);
+        break;
+      case 'puff':
+        q.setFromAxisAngle(p.axis, p.turn);
+        s.setScalar(size);
+        break;
+      case 'shard':
+        q.setFromAxisAngle(p.axis, p.turn);
+        s.setScalar(size);
+        break;
+      case 'mark':
+        q.setFromAxisAngle(this.Y, p.seed * Math.PI * 2);
+        s.setScalar(size);
+        z += 0.02;
+        break;
+      case 'ring': {
+        const tall = size * p.shape;
+        s.set(size, tall, size);
+        if (p.face === 'upright') {
+          // (its axis along the way it faces: a hoop standing across the way, turning about its axis)
+          q.setFromAxisAngle(this.Z, Math.PI / 2);
+          q.premultiply(this.tmp.setFromAxisAngle(this.X, p.turn));
+          q.premultiply(this.q2);
+        } else {
+          // (standing on the ground round its heart, its foot a little under it)
+          q.setFromAxisAngle(this.Y, p.turn);
+          z += tall * 0.3;
+        }
+        break;
+      }
+      case 'arc':
+        s.setScalar(size);
+        if (p.face === 'upright') {
+          // (in the upright plane through the way it faces: a vertical cut)
+          q.setFromAxisAngle(this.X, Math.PI / 2 + p.turn);
+          q.premultiply(this.q2);
+        } else {
+          q.setFromAxisAngle(this.Y, p.turn);
+          q.premultiply(this.q2);
+        }
+        break;
+    }
+    if (p.face === 'upright') {
+      // (leaning back to the eye by the figures' own angle, as everything upright here does, so the camera nearly
+      // overhead sees its height: world3d/upright.ts, tongues.ts)
+      q.premultiply(this.tmp.setFromAxisAngle(this.X, UPRIGHT.value));
+    }
+    this.p.set(p.x, z, p.y);
+    this.m.compose(this.p, q, s);
+    this.draws[p.block].add(this.m, u, p.seed, p.pal, p.strength, p.shape, p.vx, p.vz, p.vy);
+  }
+
+  private readonly tmp = new THREE.Quaternion();
+
+  /** Clears every piece and light (the lab's replay). */
+  clear() {
+    this.pieces.length = 0;
+    this.emitters.length = 0;
+    for (const l of this.lights) {
+      l.age = l.life;
+      l.light.intensity = 0;
+    }
+  }
+
+  dispose() {
+    for (const b of DRAWN_BLOCKS) this.draws[b].dispose();
+    this.group.clear();
+  }
+}

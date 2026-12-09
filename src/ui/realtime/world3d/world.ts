@@ -25,6 +25,8 @@ import { Things3d } from './things.ts';
 import { MARKS, Marks3d } from './marks.ts';
 import { Flames3d } from './flames.ts';
 import { Arts3d } from './arts.ts';
+import { Vfx3d } from '../vfx/vfx3d.ts';
+import { VFX_U } from '../vfx/blocks.ts';
 import type { RtEvent, RtFight } from '../../../core/realtime/fight.ts';
 import type { Hybrid3d } from './hybrid.ts';
 import { loadPieces, type Piece } from './pieces.ts';
@@ -82,6 +84,9 @@ export class World3d {
   private marks: { ground: RtGround; marks: Marks3d; flames: Flames3d; arts: Arts3d } | null = null;
   /** The ground: its rolling floor and its models (hybrid.ts). */
   private ground: Hybrid3d | null = null;
+  /** The VFX library's effects (vfx/vfx3d.ts), made the first time something plays one: its lights cost every lit
+   *  material a little, so a fight that plays none never has them. */
+  private vfxLib: Vfx3d | null = null;
   private composer: EffectComposer | null = null;
   private grade: ShaderPass | null = null;
   private readonly depthMaterial: THREE.ShaderMaterial;
@@ -211,6 +216,7 @@ export class World3d {
       const flames = new Flames3d(g);
       this.scene.add(flames.group);
       this.marks = { ground: g, marks, flames, arts: new Arts3d(flames) };
+      if (this.vfxLib) this.vfxLib.flames = flames;
     }
     this.marks.marks.sync(dt);
     this.marks.arts.step(fight, dt);
@@ -220,6 +226,16 @@ export class World3d {
   /** R5.11: what happened in the fight's last step, for the arts drawn in 3D. */
   artEvent(e: RtEvent, fight: RtFight) {
     this.marks?.arts.event(e, fight);
+  }
+
+  /** The VFX library's effects in this scene (made on first use). */
+  get vfx(): Vfx3d {
+    if (!this.vfxLib) {
+      this.vfxLib = new Vfx3d();
+      this.vfxLib.flames = this.marks?.flames ?? null;
+      this.scene.add(this.vfxLib.group);
+    }
+    return this.vfxLib;
   }
 
   /** The ground's broken models brought up to the rules' (they crumble). */
@@ -393,6 +409,10 @@ export class World3d {
     SKY.uCloudT.value += dt;
     // (R5.10.13: a broken model's fragments fly and sink)
     this.ground?.tick(dt);
+    if (this.vfxLib) {
+      VFX_U.uSun.value.copy(this.sunFrom);
+      this.vfxLib.step(dt);
+    }
     if (!this.composer) this.makeComposer();
     this.composer!.render(dt);
     this.lastMs = performance.now() - t;
@@ -429,6 +449,7 @@ export class World3d {
     const figs = this.figures.visible;
     const fire = this.marks?.flames.group.visible ?? false;
     if (this.marks) this.marks.flames.group.visible = false;
+    if (this.vfxLib) this.vfxLib.group.visible = false;
     this.figures.visible = false;
     this.scene.overrideMaterial = this.depthMaterial;
     r.setRenderTarget(this.depthTarget);
@@ -442,6 +463,7 @@ export class World3d {
     this.scene.overrideMaterial = null;
     this.figures.visible = figs;
     if (this.marks) this.marks.flames.group.visible = fire;
+    if (this.vfxLib) this.vfxLib.group.visible = true;
     r.shadowMap.enabled = shadows;
     const raw = new Uint8Array(px * px * 4);
     await r.readRenderTargetPixelsAsync(this.depthTarget, 0, 0, px, px, raw);
@@ -463,6 +485,7 @@ export class World3d {
     this.things?.dispose();
     this.marks?.marks.dispose();
     this.marks?.flames.dispose();
+    this.vfxLib?.dispose();
     this.renderer.dispose();
   }
 }
