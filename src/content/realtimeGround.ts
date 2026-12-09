@@ -434,6 +434,31 @@ export const RT_GROUND = {
   scarBurn: 1500,
 };
 
+/**
+ * R5.10.13, qinggong (Jan: "make space the qigong button? You jump to your cursor when you press it. Then you can chain
+ * it, the longer the chain, the more focus it costs in general"; fight.ts qinggongTarget, startQinggong). Space jumps
+ * to the cursor: where the whole body fits there (moved up to `fit` metres to fit, on the same top), no further than
+ * `range` metres and no higher than `up` (× reach), and no nearer than `least`; a cursor past it, or where no arc gets
+ * over the rock, lands at the furthest place back along the line that does. Its arc falls at the ground's gravity, its
+ * top over the higher end by `lift` and `arc` a metre across, raised in quarter metres up to `liftMost` to clear the
+ * rock, so it lands exactly there, with no hurt. It crouches `crouch` seconds first. Each jump costs `focus` × `grow` to
+ * the power of the jumps before it in its chain; a press during a jump leaves again as it lands, and a chain ends after
+ * `rest` seconds on the ground. Not a dodge: nothing about it is untouchable, and a blow knocks it out of the air.
+ */
+export const RT_QINGGONG = {
+  range: 9,
+  up: 6,
+  least: 1,
+  fit: 0.8,
+  lift: 0.5,
+  arc: 0.12,
+  liftMost: 5,
+  crouch: 0.06,
+  focus: 0.04,
+  grow: 1.45,
+  rest: 0.5,
+};
+
 /** How much of a ground's floor burns: grass and litter's share of it (0 none, 1 all), in seeded patches. */
 export const RT_FUEL: Record<RtGroundKind, number> = {
   none: 0,

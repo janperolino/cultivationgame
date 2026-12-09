@@ -10,6 +10,7 @@ import { Container, Graphics, Sprite, Texture, type Application } from 'pixi.js'
 import { Streaks } from './streaks.ts';
 import { RT_ARTS, RT_BODY, type RtArtId, type RtElement } from '../../content/realtime.ts';
 import {
+  qinggongTarget,
   rtArenaRadius,
   rtSoftTarget,
   type RtBody,
@@ -17,6 +18,7 @@ import {
   type RtEvent,
   type RtFight,
   type RtFighter,
+  type RtLeapTo,
 } from '../../core/realtime/fight.ts';
 import { hashSeed, mulberry32 } from '../../core/rng.ts';
 import { Batch, Color, DEPTH, DETAIL, Particles, STAND, Shakes, U, drawInto, type Vec } from './ss/engine.ts';
@@ -35,7 +37,7 @@ import { buildEdgeFog, driftEdgeFog } from './edgeFog.ts';
 import { vignetteTexture } from './vignette.ts';
 import { VIEW, sunOffset } from './view.ts';
 import { groundAt, type RtGroundEvent } from '../../core/realtime/ground.ts';
-import { RT_GROUND } from '../../content/realtimeGround.ts';
+import { RT_GROUND, RT_QINGGONG } from '../../content/realtimeGround.ts';
 
 import {
   Debris,
@@ -111,6 +113,11 @@ const RISE = 0.12;
  * lasts, metres the stride pushes the figure forward and back, and the camera's touch (u) at a run.
  */
 export const STEPS = { from: 1.5, streakFrom: 6.6, streak: 0.2, surge: 0.07, kick: 1.2 };
+/**
+ * R5.10.13, qinggong's look: the shock's seconds and its ring from `from` to `to` metres (× reach, a hard landing up
+ * to twice), and the figure's sink into its crouch and give as it lands, `dip` metres over `give` seconds.
+ */
+const QG_LOOK = { shock: 0.3, from: 0.3, to: 1.3, dip: 0.14, give: 0.2 };
 /** What the rise goes by: the figures' scale on screen, and how far up the screen a metre of a standing figure is
  *  drawn against a metre of the ground's height (Scene.figure3d), set by the scene each frame. A standing figure's
  *  hands are at its chest from the first, so its bolt is too (Jan: "bolts still come out from the feet"). */
@@ -240,6 +247,9 @@ export class RtScene implements LookWorld {
    * stair smoothing of shipped first-person games: the body snaps, the view's offset decays.) In the air, as it is.
    */
   private readonly zLag: number[] = [];
+  /** R5.10.13: when each fighter last landed a qinggong jump (realNow), for its give (dip); and the small shocks. */
+  private readonly landAt: number[] = [];
+  private shocks: { x: number; y: number; t: number; big: number }[] = [];
   private readonly zWas: [number, number, number][] = [];
   private readonly trueBodyY: number[] = [];
   private readonly trueBodyVy: number[] = [];
@@ -298,7 +308,9 @@ export class RtScene implements LookWorld {
       // (the root is drawn at y − z·k, squashed: its ground y back)
       y: root.position.y / squash + this.zDrawn(i) * this.lean,
       z: this.zDrawn(i),
-      scale: Math.hypot(wt.a, wt.b) / (this.world.scale.x || 1),
+      // (without the 2D body's growth with height, R3's stand-in for being nearer the eye: the 3D figure's height
+      // is drawn as height; Jan: "does the jumping/mountain leap/dashes have that weird size increase still")
+      scale: Math.hypot(wt.a, wt.b) / (root.scale.x || 1) / (this.world.scale.x || 1),
       alpha: root.alpha,
     };
   }
@@ -1184,7 +1196,20 @@ export class RtScene implements LookWorld {
   }
   /** A fighter's height as drawn: its feet's, less what of a snap is still easing out (zLag). */
   private zDrawn(i: number) {
-    return (this.fight?.fighters[i]?.z ?? 0) + (this.zLag[i] ?? 0);
+    return (this.fight?.fighters[i]?.z ?? 0) + (this.zLag[i] ?? 0) + this.dip(i);
+  }
+  /**
+   * R5.10.13, qinggong's give: the figure sinks into its crouch before it leaves, and gives at the knees as it lands,
+   * springing back over QG_LOOK.give seconds (drawn only).
+   */
+  private dip(i: number) {
+    const f = this.fight?.fighters[i];
+    if (!f) return 0;
+    if (f.hop && f.hop.t < 0) return -QG_LOOK.dip * (1 + f.hop.t / RT_QINGGONG.crouch);
+    const since = this.realNow - (this.landAt[i] ?? -1e9);
+    if (since < 0 || since > QG_LOOK.give) return 0;
+    const u = since / QG_LOOK.give;
+    return -QG_LOOK.dip * Math.sin(Math.PI * Math.min(1, u * 2.5)) ** 2 * (1 - u);
   }
   /** Takes each fighter's snap up or down this frame into its lag, and eases the lag out (zLag). */
   private easeHeights(fight: RtFight, dt: number) {
@@ -1192,7 +1217,8 @@ export class RtScene implements LookWorld {
     fight.fighters.forEach((f, i) => {
       const was = this.zWas[i];
       let lag = (this.zLag[i] ?? 0) * keep;
-      if (was && !f.air) {
+      // (a qinggong jump, R5.10.13, is drawn as it goes: its arc is already smooth)
+      if (was && !f.air && !f.hop) {
         // (what rises or falls past a walkable slope over the way it went: a step, not a slope)
         const along = Math.hypot(f.x - was[0], f.y - was[1]);
         const dz = f.z - was[2];
@@ -1307,6 +1333,21 @@ export class RtScene implements LookWorld {
     g.clear();
     // (a stalled page can hand over a step of no time, or less)
     dt = Math.max(0, dt);
+    // R5.10.13, qinggong's shocks (Jan: "a tiny shockwave during liftoff and landing. Just keep it small"): a thin
+    // ring on the ground, thrown out fast and slowing, fading as it goes
+    for (const q of this.shocks) {
+      q.t += dt;
+      const u = q.t / QG_LOOK.shock;
+      if (u >= 1) continue;
+      const out = 1 - (1 - u) ** 3;
+      const r = (QG_LOOK.from + (QG_LOOK.to - QG_LOOK.from) * out) * q.big;
+      g.circle(q.x, q.y, r).stroke({
+        color: 0xfff6e0,
+        width: 0.05 * q.big * (1 - u * 0.6),
+        alpha: 0.55 * (1 - u),
+      });
+    }
+    if (this.shocks.length) this.shocks = this.shocks.filter((q) => q.t < QG_LOOK.shock);
     for (const q of this.streaks) {
       q.t += dt;
       const u = q.t / STEPS.streak;
@@ -1577,6 +1618,13 @@ export class RtScene implements LookWorld {
       case 'landed': {
         const f = fight.fighters[e.fighter]!;
         const y = this.gy(f.x, this.trueY[e.fighter] ?? f.y);
+        // (R5.10.13: qinggong lands with a small shock, a puff of dust, and a give at the knees)
+        if (e.qinggong) {
+          this.shocks.push({ x: f.x, y, t: 0, big: f.reach * (1 + Math.min(1, e.drop / 4)) });
+          this.dust(f.x, y, 3, 7);
+          this.landAt[e.fighter] = this.realNow;
+          break;
+        }
         if (e.damage > 0) this.blast(f.x, y, 1.8 * f.reach);
         else if (e.drop > 1.5 * f.reach) this.dust(f.x, y, 6, 10);
         if (e.damage > 0 && e.fighter === this.focus) this.impact(Math.min(1, e.damage / f.hpMax / 0.3));
@@ -1585,6 +1633,14 @@ export class RtScene implements LookWorld {
       case 'jump': {
         const f = fight.fighters[e.fighter]!;
         this.dust(f.x, f.y, 4, 8);
+        // (R5.10.13: qinggong leaves the ground with a small shock)
+        if (e.qinggong)
+          this.shocks.push({
+            x: f.x,
+            y: this.gy(f.x, this.trueY[e.fighter] ?? f.y),
+            t: 0,
+            big: f.reach,
+          });
         break;
       }
       case 'flat': {
@@ -1820,6 +1876,17 @@ export class RtScene implements LookWorld {
     }
   }
 
+  /** Where a qinggong jump from where you stand toward a point lands, kept while neither moves a tenth of a metre. */
+  private jumpMark(fight: RtFight, f: RtFighter, x: number, y: number): RtLeapTo | null {
+    const k = this.jumpKept;
+    const key = [f.x, f.y, f.z, x, y];
+    if (k && k.key.every((v, i) => Math.abs(v - key[i]!) < 0.1)) return k.to;
+    const to = qinggongTarget(fight, f, x, y);
+    this.jumpKept = { key, to };
+    return to;
+  }
+  private jumpKept: { key: number[]; to: RtLeapTo | null } | null = null;
+
   /** Draws the cursor's mark on the surface it points at (pointer). Called with nothing lifted. */
   private drawPointer(fight: RtFight) {
     const g = this.pointerMark;
@@ -1831,12 +1898,23 @@ export class RtScene implements LookWorld {
     const h = gr ? groundAt(gr, at.x, at.y) : 0;
     const y = at.y - h * this.lean;
     const r = 0.5 * this.figureScale();
-    g.circle(at.x, y, r * 2.6).fill({ color: 0xfff1c8, alpha: 0.07 });
-    g.circle(at.x, y, r * 1.5).fill({ color: 0xfff1c8, alpha: 0.09 });
-    g.circle(at.x, y, r).stroke({ color: 0xfff1c8, width: r * 0.14, alpha: 0.85 });
-    g.circle(at.x, y, r * 0.14).fill({ color: 0xfff1c8, alpha: 0.9 });
-    // higher or lower than your own footing: a tick over or under the ring
     const me = fight.fighters[this.focus];
+    // R5.10.13: where Space's qinggong lands from here (a jade mark where it isn't the cursor), the ring dimmed when
+    // there is nowhere (qinggongTarget, found again only as you or the cursor move a little)
+    const to = me && gr ? this.jumpMark(fight, me, at.x, at.y) : null;
+    const dim = me && gr && !to ? 0.4 : 1;
+    g.circle(at.x, y, r * 2.6).fill({ color: 0xfff1c8, alpha: 0.07 * dim });
+    g.circle(at.x, y, r * 1.5).fill({ color: 0xfff1c8, alpha: 0.09 * dim });
+    g.circle(at.x, y, r).stroke({ color: 0xfff1c8, width: r * 0.14, alpha: 0.85 * dim });
+    g.circle(at.x, y, r * 0.14).fill({ color: 0xfff1c8, alpha: 0.9 * dim });
+    if (to && Math.hypot(to.x - at.x, to.y - at.y) > 0.3) {
+      const ty = to.y - to.z * this.lean;
+      const d = r * 0.55;
+      g.poly([to.x, ty - d, to.x + d, ty, to.x, ty + d, to.x - d, ty])
+        .fill({ color: 0x9fe8c8, alpha: 0.35 })
+        .stroke({ color: 0x9fe8c8, width: r * 0.1, alpha: 0.9 });
+    }
+    // higher or lower than your own footing: a tick over or under the ring
     const dz = me ? h - me.z : 0;
     if (Math.abs(dz) > RT_GROUND.step) {
       const s = dz > 0 ? -1 : 1;

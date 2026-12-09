@@ -117,8 +117,8 @@ export type RtGroundEvent =
   | { kind: 'douse'; x: number; y: number; r: number }
   /** R5: a fighter hurled into terrain, and what the impact dealt them. */
   | { kind: 'slam'; fighter: number; x: number; y: number; damage: number }
-  | { kind: 'jump'; fighter: number }
-  | { kind: 'landed'; fighter: number; drop: number; damage: number };
+  | { kind: 'jump'; fighter: number; qinggong?: boolean }
+  | { kind: 'landed'; fighter: number; drop: number; damage: number; qinggong?: boolean };
 
 export interface RtGround {
   kind: RtGroundKind;

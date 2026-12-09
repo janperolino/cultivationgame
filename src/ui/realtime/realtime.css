@@ -352,7 +352,7 @@
   font-size: 16px;
 }
 
-/* The movement arts (R2 playtest): Space uses the picked one; the wheel or Q and E pick. */
+/* The movement arts (R2 playtest): Shift uses the picked one (Space was, before qinggong); the wheel or Q and E pick. */
 .rt-moves .rt-slot {
   width: 96px;
   opacity: 0.55;
@@ -364,7 +364,7 @@
 }
 
 .rt-moves .rt-slot.is-picked b::before {
-  content: 'Space';
+  content: 'Shift';
 }
 
 .rt-slot span {
