@@ -1276,11 +1276,14 @@ export class Fig3dLayer {
       if (shadow) {
         fig.inner.matrix.copy(UP.b);
         fig.spot.rotation.x = leaned;
-        fig.spot.updateMatrixWorld(true);
       }
     }
     sc.overrideMaterial = null;
     sc.matrixWorld.identity();
+    // (and its bones put back where they stand: left laid flat by the shadow's pass, the cloth's springs met their
+    // colliders squashed onto the ground at the next step and flung the robes up off the legs; Jan: "the clothes in
+    // the other terrains are broken")
+    fig.spot.updateMatrixWorld(true);
     r.setScissorTest(false);
     fig.spot.visible = false;
   }
