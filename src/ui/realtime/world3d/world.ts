@@ -19,7 +19,6 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { BEFORE, BEFORE_ON, DEV_DAY, lightAt, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
 import { clayMaterial, GRADE_SHADER, LIGHT_K, RAMP } from './look.ts';
-import { loadPaint } from './paint.ts';
 import { setWorldStyle, styleRig, WORLD_STYLE } from './style.ts';
 import { Things3d } from './things.ts';
 import { MARKS, Marks3d } from './marks.ts';
@@ -173,8 +172,6 @@ export class World3d {
     this.half = g.half;
     this.depthMaterial.uniforms.uHalf!.value = g.half;
     const material = clayMaterial();
-    // (Jan's textures for it, paint.ts: the bare clay until they come)
-    void loadPaint(this.renderer);
     const { RT_FOOTPRINTS } = await import('../../../content/realtimeFootprints.ts');
     const byDir = new Map<string, string[]>();
     for (const nm of new Set(g.props.map((p) => p.name))) {
