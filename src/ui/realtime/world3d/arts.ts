@@ -6,8 +6,10 @@
 import type { RtEvent, RtFight } from '../../../core/realtime/fight.ts';
 import type { Flames3d } from './flames.ts';
 
-/** The arts drawn here, in 3D; the rest stay in the 2D layer for now. */
-export const IN_3D: ReadonlySet<string> = new Set(['kindling-ring']);
+/** The arts drawn here, in 3D; the rest stay in the 2D layer for now. (Kindling Ring's chunk version is off, 2026-12-09,
+ *  Jan: back to its own look with the runes, "Not the 3d one btw ... those ones just looked like crosses"; it comes
+ *  to 3D through R5.11b's converter, keeping its design. The code stays, unused, until that lands.) */
+export const IN_3D: ReadonlySet<string> = new Set<string>();
 
 /**
  * Kindling Ring's numbers, in metres and seconds. The gather: chunks rush in from a ring round the caster to a ball
@@ -82,6 +84,7 @@ export class Arts3d {
 
   /** What happened in the fight's last step. */
   event(e: RtEvent, fight: RtFight) {
+    if (!IN_3D.has('kindling-ring')) return;
     if (e.kind === 'release' && e.art === 'kindling-ring')
       this.kindleRelease(fight, e.fighter, e.x, e.y);
     else if (e.kind === 'pop' && fight.bodies[e.body]?.art === 'kindling-ring')
@@ -95,6 +98,7 @@ export class Arts3d {
 
   /** Moves the arts' looks on by `dt` seconds, throwing what they throw this frame. */
   step(fight: RtFight, dt: number) {
+    if (!IN_3D.has('kindling-ring')) return;
     const fx = this.fx;
     const K = KINDLE;
     // the gather: chunks rushing in to a ball at the hand, more and bigger as the windup fills
