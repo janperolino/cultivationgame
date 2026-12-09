@@ -658,7 +658,9 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
     ],
   },
   // Mountain Leap (R2 playtest, the third), a dash, then a blast on yourself: a long straight leap onto the aim, untouchable
-  // in the air, landing with a blow that strikes and shoves everyone round it. Placeholder numbers; no look yet.
+  // in the air, landing with a blow that strikes and shoves everyone round it. Placeholder numbers; no look yet. R5.10.13
+  // (Jan, beside qinggong: "We can keep mountain leap the same. Maybe increase the dmg/radius and range"): its reach
+  // 10 to 13 m, its blow 0.6 to 0.85 and 2.5 to 3.5 m round.
   leap: {
     id: 'leap',
     name: 'Mountain Leap',
@@ -673,8 +675,8 @@ export const RT_ARTS: Record<RtArtId, RtArt> = {
         cooldown: 3.5,
         windup: 0,
         parts: [
-          { delivery: 'dash', range: 10, seconds: 0.55, bend: 0, safe: [0.15, 0.75], height: 4 },
-          { delivery: 'blast', power: 0.6, radius: 2.5, self: true },
+          { delivery: 'dash', range: 13, seconds: 0.55, bend: 0, safe: [0.15, 0.75], height: 4 },
+          { delivery: 'blast', power: 0.85, radius: 3.5, self: true },
         ],
       },
     ],

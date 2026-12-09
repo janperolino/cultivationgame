@@ -1,20 +1,21 @@
 // R5.10.13, the hybrid ground (plan.md): rolling ground stepped into terraces of stacked rock, with models set into
 // it, laid the same from the same seed, each model stamped into the rules' heights by its footprint, the starts on
-// even ground, a walker stopped at the rock as drawn, and the rock breaking: each model its own chunk, as tough as its
-// kind, and what is stacked on it coming down with it.
+// even ground, a walker stopped at the rock as drawn, qinggong onto it, and the rock breaking: each model its
+// own chunk, as tough as its kind, and what is stacked on it coming down with it.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createFight,
   lineUp,
   noControls,
+  qinggongTarget,
   stepFight,
   type RtControls,
   type RtFight,
 } from './fight.ts';
 import { CANYON_SHAPE, breakChunk, hitChunk, makeGround, tierAt, type RtGround } from './ground.ts';
 import { dropBuried, propHeight, propVolume, toughOf } from './hybrid.ts';
-import { RT_BODY, RT_FEEL_R2C, type RtFeel } from '../../content/realtime.ts';
-import { RT_GROUND } from '../../content/realtimeGround.ts';
+import { RT_BODY, RT_FEEL_NOW, RT_FEEL_R2C, type RtFeel } from '../../content/realtime.ts';
+import { RT_GROUND, RT_QINGGONG } from '../../content/realtimeGround.ts';
 import { CANYON_HYBRID } from '../../content/realtimeHybrid.ts';
 
 // (at the dev fight's canyon's size: a duel's arena of 95 m)
@@ -203,6 +204,111 @@ describe('the hybrid ground', () => {
         );
         expect(d).toBeGreaterThan(keep - 0.05);
       }
+  });
+
+  describe('qinggong (Space jumps to the cursor, chained on landing)', () => {
+    // a lane 12 m wide cut north from the floor: level, then a step 2 m up, one 3 m more, and a wall 8 m more
+    function lane() {
+      const fight = duel(3, RT_FEEL_NOW);
+      const g = fight.ground!;
+      g.things.length = 0;
+      const z0 = tierAt(g, 0, 0);
+      const stair = (y: number) => (y > -8 ? 0 : y > -16 ? 2 : y > -24 ? 5 : 13);
+      for (let j = 0; j < g.n; j++)
+        for (let i = 0; i < g.n; i++) {
+          const x = -g.half + (i + 0.5) * g.cell;
+          const y = -g.half + (j + 0.5) * g.cell;
+          if (Math.abs(x) < 6 && y < 4 && y > -34) g.heights[j * g.n + i] = z0 + stair(y);
+        }
+      const f = fight.fighters[0]!;
+      Object.assign(f, { x: 0, y: 0, z: z0, air: false, vx: 0, vy: 0, focus: 0 });
+      Object.assign(fight.fighters[1]!, { x: 30, y: 0, z: tierAt(g, 30, 0) });
+      const step = (c: Partial<RtControls> = {}) =>
+        stepFight(fight, [{ ...noControls(), aimX: 0, aimY: -12, ...c }, noControls()]);
+      return { fight, g, f, z0, step };
+    }
+
+    it('lands exactly where the cursor points, up onto rock, never inside it, for a little Focus', () => {
+      const { g, f, z0, step } = lane();
+      step({ aimY: -9.5, qinggong: true });
+      let t = 0;
+      while (f.hop && t++ < 120) {
+        step({ aimY: -9.5 });
+        expect(tierAt(g, f.x, f.y) - f.z).toBeLessThan(0.05);
+      }
+      expect(f.hop).toBeNull();
+      expect(f.air).toBe(false);
+      expect(f.x).toBeCloseTo(0, 5);
+      expect(f.y).toBeCloseTo(-9.5, 5);
+      expect(f.z).toBeCloseTo(z0 + 2, 3);
+      expect(f.focusSpent).toBeCloseTo(RT_QINGGONG.focus, 6);
+      expect(f.hp).toBe(f.hpMax);
+    });
+
+    it('chains a press made in the air as it lands, each jump costing more Focus than the last', () => {
+      const { f, z0, step } = lane();
+      step({ aimY: -9.5, qinggong: true });
+      for (let s = 0; s < 6; s++) step({ aimY: -9.5 });
+      step({ aimY: -18, qinggong: true });
+      // (where each lands: the second leaves on the step the first lands)
+      const landings: number[] = [];
+      for (let s = 0; s < 200 && landings.length < 2; s++) {
+        const was = f.hop;
+        step({ aimY: -18 });
+        if (was && f.hop !== was) landings.push(was.y1);
+      }
+      expect(landings).toEqual([-9.5, -18]);
+      expect(f.y).toBeCloseTo(-18, 5);
+      expect(f.z).toBeCloseTo(z0 + 5, 3);
+      expect(f.qgChain).toBe(2);
+      expect(f.focusSpent).toBeCloseTo(RT_QINGGONG.focus * (1 + RT_QINGGONG.grow), 6);
+    });
+
+    it('pulls a cursor past its reach or up a wall back to the furthest place it can land on the way', () => {
+      const { fight, f, z0 } = lane();
+      // (the 8 m wall's top is past a jump's climb: the jump lands on the step under it instead)
+      Object.assign(f, { y: -18, z: z0 + 5 });
+      const to = qinggongTarget(fight, f, 0, -28)!;
+      expect(to.z).toBeCloseTo(z0 + 5, 3);
+      expect(to.y).toBeGreaterThan(-24);
+      // (and a point past its reach is pulled in to its reach)
+      Object.assign(f, { y: 0, z: z0 });
+      const far = qinggongTarget(fight, f, 20, 0)!;
+      expect(Math.hypot(far.x - f.x, far.y - f.y)).toBeLessThanOrEqual(
+        RT_QINGGONG.range * f.reach + 1e-6,
+      );
+    });
+
+    it('lets a dash go mid-jump from where it is, never taking it back to the jump’s way after', () => {
+      const { f, step } = lane();
+      step({ aimY: -9.5, qinggong: true });
+      for (let s = 0; s < 14; s++) step({ aimY: -9.5 });
+      expect(f.air).toBe(true);
+      step({ aimY: -9.5, moveX: 1, dash: true, move: 'water-escape', dashAlong: true });
+      expect(f.hop).toBeNull();
+      expect(f.dash).not.toBeNull();
+      let most = f.x;
+      for (let s = 0; s < 90; s++) {
+        step({ aimY: -9.5 });
+        // (it never goes back toward the jump's line, x = 0)
+        expect(f.x).toBeGreaterThan(most - 0.3);
+        most = Math.max(most, f.x);
+      }
+      expect(most).toBeGreaterThan(2);
+      expect(f.air).toBe(false);
+    });
+
+    it('is no dodge: a blow mid-jump knocks it out of the air into a fall', () => {
+      const { f, step } = lane();
+      step({ aimY: -11, qinggong: true });
+      for (let s = 0; s < 12; s++) step({ aimY: -11 });
+      expect(f.air).toBe(true);
+      f.kx = 6;
+      step();
+      expect(f.hop).toBeNull();
+      expect(f.air).toBe(true);
+      expect(f.leaping).toBe(false);
+    });
   });
 
   it('breaks a model as rock: its integrity its volume times its kinds toughness, the edge never', () => {

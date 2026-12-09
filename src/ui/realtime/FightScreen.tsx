@@ -1,7 +1,7 @@
 // The real-time fight prototype's screen (plan.md, R0): a launcher, then the PixiJS canvas with a
 // thin HUD over it. Opened by ?rt in any build, or the dev console's `rt`. WASD moves, the mouse
 // aims, and the number keys 1 to 6 press the slots on your bar (RA1; by default 1 the crescent, 2 Ice Shard, 3 the
-// Kindling Ring, 4 Mountain Leap to the cursor). Space uses the picked movement art the way you're moving, or to the cursor from a
+// Kindling Ring, 4 Mountain Leap to the cursor). Shift uses the picked movement art the way you're moving, or to the cursor from a
 // stand (the wheel or Q and E pick among Water Escape, Wind Step and Mountain Leap; a
 // move breaks off a windup unless that art casts on the move). Alt toggles the slow-down, which spends
 // focus. Esc leaves the fight. Ctrl and the wheel zoom. R3's view test: V flips top-down and the 3/4 view, [ and ]
@@ -99,7 +99,7 @@ interface Setup extends RtDuelSetup {
   tilt: number;
   /** R5a: the ground a duel is fought on. */
   ground: RtGroundKind;
-  /** The Loadout tab's: the arts on your bar's keys 1 to 6 (RA1), and the movement arts Space cycles, in order. */
+  /** The Loadout tab's: the arts on your bar's keys 1 to 6 (RA1), and the movement arts Shift cycles, in order. */
   hotbar: (RtArtId | null)[];
   moves: RtArtId[];
   /** How many foes and allies, the allies' realm and stage, and each side's kit (RtDuelSetup's, always set here). */
@@ -115,7 +115,7 @@ const HOTBAR_KEYS = RT_BAR_SLOTS;
 
 /** A library art by id (the dev screen knows only the library's). */
 const artOf = (id: string) => RT_ARTS[id as RtArtId];
-/** Whether an art is a movement art (Space can use it). */
+/** Whether an art is a movement art (Shift can use it). */
 const isMove = (id: string) => rtMoves(artOf(id).forms[0]!);
 
 const START: Setup = {
@@ -452,7 +452,9 @@ function Launcher(props: {
             <p className="muted">
               WASD moves · mouse aims · 1 to 6: your bar (Loadout) · left click: the basic of the
               technique you last pressed, and its key right as the string ends links a finisher ·
-              Space: the picked movement art, the way you&apos;re moving (wheel or Q/E pick) · F:
+              Shift: the picked movement art, the way you&apos;re moving (wheel or Q/E pick) ·
+              Space: qinggong, a jump to the cursor (again in the air to chain it, each costing more
+              Focus) · F:
               gather your Shield (rooted, a hit breaks it) · Alt: slow-down · Ctrl+wheel zooms · Esc
               leaves. A heavy hit breaks a windup and staggers; a windup&apos;s aim locks 60% in
               (the red line); past halfway a dodge waits for it; a dodge is untouchable only in its
@@ -729,7 +731,7 @@ type LoadoutSlot = { bar: 'hotbar'; i: number } | { bar: 'moves' };
 
 /**
  * A mock of the loadout (Jan after R2c's play: "a mock UI for equipping techniques and movement arts"): the
- * hotbar's four keys and the movement arts Space cycles, filled from the arts you know. It is the launcher's
+ * hotbar's four keys and the movement arts Shift cycles, filled from the arts you know. It is the launcher's
  * (the screen's) and drives the keys only; the real inventory, with pills and talismans and more bars, is R6's.
  */
 function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
@@ -759,7 +761,7 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
     <div className="rt-loadout">
       <p className="muted">
         Pick a slot, then an art from what you know. A movement art can sit on the hotbar too (cast
-        to the cursor). Space uses the movement arts in this order; Q, E or the wheel pick.
+        to the cursor). Shift uses the movement arts in this order; Q, E or the wheel pick.
       </p>
       <div className="rt-actions">
         <button
@@ -812,7 +814,7 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
           </div>
         ))}
       </div>
-      <h3>Movement arts (Space)</h3>
+      <h3>Movement arts (Shift)</h3>
       <div className="rt-lo-row">
         {s.moves.map((id, i) => (
           <div key={id} className="rt-lo-slot">
@@ -854,7 +856,7 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
           const fits = slot.bar === 'hotbar' || (isMove(id) && !s.moves.includes(id));
           const where = [
             s.hotbar.includes(id) ? `key ${s.hotbar.indexOf(id) + 1}` : '',
-            s.moves.includes(id) ? 'Space' : '',
+            s.moves.includes(id) ? 'Shift' : '',
           ]
             .filter(Boolean)
             .join(', ');
@@ -1314,7 +1316,7 @@ function FightCanvas(props: {
     // Input: keys held, presses waiting for the next step, the mouse on the canvas.
     const keys = new Set<string>();
     const pressed = {
-      // the bar's slots pressed since the last step, in order (a movement art there goes to the cursor; Space's
+      // the bar's slots pressed since the last step, in order (a movement art there goes to the cursor; Shift's
       // goes along your feet)
       slots: [] as number[],
       dash: false,
@@ -1323,8 +1325,9 @@ function FightCanvas(props: {
       gather: false,
       leap: false,
       fly: false,
+      qinggong: false,
     };
-    // The movement art Space uses: Q and E or the wheel cycle them; the player orders them, no chaining.
+    // The movement art Shift uses: Q and E or the wheel cycle them; the player orders them, no chaining.
     let move = 0;
     const cycle = (by: number) => {
       if (moves.length === 0) return;
@@ -1364,10 +1367,12 @@ function FightCanvas(props: {
         return;
       }
       const slot = /^\d$/.test(k) ? hotbar[Number(k) - 1] : undefined;
-      if (['w', 'a', 's', 'd', 'q', 'e', 'f', 'c', ' ', 'alt'].includes(k) || slot) e.preventDefault();
+      if (['w', 'a', 's', 'd', 'q', 'e', 'f', 'c', ' ', 'alt', 'shift'].includes(k) || slot) e.preventDefault();
       if (down) {
         if (k === 'alt' && !keys.has(k)) pressed.slow = true;
-        if (k === ' ' && !keys.has(k) && moves.length > 0) pressed.dash = true;
+        // (R5.10.13: Shift the picked movement art along the feet, Space qinggong to the cursor)
+        if (k === 'shift' && !keys.has(k) && moves.length > 0) pressed.dash = true;
+        if (k === ' ' && !keys.has(k)) pressed.qinggong = true;
         if (k === 'f' && !keys.has(k)) pressed.gather = true;
         if (k === 'q' && !keys.has(k)) cycle(-1);
         if (k === 'e' && !keys.has(k)) cycle(1);
@@ -1759,7 +1764,7 @@ function FightCanvas(props: {
           acc = 0;
           pressed.slots = [];
           pressed.dash = pressed.slow = pressed.basic = false;
-          pressed.gather = pressed.leap = pressed.fly = false;
+          pressed.gather = pressed.leap = pressed.fly = pressed.qinggong = false;
         }
         if (stop > 0) {
           // Frozen: the fight and its looks hold; the camera's shake runs on, and presses wait.
@@ -1798,9 +1803,10 @@ function FightCanvas(props: {
             c.gather = pressed.gather;
             c.leap = pressed.leap;
             c.fly = pressed.fly;
+            c.qinggong = pressed.qinggong;
             c.leapAlong = false;
             pressed.dash = pressed.slow = false;
-            pressed.gather = pressed.leap = pressed.fly = false;
+            pressed.gather = pressed.leap = pressed.fly = pressed.qinggong = false;
             pressed.basic = false;
             rtSettleHands(c);
             recorder?.note(fight.steps, c);

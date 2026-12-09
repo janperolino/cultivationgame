@@ -162,6 +162,9 @@ const AIR = {
  * both eased over `ease` seconds so a change of keys never flips it, and no further than `most` radians.
  */
 const GLIDE = { g: 9.8, bank: 1, tip: 0.6, most: 0.6, ease: 0.15, smooth: 0.08 };
+/** R5.10.13, a qinggong jump's pose by how fast it rises (metres a second for the whole of it): forward and legs
+ *  trailing going up, upright and legs under it coming down. */
+const QG_POSE = { vz: 9, pitch: 0.22, trail: 0.45 };
 /**
  * The sword-finger (剑指): index and middle out together, ring and little curled into the palm, the thumb folded
  * over them. Posed on the cultivator in Blender (R5.8): each bone's turn about the model's z (the curl) or y (the
@@ -1019,7 +1022,8 @@ export class Fig3dLayer {
       const speed = Math.hypot(f.vx, f.vy);
       // (feet grow with √reach, and the gaits' speeds with them)
       const stride = Math.sqrt(f.reach);
-      const up = !!f.dash || f.air;
+      // (R5.10.13: a short drop walked off keeps the run's pose; qinggong, leaps, falls and flight take the air's)
+      const up = !!f.dash || (f.air && !(f.stepOff && f.fallFrom - f.z < 2 * f.reach));
       // how far along its facing it goes: 1 straight ahead, -1 straight back
       const along = speed > 0.3 ? (f.vx * Math.cos(faced) + f.vy * Math.sin(faced)) / speed : 1;
       let name: string;
@@ -1030,6 +1034,11 @@ export class Fig3dLayer {
       else if (f.dash) {
         name = AIR.clip;
         to = AIR.dash;
+        // (a leap's arc, Mountain Leap's: leaning in rising and legs under it coming down, as qinggong: QG_POSE)
+        if (f.dash.lift > 0) {
+          const rise = Math.max(-1, Math.min(1, f.vz / QG_POSE.vz));
+          to = { ...AIR.dash, pitch: AIR.dash.pitch + QG_POSE.pitch * rise, trail: AIR.dash.trail + QG_POSE.trail * rise };
+        }
       } else if (up) {
         name = AIR.clip;
         // (the push: how its velocity changes, eased, in metres a second squared; GLIDE)
@@ -1048,7 +1057,17 @@ export class Fig3dLayer {
         const k = Math.min(1, speed / (AIR.full * stride));
         const way = along >= 0 ? AIR.fore : AIR.back;
         const by = k * Math.min(1, Math.abs(along) * 1.5);
-        to = { pitch: way.pitch * by + fig.tip, hinge: 0, slant: way.slant * by, bend: way.bend * by, trail: way.trail * by, sink: 0 };
+        // (R5.10.13, qinggong: rising it leans into the jump with its legs trailing; falling it straightens and brings
+        // them under it for the landing, QG_POSE)
+        const rise = f.hop ? Math.max(-1, Math.min(1, f.vz / QG_POSE.vz)) : 0;
+        to = {
+          pitch: way.pitch * by + fig.tip + QG_POSE.pitch * rise,
+          hinge: 0,
+          slant: way.slant * by,
+          bend: way.bend * by,
+          trail: way.trail * by + QG_POSE.trail * rise,
+          sink: 0,
+        };
       } else if (along < (fig.backing ? BACK.from * 0.2 : BACK.from) && speed > 0.3) {
         const g =
           speed >= BACK.fast * stride * (fig.now === BACK.quick.clip ? STRIDE.keep : 1) ? BACK.quick : BACK.slow;

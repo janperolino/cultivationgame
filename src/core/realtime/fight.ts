@@ -63,7 +63,7 @@ import {
   rtSweeps,
 } from './parts.ts';
 import { arenaRadius, type RtArena } from './arena.ts';
-import { RT_GROUND, type RtGroundKind } from '../../content/realtimeGround.ts';
+import { RT_GROUND, RT_QINGGONG, type RtGroundKind } from '../../content/realtimeGround.ts';
 import {
   blastChunks,
   douseAt,
@@ -131,6 +131,10 @@ export interface RtControls {
   gather: boolean;
   /** Pressed this step: leap (R5a), up onto a ledge within reach or over what is in the way. */
   leap: boolean;
+  /** Pressed this step: a qinggong jump to the aim (R5.10.13, RT_QINGGONG), or to (`jumpX`, `jumpY`) if given. */
+  qinggong: boolean;
+  jumpX?: number;
+  jumpY?: number;
   /** Pressed this step: take off, or come down (flight; one button that rises or lands by where you are). */
   fly: boolean;
   /**
@@ -159,6 +163,7 @@ export const noControls = (): RtControls => ({
   slow: false,
   gather: false,
   leap: false,
+  qinggong: false,
   leapAlong: true,
   fly: false,
   move: RT_MOVES[0]!,
@@ -202,6 +207,22 @@ export interface RtDash {
   lift: number;
   /** How much higher it ends than it began (a movement art aimed at other ground, RtFeel.reachHeights), else 0. */
   climb: number;
+}
+
+/**
+ * A qinggong jump (RtFighter.hop): the feet's start and end, its arc's top, its seconds in the air, and how far
+ * through them (below 0 while it crouches).
+ */
+export interface RtHop {
+  x0: number;
+  y0: number;
+  z0: number;
+  x1: number;
+  y1: number;
+  z1: number;
+  top: number;
+  seconds: number;
+  t: number;
 }
 
 export interface RtFighter {
@@ -326,6 +347,16 @@ export interface RtFighter {
   /** In a leap's arc (not a fall): the feet don't steer it, so it lands where it was sent. */
   leaping: boolean;
   /**
+   * R5.10.13, a qinggong jump (RT_QINGGONG), null when not in one; how many jumps its chain has taken, seconds on the
+   * ground since its last landed (a chain ends after RT_QINGGONG.rest), and a press waiting for the landing.
+   */
+  hop: RtHop | null;
+  qgChain: number;
+  qgRest: number;
+  qgNext: boolean;
+  /** Walked off a ledge (not leapt or hurled): it lands keeping its run. */
+  stepOff: boolean;
+  /**
    * Flight (Jan: "just try implementing flight now. Make it smooth have momentum, even a little slide-y", "an
    * ascend/descend button, depending on the heights"): flying, it rides RT_GROUND.flyHover over the ground under and
    * just ahead of it, so it climbs a cliff as it comes to it and sinks past a rim; landing, it is coming down to the
@@ -344,8 +375,9 @@ export interface RtFighter {
   run: number;
   /** Who last knocked it, for what it breaks when hurled into a thing (−1 none). */
   kBy: number;
-  /** Leaps and falls that hurt, for the sims. */
+  /** Leaps, hops and falls that hurt, for the sims. */
   leaps: number;
+  hops: number;
   falls: number;
 }
 
@@ -673,6 +705,11 @@ export function createFight(
       fallFrom: 0,
       rise: 0,
       leaping: false,
+      hop: null,
+      qgChain: 0,
+      qgRest: 99,
+      qgNext: false,
+      stepOff: false,
       flying: false,
       landing: false,
       flyHead: 0,
@@ -681,6 +718,7 @@ export function createFight(
       run: 0,
       kBy: -1,
       leaps: 0,
+      hops: 0,
       falls: 0,
     };
   });
@@ -1182,6 +1220,16 @@ function startDash(
     d.lift = lift;
   }
   f.lunge = null;
+  // (R5.10.13: a dash ends a qinggong jump where it is, rather than the jump taking it back after; Jan: "theres a
+  // rubber banding thing ... if you use a dash mid leap"; from the air it skims at its height and falls after)
+  if (f.hop) {
+    f.hop = null;
+    f.qgNext = false;
+    f.leaping = false;
+    f.fallFrom = Math.max(f.fallFrom, f.z);
+  }
+  // (a leap leaving the ground goes with qinggong's small shock)
+  if (g && f.dash.lift > 0 && !f.air) g.events.push({ kind: 'jump', fighter: f.index, qinggong: true });
   fight.events.push({ kind: 'dash', fighter: f.index });
   // A dodge breaks the lock of every seeker hunting the dodger that is homing or showing its tell (R2b, fair
   // homing): they fly on straight. The bodies still resting, untold, keep their mark. R2c turns it off (Jan: too
@@ -1542,8 +1590,10 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     const d = f.dash;
     d.t += dt;
     const u = Math.min(1, d.t / d.seconds);
-    // Ease in and out: the flow gathers, runs and settles.
-    const e = u * u * (3 - 2 * u);
+    // Ease in and out: the flow gathers, runs and settles. A leap (one with lift: Mountain Leap's) flies at an even
+    // pace instead, so its arc is gravity's, rising fast, hanging and dropping (R5.10.13, Jan: "the mountain leap
+    // should get the same 'not like a png treatment'")
+    const e = d.lift > 0 ? u : u * u * (3 - 2 * u);
     const a = 1 - e;
     const nx = a * a * d.x0 + 2 * a * e * d.cx + e * e * d.x1;
     const ny = a * a * d.y0 + 2 * a * e * d.cy + e * e * d.y1;
@@ -1567,7 +1617,11 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
     if (blocked) endDash(fight, f, !!charge);
     else if (struck && charge?.stop) endDash(fight, f, true);
     else if (u >= 1) endDash(fight, f, false);
-    if (g && !f.dash) settleAfterDash(f, g);
+    if (g && !f.dash) {
+      settleAfterDash(f, g);
+      // (a leap that comes down on its feet lands as qinggong does: its give and small shock)
+      if (d.lift > 0 && !f.air) g.events.push({ kind: 'landed', fighter: f.index, drop: 0, damage: 0, qinggong: true });
+    }
     casting(fight, f, c, dt);
     return;
   }
@@ -1581,6 +1635,18 @@ function stepFighter(fight: RtFight, f: RtFighter, c: RtControls, worldDt: numbe
   else {
     if (f.cast) aimCast(fight, f, f.cast, c);
     f.facing = Math.atan2(c.aimY - f.y, c.aimX - f.x);
+  }
+
+  // R5.10.13, qinggong: a press jumps to the aim, or waits for the jump it is in to land; a jump carries the feet to
+  // where it was sent, and nothing else moves them meanwhile
+  if (g && c.qinggong) {
+    if (f.hop) f.qgNext = true;
+    else if (!f.air) startQinggong(fight, g, f, c.jumpX ?? c.aimX, c.jumpY ?? c.aimY, false);
+  }
+  if (!f.air && !f.hop) f.qgRest += dt;
+  if (g && f.hop && hopStep(fight, g, f, c, dt)) {
+    casting(fight, f, c, dt);
+    return;
   }
 
   // Move: toward the wanted velocity, slowed by a windup and a chill.
@@ -2566,6 +2632,8 @@ function dashOverGround(
     const arc = d.z0 + d.climb * e + 4 * d.lift * e * (1 - e);
     if (h > arc + step) return true;
     f.z = Math.max(h, arc);
+    // (how fast it rises, for the figure's lean: R5.10.13)
+    f.vz = (d.climb + 4 * d.lift * (1 - 2 * e)) / d.seconds;
     return false;
   }
   if (h > f.z + step || trunkAt(g, nx, ny, f.z, RT_BODY.radius)) return true;
@@ -2680,6 +2748,8 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
     f.air = true;
     f.vz = 0;
     f.fallFrom = f.z;
+    // (walked off, not hurled: R5.10.13, it lands keeping its run)
+    f.stepOff = f.kx === 0 && f.ky === 0;
   } else f.z = h;
 }
 
@@ -2711,6 +2781,203 @@ function kitWall(fight: RtFight, g: RtGround, f: RtFighter, top: number): number
   f.x = out.x;
   f.y = out.y;
   return out.high;
+}
+
+/**
+ * R5.10.13, qinggong (Jan: "make space the qigong button? You jump to your cursor when you press it. Then you can chain
+ * it, the longer the chain, the more focus it costs"; RT_QINGGONG): where a jump from where the body stands toward a
+ * point lands, or null if none. The point itself if the body fits there (moved up to `fit` metres to, on the same
+ * top) within `range` and `up` metres of it, and a jump's arc gets there over the rock between; else the furthest such
+ * place back along the line to it, no nearer than `least`. For the cursor's mark too.
+ */
+export function qinggongTarget(
+  fight: RtFight,
+  f: RtFighter,
+  x: number,
+  y: number,
+): RtLeapTo | null {
+  const g = fight.ground;
+  if (!g) return null;
+  const Q = RT_QINGGONG;
+  const dx = x - f.x;
+  const dy = y - f.y;
+  const dist = Math.hypot(dx, dy);
+  const least = Q.least * f.reach;
+  if (dist < least) return null;
+  const far = Math.min(dist, Q.range * f.reach);
+  for (let s = far; s >= least - 1e-9; s -= 0.25) {
+    const to = landsAt(fight, g, f, f.x + (dx / dist) * s, f.y + (dy / dist) * s);
+    if (to) return to;
+  }
+  return null;
+}
+
+/** Where a qinggong jump lands is a point: the place the body fits there, and the arc to it; null if not. */
+export interface RtLeapTo {
+  x: number;
+  y: number;
+  z: number;
+  /** How far its arc's top stands over the higher of its two ends, and its seconds. */
+  lift: number;
+  seconds: number;
+}
+
+/** A qinggong jump's landing at a point, if the body fits there and an arc clears the rock on the way (qinggongTarget). */
+function landsAt(
+  fight: RtFight,
+  g: RtGround,
+  f: RtFighter,
+  px: number,
+  py: number,
+): RtLeapTo | null {
+  const Q = RT_QINGGONG;
+  const step = RT_GROUND.step * f.reach;
+  const R = bodyRadius(g);
+  const h = groundAt(g, px, py);
+  const out = bodyOut(g, px, py, h + step, R);
+  const x = out ? out.x : px;
+  const y = out ? out.y : py;
+  if (out && Math.hypot(x - px, y - py) > Q.fit * f.reach) return null;
+  const z = groundAt(g, x, y);
+  if (Math.abs(z - h) > step || z - f.z > Q.up * f.reach || Math.hypot(x, y) > fight.radius - R)
+    return null;
+  // (the arc: its top over the higher end by at least `lift` and `arc` a metre across, raised till it clears)
+  const D = Math.hypot(x - f.x, y - f.y);
+  const grav = RT_GROUND.gravity * f.reach;
+  for (
+    let lift = (Q.lift + Q.arc * D) * f.reach;
+    lift <= Q.liftMost * f.reach + 1e-9;
+    lift += 0.25 * f.reach
+  ) {
+    const top = Math.max(f.z, z) + lift;
+    const seconds = Math.sqrt((2 * (top - f.z)) / grav) + Math.sqrt((2 * (top - z)) / grav);
+    const at = (u: number) => arcZ(f.z, top, grav, seconds * u);
+    let clear = true;
+    for (let s = 0.2; s < D && clear; s += 0.2) {
+      const u = s / D;
+      if (groundAt(g, f.x + (x - f.x) * u, f.y + (y - f.y) * u) + 0.05 > at(u)) clear = false;
+    }
+    if (clear) return { x, y, z, lift, seconds };
+  }
+  return null;
+}
+
+/** A body's height t seconds into an arc from z0 whose top is `top`, falling at `grav`. */
+function arcZ(z0: number, top: number, grav: number, t: number): number {
+  const vz = Math.sqrt(2 * grav * (top - z0));
+  return z0 + vz * t - 0.5 * grav * t * t;
+}
+
+/**
+ * Starts a qinggong jump toward a point (qinggongTarget), for Focus that grows with each in a chain (RT_QINGGONG.focus,
+ * grow; a chain ends `rest` seconds on the ground). It crouches `crouch` seconds first, unless it chains off a
+ * landing. False if there is nowhere to land, or not the Focus.
+ */
+function startQinggong(
+  fight: RtFight,
+  g: RtGround,
+  f: RtFighter,
+  x: number,
+  y: number,
+  chained: boolean,
+): boolean {
+  if (f.dash || f.flying || f.stagger > 0 || f.gathering > 0 || !f.alive) return false;
+  const Q = RT_QINGGONG;
+  const to = qinggongTarget(fight, f, x, y);
+  if (!to) return false;
+  const chain = chained || f.qgRest <= Q.rest ? f.qgChain : 0;
+  const cost = Q.focus * Q.grow ** chain;
+  if (f.focus + cost > 1 + 1e-9) return false;
+  f.focus += cost;
+  f.focusSpent += cost;
+  if (fight.feel.focusLoop) f.focusPause = RT_FOCUS.pause;
+  f.qgChain = chain + 1;
+  f.hop = {
+    x0: f.x,
+    y0: f.y,
+    z0: f.z,
+    x1: to.x,
+    y1: to.y,
+    z1: to.z,
+    top: Math.max(f.z, to.z) + to.lift,
+    seconds: to.seconds,
+    t: chained ? 0 : -Q.crouch,
+  };
+  f.vx = f.vy = 0;
+  f.lunge = null;
+  f.hops++;
+  if (chained) liftOff(g, f);
+  return true;
+}
+
+/** The feet leave the ground: in the air, a jump's dust and its small shock. */
+function liftOff(g: RtGround, f: RtFighter) {
+  f.air = true;
+  f.leaping = true;
+  f.stepOff = false;
+  f.fallFrom = f.z;
+  g.events.push({ kind: 'jump', fighter: f.index, qinggong: true });
+}
+
+/**
+ * Carries a qinggong jump on (RtFighter.hop): crouched still a moment, then along at an even speed on its arc,
+ * landing exactly where it was sent with none of a fall's hurt, keeping its way on as a run; a press during it leaves
+ * again as it lands. Hurled mid-jump, it falls from there. True while it carries (and on the step it lands).
+ */
+function hopStep(fight: RtFight, g: RtGround, f: RtFighter, c: RtControls, dt: number): boolean {
+  const h = f.hop!;
+  const grav = RT_GROUND.gravity * f.reach;
+  const T = h.seconds;
+  const vz0 = Math.sqrt(2 * grav * (h.top - h.z0));
+  if (f.kx !== 0 || f.ky !== 0) {
+    // (knocked out of it: it falls from where it was, with the way it was rising or falling)
+    f.vz = h.t > 0 ? vz0 - grav * h.t : 0;
+    f.hop = null;
+    f.qgNext = false;
+    f.air = true;
+    f.leaping = false;
+    f.fallFrom = Math.max(f.fallFrom, f.z);
+    return false;
+  }
+  if (h.t < 0) {
+    // (the crouch: still on the ground)
+    h.t += dt;
+    f.vx = f.vy = 0;
+    if (h.t < 0) return true;
+    liftOff(g, f);
+  } else h.t += dt;
+  const t = Math.min(T, h.t);
+  const u = t / T;
+  f.vx = (h.x1 - h.x0) / T;
+  f.vy = (h.y1 - h.y0) / T;
+  f.vz = vz0 - grav * t;
+  f.x = h.x0 + (h.x1 - h.x0) * u;
+  f.y = h.y0 + (h.y1 - h.y0) * u;
+  f.z = arcZ(h.z0, h.top, grav, t);
+  if (h.t < T) return true;
+  // landed: on its spot, softly, its way kept as a run up to the feet's speed
+  f.hop = null;
+  f.air = false;
+  f.leaping = false;
+  f.vz = 0;
+  f.z = groundAt(g, f.x, f.y);
+  f.qgRest = 0;
+  const sp = Math.hypot(f.vx, f.vy) || 1;
+  const keep = Math.min(sp, RT_BODY.walk * RT_BODY.runTop * f.reach) / sp;
+  f.vx *= keep;
+  f.vy *= keep;
+  g.events.push({
+    kind: 'landed',
+    fighter: f.index,
+    drop: Math.max(0, h.top - f.z),
+    damage: 0,
+    qinggong: true,
+  });
+  if (f.qgNext) {
+    f.qgNext = false;
+    startQinggong(fight, g, f, c.jumpX ?? c.aimX, c.jumpY ?? c.aimY, true);
+  }
+  return true;
 }
 
 /**
@@ -2751,6 +3018,8 @@ function startLeap(fight: RtFight, g: RtGround, f: RtFighter, c: RtControls) {
   f.vy = (ty - f.y) / airtime;
   f.air = true;
   f.leaping = true;
+  f.hop = null;
+  f.stepOff = false;
   f.fallFrom = f.z;
   f.lunge = null;
   f.leaps++;
@@ -2777,6 +3046,8 @@ function toggleFlight(g: RtGround, f: RtFighter) {
   f.flare = 0;
   if (!f.air) g.events.push({ kind: 'jump', fighter: f.index });
   f.air = true;
+  f.hop = null;
+  f.stepOff = false;
   f.fallFrom = f.z;
   f.lunge = null;
 }
@@ -2917,8 +3188,12 @@ function airStep(fight: RtFight, g: RtGround, f: RtFighter, dt: number) {
   f.air = false;
   f.leaping = false;
   f.vz = 0;
-  f.vx *= 0.3;
-  f.vy *= 0.3;
+  // (a leap's landing checks its drift; walked off a ledge, the run carries on: R5.10.13)
+  if (!f.stepOff) {
+    f.vx *= 0.3;
+    f.vy *= 0.3;
+  }
+  f.stepOff = false;
   const drop = f.fallFrom - h;
   const past = drop / (RT_GROUND.leap * f.reach) - RT_GROUND.fallSafe;
   let dealt = 0;

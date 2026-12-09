@@ -21,7 +21,6 @@ import {
   type RtFighter,
 } from './fight.ts';
 import { rtFormRange, rtFormSpeed, rtHunts, rtInHand } from './parts.ts';
-import { RT_GROUND } from '../../content/realtimeGround.ts';
 import { fireAt, underFall } from './ground.ts';
 
 const THINK = 0.2;
@@ -136,6 +135,8 @@ export function rtThink(fight: RtFight, f: RtFighter, c: RtControls, worldDt: nu
   c.basic = false;
   c.gather = false;
   c.leap = false;
+  c.qinggong = false;
+  c.jumpX = c.jumpY = undefined;
   c.move = 'water-escape';
   c.dashAlong = false;
   if (!f.alive || f.fled || f.dash) return;
@@ -362,5 +363,16 @@ function onGround(fight: RtFight, f: RtFighter, c: RtControls) {
       if (!found && !inFire) c.moveX = c.moveY = 0;
     }
   }
-  if (!f.air && f.rise > 0 && f.rise <= RT_GROUND.leap * RT_GROUND.leapRise * f.reach * 0.95) c.leap = true;
+  // (R5.10.13: rock in its way too high to step, it qinggongs onto it, along the way it walks; the jump finds where)
+  if (!f.air && !f.hop && f.rise > 0) {
+    const ml = Math.hypot(c.moveX, c.moveY);
+    if (ml > 0.1) {
+      c.qinggong = true;
+      c.jumpX = f.x + (c.moveX / ml) * RT_AI_JUMP * f.reach;
+      c.jumpY = f.y + (c.moveY / ml) * RT_AI_JUMP * f.reach;
+    }
+  }
 }
+
+/** Metres ahead along its way an AI aims a qinggong jump onto rock in its way (R5.10.13). */
+const RT_AI_JUMP = 4;
