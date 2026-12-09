@@ -588,8 +588,12 @@ export interface SpotSource {
   figurePlace?(i: number): { x: number; y: number; z: number; scale: number; alpha: number } | null;
 }
 
-/** R5.10: the scene's layer your own figure is drawn on again, faint, where rock hides it (world3d/world.ts GHOST). */
+/**
+ * R5.10: the scene's layers a figure is drawn on again, faint, where rock hides it (world3d/world.ts GHOST and
+ * GHOST_FOE): yours and your allies' on the first, the foes' on the second (R5.10.34, Jan: every fighter, not only yours).
+ */
 const GHOST_LAYER = 2;
+const GHOST_FOE_LAYER = 3;
 /** The stencil value a figure marks its pixels with in the 3D world, so the ghost skips them (world3d/world.ts FIGURE_STENCIL). */
 const FIGURE_STENCIL = 1;
 /** A person to draw: its shape (shape.ts) and its look (look.ts); either null leaves the model as it is. */
@@ -1235,7 +1239,7 @@ export class Fig3dLayer {
         }
         fig.held = 0;
         fig.turned = fig.turn;
-        if (this.live) this.place(fig, f.index, view);
+        if (this.live) this.place(fig, f.index, view, mine >= 0 && f.side !== fight.fighters[mine]!.side);
         else this.draw(fig, f.index);
         fig.fresh = true;
         this.changed = true;
@@ -1252,9 +1256,10 @@ export class Fig3dLayer {
   }
 
   /**
-   * R5.10: figure i stood in the scene where its fighter is (the view's figurePlace), at its size, seen through rock as a faint shape if it is yours.
+   * R5.10: figure i stood in the scene where its fighter is (the view's figurePlace), at its size, seen through rock as a
+   * faint shape, in the colour of its side (`foe`: against you).
    */
-  private place(fig: Fig, i: number, view: SpotSource) {
+  private place(fig: Fig, i: number, view: SpotSource, foe: boolean) {
     const at = view.figurePlace?.(i);
     if (!at || at.alpha <= 0.02) {
       fig.spot.visible = false;
@@ -1270,10 +1275,14 @@ export class Fig3dLayer {
     up.multiply(UP.a.compose(fig.spot.position, UP.q.identity(), fig.spot.scale)).multiply(fig.upInner);
     up.multiply(UP.a.copy(fig.inner.matrix).invert()).multiply(UP.b.copy(fig.spot.matrix).invert());
     up.multiply(UP.a.copy(parent).invert());
-    const mine = i === view.focus;
-    if (mine !== (fig.spot.userData.mine === true)) {
-      fig.spot.userData.mine = mine;
-      fig.spot.traverse((o) => (mine ? o.layers.enable(GHOST_LAYER) : o.layers.disable(GHOST_LAYER)));
+    const ghost = foe ? GHOST_FOE_LAYER : GHOST_LAYER;
+    if (ghost !== fig.spot.userData.ghost) {
+      fig.spot.userData.ghost = ghost;
+      fig.spot.traverse((o) => {
+        o.layers.disable(GHOST_LAYER);
+        o.layers.disable(GHOST_FOE_LAYER);
+        o.layers.enable(ghost);
+      });
     }
   }
 

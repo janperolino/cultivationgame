@@ -40,7 +40,10 @@ export const CUT = {
   ease: 10,
 };
 
-/** The shader's uniforms, shared by every clay material. `uCutOn` 0 turns the cut off (&nocut). */
+/**
+ * The shader's uniforms, shared by every clay material. `uCutOn` 1 turns the cut on: off by default (Jan, 2026-12-09,
+ * of the cut through a 20 m mass: "just stick to the [ghost] and fix this the terrain gen way"), `&cut` to try it.
+ */
 export const CUT_U = {
   uCutN: { value: 0 },
   uCut: { value: Array.from({ length: CUT.most }, () => new THREE.Vector4()) },
@@ -51,7 +54,7 @@ export const CUT_U = {
   uCutBack: { value: new THREE.Vector3(0, 1, 0) },
   /** (the world's up seen by the camera: how far up the screen, and how far toward the eye, a metre of height goes) */
   uCutK: { value: new THREE.Vector2(0, 1) },
-  uCutOn: { value: new URLSearchParams(globalThis.location?.search ?? '').has('nocut') ? 0 : 1 },
+  uCutOn: { value: new URLSearchParams(globalThis.location?.search ?? '').has('cut') ? 1 : 0 },
 };
 
 /** Each figure's hole as it eases (by its spot). */
@@ -79,6 +82,7 @@ function hiddenBy(g: RtGround, f: THREE.Vector3, tall: number, back: THREE.Vecto
  * the hole open only while the rock hides it (`ground`, the rules' heights), eased over `dt` seconds.
  */
 export function aimCut(cam: THREE.Camera, figures: THREE.Object3D, ground: RtGround | null, dt: number) {
+  if (CUT_U.uCutOn.value < 0.5) return;
   const e = cam.matrixWorld.elements;
   CUT_U.uCutRight.value.set(e[0]!, e[1]!, e[2]!).normalize();
   CUT_U.uCutUp.value.set(e[4]!, e[5]!, e[6]!).normalize();

@@ -46,8 +46,9 @@ const SUN = {
   tall: 16,
 };
 
-/** Layer: your own figure seen through rock. */
+/** Layers: yours and your allies' figures seen through rock, and the foes' (R5.10.34: every fighter). */
 export const GHOST = 2;
+export const GHOST_FOE = 3;
 
 /** How the Pixi world lies on the screen this frame (CSS px): its place, its x scale, and the view's lean (tan tilt). */
 export interface WorldView {
@@ -67,6 +68,7 @@ export class World3d {
   readonly figures = new THREE.Group();
   private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
   private readonly ghostCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
+  private readonly ghostFoeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4000);
   private readonly sun: THREE.DirectionalLight;
   /** R5.10.7: the sky's light and the ground's bounce, the way the sun stands, and the light setup now (light.ts; K). */
   private readonly sky: THREE.HemisphereLight;
@@ -142,6 +144,7 @@ export class World3d {
     this.scene.add(this.sky);
     this.setDay(this.day);
     this.ghostCam.layers.set(GHOST);
+    this.ghostFoeCam.layers.set(GHOST_FOE);
     this.depthMaterial = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       uniforms: { uHalf: { value: 100 } },
@@ -254,7 +257,7 @@ export class World3d {
     // the ground point (height 0) under the screen's middle
     const x0 = (v.width / 2 - v.x) / s;
     const y0 = (v.height / 2 - v.y) / (s * cos);
-    for (const cam of [this.cam, this.ghostCam]) {
+    for (const cam of [this.cam, this.ghostCam, this.ghostFoeCam]) {
       cam.left = -v.width / 2 / s;
       cam.right = v.width / 2 / s;
       cam.top = v.height / 2 / s;
@@ -304,18 +307,23 @@ export class World3d {
     composer.setPixelRatio(this.res);
     composer.setSize(this.w, this.h);
     composer.addPass(new RenderPass(this.scene, this.cam));
-    // your own figure, faint where rock nearer the eye hides it (R5.2's silhouette)
-    const ghost = new RenderPass(this.scene, this.ghostCam, GHOST_MATERIAL);
-    ghost.clear = false;
-    // (R5.10.8: the scene pass has just brought every matrix up to date this frame, bones and all, so the ghost's pass
-    // leaves them as they are: going over the scene's four thousand objects again took 4 to 6 ms of the page's frame)
-    const drawGhost = ghost.render.bind(ghost);
-    ghost.render = (...args: Parameters<RenderPass['render']>) => {
-      this.scene.matrixWorldAutoUpdate = false;
-      drawGhost(...args);
-      this.scene.matrixWorldAutoUpdate = true;
-    };
-    composer.addPass(ghost);
+    // every figure, faint where rock nearer the eye hides it (R5.2's silhouette; R5.10.34: everyone's, by side)
+    for (const [cam, material] of [
+      [this.ghostCam, GHOST_MATERIAL],
+      [this.ghostFoeCam, GHOST_FOE_MATERIAL],
+    ] as const) {
+      const ghost = new RenderPass(this.scene, cam, material);
+      ghost.clear = false;
+      // (R5.10.8: the scene pass has just brought every matrix up to date this frame, bones and all, so the ghost's
+      // pass leaves them as they are: going over the scene's four thousand objects again took 4 to 6 ms of the frame)
+      const drawGhost = ghost.render.bind(ghost);
+      ghost.render = (...args: Parameters<RenderPass['render']>) => {
+        this.scene.matrixWorldAutoUpdate = false;
+        drawGhost(...args);
+        this.scene.matrixWorldAutoUpdate = true;
+      };
+      composer.addPass(ghost);
+    }
     composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GRADE_SHADER);
     this.grade.uniforms.uAspect!.value = this.w / Math.max(1, this.h);
@@ -483,7 +491,7 @@ export class World3d {
 export const FIGURE_STENCIL = 1;
 
 /**
- * Your own figure where rock hides it: a cool faint shape, drawn only where something nearer the eye is, and not where
+ * A figure where rock hides it (yours and your allies'; GHOST_FOE_MATERIAL is the foes'): a cool faint shape, drawn only where something nearer the eye is, and not where
  * that something is a figure: a figure's own coat in front of its body counted, and its body showed grey over the
  * clothes (Jan: "fix that so its only terrain and not clothes too"). The figures mark their pixels in the stencil.
  */
@@ -502,5 +510,8 @@ const GHOST_MATERIAL = new THREE.MeshBasicMaterial({
   polygonOffsetFactor: -2,
   polygonOffsetUnits: -400,
 });
+/** A foe where rock hides it: the same, warm, in the foes' red (the edge marks' and health bars'). */
+const GHOST_FOE_MATERIAL = GHOST_MATERIAL.clone();
+GHOST_FOE_MATERIAL.color = new THREE.Color(1.0, 0.42, 0.36).multiplyScalar(0.34);
 
 export { DEV_DAY } from './light.ts';
