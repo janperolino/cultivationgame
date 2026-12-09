@@ -158,6 +158,35 @@ void main() {
   gl_FragColor = vec4(mix(uShade, uHalf, 0.55) * 0.85 * k.y, a);
 }`;
 
+/**
+ * R5.11, the VFX study's pilot (docs/mockups/r5-11-vfx-study.md, Blender's smoke and fire): `&fire=baked` plays a
+ * fire simulated and baked in Blender (tools/fx-bake-fire.py) in place of the chunks, a looping 8 x 8 flipbook of
+ * the flame and one of its smoke, a card of each a fire clump, each card at its own frame so no two move in step.
+ */
+export const FIRE_BAKED =
+  typeof location !== 'undefined' && new URLSearchParams(location.search).get('fire') === 'baked';
+
+/** A card that plays a looping 8 x 8 flipbook sheet at `uFps`, starting at a frame of its own (by its seed). */
+const FLIP_FRAG = /* glsl */ `
+uniform float uTime, uFps;
+uniform sampler2D uSheet;
+varying vec2 vUv;
+varying float vSeed;
+varying float vFade;
+void main() {
+  float frame = floor(mod(uTime * uFps + vSeed * 64.0, 64.0));
+  vec2 cell = vec2(mod(frame, 8.0), 7.0 - floor(frame / 8.0));
+  vec4 c = texture2D(uSheet, (cell + clamp(vUv, 0.002, 0.998)) / 8.0);
+  // (the bake's flame firmed up: opaque where it glows, gone where the volume is only dark smoke, its colour a
+  // little deeper and more saturated)
+  float glow = max(c.r, max(c.g, c.b));
+  float a = smoothstep(0.08, 0.45, glow) * min(1.0, c.a * 2.5) * vFade;
+  if (a < 0.01) discard;
+  vec3 rgb = c.rgb / max(glow, 0.001) * mix(0.75, 1.15, smoothstep(0.1, 0.8, glow));
+  rgb = max(mix(vec3(dot(rgb, vec3(0.3, 0.55, 0.15))), rgb, 1.3), 0.0);
+  gl_FragColor = vec4(rgb, a);
+}`;
+
 /** A set of cards drawn in one call: their feet, sizes, seeds and fades, up to `cap`. */
 class Cards {
   readonly mesh: THREE.Mesh;
@@ -337,6 +366,8 @@ export class Flames3d {
   private readonly glow: Cards;
   private readonly smoke: Cards;
   private readonly sparks: Cards;
+  /** The baked fire (FIRE_BAKED), when the pilot is on. */
+  private readonly baked: Cards | null = null;
   private readonly pieces: Bit[] = [];
   private readonly puffs: Bit[] = [];
   private readonly embers: Bit[] = [];
@@ -371,6 +402,24 @@ export class Flames3d {
     this.flames.mesh.renderOrder = 2;
     this.sparks.mesh.renderOrder = 3;
     this.smoke.mesh.renderOrder = 4;
+    if (FIRE_BAKED) {
+      const sheet = (file: string) => {
+        const t = new THREE.TextureLoader().load(`fx/${file}`);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      };
+      const flip = (file: string) =>
+        new THREE.ShaderMaterial({
+          uniforms: { uTime: this.time, uFps: { value: 24 }, uSheet: { value: sheet(file) } },
+          vertexShader: CARD_VERT,
+          fragmentShader: FLIP_FRAG,
+          transparent: true,
+          depthWrite: false,
+        });
+      this.baked = new Cards(CAP.glow, flip('fire-loop.png'));
+      this.baked.mesh.renderOrder = 3;
+      this.group.add(this.baked.mesh);
+    }
     this.group.add(this.glow.mesh, this.flames.mesh, this.sparks.mesh, this.smoke.mesh);
   }
 
@@ -507,8 +556,21 @@ export class Flames3d {
     this.time.value += dt;
     const src = this.sources();
     const c = g.fcell;
+    // the pilot: a baked fire on a card each a clump, in place of the pieces and the puffs (the baked smoke waits for a
+    // sim framed for it: in the flame's frame it is a dark slab)
+    if (this.baked) {
+      const fire = this.baked;
+      fire.begin();
+      const step = Math.max(1, Math.ceil(src.length / CAP.glow));
+      for (let i = 0; i < src.length; i += step) {
+        const s = src[i]!;
+        const k = c * 1.15 * Math.sqrt(step);
+        fire.add(s.x, s.h, s.y, s.lift - k * 0.05, k, k, (i * 0.381) % 1, 1);
+      }
+      fire.end();
+    }
     // new pieces, from the sources at random, the rate shared out so the whole stays under the cap
-    if (src.length) {
+    if (src.length && !this.baked) {
       const life = (PIECE.life[0] + PIECE.life[1]) / 2;
       const each = Math.min(PIECE.each, CAP.flames / life / src.length);
       this.owed.pieces += each * src.length * dt;
@@ -559,7 +621,7 @@ export class Flames3d {
     q.length = 0;
     gl.end();
     this.rising(this.embers, EMBERS, 'embers', CAP.embers, dt);
-    this.rising(this.puffs, SMOKES, 'smoke', CAP.smoke, dt);
+    if (!this.baked) this.rising(this.puffs, SMOKES, 'smoke', CAP.smoke, dt);
     // (in, then thinning away)
     const inOut = (u: number) => Math.min(1, u * 5) * (1 - u);
     this.move(this.embers, this.sparks, dt, inOut, true);
@@ -640,6 +702,7 @@ export class Flames3d {
 
   dispose() {
     for (const c of [this.flames, this.glow, this.sparks, this.smoke]) c.dispose();
+    this.baked?.dispose();
     this.group.clear();
   }
 }
