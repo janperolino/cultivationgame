@@ -3,7 +3,15 @@
 // burnt place, the ground a beast tide went over), and the season and weather are carried for the view.
 import { describe, expect, it } from 'vitest';
 import { createFight, lineUp } from './fight.ts';
-import { fireX, fireY, makeGround, pickVariant, waterAt, type RtGround } from './ground.ts';
+import {
+  fireX,
+  fireY,
+  groundAt,
+  makeGround,
+  pickVariant,
+  waterAt,
+  type RtGround,
+} from './ground.ts';
 import { createDuel, type RtDuelSetup } from './record.ts';
 import { RT_FEEL_R2C } from '../../content/realtime.ts';
 import { RT_GROUNDS } from '../../content/realtimeGround.ts';
@@ -18,14 +26,24 @@ const ground = (
 const count = (a: Uint8Array) => a.reduce((n, v) => n + v, 0);
 
 describe('variants', () => {
-  it('gives every kind at least one, the canyon two, each with its own id', () => {
+  it('gives every kind at least one, the canyon three (the raked one a trial), each with its own id', () => {
     for (const { id } of RT_GROUNDS) {
       if (id === 'none') continue;
       const ids = RT_TERRAIN[id].variants.map((v) => v.id);
       expect(ids.length, id).toBeGreaterThan(0);
       expect(new Set(ids).size, id).toBe(ids.length);
     }
-    expect(RT_TERRAIN.canyon.variants.map((v) => v.id)).toEqual(['terraces', 'basin']);
+    expect(RT_TERRAIN.canyon.variants.map((v) => v.id)).toEqual(['terraces', 'basin', 'raked']);
+  });
+
+  it("keeps the raked canyon out of the seed's picks, its floor falling south in ledges and never under zero", () => {
+    for (let seed = 1; seed <= 30; seed++) expect(pickVariant('canyon', seed).id).not.toBe('raked');
+    const g = ground(3, { variant: 'raked' });
+    expect(g.look.variant).toBe('raked');
+    const at = (y: number) => groundAt(g, -20, y);
+    // (the floor at the middle, the bottom of the second ledge near the south edge: some 20 to 36 m down)
+    expect(at(0) - at(g.radius * 0.95)).toBeGreaterThan(15);
+    expect(Math.min(...g.heights)).toBeGreaterThanOrEqual(0);
   });
 
   it('picks one by the seed, the same each time, and both over a run of seeds', () => {
@@ -114,7 +132,8 @@ describe('modifiers', () => {
         const x = fireX(wet, k);
         const y = fireY(wet, k);
         expect(waterAt(wet, x, y)).toBe(true);
-        const c = Math.floor((y + wet.half) / wet.cell) * wet.n + Math.floor((x + wet.half) / wet.cell);
+        const c =
+          Math.floor((y + wet.half) / wet.cell) * wet.n + Math.floor((x + wet.half) / wet.cell);
         expect(wet.heights[c]! - wet.roll[c]!, variant).toBeLessThan(0.06);
       }
       // (the same rock either way)

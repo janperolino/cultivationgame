@@ -90,6 +90,12 @@ export interface RtWalls {
   /** How many steps up on the north side (−y) and the south (+y). */
   north: number;
   south: number;
+  /**
+   * The south steps go down, not up (RtRake's trial): the floor ends in ledges falling toward the camera, each face a
+   * row of rock facing south where the eye sees it. The whole ground stands their heights higher, so the bottom is at
+   * zero.
+   */
+  southDown?: boolean;
   /** Each ledge's depth and each step's height (metres). */
   depth: RtRange;
   step: RtRange;
@@ -132,8 +138,26 @@ export interface RtWalls {
   };
 }
 
+/**
+ * The ground rising away from the camera (a trial, 2026-12-09; Jan: "the near side makes it really hard to see
+ * depth"): the camera never turns and looks north, so a broad rock hides the ground north of it, about its height ×
+ * tan(tilt). Shipped isometric games keep their near side low and put the height at the back and the sides (Diablo
+ * IV's fixed camera, "assets in the foreground without blocking the playable space"). After everything is laid, a
+ * model that hides more than `hide` metres of the arena's ground behind it is scaled down until it doesn't, and left
+ * out if that takes it under `least` of its height. A wall to either side hides nothing (the camera looks straight
+ * north), and a drop toward the camera hides nothing.
+ */
+export interface RtRake {
+  /** The fight camera's tilt from straight down (degrees; FightScreen's START.tilt). */
+  tilt: number;
+  hide: number;
+  least: number;
+}
+
 export interface RtHybrid {
   roll: RtRoll;
+  /** The near side kept low (RtRake), if the variant asks. */
+  rake?: RtRake;
   /** Terraces of stacked rock, if the kind has them. */
   walls?: RtWalls;
   /** Biggest first: each keeps clear of what stood before it (by `gap` within its own layer, its edge otherwise). */
@@ -656,6 +680,15 @@ export const RT_TERRAIN: Record<Exclude<RtGroundKind, 'none'>, RtTerrain> = {
     variants: [
       { id: 'terraces', weight: 1, ...CANYON_HYBRID },
       { id: 'basin', weight: 1, ...CANYON_BASIN },
+      // (a trial, by id only: `&variant=raked`; the terraces climbing north, the floor ending south in two ledges
+      // falling toward the camera, and nothing hiding more than 5 m of ground behind it)
+      {
+        id: 'raked',
+        weight: 0,
+        ...CANYON_HYBRID,
+        walls: { ...CANYON_HYBRID.walls!, south: 2, southDown: true },
+        rake: { tilt: 45, hide: 5, least: 0.2 },
+      },
     ],
   },
   forest: { variants: [{ id: 'wood', weight: 1, ...FOREST_HYBRID }] },

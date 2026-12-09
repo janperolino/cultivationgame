@@ -168,6 +168,8 @@ export interface RtStep {
   side: number;
   k: number;
   high: number;
+  /** It goes down away from the floor (RtWalls.southDown): its face looks out, away from the floor. */
+  down: boolean;
   /** How far from the map's middle line its face stands at x (metres, always more than the step before). */
   at: (x: number) => number;
   /** The middles (x) of its ramps. */
@@ -200,7 +202,7 @@ export function stepsOf(w: RtWalls, seed: number, half: number): RtStep[] {
           x += r.every * (0.75 + rng.next() * 0.5)
         )
           ramps.push(x);
-      out.push({ side, k, high: roll(rng, w.step), at, ramps });
+      out.push({ side, k, high: roll(rng, w.step), down: side > 0 && !!w.southDown, at, ramps });
       prev = at;
     }
   }
@@ -227,8 +229,10 @@ export function groundOf(
   const rolling = rollOf(h.roll, seed, starts);
   const w = h.walls;
   const steps = w ? stepsOf(w, seed, half) : [];
+  // (steps going down: the whole ground stands their heights higher, so their bottom is at zero, never under it)
+  const lift = steps.reduce((a, s) => a + (s.down ? s.high : 0), 0);
   const stepped = (x: number, y: number) => {
-    let v = rolling(x, y);
+    let v = rolling(x, y) + lift;
     const side = y < 0 ? -1 : 1;
     const d = Math.abs(y);
     for (const s of steps) {
@@ -239,7 +243,7 @@ export function groundOf(
       const ramp = rampAt(s, w!, x);
       const run = w!.ramp?.run ?? 1;
       const soft = ramp > 0 ? Math.min(1, Math.max(0, (d - (line - run / 2)) / run)) : 0;
-      v += s.high * (hard * (1 - ramp) + soft * ramp);
+      v += (s.down ? -s.high : s.high) * (hard * (1 - ramp) + soft * ramp);
     }
     return v;
   };
@@ -347,14 +351,16 @@ export function layoutHybrid(
       const rowH = s.high / rows;
       for (let x = -half * 1.15; x < half * 1.15;) {
         const ramp = rampAt(s, w, x);
-        // (the way the step faces: its line's slope, turned toward the floor)
+        // (the way the step faces: its line's slope, turned toward the floor; a step going down faces out, its face
+        // where the ground has finished falling)
         const e = 0.5;
         const slope = (s.at(x + e) - s.at(x - e)) / (2 * e);
         const l = Math.hypot(1, slope);
-        const nx = slope / l;
-        const ny = -s.side / l;
+        const face = s.down ? -1 : 1;
+        const nx = (face * slope) / l;
+        const ny = (-face * s.side) / l;
         const lx = x;
-        const ly = s.side * s.at(x);
+        const ly = s.side * (s.at(x) + (s.down ? w.climb : 0));
         const lower = ground.at(lx + nx * 1.5, ly + ny * 1.5);
         let width = 3;
         for (let r = 0; r < rows; r++) {
@@ -500,7 +506,94 @@ export function layoutHybrid(
   // rock on ground too steep to walk that nothing covers (a ramp's sides, a gap in a row): so what can't be walked
   // up reads as rock
   if (w) coverSteep(w, seed, half, ground, out, makeAt, clearOfStarts);
-  return dropBuried(out);
+  return dropBuried(h.rake ? rake(out, h.rake, ground, half) : out);
+}
+
+/**
+ * Metres of the arena's ground a model hides behind it (north, the way the camera looks), the most down any of three
+ * lines across it: a sight line at the camera's tilt grazing its surface, marched north, over ground lower than it.
+ */
+function hidden(p: RtProp, t: number, ground: { at: (x: number, y: number) => number }, R: number) {
+  const step = 0.5;
+  // (a sight line falls 1 / tan(tilt) metres for every metre north)
+  const fall = step / Math.max(0.05, Math.tan((t * Math.PI) / 180));
+  const [x0, y0, x1, y1] = propBox(p);
+  let most = 0;
+  for (const x of [x0 * 0.75 + x1 * 0.25, (x0 + x1) / 2, x0 * 0.25 + x1 * 0.75]) {
+    let line = -Infinity;
+    let n = 0;
+    for (let y = y1; y > y0 - 200; y -= step) {
+      line -= fall;
+      const s = propHeight(p, x, y);
+      const g = ground.at(x, y);
+      if (s > g) {
+        line = Math.max(line, s);
+        continue;
+      }
+      if (line <= g) {
+        if (y < y0) break;
+        continue;
+      }
+      if (Math.hypot(x, y) < R) n += step;
+    }
+    most = Math.max(most, n);
+  }
+  return most;
+}
+
+/** RtRake: each model hiding too much of the ground behind it scaled down till it doesn't, or left out. */
+function rake(
+  props: RtProp[],
+  k: { tilt: number; hide: number; least: number },
+  ground: { at: (x: number, y: number) => number },
+  half: number,
+): RtProp[] {
+  const R = half / 1.15;
+  const out: RtProp[] = [];
+  for (const p of props) {
+    if (p.scenery || hidden(p, k.tilt, ground, R) <= k.hide) {
+      out.push(p);
+      continue;
+    }
+    const f = footOf(p.name)!;
+    // (scaled about its footprint's middle, its foot where it stood)
+    const c = Math.cos(p.yaw);
+    const sn = Math.sin(p.yaw);
+    const mid = (sx: number, sz: number) => {
+      const mx = ((f.x0 + f.x1) / 2) * sx;
+      const mz = ((f.z0 + f.z1) / 2) * sz;
+      return [mx * c + mz * sn, mz * c - mx * sn] as const;
+    };
+    const [ox, oy] = mid(p.sx, p.sz);
+    const cx = p.x + ox;
+    const cy = p.y + oy;
+    const base = p.z + f.y0 * p.s;
+    let kept: RtProp | null = null;
+    for (let m = 0.85; m >= k.least; m *= 0.85) {
+      const sx = p.sx * m;
+      const sz = p.sz * m;
+      const s = p.s * m;
+      const [nx, ny] = mid(sx, sz);
+      const z = base - f.y0 * s;
+      const q: RtProp = {
+        ...p,
+        x: cx - nx,
+        y: cy - ny,
+        s,
+        sx,
+        sz,
+        z,
+        r: p.r * m,
+        top: z + f.y1 * s,
+      };
+      if (hidden(q, k.tilt, ground, R) <= k.hide) {
+        kept = q;
+        break;
+      }
+    }
+    if (kept) out.push(kept);
+  }
+  return out;
 }
 
 /**
