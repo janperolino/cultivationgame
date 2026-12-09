@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { fireX, fireY, type RtGround } from '../../../core/realtime/ground.ts';
 import { RAMP } from './look.ts';
+import { Tongues } from './tongues.ts';
 
 /** How many flame pieces, glows, smoke puffs and embers at most. */
 const CAP = { flames: 2400, glow: 160, smoke: 200, embers: 320 };
@@ -27,7 +28,9 @@ const SMOKE = {
  * long one lives (s), how fast it rises (m/s, faster as it goes by `lift`), its size at birth (in cells) and the share
  * of it left at its end, and how far it sways (m).
  */
-const PIECE = {
+/** The pieces when drawn as 3D tongues: fewer, bigger, slower, so they overlap into one flame. */
+const TONGUE = { each: 16, life: [0.55, 0.95], rise: [0.3, 0.6], lift: 0.9, size: [0.32, 0.46], end: 0.4, sway: 0.06 } as const;
+const PIECE_CARDS = {
   each: 80,
   life: [0.45, 0.8],
   rise: [0.55, 1.1],
@@ -36,6 +39,7 @@ const PIECE = {
   end: 0.25,
   sway: 0.12,
 } as const;
+
 
 /**
  * A card that faces the eye. `aPos` is the ground under it, `aLift` how high above that it is, `aSize` its width and
@@ -163,6 +167,12 @@ void main() {
  * fire simulated and baked in Blender (tools/fx-bake-fire.py) in place of the chunks, a looping 8 x 8 flipbook of
  * the flame and one of its smoke, a card of each a fire clump, each card at its own frame so no two move in step.
  */
+/** R5.11: the fire's pieces as real 3D flame tongues (tongues.ts), Jan's pick; `&fire=chunks` the cards as before. */
+export const FIRE_TONGUES =
+  typeof location === 'undefined' || !['chunks', 'baked'].includes(new URLSearchParams(location.search).get('fire') ?? '');
+/** The fire's pieces: as tongues, or as the cards. */
+const PIECE = FIRE_TONGUES ? TONGUE : PIECE_CARDS;
+
 export const FIRE_BAKED =
   typeof location !== 'undefined' && new URLSearchParams(location.search).get('fire') === 'baked';
 
@@ -366,6 +376,8 @@ export class Flames3d {
   private readonly glow: Cards;
   private readonly smoke: Cards;
   private readonly sparks: Cards;
+  /** The pieces as 3D flame tongues (FIRE_TONGUES). */
+  private readonly tongues: Tongues | null = null;
   /** The baked fire (FIRE_BAKED), when the pilot is on. */
   private readonly baked: Cards | null = null;
   private readonly pieces: Bit[] = [];
@@ -421,6 +433,11 @@ export class Flames3d {
       this.group.add(this.baked.mesh);
     }
     this.group.add(this.glow.mesh, this.flames.mesh, this.sparks.mesh, this.smoke.mesh);
+    if (FIRE_TONGUES) {
+      this.tongues = new Tongues(CAP.flames);
+      this.tongues.mesh.renderOrder = 2;
+      this.group.add(this.tongues.mesh);
+    }
   }
 
   rnd() {
@@ -604,6 +621,19 @@ export class Flames3d {
     if (this.owed.pieces > 1) this.owed.pieces = 1;
     // (oldest first, so the new bright pieces at a fire's heart are drawn over the old red ones)
     this.move(this.pieces, this.flames, dt, (u) => u);
+    if (this.tongues) {
+      // (the same pieces, drawn as 3D tongues in place of the cards)
+      this.flames.mesh.visible = false;
+      const tg = this.tongues;
+      const t = this.time.value;
+      tg.begin();
+      for (const p of this.pieces) {
+        const u = p.age / p.life;
+        const sz = p.size * (1 + (p.end - 1) * u) * 1.5;
+        tg.add(p.x, p.h, p.y, p.lift, sz, p.seed, u, t);
+      }
+      tg.end();
+    }
     // a glow round each source (thinned evenly past the cap), breathing with the fire, and the arts' glows
     const gl = this.glow;
     gl.begin();
@@ -703,6 +733,7 @@ export class Flames3d {
   dispose() {
     for (const c of [this.flames, this.glow, this.sparks, this.smoke]) c.dispose();
     this.baked?.dispose();
+    this.tongues?.dispose();
     this.group.clear();
   }
 }
