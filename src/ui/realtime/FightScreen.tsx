@@ -1719,6 +1719,7 @@ function FightCanvas(props: {
       // goes on as it is, rather than hang.)
       const loadFrom = performance.now();
       let loaded = false;
+      let warmed = false;
       let said = '';
       const stillLoading = (): string | null => {
         if (loaded) return null;
@@ -1726,6 +1727,13 @@ function FightCanvas(props: {
         const of = fig3d?.figuresOf ?? -1;
         const figs = of >= 0 && fig3d!.figuresIn >= of;
         if ((ground && figs) || performance.now() - loadFrom > LOAD_GIVE_UP * 1000) {
+          // (R5.10.8: one frame more under the loading screen, every figure drawn once: fig3d/layer.ts warm)
+          if (ground && figs && !warmed && world3d && fig3d) {
+            warmed = true;
+            const w3 = world3d;
+            fig3d.warm(() => w3.render(0));
+            return 'Readying the fight';
+          }
           loaded = true;
           return null;
         }

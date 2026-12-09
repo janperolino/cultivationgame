@@ -1260,6 +1260,21 @@ export class Fig3dLayer {
     fig.spot.visible = false;
   }
 
+  /**
+   * R5.10.8: every figure drawn once by `render`, wherever it stands, under the loading screen. A figure's first draw
+   * readies its shaders and textures (on Windows' D3D backend some are built only as they are first drawn), which took
+   * a frame of half a second; without this, the last figure in, and any off the screen, met it in the fight.
+   */
+  warm(render: () => void) {
+    if (!this.live) return;
+    const was = this.figs.map((f) => f?.spot.visible ?? false);
+    for (const f of this.figs) if (f) f.spot.visible = true;
+    render();
+    this.figs.forEach((f, i) => {
+      if (f) f.spot.visible = was[i]!;
+    });
+  }
+
   destroy() {
     this.dead = true;
     this.control?.remove();
