@@ -254,7 +254,7 @@ export function LookViewer(props: { onBack(): void; map: 'ground' | 'sky' }) {
       /** The 3D figures, moved on by `dt` and shown in the scene (as FightScreen's draw3d). */
       const draw3d = (dt: number) => {
         if (!figs || !scene) return;
-        scene.figure3d = { lean: figs.lean, size: figSize };
+        scene.figure3d = { size: figSize };
         const tiles = figs.frame(dt, fight, scene);
         scene.showFigures3d(tiles ? figs.canvas : null, tiles);
       };

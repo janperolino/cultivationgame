@@ -19,7 +19,7 @@ All in one `Flames3d`, one draw a kind, capped at 2,400 flame pieces, 160 glows,
 
 | Effect | Looks like | Drawn as |
 |---|---|---|
-| Flame tongues (the default) | twisted tapered spindles with a round foot, turning, leaning back to the eye, pale yellow to deep red with age | one instanced mesh, depth written, unlit |
+| Flame tongues (the default) | twisted tapered spindles with a round foot, turning, pale yellow to deep red with age | one instanced mesh, depth written, unlit |
 | Flame chunks (`&fire=chunks`) | small turning hexagons shaded as a cube corner-on, soft glow | instanced cards with `aLift` (drawn up the screen, depth as if upright) |
 | Glow | a soft warm flickering halo round each source | additive cards |
 | Embers | tiny bright spinning squares rising and flickering out | additive cards |

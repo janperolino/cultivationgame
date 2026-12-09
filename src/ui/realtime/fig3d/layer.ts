@@ -52,7 +52,6 @@ import {
   wear,
 } from './wardrobe.ts';
 import { FigurePaint, PAINT } from './paint.ts';
-import { UPRIGHT, uprightDepth } from '../world3d/upright.ts';
 
 /**
  * A pose over a clip (Jan, on the first rush: "its just tilting the model and not really positioning it properly"):
@@ -297,8 +296,7 @@ const SHADOW = { x: 0.4, z: 0.55, opacity: 0.34 };
 
 /**
  * The shadow is thrown by the figure as it stands, not as it is shown (Jan: "i dont want the shadow to follow the
- * lean ... It should be like the character is not tilted"): without the lean back from the eye (world3d/upright.ts)
- * and without a glide's bank and tip. The flight's own pose (lying forward as it flies) stays in it. In the 3D world
+ * lean ... It should be like the character is not tilted"): without a glide's bank and tip. The flight's own pose (lying forward as it flies) stays in it. In the 3D world
  * the sun's shadow map draws each figure through `shadowDepth`, its points moved by `fig.shadowUp` (where they are
  * shown to where they would be, upright); on the tiles, the shadow's pass is drawn from the upright figure.
  */
@@ -396,7 +394,7 @@ interface Fig {
   upInner: Matrix4;
   /** Where its points are shown to where its shadow takes them (the 3D world's shadow map; shadowDepth). */
   shadowUp: { value: Matrix4 };
-  /** Where it stands (and how far it leans back from the eye), and inside that its turn to its facing. */
+  /** Where it stands, and inside that its turn to its facing. */
   spot: Group;
   inner: Group;
   vrm: VRM;
@@ -590,8 +588,12 @@ export interface SpotSource {
   figurePlace?(i: number): { x: number; y: number; z: number; scale: number; alpha: number; flash?: number } | null;
 }
 
-/** R5.10: the scene's layer your own figure is drawn on again, faint, where rock hides it (world3d/world.ts GHOST). */
+/**
+ * R5.10: the scene's layers a figure is drawn on again, faint, where rock hides it (world3d/world.ts GHOST and
+ * GHOST_FOE): yours and your allies' on the first, the foes' on the second (R5.10.34, Jan: every fighter, not only yours).
+ */
 const GHOST_LAYER = 2;
+const GHOST_FOE_LAYER = 3;
 /** The stencil value a figure marks its pixels with in the 3D world, so the ghost skips them (world3d/world.ts FIGURE_STENCIL). */
 const FIGURE_STENCIL = 1;
 /** A person to draw: its shape (shape.ts) and its look (look.ts); either null leaves the model as it is. */
@@ -695,12 +697,6 @@ export class Fig3dLayer {
   /** How many of the first load's figures are in, of how many (the fight waits for them all: FightScreen's loading). */
   figuresIn = 0;
   figuresOf = -1;
-  /**
-   * The cheat (Jan: "can we cheat by having the tilt of the character different from the world?"; A Link Between
-   * Worlds leans every upright thing back from its top-down camera): degrees a figure leans back from the eye, so
-   * it is seen more from the side than the ground is. 35 as it starts (Jan's), &lean=20 sets it.
-   */
-  lean = Q3.has('lean') ? Number(Q3.get('lean')) || 0 : 35;
 
   private control: HTMLElement | null = null;
   private readonly paint = PAINT.on ? new FigurePaint() : null;
@@ -723,7 +719,6 @@ export class Fig3dLayer {
   private rows = 0;
   private tile = 0;
   private tilt = -1;
-  private leaned = 0;
   /** Whose turn it is to be drawn again first, and whether any tile was since the scene last asked. */
   private next = 0;
   private changed = false;
@@ -753,7 +748,7 @@ export class Fig3dLayer {
     // behind its rock)
     this.host = host;
     if (DRAWN) {
-      // the figure's sliders, in the fight's corner: its resolution, and how far it leans back from the eye
+      // the figure's slider, in the fight's corner: its resolution
       const box = document.createElement('div');
       Object.assign(box.style, {
         position: 'absolute',
@@ -801,7 +796,6 @@ export class Fig3dLayer {
         box.appendChild(label);
       };
       row(FIG_RES.min, FIG_RES.max, 4, FIG_RES.px || FIG_RES.max, (v) => `3D figure ${v} px tall`, (v) => (FIG_RES.px = v));
-      row(0, 45, 1, this.lean, (v) => `leans back ${v}°`, (v) => (this.lean = v));
       host.appendChild(box);
       this.control = box;
     }
@@ -892,11 +886,6 @@ export class Fig3dLayer {
       if (root) for (const m of [vrm.springBoneManager, ...springs]) for (const j of m?.joints ?? []) j.center = root;
       if (person?.shape) applyShape(vrm, person.shape);
       if (person?.look?.build) shapeKeys(vrm, person.look.build);
-      // (its depth as if it stood upright: the lean is how it is shown, not where it is; world3d/upright.ts)
-      vrm.scene.traverse((o) => {
-        const mesh = o as Mesh;
-        if (mesh.isMesh) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) uprightDepth(m);
-      });
       const shadowUp = { value: new Matrix4() };
       const depth = shadowDepth(shadowUp);
       shareSkeletons(vrm.scene);
@@ -962,8 +951,6 @@ export class Fig3dLayer {
     const rows = Math.ceil((n * 2) / cols);
     const px = FIG_RES.px > 0 ? FIG_RES.px : 96;
     const T = Math.max(24, Math.min(Math.round((px * TILES.across) / FIG_RES.tall), Math.floor(4096 / cols)));
-    const lean = (-this.lean * Math.PI) / 180;
-    UPRIGHT.value = lean;
     if (this.live) {
       // (nothing to size: the figures are drawn in the scene)
     } else if (cols !== this.cols || rows !== this.rows || T !== this.tile) {
@@ -974,9 +961,8 @@ export class Fig3dLayer {
       this.renderer.setSize(cols * T, rows * T, false);
       for (const fig of this.figs) if (fig) fig.fresh = false;
     }
-    if (t !== this.tilt || lean !== this.leaned) {
+    if (t !== this.tilt) {
       this.tilt = t;
-      this.leaned = lean;
       for (const fig of this.figs) if (fig) fig.fresh = false;
     }
     const cam = this.cam;
@@ -1205,7 +1191,6 @@ export class Fig3dLayer {
         fig.drawnHand = fig.hand;
         fig.drawnPoint = fig.point;
         fig.drawnLift = fig.lift;
-        fig.spot.rotation.x = lean;
         // The pose is laid over what the clip set, and must not pile up (Jan: "the spine pivots around the body and
         // makes a circle, passing through the legs"): the mixer writes a bone only when its value changes, so on a
         // clip that holds a bone still (the hang in the air, most of all) each draw bent it again from where the
@@ -1256,7 +1241,7 @@ export class Fig3dLayer {
         }
         fig.held = 0;
         fig.turned = fig.turn;
-        if (this.live) this.place(fig, f.index, view);
+        if (this.live) this.place(fig, f.index, view, mine >= 0 && f.side !== fight.fighters[mine]!.side);
         else this.draw(fig, f.index);
         fig.fresh = true;
         this.changed = true;
@@ -1273,10 +1258,10 @@ export class Fig3dLayer {
   }
 
   /**
-   * R5.10: figure i stood in the scene where its fighter is (the view's figurePlace), at its size, leaning back from
-   * the eye as the tiles did, seen through rock as a faint shape if it is yours.
+   * R5.10: figure i stood in the scene where its fighter is (the view's figurePlace), at its size, seen through rock as a
+   * faint shape, in the colour of its side (`foe`: against you).
    */
-  private place(fig: Fig, i: number, view: SpotSource) {
+  private place(fig: Fig, i: number, view: SpotSource, foe: boolean) {
     const at = view.figurePlace?.(i);
     if (!at || at.alpha <= 0.02) {
       fig.spot.visible = false;
@@ -1286,17 +1271,21 @@ export class Fig3dLayer {
     fig.spot.userData.flash = at.flash ?? 0;
     fig.spot.position.set(at.x, at.z, at.y);
     fig.spot.scale.setScalar(at.scale * FIG_SIZE);
-    // its shadow's move: parent · (spot, not leaned back) · (inner, upright) · inner⁻¹ · spot⁻¹ · parent⁻¹
+    // its shadow's move: parent · spot · (inner, upright) · inner⁻¹ · spot⁻¹ · parent⁻¹
     fig.spot.updateMatrix();
     const parent = fig.spot.parent!.matrixWorld;
     const up = fig.shadowUp.value.copy(parent);
     up.multiply(UP.a.compose(fig.spot.position, UP.q.identity(), fig.spot.scale)).multiply(fig.upInner);
     up.multiply(UP.a.copy(fig.inner.matrix).invert()).multiply(UP.b.copy(fig.spot.matrix).invert());
     up.multiply(UP.a.copy(parent).invert());
-    const mine = i === view.focus;
-    if (mine !== (fig.spot.userData.mine === true)) {
-      fig.spot.userData.mine = mine;
-      fig.spot.traverse((o) => (mine ? o.layers.enable(GHOST_LAYER) : o.layers.disable(GHOST_LAYER)));
+    const ghost = foe ? GHOST_FOE_LAYER : GHOST_LAYER;
+    if (ghost !== fig.spot.userData.ghost) {
+      fig.spot.userData.ghost = ghost;
+      fig.spot.traverse((o) => {
+        o.layers.disable(GHOST_LAYER);
+        o.layers.disable(GHOST_FOE_LAYER);
+        o.layers.enable(ghost);
+      });
     }
   }
 
@@ -1320,20 +1309,15 @@ export class Fig3dLayer {
       if (shadow) sc.matrixWorld.copy(this.flat);
       else sc.matrixWorld.identity();
       // (the shadow's from the figure upright: shadowDepth)
-      const leaned = fig.spot.rotation.x;
       if (shadow) {
         UP.b.copy(fig.inner.matrix);
         fig.inner.matrix.copy(fig.upInner);
-        fig.spot.rotation.x = 0;
       }
       sc.overrideMaterial = shadow ? this.shade : null;
       fig.spot.updateMatrixWorld(true);
       if (this.paint && !shadow) this.paint.draw(r, sc, this.cam, x, y, T);
       else r.render(sc, this.cam);
-      if (shadow) {
-        fig.inner.matrix.copy(UP.b);
-        fig.spot.rotation.x = leaned;
-      }
+      if (shadow) fig.inner.matrix.copy(UP.b);
     }
     sc.overrideMaterial = null;
     sc.matrixWorld.identity();

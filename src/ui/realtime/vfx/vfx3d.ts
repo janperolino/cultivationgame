@@ -15,14 +15,14 @@ import {
   type VfxSpan,
 } from '../../../content/vfx.ts';
 import { BlockDraw, DRAWN_BLOCKS, VFX_U, type DrawnBlock } from './blocks.ts';
-import { UPRIGHT } from '../world3d/upright.ts';
 import type { Flames3d } from '../world3d/flames.ts';
 
 /** How many real lights the effects share. */
 const LIGHTS = 4;
 
-/** Radians an upright ring or arc is tipped back from standing: the fight's camera is about 20° from overhead, so a
- *  hoop standing across the screen was a line. Tipped like a shield held up, it reads as a hoop from every side. */
+/** Radians an upright ring or arc is tipped back from standing: the fight's camera tilts only up and down (45° from
+ *  overhead since R5.10.34), so a hoop standing across the screen is edge-on to it, a line, however steep it is.
+ *  Tipped like a shield held up, it reads as a hoop from every side. */
 const TIP = 0.75;
 
 /** Where an effect plays: the ground point under its heart, in the scene's own metres (x across, h the ground's
@@ -423,11 +423,8 @@ export class Vfx3d {
         }
         break;
     }
-    if (p.face === 'upright') {
-      // (leaning back to the eye by the figures' own angle, as everything upright here does, so the camera nearly
-      // overhead sees its height: world3d/upright.ts, tongues.ts)
-      q.premultiply(this.tmp.setFromAxisAngle(this.X, UPRIGHT.value));
-    }
+    // (an upright piece stands as it is: the figures' lean back to the eye is gone, R5.10.34, and the camera at 45°
+    // sees height as it is)
     this.p.set(p.x, z, p.y);
     this.m.compose(this.p, q, s);
     this.draws[p.block].add(this.m, u, p.seed, p.pal, p.strength, p.shape, p.vx, p.vz, p.vy);

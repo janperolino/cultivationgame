@@ -17,7 +17,6 @@
 import * as THREE from 'three';
 import { CLOUD_GLSL, SKY } from './light.ts';
 import { MARKS, MARKS_GLSL } from './marks.ts';
-import { PAINT_GLSL, PAINT_U } from './paint.ts';
 import { STYLE_U } from './style.ts';
 
 /** The look's switches and numbers (the study's flags; the fight takes the defaults). */
@@ -138,9 +137,7 @@ const STYLE_GLSL = /* glsl */ `
         uniform float uStyleOn, uRidge, uRidgeSun, uValley, uEdgePx, uGrit, uFine, uStains, uFloorTop;
         varying vec3 vBary;
         varying vec3 vEdge;
-        varying vec4 vCue;
         uniform vec3 uTopTint, uFaceTint, uFloorTint;
-        ${PAINT_GLSL}
         float sh1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float sn(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -157,33 +154,13 @@ const STYLE_GLSL = /* glsl */ `
           vec2 p = up > 0.5 ? vWP.xz : vec2(dot(vWP.xz, along), vWP.y);
           // (broad soft shifts, a few metres across, as a painter's wash varies; the fine grit apart)
           float blot = sn(p * 0.12) * 0.65 + sn(p * 0.31 + 7.3) * 0.35;
-          float green = smoothstep(0.0, 0.06, c.g - max(c.r, c.b));
-          if (uPaint > 0.5) {
-            // Jan's textures (paint.ts), by what the surface is: a tree's crown (green) or its wood (the things' cue 2),
-            // the floor (hybrid.ts's cue, y −1) with the edge ground near rock (its x), else rock by slope
-            vec3 t;
-            if (vCue.w > 1.5 && vCue.w < 2.5) {
-              if (green > 0.5) t = toned(tri(tLeaves, S_LEAVES, vWP, wn), T_LEAVES) * clamp(dot(c, vec3(0.33)) / 0.27, 0.75, 1.25);
-              else t = toned(tri(tBark, S_BARK, vWP, wn), T_BARK);
-            } else if (vCue.y < -0.5) {
-              vec3 fl = toned(texture2D(tFloor, vWP.xz / S_FLOOR).rgb, T_FLOOR);
-              vec3 ed = toned(texture2D(tEdge, vWP.xz / S_EDGE).rgb, T_EDGE);
-              // (its reach broken by a broad noise, so the edge ground spreads in tongues, not a ring)
-              float k = smoothstep(0.25, 0.75, vCue.x + (sn(vWP.xz * 0.35 + 3.1) - 0.5) * 0.7);
-              t = mix(fl, ed, k);
-            } else {
-              t = mix(toned(sides(tFace, S_FACE, vWP, wn), T_FACE), toned(texture2D(tTop, vWP.xz / S_TOP).rgb, T_TOP), up);
-            }
-            // (the material's colour: white, or a burned thing's char)
-            c = t * diffuse * (1.0 + uGrit * (blot - 0.5) * 1.6);
-            return;
-          }
           float fine = sn(p * 5.3 + 2.1) * 0.6 + sn(p * 13.0) * 0.4;
           tint *= 1.0 + uGrit * (blot - 0.5) * 1.6 + uFine * (fine - 0.5) * 0.7;
           // (drip stains: long dark streaks down the faces, starting under ledges)
           float drip = smoothstep(0.6, 0.92, sn(vec2(p.x * 1.9, p.y * 0.07 + 3.0))) * (0.6 + 0.4 * sn(vec2(p.x * 1.9, p.y * 0.4)));
           tint *= 1.0 - uStains * 0.55 * drip * (1.0 - up);
           // (the green of what grows keeps its own colour, gritted as the rock is)
+          float green = smoothstep(0.0, 0.06, c.g - max(c.r, c.b));
           c = mix(tint, c * (1.0 + uGrit * (blot - 0.5) * 0.8 + uFine * (fine - 0.5) * 0.7), green);
         }
         void styleEdges(inout vec3 col, float lit) {
@@ -237,21 +214,21 @@ const SHAFTS_GLSL = /* glsl */ `
  */
 export function clayMaterial(): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  mat.customProgramCacheKey = () => 'clay-lit-painted';
+  mat.customProgramCacheKey = () => 'clay-lit-styled';
   // (the builders mark each geometry's sharp edges for it before it is first drawn: edges.ts markEdges)
   mat.userData.edges = true;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, SKY, STYLE_U, PAINT_U, MARKS);
+    Object.assign(sh.uniforms, SKY, STYLE_U, MARKS);
     sh.uniforms.uLitGain = LIGHT_K.gain;
     sh.uniforms.uDeep = { value: RAMP.deep };
     sh.uniforms.uShade = { value: RAMP.shade };
     sh.uniforms.uHalf = { value: RAMP.half };
     sh.uniforms.uSun = { value: RAMP.sun };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nattribute vec3 aEdge;\nvarying vec3 vBary;\nvarying vec3 vEdge;\nattribute vec4 cue;\nvarying vec4 vCue;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nattribute vec3 aEdge;\nvarying vec3 vBary;\nvarying vec3 vEdge;')
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nint cIx = gl_VertexID % 3;\nvBary = vec3(cIx == 0, cIx == 1, cIx == 2);\nvEdge = aEdge;\nvCue = cue;',
+        '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nint cIx = gl_VertexID % 3;\nvBary = vec3(cIx == 0, cIx == 1, cIx == 2);\nvEdge = aEdge;',
       )
       .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvWN = mat3(modelMatrix) * objectNormal;');
     sh.fragmentShader = sh.fragmentShader
@@ -276,12 +253,9 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
         /* glsl */ `float lit01;
         ${FX_LIGHT_GLSL}
         {
-          // (the gain makes up for a sun lower than the old one, so it lifts the sun's light only: on the sky's too, a
-          // grazing sun's cast shadows came out barely darker than the ground it lit; Jan, of 6 pm: "where are the
-          // shadows")
-          vec3 dir = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(1e-3)) - fxLit;
-          vec3 amb = (outgoingLight - reflectedLight.directDiffuse) / max(diffuseColor.rgb, vec3(1e-3));
-          float l = dot(dir, vec3(0.3, 0.55, 0.15)) * uLitGain + dot(amb, vec3(0.3, 0.55, 0.15));
+          // (the effects' own lights taken out: they are added back after the ramp in their colour, FX_LIGHT_GLSL)
+          vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3)) - fxLit;
+          float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
           l = mix(l, min(l, 0.3), cloudAt(vWP));
           vec3 rl = rampOf(max(l, 0.0));
           outgoingLight = diffuseColor.rgb * rl;

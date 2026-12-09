@@ -15,7 +15,7 @@ Unreal's Niagara and Unity's VFX Graph are both three levels: small behaviours (
 
 Ours is the same shape: the **blocks** are the behaviours and the shared shader (`blocks.ts`), a **layer** is an emitter (`VfxLayer`), an **effect** is a system as data (`VfxEffect` in `content/vfx.ts`), the **palettes** recolour any effect, and the **lab** is the preview.
 
-**A library or our own.** three.quarks (MIT, 0.18, built against our three 0.187, batched, billboards, mesh particles and trails) is the maintained option and the research's pick for the runtime. Ours is written instead, for now: our effects need what quarks doesn't do (the figures' lean, depth as if upright, the hour's sun on a puff, a fixed pool of real lights, the fight's own fire tongues as a block), the effects must replay from a seed, and the blocks are a few hundred lines on what `flames.ts` already does (instanced draws, one a kind). quarks stays the fallback if the blocks grow into a general particle system; its editor is a paid cloud product.
+**A library or our own.** three.quarks (MIT, 0.18, built against our three 0.187, batched, billboards, mesh particles and trails) is the maintained option and the research's pick for the runtime. Ours is written instead, for now: our effects need what quarks doesn't do (depth as if upright, the hour's sun on a puff, a fixed pool of real lights, the fight's own fire tongues as a block), the effects must replay from a seed, and the blocks are a few hundred lines on what `flames.ts` already does (instanced draws, one a kind). quarks stays the fallback if the blocks grow into a general particle system; its editor is a paid cloud product.
 
 ## The blocks
 
@@ -26,7 +26,7 @@ Every block is real 3D in the scene: a volume, a solid, a band or a swept arc, n
 | **glow** | a sphere bright at its heart, fading to its rim, additive | flashes, hearts of casts, auras |
 | **puff** | a lumpy sphere (vertices pushed by noise) lit by the hour's sun wrapped round it, eaten by rising noise as it ages | smoke, dust, steam, a fireball's body |
 | **shard** | a stretched, crooked octahedron, faceted, lit, tumbling | ice, steel, rock, debris |
-| **ring** | an open band standing round a point, brightest at its middle height, noise scrolling round it, eaten as it ages; on the ground or upright (a hoop facing the way, leaning back to the eye) | shockwaves, casting circles, dust rings |
+| **ring** | an open band standing round a point, brightest at its middle height, noise scrolling round it, eaten as it ages; on the ground or upright (a hoop facing the way, tipped back so the camera sees it as a hoop) | shockwaves, casting circles, dust rings |
 | **arc** | a crescent swept round its middle, widest halfway and tapering to horns, bowed out of its plane; its head runs along it and its tail eats it; flat or upright | slashes, sword qi, moon edges |
 | **spark** | the one card: a point stretched along its speed on the screen | sparks, motes, embers |
 | **mark** | a disc on the ground with a ragged edge, a hot heart cooling, fading at its end | scorch, frost, stains |

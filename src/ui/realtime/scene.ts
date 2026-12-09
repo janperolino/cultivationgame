@@ -490,7 +490,6 @@ export class RtScene implements LookWorld {
       },
       (i) => this.kits[i]?.iron.swing ?? null,
       Math.atan(this.lean),
-      (this.figure3d.lean * Math.PI) / 180,
       this.realNow,
       dt,
     );
@@ -502,11 +501,10 @@ export class RtScene implements LookWorld {
   private readonly swords = new FloatSwords();
   private swordsAt = 0;
   /**
-   * The figures in 3D as the layer draws them: degrees they lean back from the eye and their size against a
-   * fighter's, so what is drawn at a figure's chest is at the chest drawn (Jan: "you might need to change it to
-   * account for the lean. Just make sure its chest height").
+   * The figures in 3D as the layer draws them: their size against a fighter's, so what is drawn at a figure's chest
+   * is at the chest drawn (Jan: "Just make sure its chest height").
    */
-  figure3d = { lean: 0, size: 1 };
+  figure3d = { size: 1 };
   /** The looks' layers, in the mod's units: under the figures, and over them. */
   private readonly under = new Batch();
   private readonly over = new Batch();
@@ -1036,14 +1034,10 @@ export class RtScene implements LookWorld {
     const ground = this.withTerrain ? this.groundView : null;
     syncRock(ground?.sprite ?? null, fight.ground?.half ?? 1, this.lean);
     FIGS.scale = this.figureScale();
-    // a metre up a standing figure against a metre of the ground's height: it leans back from the eye by its own
-    // angle on top of the view's, and is its own size, so what leaves its chest leaves the chest as drawn (Jan: "make
-    // it actually come out of the chest")
-    const tilt = Math.atan(this.lean);
-    FIGS.up =
-      this.lean > 0.05
-        ? (this.figure3d.size * Math.sin(tilt + (this.figure3d.lean * Math.PI) / 180)) / Math.sin(tilt)
-        : 1;
+    // a metre up a standing figure against a metre of the ground's height: it stands upright in the world (R5.10.34
+    // took its lean away) and is its own size, so what leaves its chest leaves the chest as drawn (Jan: "make it
+    // actually come out of the chest")
+    FIGS.up = this.lean > 0.05 ? this.figure3d.size : 1;
     this.markDepths(fight);
     if (!this.over.ready) return;
     // (how many screen pixels a unit of the looks is, the world being in metres and the looks in u, so their lines
