@@ -3,9 +3,16 @@
 // even ground, a walker stopped at the rock as drawn, and the rock breaking: each model its own chunk, as tough as its
 // kind, and what is stacked on it coming down with it.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createFight, lineUp, noControls, stepFight, type RtControls, type RtFight } from './fight.ts';
+import {
+  createFight,
+  lineUp,
+  noControls,
+  stepFight,
+  type RtControls,
+  type RtFight,
+} from './fight.ts';
 import { CANYON_SHAPE, breakChunk, hitChunk, makeGround, tierAt, type RtGround } from './ground.ts';
-import { propHeight, propVolume, toughOf } from './hybrid.ts';
+import { dropBuried, propHeight, propVolume, toughOf } from './hybrid.ts';
 import { RT_BODY, RT_FEEL_R2C } from '../../content/realtime.ts';
 import { RT_GROUND } from '../../content/realtimeGround.ts';
 import { CANYON_HYBRID } from '../../content/realtimeHybrid.ts';
@@ -57,7 +64,14 @@ describe('the hybrid ground', () => {
     for (let j = 0; j < g.n; j++) {
       const y = -g.half + (j + 0.5) * g.cell;
       // (short of where the first step's wandering line, and a ramp's foot, can come in to)
-      if (Math.abs(y) > floor - 3 - CANYON_HYBRID.walls!.ramp.run / 2 - CANYON_HYBRID.walls!.wobble.reduce((s, [a]) => s + a, 0)) continue;
+      if (
+        Math.abs(y) >
+        floor -
+          3 -
+          CANYON_HYBRID.walls!.ramp.run / 2 -
+          CANYON_HYBRID.walls!.wobble.reduce((s, [a]) => s + a, 0)
+      )
+        continue;
       for (let i = 0; i + 1 < g.n; i++) {
         const k = j * g.n + i;
         lo = Math.min(lo, roll[k]!);
@@ -97,10 +111,12 @@ describe('the hybrid ground', () => {
           const h = propHeight(p, x, y);
           if (!Number.isNaN(h)) {
             most = Math.max(most, h);
-            if (Math.abs(x) < g.half && Math.abs(y) < g.half) expect(tierAt(g, x, y)).toBeGreaterThanOrEqual(h - 1e-3);
+            if (Math.abs(x) < g.half && Math.abs(y) < g.half)
+              expect(tierAt(g, x, y)).toBeGreaterThanOrEqual(h - 1e-3);
           }
         }
-      if (Math.abs(p.x) < g.half - p.r && Math.abs(p.y) < g.half - p.r) expect(most).toBeGreaterThan(p.top - 0.6);
+      if (Math.abs(p.x) < g.half - p.r && Math.abs(p.y) < g.half - p.r)
+        expect(most).toBeGreaterThan(p.top - 0.6);
     }
   });
 
@@ -108,9 +124,47 @@ describe('the hybrid ground', () => {
     const fight = duel(3);
     const g = fight.ground!;
     for (const f of fight.fighters) {
-      for (const p of g.props!.filter((q) => q.layer !== 'stones')) expect(Math.hypot(p.x - f.x, p.y - f.y)).toBeGreaterThan(p.r);
-      for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]] as const)
-        expect(Math.abs(tierAt(g, f.x + dx, f.y + dy) - tierAt(g, f.x, f.y))).toBeLessThan(RT_GROUND.step);
+      for (const p of g.props!.filter((q) => q.layer !== 'stones'))
+        expect(Math.hypot(p.x - f.x, p.y - f.y)).toBeGreaterThan(p.r);
+      for (const [dx, dy] of [
+        [2, 0],
+        [-2, 0],
+        [0, 2],
+        [0, -2],
+      ] as const)
+        expect(Math.abs(tierAt(g, f.x + dx, f.y + dy) - tierAt(g, f.x, f.y))).toBeLessThan(
+          RT_GROUND.step,
+        );
+    }
+  });
+
+  it('lays it at a grand scale: a few giants, peaks past the edge drawn only, groups not sprinkles, nothing wholly buried', () => {
+    for (const seed of [3, 7]) {
+      const g = canyon(seed);
+      const props = g.props!;
+      // (Jan: "Its the sense of scale that really matters": a handful of towers well over 100 m, three times the rest)
+      const giants = props.filter((p) => p.layer === 'giants' && p.top - p.z > 100);
+      expect(giants.length).toBeGreaterThanOrEqual(1);
+      expect(giants.length).toBeLessThanOrEqual(4);
+      const rest = props.filter((p) => !p.scenery && p.layer !== 'giants' && p.layer !== 'rim');
+      expect(Math.max(...rest.map((p) => p.top - p.z))).toBeLessThan(
+        Math.min(...giants.map((p) => p.top - p.z)) / 1.4,
+      );
+      // the backdrop: past the map's edge, never rock a body meets
+      const scenery = props.filter((p) => p.scenery);
+      expect(scenery.length).toBeGreaterThan(3);
+      for (const p of scenery) {
+        expect(p.chunk).toBeUndefined();
+        expect(Math.abs(p.x) - p.r >= g.half || Math.abs(p.y) - p.r >= g.half).toBe(true);
+      }
+      // grouped: most stones have another within a few metres, and the groups stand apart
+      const stones = props.filter((p) => p.layer === 'stones');
+      const huddled = stones.filter((p) =>
+        stones.some((q) => q !== p && Math.hypot(q.x - p.x, q.y - p.y) < 6),
+      );
+      expect(huddled.length / stones.length).toBeGreaterThan(0.8);
+      // (Jan: "Overlapping is fine but too much of it and it looks ugly"): no model left wholly inside others
+      expect(dropBuried(props).length).toBe(props.length);
     }
   });
 
@@ -141,7 +195,10 @@ describe('the hybrid ground', () => {
         if (g.heights[j * g.n + i]! <= f.z + RT_GROUND.step) continue;
         const ax = -g.half + i * g.cell;
         const ay = -g.half + j * g.cell;
-        const d = Math.hypot(f.x - Math.max(ax, Math.min(ax + g.cell, f.x)), f.y - Math.max(ay, Math.min(ay + g.cell, f.y)));
+        const d = Math.hypot(
+          f.x - Math.max(ax, Math.min(ax + g.cell, f.x)),
+          f.y - Math.max(ay, Math.min(ay + g.cell, f.y)),
+        );
         expect(d).toBeGreaterThan(keep - 0.05);
       }
   });
@@ -157,20 +214,25 @@ describe('the hybrid ground', () => {
     expect(c.volume).toBeCloseTo(propVolume(b), 3);
     expect(c.hpMax).toBeCloseTo(g.rock * c.volume * toughOf(b.name), 3);
     // (a bigger one of the same kind is that much tougher, by its own volume, stretched as it stands)
-    const big = boulders.filter((q) => q.name === b.name).sort((x, y) => propVolume(y) - propVolume(x))[0]!;
+    const big = boulders
+      .filter((q) => q.name === b.name)
+      .sort((x, y) => propVolume(y) - propVolume(x))[0]!;
     expect(g.chunks[big.chunk!]!.hpMax / c.hpMax).toBeCloseTo(propVolume(big) / propVolume(b), 3);
     // a blow short of it holds; one past it brings the rock down to the ground under it
     expect(hitChunk(g, c, c.hp * 0.5, b.x, b.y, 0)).toBe(-1);
     expect(c.broken).toBe(false);
     hitChunk(g, c, c.hpMax, b.x, b.y, 0);
     expect(c.broken).toBe(true);
-    for (const k of c.cells) if (g.top[k] === c.id) throw new Error('a broken rock still tops a cell');
+    for (const k of c.cells)
+      if (g.top[k] === c.id) throw new Error('a broken rock still tops a cell');
     expect(tierAt(g, b.x, b.y)).toBeLessThan(b.top - 0.3);
   });
 
   it('brings down what is stacked on a rock when it breaks: nothing floats', () => {
     const g = canyon(8);
-    const lower = g.props!.find((p) => p.layer === 'walls' && (g.chunks[p.chunk!]!.holds ?? []).length > 0)!;
+    const lower = g.props!.find(
+      (p) => p.layer === 'walls' && (g.chunks[p.chunk!]!.holds ?? []).length > 0,
+    )!;
     const held = g.chunks[lower.chunk!]!.holds!.map((id) => g.chunks[id]!);
     const before = g.chunks.filter((c) => c.broken).length;
     breakChunk(g, g.chunks[lower.chunk!]!, 0);

@@ -1036,6 +1036,7 @@ export function makeGround(
     g.props = layoutHybrid(hybrid, seed, g.half, starts, ground);
     const cellIx = (v: number) => Math.max(0, Math.min(g.n - 1, Math.floor((v + g.half) / g.cell)));
     for (const p of g.props) {
+      if (p.scenery) continue;
       const c = newChunk(g, g.layers.length, p.solid);
       p.chunk = c;
       g.chunks[c]!.model = true;
@@ -1114,7 +1115,8 @@ export function makeGround(
   }
   // R5.10.13: a model's rock is its own volume, as tough as its kind
   for (const p of g.props ?? []) {
-    const c = g.chunks[p.chunk!]!;
+    if (p.chunk === undefined) continue;
+    const c = g.chunks[p.chunk]!;
     c.volume = Math.max(0.5, propVolume(p));
     if (!c.solid) c.hpMax = c.hp = g.rock * c.volume * p.tough;
   }
