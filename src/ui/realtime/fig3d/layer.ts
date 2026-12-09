@@ -576,6 +576,13 @@ const WEAR = typeof location === 'undefined' ? null : new URLSearchParams(locati
  *  skirt stepped that coarsely at a run flew through the legs), and set back to rest after a longer gap. */
 const SPRING_STEP = 1 / 60;
 const SPRING_GAP = 0.25;
+/**
+ * R5.10.8: in the 3D scene a figure is posed every frame, and a slow frame took a step per 60th of it: a 150 ms frame
+ * stepped every garment's springs nine times (16 figures' springs cost ~10 ms a step), which made the next frame slower
+ * still. There, at most two steps a frame of at most a 30th each, the way physics engines cap their substeps: at 30 fps
+ * or better nothing changes, below it the steps grow, and below 15 fps the cloth lets the rest of the time go.
+ */
+const LIVE_SPRING = { steps: 2, most: 1 / 30 };
 
 /**
  * The air a figure runs through, blowing on its pieces' spring bones from in front of it, so a coat's panels and the
@@ -1174,10 +1181,15 @@ export class Fig3dLayer {
           fig.vrm.springBoneManager?.reset();
           for (const m of fig.springs) m.reset();
         } else {
-          const steps = Math.max(1, Math.ceil(fig.held / SPRING_STEP - 1e-6));
+          let steps = Math.max(1, Math.ceil(fig.held / SPRING_STEP - 1e-6));
+          let step = fig.held / steps;
+          if (this.live && steps > LIVE_SPRING.steps) {
+            steps = LIVE_SPRING.steps;
+            step = Math.min(LIVE_SPRING.most, fig.held / steps);
+          }
           for (let k = 0; k < steps; k++) {
-            fig.vrm.update(fig.held / steps);
-            for (const m of fig.springs) m.update(fig.held / steps);
+            fig.vrm.update(step);
+            for (const m of fig.springs) m.update(step);
           }
         }
         fig.held = 0;

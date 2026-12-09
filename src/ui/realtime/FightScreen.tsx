@@ -170,6 +170,9 @@ class Samples {
     this.i = (this.i + 1) % this.buf.length;
     this.n = Math.min(this.n + 1, this.buf.length);
   }
+  reset() {
+    this.n = this.i = 0;
+  }
   stats(): { mean: number; p95: number; max: number } {
     if (this.n === 0) return { mean: 0, p95: 0, max: 0 };
     let sum = 0;
@@ -1737,9 +1740,11 @@ function FightCanvas(props: {
         acc += frameDt;
         const t0 = performance.now();
         const wait = stillLoading();
-        if (wait !== said) {
+        if ((wait ?? '') !== said) {
           said = wait ?? '';
           setLoading(wait);
+          // (R5.10.8: the counter starts as the fight does: the loading screen's long frames read as the fight's)
+          if (wait === null) for (const t of [frameT, stepT, drawT, fig3dT]) t.reset();
         }
         if (wait !== null) {
           // (held: no step, and what was pressed is let go)
