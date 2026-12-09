@@ -1,6 +1,6 @@
-# R5.11: carrying the Starsector looks into the 3D scene (a port guide)
+# R5.11: carrying the Starsector looks into the 3D scene (a converter guide)
 
-Written 2026-12-09 at Jan's ask ("lets maybe do a vfx study … should also include maybe a converter guide for the starsector moves to 3d"). This half is the engineering: how the nine looks ported from the Starsector mod's Technique Studio (`src/ui/realtime/ss/`) can be drawn in the 3D scene. The other half, which look they should have once there, is `r5-11-vfx-study.md`. Every effect and its cost is listed in `r5-10-8-effects.md`.
+Written 2026-12-09 at Jan's ask ("lets maybe do a vfx study … should also include maybe a converter guide for the starsector moves to 3d"). Widened the same day (Jan: "i also just meant in general yknow? Since we hve a lot of techniques we can move? And we're gonna be moving shi from it primaarily"): not only the nine looks already here, but any of the mod's, since the library comes from it (133 techniques, `docs/technique-port.md`; design § Porting the mod's library). This half is the engineering: how a look from the Starsector mod's Technique Studio gets into the 3D scene, the nine already ported (`src/ui/realtime/ss/`) and every one still in the mod. The other half, which look they should have once there, is `r5-11-vfx-study.md`. Every effect and its cost is listed in `r5-10-8-effects.md`.
 
 ## What the looks are today
 
@@ -17,6 +17,28 @@ The looks are the mod's Java brought over line for line (`ss/engine.ts`'s header
 | each art | `ironEdge.ts`, `iceShard.ts`, `kindling.ts`, `water.ts`, `emberBolt.ts`, `bloodNeedle.ts`, `ironFist.ts`, `waxingMoon.ts`, `mountainRam.ts` | the look, a `Look` subclass: `step(dt)`, `draw(a, below)`, `onEvent(e)`, `busy()` |
 
 Everything a frame draws goes into two meshes, "under" and "over" (`engine.ts` `Batch`), rebuilt on the CPU each frame, drawn by Pixi over the 3D canvas, and hidden behind rock by testing each vertex against a picture of the rock's depth (`DEPTH`, `depthAt`, the 8 MB readback after any rock change: `world.ts` `depth()`). That last part is what costs (`r5-10-8-effects.md`, items 1 and the spikes).
+
+## The general converter
+
+The mod keeps each technique's look as a file of drawing code, `docs/atlas/fam_*.js` (123 of them, in `C:\Program Files (x86)\Fractal Softworks\Starsector\mods\jlaxionships-main`). Across all 123 the vocabulary is small (counted 2026-12-09):
+
+| Call | Uses |
+|---|---|
+| `M.blob` | 2,213 |
+| `GL11` immediate mode (`glBegin`, `glVertex2f`, `glColor4f`, blend funcs) | ~800 |
+| `M.out`, `M.inout`, `M.ramp`, `M.pop`, `M.launch` (eases) | ~660 |
+| `addHitParticle`, `addSmoothParticle`, `addSmokeParticle`, `spawnExplosion` | ~530 |
+| `M.line` | 317 |
+| `M.ring`, `M.uprightArc` | ~300 |
+| `renderAtCenter` (atlas sprites) | 223 |
+| `M.along`, `M.back` (trails) | ~50 |
+
+So a converter for the whole library is two pieces, built once:
+
+1. **The look file, ported mechanically.** Every `ss/` look so far was a `fam_*.js` file brought over line for line, because `ss/engine.ts`, `motion.ts` and `look.ts` stand in for the mod's `GL11`, `SpriteAPI`, particles, `Studio` and `JlaxMotion` under the same names. That makes most of a port mechanical: a tool (`tools/port-looks.cjs`, beside the rules' planned `tools/port-techniques.cjs`) can wrap a file's `Studio.define` body as a `Look` subclass, rename the Studio's hooks to the look's (`step`, `draw`, `onEvent`), type its locals, and carry its knobs (`look: {…}`) into `ss/saved/`. What it can't do is left as a marked draft for a session: what the Studio simulated that the rules now decide (where a shot is, whom it hit), the choices made for space (the mod drew with no floor; Kindling's file says so), and the screen flashes the mod forbade.
+2. **The primitives, drawn in 3D.** The ten-odd calls above, given a 3D backend once (route A, then B, below), so every look the tool ports lands in the 3D scene with no work of its own, and a restyle (painted textures, Blender's fire and smoke: `r5-11-vfx-study.md`) is done at the primitive and reaches every look at once.
+
+With both, porting a technique's look is: run the tool on its `fam_*.js`, finish the draft against the rules' events, check it in the fight. The nine already in `ss/` need only piece 2.
 
 ## The one fact that makes a port cheap
 

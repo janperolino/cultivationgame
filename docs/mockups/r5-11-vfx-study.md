@@ -25,19 +25,30 @@ Seven fire looks in a day, built one after another by eye: hard cel bands, soft 
 
 **In three.js**: [three.quarks](https://npmjs.com/package/three.quarks) is the fit if a library is wanted (batched, mesh particles, trails, flipbook atlases, curves, soft particles, a live editor); three-nebula is unmaintained. Or one custom "uber" shader (panning, a mask, stepped erosion, a colour lookup) on authored meshes and instanced cards, which is what `world3d/flames.ts` already half is. Bloom: pmndrs `postprocessing`'s mipmap bloom with a threshold over 1, so only effects bloom; no measured figure on a GTX 1650 was found (perhaps ~1 ms, to be measured); a glow painted into the textures costs nothing.
 
+## Blender's smoke and fire (Jan: "why dont we use like blender smokes and fire?")
+
+Yes, and it is how a good share of shipped fire is made: a smoke and fire simulation (Blender's Mantaflow, or a geometry-nodes fire such as Kenan Proffitt's, one of Jan's three references) rendered to a **flipbook**, a sheet of frames the game plays on a card. Hades bakes its 3D effects to sprite sequences; EmberGen, a tool many studios use, exports exactly this ([80.lv: anime explosions in EmberGen](https://80.lv/articles/making-anime-inspired-stylized-3d-explosions-with-jangafx-s-embergen)). It gives real fluid motion (curl, roll, smoke turning over itself), art-directed in Blender, which this project already drives (the Blender MCP, the figures' pipeline). What it needs:
+
+- **Styled, not raw.** A raw Mantaflow render looks like stock realistic fire and would clash with a painted world. Shade it in Blender to the game's look first: a toon or posterized emission ramp (deep red, orange, yellow, a pale heart), soft painted edges, smoke in the hour's warm greys; or render Kenan's line fire, which is stylized already.
+- **Rendered from our camera.** Near top-down at about 20°, so a column reads as a column and not a disc (the fault behind most of today's fires).
+- **Looping and small.** An 8 × 8 sheet of 64 frames at 256 px (a 2048² texture, about 4 MB with mipmaps, less compressed), looping without a seam for the ground fire, one-shot for a burst or a column, played at 12 to 24 frames a second, each card starting at a random frame so no two flames move in step.
+- **One sheet a kind, shared.** A fire loop, a burst, a column, a roll of smoke, a puff: five or six sheets serve every fire and smoke in the library through the primitives (the converter guide's piece 2: `addSmokeParticle` and `spawnExplosion` play the smoke and burst sheets, the ground fire the loop).
+
+It is direction B with Blender as the source of the frames. It suits fire, smoke, steam, dust and explosions best; crescents, runes, sword light and qi read better as shaped meshes and painted strokes (A, C). A pilot is cheap: one looping fire and one smoke roll baked in Blender from our camera, played on the ground fire's cards, and judged beside the approved chunks.
+
 ## Five directions
 
 | | The look | References | What it takes here |
 |---|---|---|---|
 | **A. Painted meshes** | painted greyscale masks scrolled on authored shapes (crescents, cones, cylinders, rings), stepped erosion, a 2 to 3 tone colour lookup, a strict primary and secondary | Riot's style guide, the Zelda breakdown, Diablo | an uber shader, 6 to 10 painted masks (Jan's, by image generation, briefed), the port guide's route B |
-| **B. Anime flipbooks** | bold curling sprites at 12 fps, posterized, on crossed planes tilted to the camera | ducvu_fx's pack (Jan's first reference), Blightbound, EmberGen anime | sprite sheets (drawn, EmberGen, or generated: frame-to-frame consistency is the risk), flipbook atlases |
+| **B. Flipbooks (anime, or baked in Blender)** | bold curling sprites at 12 fps, posterized, on crossed planes tilted to the camera; or Blender's smoke and fire, styled and baked to sheets | ducvu_fx's pack (Jan's first reference), Blightbound, EmberGen anime, Kenan Proffitt's Blender fire | sprite sheets (drawn, EmberGen, or generated: frame-to-frame consistency is the risk), flipbook atlases |
 | **C. Ink and gold** | qi as brushstroke ribbons, an ink body with a gold or jade edge that dries and cracks as it fades; sword and moon crescents as ink strokes; talismans as paper and cinnabar; Kindling's runes as calligraphy | Mythforge's Qi and Talisman packs, ink VFX in UE5, Black Myth's calligraphy (unverified) | trails with a brush texture, an erosion map, an edge glow |
 | **D. Many licks** | the approved chunk fire refined: many small eroded flame cards or soft blobs, a stepped colour lookup, stepped time, a painted core, a ground decal | Charles Boury's fire, Jan's approved ground fire | the cheapest: it extends `flames.ts` |
 | **E. Light and glyph** | crisp additive star sparkles, cross flashes, ground light rings, a two-hue palette drifting over the life, the screen darkening and a distortion on big hits | Wuthering Waves and Genshin, read by a fan | sprites with painted glow, ring meshes, one distortion pass |
 
 ## The recommendation
 
-**A as the base for every art, with C's ink and gold as the xianxia accent, D for fire, and E's impact beat only on the big releases.** A is how the games that read best from above build theirs, it carries a painted world's palette, and it goes into every art at once through the shared primitives (the port guide's route B). C gives the game an identity no generic pack has: the sword and moon crescents as ink strokes with a gold edge, Kindling's runes as calligraphy, Blood Needle's beads as cinnabar. D keeps the ground fire Jan approved and only refines it. E's darkening and distortion is kept for the moments that earn it.
+**A as the base for every art, with C's ink and gold as the xianxia accent, fire and smoke baked in Blender (B) where they are the effect, and E's impact beat only on the big releases.** A is how the games that read best from above build theirs, it carries a painted world's palette, and it goes into every art at once through the shared primitives (the port guide's route B). C gives the game an identity no generic pack has: the sword and moon crescents as ink strokes with a gold edge, Kindling's runes as calligraphy, Blood Needle's beads as cinnabar. D keeps the ground fire Jan approved and only refines it. E's darkening and distortion is kept for the moments that earn it.
 
 But this is Jan's pick, not the study's. Before anything is built:
 
