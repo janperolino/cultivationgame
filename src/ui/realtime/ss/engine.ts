@@ -220,9 +220,11 @@ in vec2 vRockUV;
 uniform sampler2D uTexture;
 ${ROCK_FRAG}
 void main() {
-  if (rockHides(vRockUV, vDepth) > 0.5) discard;
+  // (faded out along rock's edge, not cut: depth.ts rockHides)
+  float shown = 1.0 - rockHides(vRockUV, vDepth);
+  if (shown < 0.001) discard;
   vec4 t = texture(uTexture, vUV);
-  gl_FragColor = vec4(t.rgb * vColor.rgb * vColor.a, t.a * vColor.a * (1.0 - vAdd));
+  gl_FragColor = vec4(t.rgb * vColor.rgb * vColor.a, t.a * vColor.a * (1.0 - vAdd)) * shown;
 }`;
 
 /** GL state the looks set, as the Studio's GL object keeps it. */

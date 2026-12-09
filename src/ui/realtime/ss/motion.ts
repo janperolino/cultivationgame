@@ -47,24 +47,47 @@ export interface LookSink {
 }
 export const SINK: { to: LookSink | null } = { to: null };
 
-/** Two-unit soft strip along pts (the Studio's strip()). GL state set by the caller. */
+/** Screen pixels a unit of the looks is drawn at (set by the scene each frame), for the lines' feathered edges. */
+export const LOOK_PX = { u: 2 };
+
+/**
+ * Two-unit soft strip along pts (the Studio's strip()). GL state set by the caller. Its edges are feathered over about
+ * a pixel and a half, fading to nothing: the 2D layer draws with no antialiasing, and a hard-edged band stepped along
+ * every slant (Jan, of Kindling Ring: "The trail is too pixelly"); the same light, its edge soft.
+ */
 function strip(pts: readonly Pt[], width: number, c: Color, a: number) {
   if (pts.length < 2) return;
-  GL11.glColor4f(c.r / 255, c.g / 255, c.b / 255, a);
-  GL11.glBegin(GL11.GL_QUAD_STRIP);
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i]!;
-    const q = pts[Math.min(pts.length - 1, i + 1)]!;
-    const o = pts[Math.max(0, i - 1)]!;
-    const dx = q[0] - o[0];
-    const dy = q[1] - o[1];
-    const l = Math.hypot(dx, dy) || 1;
-    const nx = ((-dy / l) * width) / 2;
-    const ny = ((dx / l) * width) / 2;
-    GL11.glVertex2f(p[0] + nx, p[1] + ny);
-    GL11.glVertex2f(p[0] - nx, p[1] - ny);
+  const feather = 1.5 / Math.max(0.05, LOOK_PX.u);
+  const half = width / 2;
+  const inner = Math.max(0, half - feather / 2);
+  const outer = half + feather / 2;
+  const r = c.r / 255;
+  const g = c.g / 255;
+  const b = c.b / 255;
+  // (each side: the middle to the plateau's edge at full alpha, then the plateau's edge fading out)
+  for (const [from, to, aFrom, aTo] of [
+    [-inner, inner, a, a],
+    [inner, outer, a, 0],
+    [-inner, -outer, a, 0],
+  ] as const) {
+    if (to === from) continue;
+    GL11.glBegin(GL11.GL_QUAD_STRIP);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i]!;
+      const q = pts[Math.min(pts.length - 1, i + 1)]!;
+      const o = pts[Math.max(0, i - 1)]!;
+      const dx = q[0] - o[0];
+      const dy = q[1] - o[1];
+      const l = Math.hypot(dx, dy) || 1;
+      const nx = -dy / l;
+      const ny = dx / l;
+      GL11.glColor4f(r, g, b, aFrom);
+      GL11.glVertex2f(p[0] + nx * from, p[1] + ny * from);
+      GL11.glColor4f(r, g, b, aTo);
+      GL11.glVertex2f(p[0] + nx * to, p[1] + ny * to);
+    }
+    GL11.glEnd();
   }
-  GL11.glEnd();
 }
 
 const pair: Pt[] = [
@@ -210,6 +233,39 @@ export const M = {
     pair[1]![0] = x1;
     pair[1]![1] = y1;
     this.line(pair, w, col, a, core);
+  },
+  /**
+   * A soft ribbon along a path (M.along's points, u 0 at the head): one strip down its whole length, its half-width
+   * `w(u)` and its alpha `a(u)` tapering as they go, its colour `col(u)`, bright along its middle and fading to nothing
+   * at its edges. Additive. (A trail drawn as a seg per pair of points was a stack of hard-edged bands, square-ended,
+   * overlapping at every joint: on a curve it stepped like bricks, and the 2D layer has no antialiasing to soften
+   * an edge; Jan, of Kindling Ring's: "The trail is too pixelly".)
+   */
+  ribbon(pts: readonly AlongPt[], w: (u: number) => number, col: (u: number) => Color, a: (u: number) => number) {
+    const n = pts.length;
+    if (n < 2) return;
+    GL11.glDisable(GL11.GL_TEXTURE_2D);
+    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+    for (const side of [1, -1]) {
+      GL11.glBegin(GL11.GL_QUAD_STRIP);
+      for (let i = 0; i < n; i++) {
+        const p = pts[i]!;
+        const q = pts[Math.min(n - 1, i + 1)]!;
+        const o = pts[Math.max(0, i - 1)]!;
+        const dx = q.x - o.x;
+        const dy = q.y - o.y;
+        const l = Math.hypot(dx, dy) || 1;
+        const half = w(p.u) * side;
+        const c = col(p.u);
+        GL11.glColor4f(c.r / 255, c.g / 255, c.b / 255, Math.min(1, a(p.u)));
+        GL11.glVertex2f(p.x, p.y);
+        GL11.glColor4f(c.r / 255, c.g / 255, c.b / 255, 0);
+        GL11.glVertex2f(p.x - (dy / l) * half, p.y + (dx / l) * half);
+      }
+      GL11.glEnd();
+    }
+    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+    GL11.glEnable(GL11.GL_TEXTURE_2D);
   },
   /** A path history (newest first) cut to its last maxLen units: [{x, y, u}], u 0 at the head, 1 at the tail. */
   along(hist: readonly PathPt[], maxLen: number): AlongPt[] {

@@ -58,7 +58,7 @@ import type { FigureTiles } from './fig3d/layer.ts';
 import type { World3d } from './world3d/world.ts';
 import { IN_3D } from './world3d/arts.ts';
 import type { Looks3d } from './vfx/looks3d.ts';
-import { SINK } from './ss/motion.ts';
+import { LOOK_PX, SINK } from './ss/motion.ts';
 import { FloatSwords } from './floatSword.ts';
 
 /**
@@ -110,6 +110,8 @@ const drawnHeight = (b: RtBody) => b.z - RT_GROUND.chest + shotRise(b);
  * its shadow shows over its first RISE seconds. A cut, a thrust or a wave stays with the hand or the ground.
  */
 const RISE = 0.12;
+/** How many nested ellipses a shot's shadow is drawn in, so its edge fades. */
+const SHADOW_STEPS = 6;
 /**
  * A step that lands: the speed (m/s) a step kicks dust up from and the speed streaks fly from, seconds a streak
  * lasts, metres the stride pushes the figure forward and back, and the camera's touch (u) at a run.
@@ -1044,6 +1046,9 @@ export class RtScene implements LookWorld {
         : 1;
     this.markDepths(fight);
     if (!this.over.ready) return;
+    // (how many screen pixels a unit of the looks is, the world being in metres and the looks in u, so their lines
+    // feather their edges over a pixel and a half: motion.ts)
+    LOOK_PX.u = (Math.abs(this.world.scale.x) * (this.app.renderer.resolution || 1)) / U;
     // the looks, under the figures and over them
     drawInto(this.under);
     this.under.begin();
@@ -1614,9 +1619,16 @@ export class RtScene implements LookWorld {
       const up = shotRise(b);
       if (up > 0.05) {
         const s = sunOffset(up, this.topDown);
-        shadows
-          .ellipse(b.x + s.x, this.gy(b.x, ty) + s.y, r * 1.15, r * 0.8)
-          .fill({ color: 0x000000, alpha: 0.26 * Math.min(1, b.t / RISE) });
+        // (six nested ellipses, so its edge fades: one hard-edged ellipse stepped on the 2D layer, which has no
+        // antialiasing; the same darkness at its middle)
+        const k = 0.26 * Math.min(1, b.t / RISE);
+        const each = 1 - Math.pow(1 - k, 1 / SHADOW_STEPS);
+        for (let j = 0; j < SHADOW_STEPS; j++) {
+          const grow = 1.4 - (0.7 * j) / (SHADOW_STEPS - 1);
+          shadows
+            .ellipse(b.x + s.x, this.gy(b.x, ty) + s.y, r * 1.15 * grow, r * 0.8 * grow)
+            .fill({ color: 0x000000, alpha: each });
+        }
       }
     }
   }
