@@ -534,6 +534,18 @@ export class World3d {
     return WORLD_STYLE.style.name;
   }
 
+  /**
+   * R5.10.7: what the 2D layer lays over the 3D picture by the hour and the style (Jan: the mist "is not affected by
+   * the style"): the edge fog's tint (the hour's own mist colour, the noon mist's as white, dimmed by the style) and
+   * how dark the frame's corners go.
+   */
+  atmosphere(): { fog: number; vignette: number } {
+    const l = this.light;
+    const k = WORLD_STYLE.style.fog;
+    const ch = (i: number) => Math.round(255 * Math.min(1, (l.ramp.mist[i]! / 0.86) * k));
+    return { fog: (ch(0) << 16) | (ch(1) << 8) | ch(2), vignette: l.grade.vignette };
+  }
+
   /** The dressing cards (flat pictures, unlit) tinted by the light: each on the colour it was made with. */
   private tintCards() {
     for (const m of this.cards.flat()) {
@@ -549,7 +561,8 @@ export class World3d {
     u.uExposure!.value = g.exposure;
     u.uSat!.value = g.sat;
     u.uContrast!.value = g.contrast;
-    u.uVignette!.value = g.vignette;
+    // (the dark corners are the 2D layer's now, over the fog too: atmosphere(), scene.ts drawAtmosphere)
+    u.uVignette!.value = 0;
     (u.uCool!.value as THREE.Vector3).set(...g.cool);
     (u.uWarm!.value as THREE.Vector3).set(...g.warm);
   }

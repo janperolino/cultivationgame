@@ -45,6 +45,8 @@ export interface WorldStyle {
   grit: number;
   fine: number;
   stains: number;
+  /** The edge fog's brightness under the hour's mist colour (world.ts atmosphere). */
+  fog: number;
 }
 
 /** The stand-in sandstone, shared by both styles (linear light). */
@@ -74,6 +76,7 @@ const OFF: WorldStyle = {
   grit: 0,
   fine: 0,
   stains: 0,
+  fog: 1,
 };
 
 export const WORLD_STYLES: readonly WorldStyle[] = [
@@ -96,6 +99,7 @@ export const WORLD_STYLES: readonly WorldStyle[] = [
     grit: 0.1,
     fine: 0,
     stains: 0,
+    fog: 0.82,
   },
   {
     name: 'soft',
@@ -115,14 +119,14 @@ export const WORLD_STYLES: readonly WorldStyle[] = [
     grit: 0.08,
     fine: 0,
     stains: 0,
+    fog: 1,
   },
 ];
 
 const Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
-const START = Math.max(
-  0,
-  WORLD_STYLES.findIndex((s) => s.name === Q?.get('style')),
-);
+// (dramatic unless &style= names another: Jan, 2026-12-09, "for style dramatic should be default as well for now")
+const ASKED = WORLD_STYLES.findIndex((s) => s.name === Q?.get('style'));
+const START = ASKED >= 0 ? ASKED : WORLD_STYLES.findIndex((s) => s.name === 'dramatic');
 
 /** The style the world has now. */
 export const WORLD_STYLE = { at: START, style: WORLD_STYLES[START]! };
