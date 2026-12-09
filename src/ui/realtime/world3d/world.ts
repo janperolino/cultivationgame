@@ -22,6 +22,8 @@ import { detail, loadImage } from '../rockBake.ts';
 import { BEFORE, BEFORE_ON, DEV_DAY, lightAt, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
 import { clayMaterial, GRADE_SHADER, LIGHT_K, LOOK, RAMP, rockMaterial } from './look.ts';
 import { Things3d } from './things.ts';
+import { MARKS, Marks3d } from './marks.ts';
+import { Flames3d } from './flames.ts';
 import type { Kit3d } from './kit.ts';
 import type { Hybrid3d } from './hybrid.ts';
 import { uprightDepth } from './upright.ts';
@@ -79,6 +81,8 @@ export class World3d {
   private cards: THREE.SpriteMaterial[][] = [];
   /** The boulders, stones and trees (things.ts), once the rock's paint is in. */
   private things: Things3d | null = null;
+  /** R5.11: the ground's marks and the fire on it, for the ground they were made for. */
+  private marks: { ground: RtGround; marks: Marks3d; flames: Flames3d } | null = null;
   /** R5.10.1: the canyon's cliffs from the kit's pieces (kit.ts), in place of the sectors of computed rock. */
   private kit: Kit3d | Hybrid3d | null = null;
   /** R5.10.1: the kit's own painted material's mist clock, once it wears the kit's paint (kitArt.ts). */
@@ -198,6 +202,23 @@ export class World3d {
   /** Brings the things on the ground up to the rules' (things.ts). */
   syncThings(g: RtGround) {
     this.things?.sync(g);
+  }
+
+  /** R5.11: the ground's marks (marks.ts) and the fire and its smoke (flames.ts) brought up to the rules'. */
+  syncFire(g: RtGround, dt: number) {
+    if (!this.marks || this.marks.ground !== g) {
+      if (this.marks) {
+        this.marks.marks.dispose();
+        this.marks.flames.dispose();
+        this.scene.remove(this.marks.flames.group);
+      }
+      const marks = new Marks3d(g);
+      const flames = new Flames3d(g);
+      this.scene.add(flames.group);
+      this.marks = { ground: g, marks, flames };
+    }
+    this.marks.marks.sync(dt);
+    this.marks.flames.sync(dt);
   }
 
   get painted() {
@@ -511,6 +532,8 @@ export class World3d {
     this.sky.groundColor.setRGB(...l.ground);
     this.sky.intensity = l.skyPower;
     setRamp(RAMP, l.ramp);
+    // (R5.11: water on the ground holds the hour's sky: marks.ts)
+    MARKS.uMarksSky.value.setRGB(...l.ramp.floor);
     LIGHT_K.gain.value = rockGain(l);
     LIGHT_K.mist.value = l.mist;
     setSky(l);
@@ -586,6 +609,8 @@ export class World3d {
     const shadows = r.shadowMap.enabled;
     r.shadowMap.enabled = false;
     const figs = this.figures.visible;
+    const fire = this.marks?.flames.group.visible ?? false;
+    if (this.marks) this.marks.flames.group.visible = false;
     this.figures.visible = false;
     this.scene.overrideMaterial = this.depthMaterial;
     r.setRenderTarget(this.depthTarget);
@@ -598,6 +623,7 @@ export class World3d {
     r.setClearColor(clear, alpha);
     this.scene.overrideMaterial = null;
     this.figures.visible = figs;
+    if (this.marks) this.marks.flames.group.visible = fire;
     r.shadowMap.enabled = shadows;
     const raw = new Uint8Array(px * px * 4);
     await r.readRenderTargetPixelsAsync(this.depthTarget, 0, 0, px, px, raw);
@@ -621,6 +647,8 @@ export class World3d {
     this.depthMaterial.dispose();
     this.rock?.material.dispose();
     this.things?.dispose();
+    this.marks?.marks.dispose();
+    this.marks?.flames.dispose();
     this.renderer.dispose();
   }
 }

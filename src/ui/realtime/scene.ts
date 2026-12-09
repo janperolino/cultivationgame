@@ -1418,7 +1418,11 @@ export class RtScene implements LookWorld {
     this.things.visible = this.thingShadows.visible = this.crowns.visible = !in3d;
     if (in3d) this.world3d!.syncThings(g);
     const fire = this.fireView;
-    if (fire) {
+    // R5.11: drawn in 3D, the ground's marks are the ground's own shader's and the fire is flames in the scene
+    // (world3d/marks.ts, flames.ts); the 2D stains and flames stay for the 2D grounds
+    if (fire) fire.stain.visible = fire.flames.visible = !in3d;
+    if (in3d) this.world3d!.syncFire(g, dt);
+    else if (fire) {
       fire.sync(
         dt,
         this.now,

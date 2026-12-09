@@ -16,6 +16,7 @@
 // taken out; the painted ground on the tops; the procedural strata relief.
 import * as THREE from 'three';
 import { CLOUD_GLSL, SKY } from './light.ts';
+import { MARKS, MARKS_GLSL } from './marks.ts';
 
 /** The look's switches and numbers (the study's flags; the fight takes the defaults). */
 export interface LookOptions {
@@ -143,7 +144,7 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.customProgramCacheKey = () => 'clay-lit';
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, SKY);
+    Object.assign(sh.uniforms, SKY, MARKS);
     sh.uniforms.uLitGain = LIGHT_K.gain;
     sh.uniforms.uDeep = { value: RAMP.deep };
     sh.uniforms.uShade = { value: RAMP.shade };
@@ -163,7 +164,8 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
         uniform float uShaftK, uShaftTop;
         uniform vec3 uShaftCol;
         uniform mat4 uSunShadowMat;
-        ${RAMP_GLSL}`,
+        ${RAMP_GLSL}
+        ${MARKS_GLSL}`,
       )
       .replace(
         '#include <opaque_fragment>',
@@ -171,7 +173,10 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
           vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3));
           float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
           l = mix(l, min(l, 0.3), cloudAt(vWP));
-          outgoingLight = diffuseColor.rgb * rampOf(max(l, 0.0));
+          vec3 rl = rampOf(max(l, 0.0));
+          outgoingLight = diffuseColor.rgb * rl;
+          // (R5.11: what the fight left on the ground, marks.ts)
+          outgoingLight = groundMarks(outgoingLight, rl, vWP, dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
         }
         ${SHAFTS_GLSL}
         #include <opaque_fragment>`,
@@ -213,7 +218,7 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
     sh.uniforms.uFloor = { value: RAMP.floor };
     sh.uniforms.uBrush = { value: o.brush };
     sh.uniforms.uLitGain = LIGHT_K.gain;
-    Object.assign(sh.uniforms, SKY);
+    Object.assign(sh.uniforms, SKY, MARKS);
     sh.uniforms.uMistK = LIGHT_K.mist;
     sh.uniforms.uMistBand = { value: new THREE.Vector2(o.mistFloor, o.mistTop) };
     sh.defines = {
@@ -257,7 +262,8 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
         uniform float uShaftK, uShaftTop;
         uniform vec3 uShaftCol;
         uniform mat4 uSunShadowMat;
-        ${RAMP_GLSL}`,
+        ${RAMP_GLSL}
+        ${MARKS_GLSL}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -425,7 +431,10 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
           l += (fbm(vWP.xz * 0.9 + vWP.y * 0.7) - 0.5) * uBrush * 2.0;
           // (a cloud over the sun takes the lit ground down toward the shade; what was in shade stays)
           l = mix(l, min(l, 0.3), cloudAt(vWP));
-          outgoingLight = diffuseColor.rgb * rampOf(max(l, 0.0));
+          vec3 rl = rampOf(max(l, 0.0));
+          outgoingLight = diffuseColor.rgb * rl;
+          // (R5.11: what the fight left on the ground, marks.ts)
+          outgoingLight = groundMarks(outgoingLight, rl, vWP, dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
         }
         #endif
         #ifdef MIST
