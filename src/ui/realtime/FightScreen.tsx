@@ -1423,7 +1423,7 @@ function FightCanvas(props: {
         if (k === 'l' && !keys.has(k)) figLook?.next();
         // K: the hour moved on by a double-hour, to look through the day's light (world3d/light.ts)
         if (k === 'k' && !keys.has(k)) world3d?.nextHour();
-        // I: the world in the next painting style being tried, gritty or soft, or off (world3d/style.ts)
+        // I: the world in the next painting style being tried, dramatic or soft, or off (world3d/style.ts)
         if (k === 'i' && !keys.has(k)) world3d?.nextStyle();
         // J: everyone the other body, the male model for the female and back, in that body's clothes and hair
         if (k === 'j' && !keys.has(k) && dress) {

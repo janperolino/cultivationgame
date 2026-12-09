@@ -1,8 +1,10 @@
 // R5.10.7, two painting styles side by side (Jan, on two concepts of the same canyon: "make both styles i wanna see").
 // What is style here, apart from the rock and the hour (the talk, 2026-12-09):
-// - **gritty**: high contrast, shadows deep and a warm near-neutral brown, colour drained in the shade; hard bright
-//   edges where the sun catches a corner, grime dark in the creases, a rough surface with drip stains down the faces;
-//   dark corners framing the lit middle.
+// - **dramatic** (first built as "gritty"; Jan: "the gritty aint it ... too much noise is the biggest part", and of his
+//   snowy dusk concept and the gold one: "its not the colours and texture. These two have the same style"): a pool of
+//   sun over deep shade, high contrast, dark corners framing the lit middle; light catching the corners; surfaces in
+//   broad smooth planes, no grit and no stains. The shade keeps the hour's own colour (blue at a snowy dusk, warm brown
+//   in a gold canyon: that is the scene's, not the style's), only deeper.
 // - **soft**: low contrast, shadows light and a clear lavender, colour even everywhere; soft weak edges, clean
 //   surfaces; even to the frame's edge.
 // Both share one stand-in sandstone (ochre tops, red-brown faces, a dusty floor; the canyon's painted reference, art/
@@ -39,8 +41,9 @@ export interface WorldStyle {
   valley: number;
   /** How wide the edges' lines are (pixels). */
   edgePx: number;
-  /** The surface's grit (blotches and fine noise) and the drip stains down the faces. */
+  /** The surface's broad soft shifts of colour (blotches metres across), its fine grit, and drip stains down the faces. */
   grit: number;
+  fine: number;
   stains: number;
 }
 
@@ -69,28 +72,30 @@ const OFF: WorldStyle = {
   valley: 0,
   edgePx: 1,
   grit: 0,
+  fine: 0,
   stains: 0,
 };
 
 export const WORLD_STYLES: readonly WorldStyle[] = [
   OFF,
   {
-    name: 'gritty',
+    name: 'dramatic',
     on: true,
-    deepK: 0.45,
-    shadeK: 0.62,
-    shadeSat: 0.35,
-    shadeTint: [1.08, 0.95, 0.82],
-    contrast: 1.16,
-    sat: 1.08,
-    vignette: 0.6,
-    exposure: 0.96,
-    ridge: 0.7,
-    ridgeSun: 0.75,
-    valley: 0.75,
-    edgePx: 2.2,
-    grit: 0.42,
-    stains: 0.55,
+    deepK: 0.5,
+    shadeK: 0.7,
+    shadeSat: 1,
+    shadeTint: [1, 1, 1],
+    contrast: 1.15,
+    sat: 1.05,
+    vignette: 0.5,
+    exposure: 0.98,
+    ridge: 0.8,
+    ridgeSun: 0.85,
+    valley: 0.45,
+    edgePx: 2,
+    grit: 0.1,
+    fine: 0,
+    stains: 0,
   },
   {
     name: 'soft',
@@ -108,6 +113,7 @@ export const WORLD_STYLES: readonly WorldStyle[] = [
     valley: 0.18,
     edgePx: 4,
     grit: 0.08,
+    fine: 0,
     stains: 0,
   },
 ];
@@ -129,6 +135,7 @@ export const STYLE_U = {
   uValley: { value: 0 },
   uEdgePx: { value: 1 },
   uGrit: { value: 0 },
+  uFine: { value: 0 },
   uStains: { value: 0 },
   uTopTint: { value: SANDSTONE.top },
   uFaceTint: { value: SANDSTONE.face },
@@ -147,6 +154,7 @@ export function setWorldStyle(at: number) {
   STYLE_U.uValley.value = s.valley;
   STYLE_U.uEdgePx.value = s.edgePx;
   STYLE_U.uGrit.value = s.grit;
+  STYLE_U.uFine.value = s.fine;
   STYLE_U.uStains.value = s.stains;
 }
 setWorldStyle(START);

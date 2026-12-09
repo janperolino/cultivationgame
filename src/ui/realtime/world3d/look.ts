@@ -110,7 +110,7 @@ const RAMP_GLSL = /* glsl */ `
  * how many pixels a point is from each of its triangle's edges.
  */
 const STYLE_GLSL = /* glsl */ `
-        uniform float uStyleOn, uRidge, uRidgeSun, uValley, uEdgePx, uGrit, uStains, uFloorTop;
+        uniform float uStyleOn, uRidge, uRidgeSun, uValley, uEdgePx, uGrit, uFine, uStains, uFloorTop;
         varying vec3 vBary;
         varying vec3 vEdge;
         uniform vec3 uTopTint, uFaceTint, uFloorTint;
@@ -128,15 +128,16 @@ const STYLE_GLSL = /* glsl */ `
           // (a face's own plane: along it and up it; a top's: the ground's)
           vec2 along = normalize(vec2(-wn.z, wn.x) + 1e-5);
           vec2 p = up > 0.5 ? vWP.xz : vec2(dot(vWP.xz, along), vWP.y);
-          float blot = sn(p * 0.22) * 0.6 + sn(p * 0.61 + 7.3) * 0.4;
+          // (broad soft shifts, a few metres across, as a painter's wash varies; the fine grit apart)
+          float blot = sn(p * 0.12) * 0.65 + sn(p * 0.31 + 7.3) * 0.35;
           float fine = sn(p * 5.3 + 2.1) * 0.6 + sn(p * 13.0) * 0.4;
-          tint *= 1.0 + uGrit * ((blot - 0.5) * 1.3 + (fine - 0.5) * 0.7);
+          tint *= 1.0 + uGrit * (blot - 0.5) * 1.6 + uFine * (fine - 0.5) * 0.7;
           // (drip stains: long dark streaks down the faces, starting under ledges)
           float drip = smoothstep(0.6, 0.92, sn(vec2(p.x * 1.9, p.y * 0.07 + 3.0))) * (0.6 + 0.4 * sn(vec2(p.x * 1.9, p.y * 0.4)));
           tint *= 1.0 - uStains * 0.55 * drip * (1.0 - up);
           // (the green of what grows keeps its own colour, gritted as the rock is)
           float green = smoothstep(0.0, 0.06, c.g - max(c.r, c.b));
-          c = mix(tint, c * (1.0 + uGrit * (fine - 0.5) * 0.7), green);
+          c = mix(tint, c * (1.0 + uGrit * (blot - 0.5) * 0.8 + uFine * (fine - 0.5) * 0.7), green);
         }
         void styleEdges(inout vec3 col, float lit) {
           if (uStyleOn < 0.5) return;
