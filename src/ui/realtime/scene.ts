@@ -64,6 +64,7 @@ import { NEVER, syncRock } from './depth.ts';
 import { FigurePicture, type FigurePiece } from './figurePicture.ts';
 import type { FigureTiles } from './fig3d/layer.ts';
 import type { World3d } from './world3d/world.ts';
+import { IN_3D } from './world3d/arts.ts';
 import { FloatSwords } from './floatSword.ts';
 
 /**
@@ -319,6 +320,11 @@ export class RtScene implements LookWorld {
   }
   /** R5.10: the fight's 3D scene (world3d/world.ts), when the fight is drawn in 3D: set before load(). */
   world3d: World3d | null = null;
+
+  /** R5.11: whether an art's look is drawn in the 3D scene (world3d/arts.ts) rather than here. */
+  private drawn3d(art: string) {
+    return !!this.world3d && this.withTerrain && IN_3D.has(art);
+  }
   /** R5.10: the ground is drawn in the 3D scene, so the fight's own drawing of it is hidden. */
   set groundIn3d(on: boolean) {
     this.floor.visible = !on;
@@ -634,7 +640,8 @@ export class RtScene implements LookWorld {
         fist,
         moon,
         ram,
-        all: [water, ram, ring, iron, moon, fist, shard, ember, blood],
+        // (R5.11: an art drawn in 3D, world3d/arts.ts, has no 2D look here)
+        all: [water, ram, ring, iron, moon, fist, shard, ember, blood].filter((l) => !this.drawn3d(l.id)),
       };
     });
     for (const f of fight.fighters) this.figures.push(this.makeFigure(f));
@@ -857,16 +864,10 @@ export class RtScene implements LookWorld {
           plainColour(e.art),
         );
       }
-      for (const k of this.kits) {
-        k.iron.onEvent(e);
-        k.shard.onEvent(e);
-        k.ember.onEvent(e);
-        k.blood.onEvent(e);
-        k.ring.onEvent(e);
-        k.fist.onEvent(e);
-        k.moon.onEvent(e);
-        k.ram.onEvent(e);
-      }
+      this.world3d?.artEvent(e, this.fight);
+      for (const k of this.kits)
+        for (const l of [k.iron, k.shard, k.ember, k.blood, k.ring, k.fist, k.moon, k.ram])
+          if (k.all.includes(l)) l.onEvent(e);
     }
   }
 
@@ -1421,7 +1422,7 @@ export class RtScene implements LookWorld {
     // R5.11: drawn in 3D, the ground's marks are the ground's own shader's and the fire is flames in the scene
     // (world3d/marks.ts, flames.ts); the 2D stains and flames stay for the 2D grounds
     if (fire) fire.stain.visible = fire.flames.visible = !in3d;
-    if (in3d) this.world3d!.syncFire(g, dt);
+    if (in3d) this.world3d!.syncFire(g, dt, fight);
     else if (fire) {
       fire.sync(
         dt,

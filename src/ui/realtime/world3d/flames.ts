@@ -14,13 +14,28 @@ import { RAMP } from './look.ts';
 /** How many flame pieces, glows, smoke puffs and embers at most. */
 const CAP = { flames: 2400, glow: 160, smoke: 200, embers: 320 };
 /** Smoke: puffs a second for each burning patch (up to `most`), how long one lives, and how fast it rises (m/s). */
-const SMOKE = { each: 0.5, most: 16, life: [2.5, 4.0], rise: [1.0, 1.6], size: [0.35, 0.6], grow: 0.9 } as const;
+const SMOKE = {
+  each: 0.5,
+  most: 16,
+  life: [2.5, 4.0],
+  rise: [1.0, 1.6],
+  size: [0.35, 0.6],
+  grow: 0.9,
+} as const;
 /**
  * A flame piece: how many a second a burning patch throws (fewer each when many burn, so the whole holds `CAP`), how
  * long one lives (s), how fast it rises (m/s, faster as it goes by `lift`), its size at birth (in cells) and the share
  * of it left at its end, and how far it sways (m).
  */
-const PIECE = { each: 80, life: [0.45, 0.8], rise: [0.55, 1.1], lift: 1.5, size: [0.2, 0.32], end: 0.25, sway: 0.12 } as const;
+const PIECE = {
+  each: 80,
+  life: [0.45, 0.8],
+  rise: [0.55, 1.1],
+  lift: 1.5,
+  size: [0.2, 0.32],
+  end: 0.25,
+  sway: 0.12,
+} as const;
 
 /**
  * A card that faces the eye. `aPos` is the ground under it, `aLift` how high above that it is, `aSize` its width and
@@ -159,18 +174,36 @@ class Cards {
     material: THREE.ShaderMaterial,
   ) {
     const geo = new THREE.InstancedBufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
+    geo.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3),
+    );
     geo.setIndex([0, 1, 2, 0, 2, 3]);
     this.pos = new Float32Array(cap * 3);
     this.lift = new Float32Array(cap);
     this.size = new Float32Array(cap * 2);
     this.seed = new Float32Array(cap);
     this.fade = new Float32Array(cap);
-    geo.setAttribute('aPos', new THREE.InstancedBufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('aLift', new THREE.InstancedBufferAttribute(this.lift, 1).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('aSize', new THREE.InstancedBufferAttribute(this.size, 2).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(this.seed, 1).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('aFade', new THREE.InstancedBufferAttribute(this.fade, 1).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute(
+      'aPos',
+      new THREE.InstancedBufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage),
+    );
+    geo.setAttribute(
+      'aLift',
+      new THREE.InstancedBufferAttribute(this.lift, 1).setUsage(THREE.DynamicDrawUsage),
+    );
+    geo.setAttribute(
+      'aSize',
+      new THREE.InstancedBufferAttribute(this.size, 2).setUsage(THREE.DynamicDrawUsage),
+    );
+    geo.setAttribute(
+      'aSeed',
+      new THREE.InstancedBufferAttribute(this.seed, 1).setUsage(THREE.DynamicDrawUsage),
+    );
+    geo.setAttribute(
+      'aFade',
+      new THREE.InstancedBufferAttribute(this.fade, 1).setUsage(THREE.DynamicDrawUsage),
+    );
     geo.instanceCount = 0;
     this.geo = geo;
     this.mesh = new THREE.Mesh(geo, material);
@@ -184,7 +217,16 @@ class Cards {
   }
 
   /** A card over the ground at (x, h, y), `lift` metres up. */
-  add(x: number, h: number, y: number, lift: number, w: number, tall: number, seed: number, fade = 1) {
+  add(
+    x: number,
+    h: number,
+    y: number,
+    lift: number,
+    w: number,
+    tall: number,
+    seed: number,
+    fade = 1,
+  ) {
     if (this.n >= this.cap) return;
     const i = this.n++;
     this.pos[i * 3] = x;
@@ -216,16 +258,24 @@ class Cards {
   }
 }
 
+/** A piece, a spark or a puff in flight: over the ground at (x, h, y), `lift` up, moving as it goes. */
 interface Bit {
   x: number;
   /** The ground under it, and how high above that it is. */
   h: number;
   lift: number;
   y: number;
+  /** Its speed across (m/s), and how fast it loses it (1/s); its speed up and how fast that grows (m/s, m/s²). */
   vx: number;
   vy: number;
-  rise: number;
+  drag: number;
+  up: number;
+  upAcc: number;
+  /** Its size at its birth (m), and the share of it left at its end. */
   size: number;
+  end: number;
+  /** How far it sways from side to side as it ages (m). */
+  sway: number;
   age: number;
   life: number;
   seed: number;
@@ -245,7 +295,16 @@ interface Rising {
 }
 
 /** Embers: small bright square sparks rising in a column off the fire, flickering out. */
-const EMBERS: Rising = { each: 3, most: 80, life: [1.0, 2.4], rise: [1.6, 3.0], drift: 0.6, size: [0.14, 0.24], grow: -0.4, from: 0.8 };
+const EMBERS: Rising = {
+  each: 3,
+  most: 80,
+  life: [1.0, 2.4],
+  rise: [1.6, 3.0],
+  drift: 0.6,
+  size: [0.14, 0.24],
+  grow: -0.4,
+  from: 0.8,
+};
 const SMOKES: Rising = { ...SMOKE, drift: 0.35, from: 1.8 };
 
 /** Where fire comes from this frame: a point on the ground (or up a burning thing) and the radius it spreads over. */
@@ -258,7 +317,19 @@ interface Source {
   r: number;
 }
 
-/** The fight's fire, its glow, its embers and its smoke, drawn in the 3D scene from the rules' fire grid. */
+/** How a bit an art throws moves: its speed up's growth (m/s², negative falls), its drag (1/s), what is left of it at
+ *  its end, and its sway (m). */
+export interface Throw {
+  upAcc?: number;
+  drag?: number;
+  end?: number;
+  sway?: number;
+}
+
+/**
+ * The fight's fire, its glow, its embers and its smoke, drawn in the 3D scene from the rules' fire grid; and the same
+ * flame pieces, sparks, smoke and glows for what the arts throw (arts.ts): one draw for each kind for all of them.
+ */
 export class Flames3d {
   readonly group = new THREE.Group();
   private readonly time = { value: 0 };
@@ -269,11 +340,17 @@ export class Flames3d {
   private readonly pieces: Bit[] = [];
   private readonly puffs: Bit[] = [];
   private readonly embers: Bit[] = [];
+  /** The glows the arts asked for this frame: x, ground, y, lift, size, strength. */
+  private readonly glows: number[] = [];
   private readonly owed = { pieces: 0, smoke: 0, embers: 0 };
   private seed = 1;
 
   constructor(private readonly g: RtGround) {
-    const card = (fragmentShader: string, extra: Record<string, THREE.IUniform> = {}, additive = false) =>
+    const card = (
+      fragmentShader: string,
+      extra: Record<string, THREE.IUniform> = {},
+      additive = false,
+    ) =>
       new THREE.ShaderMaterial({
         uniforms: { uTime: this.time, ...extra },
         vertexShader: CARD_VERT,
@@ -285,7 +362,10 @@ export class Flames3d {
     this.glow = new Cards(CAP.glow, card(GLOW_FRAG, {}, true));
     this.flames = new Cards(CAP.flames, card(FLAME_FRAG));
     this.sparks = new Cards(CAP.embers, card(EMBER_FRAG, {}, true));
-    this.smoke = new Cards(CAP.smoke, card(SMOKE_FRAG, { uShade: { value: RAMP.shade }, uHalf: { value: RAMP.half } }));
+    this.smoke = new Cards(
+      CAP.smoke,
+      card(SMOKE_FRAG, { uShade: { value: RAMP.shade }, uHalf: { value: RAMP.half } }),
+    );
     // (the glow under the flames, the embers over them, the smoke over all)
     this.glow.mesh.renderOrder = 1;
     this.flames.mesh.renderOrder = 2;
@@ -294,21 +374,108 @@ export class Flames3d {
     this.group.add(this.glow.mesh, this.flames.mesh, this.sparks.mesh, this.smoke.mesh);
   }
 
-  private rnd() {
+  rnd() {
     this.seed = (this.seed * 16807) % 2147483647;
     return this.seed / 2147483647;
   }
 
-  private span(r: readonly [number, number]) {
+  span(r: readonly [number, number]) {
     return r[0] + this.rnd() * (r[1] - r[0]);
   }
 
   /** The ground's height under a point (metres). */
-  private heightAt(x: number, y: number) {
+  heightAt(x: number, y: number) {
     const g = this.g;
     const i = Math.floor((x + g.half) / g.cell);
     const j = Math.floor((y + g.half) / g.cell);
     return i < 0 || j < 0 || i >= g.n || j >= g.n ? 0 : g.heights[j * g.n + i]!;
+  }
+
+  private bit(
+    x: number,
+    h: number,
+    y: number,
+    lift: number,
+    vx: number,
+    vy: number,
+    up: number,
+    life: number,
+    size: number,
+    o: Throw = {},
+  ): Bit {
+    return {
+      x,
+      h,
+      y,
+      lift,
+      vx,
+      vy,
+      drag: o.drag ?? 0,
+      up,
+      upAcc: o.upAcc ?? 0,
+      size,
+      end: o.end ?? 0.3,
+      sway: o.sway ?? 0,
+      age: 0,
+      life,
+      seed: this.rnd(),
+    };
+  }
+
+  /** A flame piece an art throws (coloured by its age as the fire's are). */
+  piece(
+    x: number,
+    h: number,
+    y: number,
+    lift: number,
+    vx: number,
+    vy: number,
+    up: number,
+    life: number,
+    size: number,
+    o?: Throw,
+  ) {
+    if (this.pieces.length < CAP.flames)
+      this.pieces.push(this.bit(x, h, y, lift, vx, vy, up, life, size, o));
+  }
+
+  /** A spark an art throws. */
+  spark(
+    x: number,
+    h: number,
+    y: number,
+    lift: number,
+    vx: number,
+    vy: number,
+    up: number,
+    life: number,
+    size: number,
+    o?: Throw,
+  ) {
+    if (this.embers.length < CAP.embers)
+      this.embers.push(this.bit(x, h, y, lift, vx, vy, up, life, size, { end: 0.6, ...o }));
+  }
+
+  /** A puff of smoke an art throws. */
+  puff(
+    x: number,
+    h: number,
+    y: number,
+    lift: number,
+    vx: number,
+    vy: number,
+    up: number,
+    life: number,
+    size: number,
+    o?: Throw,
+  ) {
+    if (this.puffs.length < CAP.smoke)
+      this.puffs.push(this.bit(x, h, y, lift, vx, vy, up, life, size, { end: 2.2, ...o }));
+  }
+
+  /** A glow an art lays this frame: `size` metres across, `k` its strength (1 the fire's). */
+  light(x: number, h: number, y: number, lift: number, size: number, k: number) {
+    this.glows.push(x, h, y, lift, size, k);
   }
 
   /** What burns now: each burning patch, and each standing thing on fire as a few spots up its height. */
@@ -328,7 +495,8 @@ export class Flames3d {
         if (t.fire <= 0) continue;
         const wide = Math.max(Math.min(t.w, t.d) * 0.3, t.crown * 0.2, 0.3);
         const n = Math.max(2, Math.min(6, Math.round(t.h / 2.5)));
-        for (let i = 0; i < n; i++) out.push({ x: t.x, y: t.y, h: t.base, lift: (t.h * 0.85 * i) / n, r: wide });
+        for (let i = 0; i < n; i++)
+          out.push({ x: t.x, y: t.y, h: t.base, lift: (t.h * 0.85 * i) / n, r: wide });
       }
     return out;
   }
@@ -349,39 +517,32 @@ export class Flames3d {
         const s = src[Math.floor(this.rnd() * src.length)]!;
         const a = this.rnd() * Math.PI * 2;
         const d = Math.sqrt(this.rnd()) * s.r;
-        this.pieces.push({
-          x: s.x + Math.cos(a) * d,
-          y: s.y + Math.sin(a) * d,
-          h: s.h,
-          lift: s.lift,
-          vx: 0,
-          vy: 0,
-          rise: this.span(PIECE.rise),
-          size: this.span(PIECE.size) * c,
-          age: 0,
-          life: this.span(PIECE.life),
-          seed: this.rnd(),
-        });
+        const rise = this.span(PIECE.rise);
+        const pl = this.span(PIECE.life);
+        this.pieces.push(
+          this.bit(
+            s.x + Math.cos(a) * d,
+            s.h,
+            s.y + Math.sin(a) * d,
+            s.lift,
+            0,
+            0,
+            rise,
+            pl,
+            this.span(PIECE.size) * c,
+            {
+              upAcc: (rise * PIECE.lift) / pl,
+              end: PIECE.end,
+              sway: PIECE.sway,
+            },
+          ),
+        );
       }
     }
     if (this.owed.pieces > 1) this.owed.pieces = 1;
-    const fl = this.flames;
-    fl.begin();
     // (oldest first, so the new bright pieces at a fire's heart are drawn over the old red ones)
-    let kept = 0;
-    for (const p of this.pieces) {
-      p.age += dt;
-      if (p.age >= p.life) continue;
-      this.pieces[kept++] = p;
-      const u = p.age / p.life;
-      p.lift += p.rise * (1 + PIECE.lift * u) * dt;
-      const sway = Math.sin(this.time.value * 5 + p.seed * 40) * PIECE.sway * u;
-      const s = p.size * (1 - (1 - PIECE.end) * u);
-      fl.add(p.x + sway, p.h, p.y, p.lift, s, s, p.seed, u);
-    }
-    this.pieces.length = kept;
-    fl.end();
-    // a glow round each source (thinned evenly past the cap), breathing with the fire
+    this.move(this.pieces, this.flames, dt, (u) => u);
+    // a glow round each source (thinned evenly past the cap), breathing with the fire, and the arts' glows
     const gl = this.glow;
     gl.begin();
     const stride = Math.max(1, Math.ceil(src.length / CAP.glow));
@@ -390,13 +551,65 @@ export class Flames3d {
       const k = Math.sqrt(stride);
       gl.add(s.x, s.h, s.y, s.lift - c * 0.6 * k, c * 3.2 * k, c * 3.4 * k, i * 0.37, 0.9);
     }
+    const q = this.glows;
+    for (let i = 0; i < q.length; i += 6) {
+      const size = q[i + 4]!;
+      gl.add(q[i]!, q[i + 1]!, q[i + 2]!, q[i + 3]! - size * 0.42, size, size, i * 0.13, q[i + 5]!);
+    }
+    q.length = 0;
     gl.end();
-    this.rising(this.embers, this.sparks, EMBERS, 'embers', dt, CAP.embers);
-    this.rising(this.puffs, this.smoke, SMOKES, 'smoke', dt, CAP.smoke);
+    this.rising(this.embers, EMBERS, 'embers', CAP.embers, dt);
+    this.rising(this.puffs, SMOKES, 'smoke', CAP.smoke, dt);
+    // (in, then thinning away)
+    const inOut = (u: number) => Math.min(1, u * 5) * (1 - u);
+    this.move(this.embers, this.sparks, dt, inOut, true);
+    this.move(this.puffs, this.smoke, dt, inOut, true);
   }
 
-  /** Bits off the burning patches, rising, drifting, growing or shrinking, fading in and out. */
-  private rising(list: Bit[], cards: Cards, k: Rising, owed: 'smoke' | 'embers', dt: number, cap: number) {
+  /** Moves a list of bits on and lays them as cards; `fade` turns a bit's age (0 to 1) into its card's fade. */
+  private move(
+    list: Bit[],
+    cards: Cards,
+    dt: number,
+    fade: (u: number) => number,
+    centred = false,
+  ) {
+    cards.begin();
+    let kept = 0;
+    const t = this.time.value;
+    for (const p of list) {
+      p.age += dt;
+      if (p.age >= p.life) continue;
+      list[kept++] = p;
+      const u = p.age / p.life;
+      if (p.drag) {
+        const k = Math.exp(-p.drag * dt);
+        p.vx *= k;
+        p.vy *= k;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.up += p.upAcc * dt;
+      p.lift += p.up * dt;
+      const s = p.size * (1 + (p.end - 1) * u);
+      const sway = p.sway ? Math.sin(t * 5 + p.seed * 40) * p.sway * u : 0;
+      cards.add(
+        p.x + sway,
+        p.h,
+        p.y,
+        centred ? p.lift - s * 0.5 : p.lift,
+        s,
+        s,
+        p.seed * (centred ? 10 : 1),
+        fade(u),
+      );
+    }
+    list.length = kept;
+    cards.end();
+  }
+
+  /** Bits off the burning patches into `list`. */
+  private rising(list: Bit[], k: Rising, owed: 'smoke' | 'embers', cap: number, dt: number) {
     const g = this.g;
     const burning = g.burning.length;
     if (burning) this.owed[owed] += Math.min(k.most, burning * k.each) * dt;
@@ -405,38 +618,24 @@ export class Flames3d {
       const cell = g.burning[Math.floor(this.rnd() * burning)]!;
       const x = fireX(g, cell) + (this.rnd() - 0.5) * g.fcell;
       const y = fireY(g, cell) + (this.rnd() - 0.5) * g.fcell;
-      list.push({
-        x,
-        y,
-        h: this.heightAt(x, y),
-        lift: g.fcell * k.from,
-        vx: (0.4 + this.rnd() * 0.6) * k.drift,
-        vy: (this.rnd() - 0.5) * k.drift,
-        rise: this.span(k.rise),
-        size: this.span(k.size),
-        age: 0,
-        life: this.span(k.life),
-        seed: this.rnd() * 10,
-      });
+      list.push(
+        this.bit(
+          x,
+          this.heightAt(x, y),
+          y,
+          g.fcell * k.from,
+          (0.4 + this.rnd() * 0.6) * k.drift,
+          (this.rnd() - 0.5) * k.drift,
+          this.span(k.rise),
+          this.span(k.life),
+          this.span(k.size),
+          {
+            end: 1 + k.grow,
+          },
+        ),
+      );
     }
     if (this.owed[owed] > 1) this.owed[owed] = 1;
-    cards.begin();
-    for (let i = list.length - 1; i >= 0; i--) {
-      const p = list[i]!;
-      p.age += dt;
-      if (p.age >= p.life) {
-        list.splice(i, 1);
-        continue;
-      }
-      const u = p.age / p.life;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.lift += p.rise * dt;
-      const s = p.size * (1 + k.grow * u);
-      // (in, then thinning away)
-      cards.add(p.x, p.h, p.y, p.lift - s * 0.5, s, s, p.seed, Math.min(1, u * 5) * (1 - u));
-    }
-    cards.end();
   }
 
   dispose() {

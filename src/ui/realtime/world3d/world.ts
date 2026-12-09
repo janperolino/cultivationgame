@@ -24,6 +24,8 @@ import { clayMaterial, GRADE_SHADER, LIGHT_K, LOOK, RAMP, rockMaterial } from '.
 import { Things3d } from './things.ts';
 import { MARKS, Marks3d } from './marks.ts';
 import { Flames3d } from './flames.ts';
+import { Arts3d } from './arts.ts';
+import type { RtEvent, RtFight } from '../../../core/realtime/fight.ts';
 import type { Kit3d } from './kit.ts';
 import type { Hybrid3d } from './hybrid.ts';
 import { uprightDepth } from './upright.ts';
@@ -82,7 +84,7 @@ export class World3d {
   /** The boulders, stones and trees (things.ts), once the rock's paint is in. */
   private things: Things3d | null = null;
   /** R5.11: the ground's marks and the fire on it, for the ground they were made for. */
-  private marks: { ground: RtGround; marks: Marks3d; flames: Flames3d } | null = null;
+  private marks: { ground: RtGround; marks: Marks3d; flames: Flames3d; arts: Arts3d } | null = null;
   /** R5.10.1: the canyon's cliffs from the kit's pieces (kit.ts), in place of the sectors of computed rock. */
   private kit: Kit3d | Hybrid3d | null = null;
   /** R5.10.1: the kit's own painted material's mist clock, once it wears the kit's paint (kitArt.ts). */
@@ -204,8 +206,11 @@ export class World3d {
     this.things?.sync(g);
   }
 
-  /** R5.11: the ground's marks (marks.ts) and the fire and its smoke (flames.ts) brought up to the rules'. */
-  syncFire(g: RtGround, dt: number) {
+  /**
+   * R5.11: the ground's marks (marks.ts), the arts drawn in 3D (arts.ts) and the fire and its smoke, with what the arts
+   * threw (flames.ts), brought up to the rules'.
+   */
+  syncFire(g: RtGround, dt: number, fight: RtFight) {
     if (!this.marks || this.marks.ground !== g) {
       if (this.marks) {
         this.marks.marks.dispose();
@@ -215,10 +220,16 @@ export class World3d {
       const marks = new Marks3d(g);
       const flames = new Flames3d(g);
       this.scene.add(flames.group);
-      this.marks = { ground: g, marks, flames };
+      this.marks = { ground: g, marks, flames, arts: new Arts3d(flames) };
     }
     this.marks.marks.sync(dt);
+    this.marks.arts.step(fight, dt);
     this.marks.flames.sync(dt);
+  }
+
+  /** R5.11: what happened in the fight's last step, for the arts drawn in 3D. */
+  artEvent(e: RtEvent, fight: RtFight) {
+    this.marks?.arts.event(e, fight);
   }
 
   get painted() {
