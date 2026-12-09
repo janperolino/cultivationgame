@@ -12,7 +12,7 @@ import { fireX, fireY, type RtGround } from '../../../core/realtime/ground.ts';
 import { RAMP } from './look.ts';
 
 /** How many flame pieces, glows, smoke puffs and embers at most. */
-const CAP = { flames: 2400, glow: 160, smoke: 200, embers: 320 };
+const CAP = { flames: 2400, glow: 160, smoke: 200, embers: 320, runes: 96 };
 /** Smoke: puffs a second for each burning patch (up to `most`), how long one lives, and how fast it rises (m/s). */
 const SMOKE = {
   each: 0.5,
@@ -66,48 +66,45 @@ void main() {
   gl_Position.z = stand.z / stand.w * face.w;
 }`;
 
-/**
- * A low-poly chunk (Jan's campfire, of the teardrops: "its too sharp"): a hexagon turning slowly about its middle,
- * shaded as a little cube seen corner-on (its top face lightest, its left between, its right darkest). `chunk(p)`
- * gives the hexagon's distance (1 at its edge) in `.x` and the face's tone in `.y`.
- */
-const CHUNK = /* glsl */ `
-vec2 chunk(vec2 p, float turn) {
-  float c = cos(turn), s = sin(turn);
-  p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
-  vec2 q = abs(p);
-  float d = max(q.x, dot(q, vec2(0.5, 0.8660254)));
-  float a = atan(p.y, p.x);
-  float tone = a > 0.5236 && a < 2.618 ? 1.15 : (a >= 2.618 || a < -1.5708 ? 1.0 : 0.8);
-  return vec2(d, tone);
+const NOISE = /* glsl */ `
+float fH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float fN(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(fH(i), fH(i + vec2(1.0, 0.0)), f.x), mix(fH(i + vec2(0.0, 1.0)), fH(i + vec2(1.0, 1.0)), f.x), f.y);
 }`;
 
 /**
- * A flame piece: a glowing chunk, its colour by its age (`vFade` here runs from 0 at its birth to 1 at its end): a
- * pale yellow when new, yellow, then orange as it rises and fades; a soft glow round it, so where pieces crowd the fire
- * is one bright soft mass. Its own light.
+ * A flame piece, a soft lick (Jan, of the low-poly chunks: "i dont like how low poly it reads"; his pick: soft flame
+ * licks): a rounded glowing foot narrowing up into a soft, blurred, rounded tip, curling a little, a halo round it.
+ * Its colour by its age (`vFade` here runs from 0 at its birth to 1 at its end): a pale yellow heart when new,
+ * yellow, then orange as it rises and fades; where licks crowd the fire is one bright soft mass. Its own light.
  */
 const FLAME_FRAG = /* glsl */ `
 uniform float uTime;
 varying vec2 vUv;
 varying float vSeed;
 varying float vFade;
-${CHUNK}
+${NOISE}
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 void main() {
   float u = vFade;
-  vec2 k = chunk((vUv - vec2(0.5)) / 0.3, vSeed * 6.283 + uTime * (vSeed - 0.5) * 3.0);
-  float body = 1.0 - smoothstep(0.88, 1.0, k.x);
-  float glow = 1.0 - smoothstep(1.0, 1.65, k.x);
-  glow *= glow;
-  float fade = 1.0 - smoothstep(0.6, 1.0, u);
-  float a = max(body, glow * 0.7) * fade;
+  float y = vUv.y;
+  // (a gentle curl, stronger up the lick)
+  float x = vUv.x - 0.5 + (fN(vec2(y * 2.0 - uTime * 2.2, vSeed * 17.0)) - 0.5) * 0.22 * y;
+  // a round foot low down, narrowing to a rounded tip that never comes to a point
+  float w = mix(0.3, 0.07, smoothstep(0.25, 0.95, y));
+  float d = y < 0.28 ? length(vec2(x, y - 0.28) / vec2(0.3, 0.26)) : abs(x) / w + smoothstep(0.85, 1.0, y) * 0.8;
+  float body = 1.0 - smoothstep(0.35, 1.0, d);
+  float glow = 1.0 - smoothstep(0.9, 1.7, d);
+  float fade = 1.0 - smoothstep(0.55, 1.0, u);
+  float a = max(body, glow * glow * 0.45) * fade;
   if (a < 0.02) discard;
-  vec3 c = mix(vec3(1.0, 0.84, 0.36), vec3(1.0, 0.6, 0.14), smoothstep(0.0, 0.35, u));
-  c = mix(c, vec3(0.95, 0.34, 0.07), smoothstep(0.35, 0.85, u));
-  // (the facets only just show: a glowing chunk, not a lit die)
-  c = mix(c * 1.1, c * mix(1.0, k.y, 0.35), body);
-  gl_FragColor = vec4(lin(c) * 1.2, a);
+  vec3 c = mix(vec3(1.0, 0.86, 0.42), vec3(1.0, 0.6, 0.15), smoothstep(0.0, 0.4, u));
+  c = mix(c, vec3(0.94, 0.33, 0.07), smoothstep(0.4, 0.9, u));
+  // (its heart hotter than its rim)
+  c = mix(c, vec3(1.0, 0.95, 0.75), (1.0 - smoothstep(0.0, 0.6, d)) * (1.0 - u) * 0.55);
+  gl_FragColor = vec4(lin(c) * 1.15, a);
 }`;
 
 /** A painted glow round a fire: a soft warm halo laid over what is behind it, as a painter brushes light on. */
@@ -125,37 +122,77 @@ void main() {
   gl_FragColor = vec4(vec3(1.0, 0.42, 0.12) * a * 0.38, 1.0);
 }`;
 
-/** An ember: a tiny bright square spark turning as it rises off a fire, flickering out, with a small glow. */
+/** An ember: a small soft glint rising off a fire, flickering out. */
 const EMBER_FRAG = /* glsl */ `
 uniform float uTime;
 varying vec2 vUv;
 varying float vSeed;
 varying float vFade;
 void main() {
-  vec2 p = vUv - vec2(0.5);
-  float t = vSeed * 6.283 + uTime * 4.0;
-  float c = cos(t), s = sin(t);
-  p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
-  float d = max(abs(p.x), abs(p.y)) / 0.2;
+  float d = length(vUv - vec2(0.5)) / 0.18;
   float flick = 0.65 + 0.35 * sin(uTime * 17.0 + vSeed * 31.0);
-  float a = max(1.0 - smoothstep(0.85, 1.0, d), (1.0 - smoothstep(1.0, 2.4, d)) * 0.35) * flick * vFade;
+  float a = max(1.0 - smoothstep(0.3, 1.0, d), (1.0 - smoothstep(1.0, 2.6, d)) * 0.3) * flick * vFade;
   if (a < 0.01) discard;
-  gl_FragColor = vec4(vec3(1.0, 0.78, 0.35) * a * 1.8, 1.0);
+  gl_FragColor = vec4(vec3(1.0, 0.72, 0.3) * a * 1.8, 1.0);
 }`;
 
-/** A chunk of smoke: a grey cube, lit by the hour's ramp (shade to half-light), tumbling up and thinning. */
+/** A soft puff of smoke, lit by the hour's ramp (shade to half-light), thinning as it rises. */
 const SMOKE_FRAG = /* glsl */ `
 uniform float uTime;
 uniform vec3 uShade, uHalf;
 varying vec2 vUv;
 varying float vSeed;
 varying float vFade;
-${CHUNK}
+${NOISE}
 void main() {
-  vec2 k = chunk((vUv - vec2(0.5)) / 0.42, vSeed * 6.283 + uTime * (vSeed - 5.0) * 0.12);
-  float a = (1.0 - smoothstep(0.9, 1.0, k.x)) * 0.85 * vFade;
+  vec2 p = vUv - vec2(0.5);
+  float n = fN(vUv * 3.0 + vec2(vSeed * 5.0, -uTime * 0.3)) * 0.6 + fN(vUv * 6.0 + vSeed) * 0.4;
+  float d = length(p * vec2(1.0, 1.1)) * 2.0 + (n - 0.5) * 0.5;
+  float a = (1.0 - smoothstep(0.3, 1.0, d)) * 0.55 * vFade;
   if (a < 0.01) discard;
-  gl_FragColor = vec4(mix(uShade, uHalf, 0.55) * 0.85 * k.y, a);
+  gl_FragColor = vec4(mix(uShade, uHalf, 0.4 + 0.3 * n) * 0.8, a);
+}`;
+
+/**
+ * A rune (Jan, of Kindling Ring: "i like how the kindling ring was runes. You can make that less pixelly right?"): a
+ * glyph cut as a carved rune is, a stem and two branches off it, each rune its own by its seed, drawn as clean strokes
+ * with a soft glow round them. It heats as it flies (`vFade` here is its heat, 0 to 1): a dark red, orange, gold, then
+ * white just before it strikes.
+ */
+const RUNE_FRAG = /* glsl */ `
+uniform float uTime;
+varying vec2 vUv;
+varying float vSeed;
+varying float vFade;
+vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
+float rh(float n) { return fract(sin(n) * 43758.5453); }
+float seg(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+}
+void main() {
+  vec2 p = (vUv - vec2(0.5)) * 2.0;
+  float heat = vFade;
+  // a stem, and two branches off it at seeded heights, each to a seeded side and slant
+  float d = seg(p, vec2(0.0, -0.72), vec2(0.0, 0.72));
+  for (int k = 0; k < 2; k++) {
+    float fk = float(k) + 1.0;
+    float at = -0.45 + rh(vSeed * 3.1 + fk * 7.7) * 0.9;
+    float side = rh(vSeed * 5.3 + fk * 2.9) < 0.5 ? -1.0 : 1.0;
+    float slant = (rh(vSeed * 1.7 + fk * 4.3) - 0.35) * 0.9;
+    d = min(d, seg(p, vec2(0.0, at), vec2(side * 0.5, at + slant)));
+  }
+  float pulse = 0.9 + 0.1 * sin(uTime * 11.0 + vSeed * 9.0);
+  float stroke = 1.0 - smoothstep(0.05, 0.11, d);
+  float glow = exp(-d * 6.0) * 0.55;
+  float a = max(stroke, glow) * pulse;
+  if (a < 0.02) discard;
+  vec3 c = mix(vec3(0.55, 0.1, 0.05), vec3(1.0, 0.45, 0.1), smoothstep(0.0, 0.4, heat));
+  c = mix(c, vec3(1.0, 0.8, 0.3), smoothstep(0.4, 0.8, heat));
+  c = mix(c, vec3(1.0, 0.97, 0.88), smoothstep(0.85, 1.0, heat));
+  // (the stroke's heart hotter than its glow)
+  c = mix(c, mix(c, vec3(1.0, 0.95, 0.8), 0.45), stroke);
+  gl_FragColor = vec4(lin(c) * 1.2, a);
 }`;
 
 /** A set of cards drawn in one call: their feet, sizes, seeds and fades, up to `cap`. */
@@ -337,6 +374,9 @@ export class Flames3d {
   private readonly glow: Cards;
   private readonly smoke: Cards;
   private readonly sparks: Cards;
+  private readonly runeCards: Cards;
+  /** The runes the arts asked for this frame: x, ground, y, lift, size, seed, heat. */
+  private readonly runes: number[] = [];
   private readonly pieces: Bit[] = [];
   private readonly puffs: Bit[] = [];
   private readonly embers: Bit[] = [];
@@ -360,6 +400,7 @@ export class Flames3d {
         ...(additive ? { blending: THREE.AdditiveBlending } : {}),
       });
     this.glow = new Cards(CAP.glow, card(GLOW_FRAG, {}, true));
+    this.runeCards = new Cards(CAP.runes, card(RUNE_FRAG));
     this.flames = new Cards(CAP.flames, card(FLAME_FRAG));
     this.sparks = new Cards(CAP.embers, card(EMBER_FRAG, {}, true));
     this.smoke = new Cards(
@@ -371,7 +412,8 @@ export class Flames3d {
     this.flames.mesh.renderOrder = 2;
     this.sparks.mesh.renderOrder = 3;
     this.smoke.mesh.renderOrder = 4;
-    this.group.add(this.glow.mesh, this.flames.mesh, this.sparks.mesh, this.smoke.mesh);
+    this.runeCards.mesh.renderOrder = 5;
+    this.group.add(this.glow.mesh, this.flames.mesh, this.sparks.mesh, this.smoke.mesh, this.runeCards.mesh);
   }
 
   rnd() {
@@ -474,6 +516,11 @@ export class Flames3d {
   }
 
   /** A glow an art lays this frame: `size` metres across, `k` its strength (1 the fire's). */
+  /** A rune an art lays this frame, centred `lift` up, `size` metres tall, its glyph by `seed`, `heat` 0 to 1. */
+  rune(x: number, h: number, y: number, lift: number, size: number, seed: number, heat: number) {
+    this.runes.push(x, h, y, lift, size, seed, heat);
+  }
+
   light(x: number, h: number, y: number, lift: number, size: number, k: number) {
     this.glows.push(x, h, y, lift, size, k);
   }
@@ -541,7 +588,8 @@ export class Flames3d {
     }
     if (this.owed.pieces > 1) this.owed.pieces = 1;
     // (oldest first, so the new bright pieces at a fire's heart are drawn over the old red ones)
-    this.move(this.pieces, this.flames, dt, (u) => u);
+    // (a lick stands taller than it is wide)
+    this.move(this.pieces, this.flames, dt, (u) => u, false, 1.6);
     // a glow round each source (thinned evenly past the cap), breathing with the fire, and the arts' glows
     const gl = this.glow;
     gl.begin();
@@ -558,6 +606,15 @@ export class Flames3d {
     }
     q.length = 0;
     gl.end();
+    const rc = this.runeCards;
+    const rq = this.runes;
+    rc.begin();
+    for (let i = 0; i < rq.length; i += 7) {
+      const size = rq[i + 4]!;
+      rc.add(rq[i]!, rq[i + 1]!, rq[i + 2]!, rq[i + 3]! - size * 0.5, size, size, rq[i + 5]!, rq[i + 6]!);
+    }
+    rq.length = 0;
+    rc.end();
     this.rising(this.embers, EMBERS, 'embers', CAP.embers, dt);
     this.rising(this.puffs, SMOKES, 'smoke', CAP.smoke, dt);
     // (in, then thinning away)
@@ -573,6 +630,7 @@ export class Flames3d {
     dt: number,
     fade: (u: number) => number,
     centred = false,
+    tall = 1,
   ) {
     cards.begin();
     let kept = 0;
@@ -599,7 +657,7 @@ export class Flames3d {
         p.y,
         centred ? p.lift - s * 0.5 : p.lift,
         s,
-        s,
+        s * tall,
         p.seed * (centred ? 10 : 1),
         fade(u),
       );
@@ -639,7 +697,7 @@ export class Flames3d {
   }
 
   dispose() {
-    for (const c of [this.flames, this.glow, this.sparks, this.smoke]) c.dispose();
+    for (const c of [this.flames, this.glow, this.sparks, this.smoke, this.runeCards]) c.dispose();
     this.group.clear();
   }
 }
