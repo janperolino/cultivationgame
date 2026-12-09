@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { RtGround } from '../../../core/realtime/ground.ts';
 
 /** Seconds embers glow on a patch after it burns out, and wet ground takes to dry at the end of its time. */
-const MARK = { ember: 4, dry: 3, rate: 1 / 15 };
+const MARK = { ember: 4, dry: 3, rate: 1 / 15, light: 2 };
 
 const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
 blank.needsUpdate = true;
@@ -69,7 +69,9 @@ vec3 groundMarks(vec3 col, vec3 rl, vec3 wp, float up) {
   float speck = smoothstep(0.68, 0.88, mkN(wp.xz * 4.1 + 11.0));
   float flick = 0.55 + 0.45 * sin(uMarksTime * 4.0 + mkN(wp.xz * 1.3) * 30.0);
   col += vec3(1.0, 0.42, 0.1) * speck * flick * ember * burnt * 1.4;
-  col += vec3(0.8, 0.24, 0.05) * ember * burnt * 0.1;
+  // the fire's warm light on the ground round it (and the embers' on their own), brightening what is there
+  float warm = ember * (0.85 + 0.15 * sin(uMarksTime * 6.0 + n * 9.0)) * lvl;
+  col += col * vec3(0.95, 0.42, 0.12) * warm * 1.3 + vec3(0.32, 0.1, 0.02) * warm * 0.25;
   return col;
 }
 `;
@@ -123,6 +125,19 @@ export class Marks3d {
       d[o + 1] = ash || burning ? 255 : 0;
       d[o + 2] = ember * 255;
       d[o + 3] = g.water[q] === 1 ? 255 : 0;
+    }
+    // the fire's light pooled on the ground round it: each burning patch lights its neighbours, fading out
+    const n = g.fn;
+    const R = MARK.light;
+    for (const cell of g.burning) {
+      const ci = cell % n;
+      const cj = Math.floor(cell / n);
+      for (let j = Math.max(0, cj - R); j <= Math.min(n - 1, cj + R); j++)
+        for (let i = Math.max(0, ci - R); i <= Math.min(n - 1, ci + R); i++) {
+          const k = 1 - Math.hypot(i - ci, j - cj) / (R + 1);
+          const o = (j * n + i) * 4 + 2;
+          if (k > 0) d[o] = Math.max(d[o]!, k * 150);
+        }
     }
     this.live = live;
     this.tex.needsUpdate = true;

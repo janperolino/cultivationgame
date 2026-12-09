@@ -10,7 +10,7 @@ import { fireX, fireY, type RtGround } from '../../../core/realtime/ground.ts';
 import { RAMP } from './look.ts';
 
 /** How many flame cards and smoke puffs at most; a fire's cards past that are thinned evenly. */
-const CAP = { flames: 420, smoke: 180 };
+const CAP = { flames: 420, smoke: 180, embers: 160 };
 /** Smoke: puffs a second for each burning patch (up to `most`), how long one lives, and how fast it rises (m/s). */
 const SMOKE = { each: 0.25, most: 10, life: [2.0, 3.0], rise: [1.3, 2.1], size: [0.9, 1.6], grow: 1.3 } as const;
 
@@ -46,8 +46,10 @@ float fN(vec2 p) {
 float fB(vec2 p) { return fN(p) * 0.55 + fN(p * 2.1 + 1.7) * 0.3 + fN(p * 4.3 + 4.1) * 0.15; }`;
 
 /**
- * A painted flame: a teardrop that sways and licks upward, eaten by rising noise, in four hard bands (deep red,
- * orange, yellow, a pale core). Its own light: the hour doesn't dim it.
+ * A soft painted flame (Jan, of the first, banded one: "that fire doesnt match our style", the hard bands and the
+ * spikes): a rounded body that tapers gently and sways, only its upper part licked by slow noise, its colour a smooth
+ * run from a deep red edge through orange and yellow to a pale core, its edges soft. Its own light: the hour doesn't
+ * dim it. (The cards are the ones a hand-painted flame sequence will play on, when Jan makes one.)
  */
 const FLAME_FRAG = /* glsl */ `
 uniform float uTime;
@@ -59,17 +61,59 @@ vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 void main() {
   float y = vUv.y;
   float t = uTime + vSeed * 7.0;
-  float x = vUv.x - 0.5 + (fN(vec2(y * 2.2 - t * 1.6, vSeed * 9.0)) - 0.5) * 0.3 * y;
-  float width = 0.44 * pow(1.0 - y, 0.7) * (0.7 + 0.3 * smoothstep(0.0, 0.18, y));
-  // (falling off from the middle, so the rising noise carves the outline into tongues, not a blade)
-  float body = pow(clamp(1.0 - abs(x) / max(width, 1e-3), 0.0, 1.0), 0.6);
-  float e = fB(vec2(vUv.x * 3.2 + vSeed * 5.0, y * 2.4 - t * 2.3));
-  float e2 = fN(vec2(vUv.x * 7.0 - vSeed * 3.0, y * 5.0 - t * 3.6));
-  float v = (body * (0.42 + 0.75 * e + 0.28 * e2) - y * 0.42) * vFade;
-  float a = smoothstep(0.1, 0.14, v);
+  // as a painter draws a fire: a soft rounded bed low down, and three tongues of their own heights rising from it,
+  // each swaying and stretching on its own clock, the middle one tallest
+  float x = vUv.x - 0.5;
+  float bed = clamp(1.0 - length(vec2(x / 0.42, (y - 0.16) / 0.18)), 0.0, 1.0);
+  float v = bed;
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    float ph = vSeed * 3.0 + fi * 2.1;
+    float cx = (fi - 1.0) * 0.17 + (fN(vec2(y * 1.5 - t * 1.3, ph)) - 0.5) * 0.14 * y;
+    float h = (fi == 1.0 ? 0.92 : 0.62) * (0.8 + 0.25 * fN(vec2(t * 1.7, ph + 4.0)));
+    float u = clamp(y / h, 0.0, 1.0);
+    float w = (fi == 1.0 ? 0.2 : 0.15) * pow(sin(3.14159 * min(u * 1.6, 1.0) * 0.5 + 0.0001), 0.5) * pow(1.0 - u, 0.55);
+    float k = clamp(1.0 - abs(x - cx) / max(w, 1e-3), 0.0, 1.0);
+    v = max(v, k * (1.0 - 0.55 * u) * step(y, h));
+  }
+  // slow licks at the edges
+  v *= 0.8 + 0.4 * fB(vec2(x * 3.0 + vSeed, y * 2.0 - t * 1.8));
+  v *= vFade;
+  float a = smoothstep(0.04, 0.38, v);
   if (a < 0.01) discard;
-  vec3 c = v > 0.6 ? vec3(1.0, 0.94, 0.72) : v > 0.42 ? vec3(1.0, 0.74, 0.24) : v > 0.26 ? vec3(0.96, 0.44, 0.12) : vec3(0.66, 0.15, 0.07);
-  gl_FragColor = vec4(lin(c), a);
+  vec3 c = mix(vec3(0.62, 0.13, 0.06), vec3(0.97, 0.45, 0.12), smoothstep(0.05, 0.4, v));
+  c = mix(c, vec3(1.0, 0.76, 0.3), smoothstep(0.35, 0.7, v));
+  c = mix(c, vec3(1.0, 0.95, 0.78), smoothstep(0.68, 0.95, v));
+  gl_FragColor = vec4(lin(c) * 1.15, a * 0.92);
+}`;
+
+/** A painted glow round a fire: a soft warm halo laid over what is behind it, as a painter brushes light on. */
+const GLOW_FRAG = /* glsl */ `
+uniform float uTime;
+varying vec2 vUv;
+varying float vSeed;
+varying float vFade;
+void main() {
+  vec2 p = (vUv - vec2(0.5, 0.42)) * vec2(1.0, 1.25);
+  float d = length(p) * 2.0;
+  float flick = 0.85 + 0.15 * sin(uTime * 7.0 + vSeed * 13.0) * sin(uTime * 3.1 + vSeed * 5.0);
+  float a = pow(max(1.0 - d, 0.0), 2.2) * flick * vFade;
+  if (a < 0.004) discard;
+  gl_FragColor = vec4(vec3(1.0, 0.42, 0.12) * a * 0.38, 1.0);
+}`;
+
+/** An ember: a tiny bright speck rising off a fire, flickering out. */
+const EMBER_FRAG = /* glsl */ `
+uniform float uTime;
+varying vec2 vUv;
+varying float vSeed;
+varying float vFade;
+void main() {
+  float d = length(vUv - vec2(0.5)) * 2.0;
+  float flick = 0.6 + 0.4 * sin(uTime * 17.0 + vSeed * 31.0);
+  float a = pow(max(1.0 - d, 0.0), 1.6) * flick * vFade;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(vec3(1.0, 0.62, 0.22) * a * 1.6, 1.0);
 }`;
 
 /** A soft puff of smoke, lit by the hour's ramp (shade to half-light), thinning as it rises. */
@@ -171,37 +215,56 @@ interface Puff {
   seed: number;
 }
 
-/** The fight's fire and its smoke, drawn in the 3D scene from the rules' fire grid and what burns on it. */
+/** A kind of rising bit: how many a second for each burning patch (up to `most`), how long one lives (s), how fast it
+ *  rises and drifts (m/s), its size (m) and how much it grows over its life, and where it starts above the ground. */
+interface Rising {
+  each: number;
+  most: number;
+  life: readonly [number, number];
+  rise: readonly [number, number];
+  drift: number;
+  size: readonly [number, number];
+  grow: number;
+  from: number;
+}
+
+/** Embers: small bright specks rising off the fire quickly, flickering out. */
+const EMBERS: Rising = { each: 0.8, most: 24, life: [0.8, 1.6], rise: [2.2, 3.6], drift: 0.9, size: [0.07, 0.13], grow: -0.5, from: 0.4 };
+const SMOKES: Rising = { ...SMOKE, drift: 0.3, from: 1.2 };
+
+/** The fight's fire, its glow, its embers and its smoke, drawn in the 3D scene from the rules' fire grid. */
 export class Flames3d {
   readonly group = new THREE.Group();
   private readonly time = { value: 0 };
   private readonly flames: Cards;
+  private readonly glow: Cards;
   private readonly smoke: Cards;
+  private readonly sparks: Cards;
   private readonly puffs: Puff[] = [];
-  private owed = 0;
+  private readonly embers: Puff[] = [];
+  private readonly owed = { smoke: 0, embers: 0 };
   private seed = 1;
 
   constructor(private readonly g: RtGround) {
-    const flameMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.time },
-      vertexShader: CARD_VERT,
-      fragmentShader: FLAME_FRAG,
-      transparent: true,
-      depthWrite: false,
-    });
-    const smokeMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.time, uShade: { value: RAMP.shade }, uHalf: { value: RAMP.half } },
-      vertexShader: CARD_VERT,
-      fragmentShader: SMOKE_FRAG,
-      transparent: true,
-      depthWrite: false,
-    });
-    this.flames = new Cards(CAP.flames, flameMat);
-    this.smoke = new Cards(CAP.smoke, smokeMat);
-    // (smoke drawn after the flames: it rises over them)
+    const card = (fragmentShader: string, extra: Record<string, THREE.IUniform> = {}, additive = false) =>
+      new THREE.ShaderMaterial({
+        uniforms: { uTime: this.time, ...extra },
+        vertexShader: CARD_VERT,
+        fragmentShader,
+        transparent: true,
+        depthWrite: false,
+        ...(additive ? { blending: THREE.AdditiveBlending } : {}),
+      });
+    this.glow = new Cards(CAP.flames / 2, card(GLOW_FRAG, {}, true));
+    this.flames = new Cards(CAP.flames, card(FLAME_FRAG));
+    this.sparks = new Cards(CAP.embers, card(EMBER_FRAG, {}, true));
+    this.smoke = new Cards(CAP.smoke, card(SMOKE_FRAG, { uShade: { value: RAMP.shade }, uHalf: { value: RAMP.half } }));
+    // (the glow under the flames, the embers over them, the smoke over all)
+    this.glow.mesh.renderOrder = 1;
     this.flames.mesh.renderOrder = 2;
-    this.smoke.mesh.renderOrder = 3;
-    this.group.add(this.flames.mesh, this.smoke.mesh);
+    this.sparks.mesh.renderOrder = 3;
+    this.smoke.mesh.renderOrder = 4;
+    this.group.add(this.glow.mesh, this.flames.mesh, this.sparks.mesh, this.smoke.mesh);
   }
 
   private rnd() {
@@ -217,12 +280,18 @@ export class Flames3d {
     return i < 0 || j < 0 || i >= g.n || j >= g.n ? 0 : g.heights[j * g.n + i]!;
   }
 
-  /** Lays the frame's flames and moves the smoke on (`dt` seconds). */
+  /** A flame, and every other one a glow round it. */
+  private flame(x: number, h: number, y: number, w: number, tall: number, seed: number, fade = 1) {
+    this.flames.add(x, h, y, w, tall, seed, fade);
+    if (this.flames.n % 2 === 1) this.glow.add(x, h - tall * 0.25, y, w * 3.2, tall * 2.2, seed, fade);
+  }
+
+  /** Lays the frame's flames and moves the embers and smoke on (`dt` seconds). */
   sync(dt: number) {
     const g = this.g;
     this.time.value += dt;
-    const fl = this.flames;
-    fl.begin();
+    this.flames.begin();
+    this.glow.begin();
     // the burning patches: a card or two each (thinned evenly past the cap), sized by how long each still burns
     const burning = g.burning.length;
     const stride = Math.max(1, Math.ceil((burning * 1.5) / CAP.flames));
@@ -235,8 +304,8 @@ export class Flames3d {
       const hot = Math.min(1, g.fire[cell]! / 1.2);
       const s = Math.sqrt(stride);
       const j = ((cell * 0.618) % 1) - 0.5;
-      fl.add(x + j * c * 0.4, h, y - j * c * 0.3, c * 0.85 * s, c * (0.75 + 0.55 * hot) * s, cell * 0.37, 0.75 + 0.25 * hot);
-      if (stride === 1 && hot > 0.4) fl.add(x - j * c * 0.5, h, y + j * c * 0.4, c * 0.6, c * 0.85, cell * 0.91, 0.85);
+      this.flame(x + j * c * 0.4, h, y - j * c * 0.3, c * 1.15 * s, c * (0.95 + 0.45 * hot) * s, cell * 0.37, 0.75 + 0.25 * hot);
+      if (stride === 1 && hot > 0.4) this.flame(x - j * c * 0.5, h, y + j * c * 0.4, c * 0.85, c * 0.9, cell * 0.91, 0.85);
     }
     // what stands and burns: flames up its height
     for (const list of [g.things, g.dress])
@@ -246,60 +315,60 @@ export class Flames3d {
         const n = Math.max(2, Math.min(7, Math.round(t.h / 2.5)));
         for (let i = 0; i < n; i++) {
           const u = i / n;
-          fl.add(t.x, t.base + t.h * u * 0.85, t.y, wide * (1.0 - 0.35 * u), wide * 1.4, t.id * 1.3 + i * 0.71);
+          this.flame(t.x, t.base + t.h * u * 0.85, t.y, wide * (1.3 - 0.4 * u), wide * 1.5, t.id * 1.3 + i * 0.71);
         }
       }
-    fl.end();
-    this.stepSmoke(dt, burning);
+    this.flames.end();
+    this.glow.end();
+    this.rising(this.embers, this.sparks, EMBERS, 'embers', dt, burning, CAP.embers);
+    this.rising(this.puffs, this.smoke, SMOKES, 'smoke', dt, burning, CAP.smoke);
   }
 
-  /** Puffs off the burning patches, rising, growing and thinning. */
-  private stepSmoke(dt: number, burning: number) {
+  /** Bits off the burning patches, rising, drifting, growing or shrinking, fading in and out. */
+  private rising(list: Puff[], cards: Cards, k: Rising, owed: 'smoke' | 'embers', dt: number, burning: number, cap: number) {
     const g = this.g;
-    if (burning) this.owed += Math.min(SMOKE.most, burning * SMOKE.each) * dt;
-    while (this.owed >= 1 && this.puffs.length < CAP.smoke) {
-      this.owed -= 1;
+    const span = (r: readonly [number, number]) => r[0] + this.rnd() * (r[1] - r[0]);
+    if (burning) this.owed[owed] += Math.min(k.most, burning * k.each) * dt;
+    while (this.owed[owed] >= 1 && list.length < cap) {
+      this.owed[owed] -= 1;
       const cell = g.burning[Math.floor(this.rnd() * burning)]!;
       const x = fireX(g, cell) + (this.rnd() - 0.5) * g.fcell;
       const y = fireY(g, cell) + (this.rnd() - 0.5) * g.fcell;
-      const life = SMOKE.life[0] + this.rnd() * (SMOKE.life[1] - SMOKE.life[0]);
-      this.puffs.push({
+      list.push({
         x,
         y,
-        h: this.heightAt(x, y) + g.fcell * 1.2,
-        vx: 0.35 + this.rnd() * 0.3,
-        vy: (this.rnd() - 0.5) * 0.3,
-        rise: SMOKE.rise[0] + this.rnd() * (SMOKE.rise[1] - SMOKE.rise[0]),
-        size: SMOKE.size[0] + this.rnd() * (SMOKE.size[1] - SMOKE.size[0]),
+        h: this.heightAt(x, y) + g.fcell * k.from,
+        vx: (0.4 + this.rnd() * 0.6) * k.drift,
+        vy: (this.rnd() - 0.5) * k.drift,
+        rise: span(k.rise),
+        size: span(k.size),
         age: 0,
-        life,
+        life: span(k.life),
         seed: this.rnd() * 10,
       });
     }
-    if (this.owed > 1) this.owed = 1;
-    const sm = this.smoke;
-    sm.begin();
-    for (let i = this.puffs.length - 1; i >= 0; i--) {
-      const p = this.puffs[i]!;
+    if (this.owed[owed] > 1) this.owed[owed] = 1;
+    cards.begin();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i]!;
       p.age += dt;
       if (p.age >= p.life) {
-        this.puffs.splice(i, 1);
+        list.splice(i, 1);
         continue;
       }
       const u = p.age / p.life;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.h += p.rise * dt;
-      const s = p.size * (1 + SMOKE.grow * u);
+      const s = p.size * (1 + k.grow * u);
       // (in, then thinning away)
-      sm.add(p.x, p.h - s * 0.5, p.y, s, s, p.seed, Math.min(1, u * 5) * (1 - u));
+      cards.add(p.x, p.h - s * 0.5, p.y, s, s, p.seed, Math.min(1, u * 5) * (1 - u));
     }
-    sm.end();
+    cards.end();
   }
 
   dispose() {
-    this.flames.dispose();
-    this.smoke.dispose();
+    for (const c of [this.flames, this.glow, this.sparks, this.smoke]) c.dispose();
     this.group.clear();
   }
 }
