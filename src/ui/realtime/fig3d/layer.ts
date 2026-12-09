@@ -21,6 +21,8 @@ import {
   Quaternion,
   ReplaceStencilOp,
   Scene,
+  type Skeleton,
+  type SkinnedMesh,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
@@ -224,6 +226,26 @@ const SLANT = new Matrix4();
  */
 const STEADY = { hips: 0.45, trunk: 0.4, head: 0.5, sway: 0.3 };
 const STILL = new Quaternion();
+/**
+ * R5.10.8: one skeleton for the meshes that share a skin. three's glTF loader gives every primitive a skeleton of its
+ * own, so a garment of eleven parts had eleven, each brought up to date and sent to the GPU every frame: 146 for a
+ * skirmish's sixteen figures, of 46 different. Meshes on the same bones with the same rest pose now share one.
+ */
+function shareSkeletons(root: Object3D) {
+  const byBones = new Map<string, Skeleton>();
+  root.traverse((o) => {
+    const m = o as SkinnedMesh;
+    if (!m.isSkinnedMesh) return;
+    const key = m.skeleton.bones.map((b) => b.id).join(',');
+    const s = byBones.get(key);
+    if (!s) byBones.set(key, m.skeleton);
+    else if (s !== m.skeleton && s.boneInverses.every((b, i) => b.equals(m.skeleton.boneInverses[i]!))) {
+      m.skeleton.dispose();
+      m.skeleton = s;
+    }
+  });
+}
+
 function steady(fig: Fig) {
   const run = fig.mix.get('Jog_Fwd_Loop') ?? 0;
   if (run < 0.01) return;
@@ -832,6 +854,7 @@ export class Fig3dLayer {
         const mesh = o as Mesh;
         if (mesh.isMesh) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) uprightDepth(m);
       });
+      shareSkeletons(vrm.scene);
       vrm.scene.traverse((o) => {
         o.frustumCulled = false;
         if (DRAWN && (o as Mesh).isMesh) {

@@ -1860,6 +1860,7 @@ function FightCanvas(props: {
       // A hand on the loop for checking the looks where animation frames are held back (a hidden pane):
       // steps the fight and draws n frames of 1/60 s, with your hands set to `hands` for them.
       (window as unknown as { __rtScene?: unknown }).__rtScene = scene;
+      (window as unknown as { __rtWorld?: unknown }).__rtWorld = world3d;
       (window as unknown as { __rtStep?: unknown }).__rtStep = (
         n: number,
         hands: Partial<RtControls> = {},
