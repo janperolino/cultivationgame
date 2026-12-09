@@ -179,7 +179,7 @@ flowchart LR
 - [ ] R5.10.32 The Border Wilds' two secret realms (needs R5.10.18 and R5.10.31)
 - [ ] R5.10.33 Dungeon realms: arenas chained (needs R5.10.32)
 - [ ] R5.10.11 The arena editor, for the hybrid: painting the ground's height and placing assets (needs R5.10.13; can trail)
-- [x] R5.10.34 The camera: the figures' lean gone, the view tilted to 55°, every fighter's ghost through rock (Jan's call 2026-12-09; numbered past the arenas' R5.10.17 to R5.10.33, and none of theirs; done the same day, Log)
+- [x] R5.10.34 The camera: the figures' lean gone, the view tilted to 45°, every fighter's ghost through rock (Jan's call 2026-12-09; numbered past the arenas' R5.10.17 to R5.10.33, and none of theirs; done the same day, Log)
 
 
 **Outfits and hair.**
@@ -437,12 +437,13 @@ with Jan and a look at how shipped games build it.
   fixed camera, fighters hidden by rock kept visible; no turning the camera). The figures leaned back from the eye by
   35° on top of a 20° view (A Link Between Worlds' trick), which put a head a metre inside the rock behind its feet
   (world3d/upright.ts's depth hack) and never matched real 3D effects (R5.11). The lean is gone, with `&lean=`, its
-  slider and upright.ts; the fight's view opens at 55° (the two together), so a figure reads as upright as it did. The
-  view's scale is metres across, so at 55° the screen holds the same 36 m across and about 35 m of ground down it,
-  against 21 m at 20°: no zoom change. Every fighter hidden by rock is drawn again as a faint ghost, yours and your
+  slider and upright.ts; the fight's view tilts instead: 55° (the two together) was built and looked at, then Jan set
+  45° as the default (a figure drawn at 0.71 of its height against the lean's 0.82). The view's scale is metres across,
+  so at 45° the screen holds the same 36 m across and about 28 m of ground down it, against 21 m at 20°: no zoom
+  change. Every fighter hidden by rock is drawn again as a faint ghost, yours and your
   allies' cool, the foes' red. Tried and taken out (Log): a cutaway of the rock in front of a fighter, and the heights
   shaded by slope and height. Done 2026-12-09.
-  - *Left:* the canyon's 20 m masses inside the fight space hide a fighter behind them entirely at 55° (the ghost shows
+  - *Left:* the canyon's 20 m masses inside the fight space hide a fighter behind them entirely at 45° (the ghost shows
     them); lowering or terracing their camera-facing side is the terrain generator's, not asked for yet (Jan: "lets
     just not bother with it for now"). An isometric (45°-turned) camera was asked about and set aside: the pitch is
     already isometric's, and the turn means every 2D layer stops assuming north is up, a phase of its own.
@@ -705,6 +706,7 @@ Since the three lines (2026-10-20), each line adds its entries under its own hea
 
 ### Real-time line
 
+- 2026-12-09, R5.10.34, the default at 45° (Jan: "Make the default 45 degrees actually"): `FightScreen` START.tilt 45; `[` and `]` still step it by 5°, `&tilt=` sets it. Merged into main the same day.
 - 2026-12-09, R5.10.34 (ticked; Jan: "lets just not bother with it for now. Just keep the steeper camera, the ghost and the removed lean"). The cutaway (`world3d/cutaway.ts`) and the heights' shading (look.ts DEPTH, G) are taken out; `look.ts` is as it was before the phase. What stays: the lean gone, the 55° view, every fighter's ghost by side. Files touched in `world3d/` in the end (for the terrain hub): `world.ts` (the foes' ghost pass and material, upright's import and call gone), `tongues.ts` (the lean gone), `flames.ts` (comments), `upright.ts` (deleted).
 - 2026-12-09, R5.10.34, the ghost for everyone (Jan: "just stick to the [ghost] and fix this the terrain gen way", "extend it to everyone"). Every fighter is drawn again, faint, where rock hides it: yours and your allies' in the cool ghost (layer `GHOST`), the foes' in red (`GHOST_FOE`, a second pass; `fig3d/layer.ts` place() picks the layer by side). The cut is off by default (`&cut` to try it, its height test skipped while off). The heights' shading (G) stays on. **Left:** the foes' red ghost is faint on sunlit rock; the 20 m masses in the fight space are the terrain hub's (a brief: lower or terrace the camera-facing side inside the fight space, the rim kept tall); Jan asked about an isometric (45°-turned) camera, answered in the session: the pitch is already isometric's, the turn is its own phase.
 - 2026-12-09, R5.10.34, more (Jan, at 55°: "if something is elevated on the bottom area of the screen, its hard to tell", then of a fighter in a pit: "that terrain must be really tall since i can go so deep into it"). It was: 1 m floor, a mass climbing 5, 17, 27 m toward the eye, which at 55° stands ~880 px tall on screen, so the whole view was its top. **Heights shaded to read** (`look.ts` DEPTH, as stylized terrain does it: slope by the normal, height by a ramp tuned to the arena's 0 to 18 m): steep faces ×0.6, low ground ×0.7 and cooler, high ×1.08; **G** toggles, `&nodepth`. **The cut, second and third takes:** a funnel widening with the rock's depth, a clean edge and a dark rim (the dithered rim gone); then gated, since a wide funnel round fighters nothing hid chopped tree crowns and the floor: lines from each figure's feet, middle and head marched toward the eye over the rules' heights (`tierAt`), the hole opening only as deep as the rock found, eased open and shut; the trees and houses drawn whole (`clayMaterial(false)`). Seen in the pane: unhidden fighters uncut, three behind the plateau in one rimmed hole, the pit a dark-rimmed opening. **Left, Jan's call:** a fighter behind a 20 m mass still reads as standing in a doorway; no cut fixes the camera looking at a 20 m wall: lower masses inside the fight space (the terrain hub's), a cutaway by height, or a lower tilt.
