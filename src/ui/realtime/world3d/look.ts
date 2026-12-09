@@ -252,8 +252,12 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
         '#include <opaque_fragment>',
         /* glsl */ `float lit01;
         {
-          vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3));
-          float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
+          // (the gain makes up for a sun lower than the old one, so it lifts the sun's light only: on the sky's too, a
+          // grazing sun's cast shadows came out barely darker than the ground it lit; Jan, of 6 pm: "where are the
+          // shadows")
+          vec3 dir = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(1e-3));
+          vec3 amb = (outgoingLight - reflectedLight.directDiffuse) / max(diffuseColor.rgb, vec3(1e-3));
+          float l = dot(dir, vec3(0.3, 0.55, 0.15)) * uLitGain + dot(amb, vec3(0.3, 0.55, 0.15));
           l = mix(l, min(l, 0.3), cloudAt(vWP));
           vec3 rl = rampOf(max(l, 0.0));
           outgoingLight = diffuseColor.rgb * rl;

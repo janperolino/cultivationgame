@@ -247,7 +247,7 @@ export function lightAt(day: number): LightRig {
   // under the horizon the moon across the sky from it; just under the horizon the sun still lights from its edge
   const moon = alt < -0.1;
   const phi = moon ? s.phi + Math.PI : s.phi;
-  const from: [number, number, number] = [SUN_SIDE * Math.cos(phi), Math.max(moon ? 0.25 : 0.1, Math.sin(phi)), 0.3];
+  const from: [number, number, number] = [SUN_SIDE * Math.cos(phi), Math.max(moon ? 0.25 : 0.35, Math.sin(phi)), 0.3];
   return { ...rig, name: hourName(day), from };
 }
 
