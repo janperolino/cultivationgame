@@ -19,6 +19,14 @@ import { Application } from 'pixi.js';
 import { REALMS, type RealmId } from '../../content/realms.ts';
 import { RT_GROUNDS, type RtGroundKind } from '../../content/realtimeGround.ts';
 import {
+  RT_MODS,
+  RT_TERRAIN,
+  type RtArenaLook,
+  type RtModId,
+  type RtSeason,
+  type RtWeather,
+} from '../../content/realtimeHybrid.ts';
+import {
   RT_ARENA_NAMES,
   RT_ARTS,
   RT_ART_IDS,
@@ -192,6 +200,9 @@ export function FightScreen() {
       ...START,
       tilt: q.has('tilt') ? Number(q.get('tilt')) : START.tilt,
       ground: (q.get('ground') as Setup['ground'] | null) ?? START.ground,
+      // (R5.10.17: &variant=basin the ground's variant, else its seed's; &mods=burnt,flooded what lies over it;
+      // &season=winter&weather=snow the shader session's hooks)
+      ...lookOf(q),
       crowd: Number(q.get('crowd')) || START.crowd,
       // (R5.10.7: the fight begins at the open life's moment of the world day, or &hour=17 a clock hour; with neither,
       // the dev screen's morning, world3d/light.ts DEV_DAY)
@@ -460,6 +471,37 @@ function Launcher(props: {
                 ))}
               </select>
             </label>
+            {s.ground !== 'none' && (
+              <label className="rt-field">
+                <span>Variant</span>
+                <select
+                  value={s.look?.variant ?? ''}
+                  onChange={(e) =>
+                    set({ look: { ...s.look, variant: e.target.value || undefined } })
+                  }
+                >
+                  <option value="">By the seed</option>
+                  {RT_TERRAIN[s.ground].variants.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.id}
+                    </option>
+                  ))}
+                </select>
+                {(Object.keys(RT_MODS) as RtModId[]).map((m) => (
+                  <span key={m} className="rt-num">
+                    <input
+                      type="checkbox"
+                      checked={s.look?.mods?.includes(m) ?? false}
+                      onChange={(e) => {
+                        const mods = (s.look?.mods ?? []).filter((o) => o !== m);
+                        set({ look: { ...s.look, mods: e.target.checked ? [...mods, m] : mods } });
+                      }}
+                    />
+                    {m}
+                  </span>
+                ))}
+              </label>
+            )}
             <label className="rt-field">
               <span>Mastery</span>
               <input
@@ -1035,6 +1077,24 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
   return createDuel(mode.kind === 'replay' ? mode.record.setup : duelSetup(setup));
 }
 
+/** The ground's look the dev screen's address asks for (R5.10.17), or nothing when it asks for none. */
+function lookOf(q: URLSearchParams): { look?: RtArenaLook } {
+  const look: RtArenaLook = {
+    ...(q.get('variant') ? { variant: q.get('variant')! } : {}),
+    ...(q.get('mods')
+      ? {
+          mods: q
+            .get('mods')!
+            .split(',')
+            .filter((m): m is RtModId => m in RT_MODS),
+        }
+      : {}),
+    ...(q.get('season') ? { season: q.get('season') as RtSeason } : {}),
+    ...(q.get('weather') ? { weather: q.get('weather') as RtWeather } : {}),
+  };
+  return Object.keys(look).length ? { look } : {};
+}
+
 /** The duel settings a record keeps, out of the launcher's. */
 const duelSetup = (s: Setup): RtDuelSetup => ({
   youRealm: s.youRealm,
@@ -1061,6 +1121,7 @@ const duelSetup = (s: Setup): RtDuelSetup => ({
       }
     : {}),
   ...(s.map === 'ground' && s.ground !== 'none' ? { ground: s.ground } : {}),
+  ...(s.map === 'ground' && s.ground !== 'none' && s.look ? { look: s.look } : {}),
   // (R5.10.7: the moment it began, which the scene is lit by)
   ...(s.day !== undefined ? { day: s.day } : {}),
 });

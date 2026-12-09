@@ -555,12 +555,110 @@ export const HIGHLANDS_HYBRID: RtHybrid = {
   without: ['boulder', 'stone', 'rock', 'spire', 'ancient'],
 };
 
-/** Each terrain kind laid as the hybrid (R5.10.16: every kind; the old ground is gone). */
-export const RT_HYBRID: Record<Exclude<RtGroundKind, 'none'>, RtHybrid> = {
-  field: FIELD_HYBRID,
-  pass: PASS_HYBRID,
-  canyon: CANYON_HYBRID,
-  forest: FOREST_HYBRID,
-  village: VILLAGE_HYBRID,
-  highlands: HIGHLANDS_HYBRID,
+/**
+ * R5.10.17: the canyon's second look, the pillar basin (Zhangjiajie's Wulingyuan, exaggerated): no terraces, a wide
+ * floor of long swells ringed by forests of pillars standing shoulder to shoulder at the map's edge, more giants over
+ * it, and pillar forests out on the floor with open ground between them.
+ */
+export const CANYON_BASIN: RtHybrid = {
+  roll: { high: 2.6, size: 42, fine: 0.3, fineSize: 11, flatStarts: 6 },
+  layers: [
+    { ...canyon('giants'), from: 0.5, to: 1.05, count: [4, 6], high: [120, 180] },
+    canyon('backdrop'),
+    canyon('flank-w'),
+    canyon('flank-e'),
+    {
+      // the ring: pillar forests standing shoulder to shoulder round the edge, the basin's wall
+      id: 'ring',
+      pieces: PILLARS,
+      // (on the arena's edge, R about 0.87 of the half width, and past it: the wall the floor is ringed by)
+      from: 0.8,
+      to: 1.15,
+      per: 700,
+      cluster: { size: [3, 6], radius: 16, apart: 30, under: 0.7 },
+      high: [45, 95],
+      gap: -4,
+      clear: 12,
+      sink: 0.05,
+      solid: true,
+      stretch: [0.8, 1.2],
+      heap: { count: [2, 4], spread: 5, scale: [0.06, 0.12], pieces: [...BUTTES, ...BOULDERS] },
+    },
+    { ...canyon('pillars'), from: 0.3, to: 0.78, per: 3600, high: [26, 60] },
+    { ...canyon('stacks'), from: 0.3, to: 0.85, per: 2600 },
+    { ...canyon('fallen'), from: 0.25, per: 700 },
+    { ...canyon('boulders'), from: 0.15 },
+    canyon('stones'),
+  ],
+  without: ['boulder', 'stone', 'rock', 'spire', 'ancient'],
+};
+
+// ── R5.10.17: variants and modifiers ─────────────────────────────────────────────────────────────────────────────
+
+/** One look a terrain kind takes (docs/mockups/r5-10-14-arenas.md): its own ground, layers and backdrop. */
+export interface RtVariant extends RtHybrid {
+  id: string;
+  /** How often a fight's seed picks it against the kind's others. */
+  weight: number;
+}
+
+/** A terrain kind's looks, the first its plainest. */
+export interface RtTerrain {
+  variants: readonly RtVariant[];
+}
+
+/** What lies over any variant (the coast's tide, an aftermath): RT_MODS. */
+export type RtModId = 'flooded' | 'burnt' | 'after-tide';
+/** The shader session's hooks: the season and the weather a fight is fought in (the hour is the record's `day`). */
+export type RtSeason = 'spring' | 'summer' | 'autumn' | 'winter';
+export type RtWeather = 'clear' | 'mist' | 'rain' | 'snow';
+
+/**
+ * How a fight's ground looks, as what calls it asks (the dev screen's `&variant=basin&mods=burnt`): a variant by its
+ * id (the seed picks one when unset), the modifiers over it, and the season and weather the view lights it by.
+ */
+export interface RtArenaLook {
+  variant?: string;
+  mods?: readonly RtModId[];
+  season?: RtSeason;
+  weather?: RtWeather;
+}
+
+export interface RtMod {
+  /**
+   * Standing water over the low ground, the tide's line (a shallow wade: it never burns and puts a burning fighter
+   * out): up to this share of the way from the rolling ground's lowest to its highest inside the arena.
+   */
+  water?: number;
+  /** Ash over this share of the ground that isn't rock, in patches `size` metres across; nothing there burns again. */
+  ash?: { share: number; size: number };
+  /** This share of what burns (trees, houses) stands burnt out, or lies charred where it fell. */
+  char?: number;
+  /** This share of the rock that can break lies broken already, as rubble (with what stood on it). */
+  broken?: number;
+}
+
+/**
+ * The modifiers (design.md § Arenas): the tide's water line, a burnt place, and the ground a beast tide went over
+ * (scorched in patches, the rock broken, the trees half down; its bones are models still to come).
+ */
+export const RT_MODS: Record<RtModId, RtMod> = {
+  flooded: { water: 0.32 },
+  burnt: { ash: { share: 0.85, size: 9 }, char: 1 },
+  'after-tide': { ash: { share: 0.3, size: 5 }, char: 0.35, broken: 0.35 },
+};
+
+/** Each terrain kind's looks (R5.10.17: a kind holds variants; R5.10.16: every kind on the hybrid). */
+export const RT_TERRAIN: Record<Exclude<RtGroundKind, 'none'>, RtTerrain> = {
+  field: { variants: [{ id: 'open', weight: 1, ...FIELD_HYBRID }] },
+  pass: { variants: [{ id: 'cut', weight: 1, ...PASS_HYBRID }] },
+  canyon: {
+    variants: [
+      { id: 'terraces', weight: 1, ...CANYON_HYBRID },
+      { id: 'basin', weight: 1, ...CANYON_BASIN },
+    ],
+  },
+  forest: { variants: [{ id: 'wood', weight: 1, ...FOREST_HYBRID }] },
+  village: { variants: [{ id: 'street', weight: 1, ...VILLAGE_HYBRID }] },
+  highlands: { variants: [{ id: 'broken', weight: 1, ...HIGHLANDS_HYBRID }] },
 };

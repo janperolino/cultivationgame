@@ -63,6 +63,7 @@ import {
   rtSweeps,
 } from './parts.ts';
 import { RT_GROUND, RT_QINGGONG, type RtGroundKind } from '../../content/realtimeGround.ts';
+import type { RtArenaLook } from '../../content/realtimeHybrid.ts';
 import {
   blastChunks,
   douseAt,
@@ -620,6 +621,8 @@ export function createFight(
   feel: RtFeel = RT_FEEL_R2,
   arts: Readonly<Record<string, RtArt>> = RT_ARTS,
   groundKind: RtGroundKind = 'none',
+  /** R5.10.17: the ground's variant and modifiers, as what calls the fight asks (the seed picks the variant if unset). */
+  look: RtArenaLook = {},
 ): RtFight {
   const fighters = specs.map((s, index): RtFighter => {
     const size = rtSize(s.realm, s.stage);
@@ -738,6 +741,7 @@ export function createFight(
         classSize,
         fighters.map((f) => [f.x, f.y] as const),
         feel.rock,
+        look,
       )
     : null;
   if (ground) for (const f of fighters) f.z = groundAt(ground, f.x, f.y);

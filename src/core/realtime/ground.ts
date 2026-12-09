@@ -23,7 +23,15 @@ import {
   type RtThingKind,
 } from '../../content/realtimeGround.ts';
 import { groundOf, layoutHybrid, propBox, propHeight, propVolume, type RtProp } from './hybrid.ts';
-import { RT_HYBRID } from '../../content/realtimeHybrid.ts';
+import {
+  RT_MODS,
+  RT_TERRAIN,
+  type RtArenaLook,
+  type RtModId,
+  type RtSeason,
+  type RtVariant,
+  type RtWeather,
+} from '../../content/realtimeHybrid.ts';
 
 /** One layer of rock: its height at a point (NaN where it isn't), and the chunk each grid cell of it belongs to. */
 export interface RtLayer {
@@ -174,6 +182,11 @@ export interface RtGround {
   props: RtProp[];
   /** R5.10.13: the rolling ground under the models, n × n as `heights` (the view draws it as the floor). */
   roll: Float32Array;
+  /**
+   * R5.10.17: how it looks: the kind's variant it was laid as, the modifiers over it, and the season and weather the
+   * view lights it by (the shader session's hooks; unset, the view's own).
+   */
+  look: { variant: string; mods: readonly RtModId[]; season?: RtSeason; weather?: RtWeather };
 }
 
 // ── Queries ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -635,9 +648,11 @@ export function makeGround(
     [0.35 * R, 0],
   ],
   cut: { tough: number } = { tough: 1 },
+  look: RtArenaLook = {},
 ): RtGround | null {
   if (kind === 'none') return null;
-  const hybrid = RT_HYBRID[kind];
+  const hybrid = pickVariant(kind, seed, look.variant);
+  const mods = [...new Set(look.mods ?? [])].filter((m) => m in RT_MODS);
   const rng = new Rng(hashSeed(`realtime/ground/${kind}/${seed >>> 0}`));
   const half = R * 1.15;
   const N = GRID;
@@ -677,6 +692,12 @@ export function makeGround(
     burnt: 0,
     props: [],
     roll: new Float32Array(0),
+    look: {
+      variant: hybrid.id,
+      mods,
+      ...(look.season ? { season: look.season } : {}),
+      ...(look.weather ? { weather: look.weather } : {}),
+    },
   };
 
   const ground = groundOf(hybrid, seed, g.half, starts);
@@ -736,9 +757,98 @@ export function makeGround(
   }
 
   layWaterAndFuel(g, seed);
+  for (const m of mods) flood(g, RT_MODS[m].water);
   // (the models are the rock: the rules' own rock isn't stood as well, nor what the kind leaves off, RtHybrid.without)
   placeThings(g, rng, size, starts, hybrid.without);
+  for (const m of mods) aftermath(g, seed, m, size);
   return g;
+}
+
+/**
+ * R5.10.17: a terrain kind's variant, by its id when what calls the fight names one (an id the kind hasn't is
+ * ignored), or else by the seed, from a stream of its own so no other roll shifts.
+ */
+export function pickVariant(kind: Exclude<RtGroundKind, 'none'>, seed: number, id?: string): RtVariant {
+  const all = RT_TERRAIN[kind].variants;
+  const named = id ? all.find((v) => v.id === id) : undefined;
+  if (named) return named;
+  const sum = all.reduce((a, v) => a + v.weight, 0);
+  let r = new Rng(hashSeed(`realtime/variant/${kind}/${seed >>> 0}`)).next() * sum;
+  for (const v of all) if ((r -= v.weight) < 0) return v;
+  return all[all.length - 1]!;
+}
+
+/**
+ * The tide's water line (RtMod.water): standing water over the rolling ground wherever it lies under the line, that
+ * share of the way from its lowest to its highest inside the arena; never on a model's rock.
+ */
+function flood(g: RtGround, share: number | undefined) {
+  if (share === undefined) return;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let k = 0; k < g.n * g.n; k++) {
+    const x = -g.half + ((k % g.n) + 0.5) * g.cell;
+    const y = -g.half + (Math.floor(k / g.n) + 0.5) * g.cell;
+    if (Math.hypot(x, y) > g.radius) continue;
+    lo = Math.min(lo, g.roll[k]!);
+    hi = Math.max(hi, g.roll[k]!);
+  }
+  const line = lo + (hi - lo) * share;
+  for (let k = 0; k < g.fn * g.fn; k++) {
+    const c = cellOf(g, fireX(g, k), fireY(g, k));
+    if (c < 0 || g.roll[c]! > line || g.heights[c]! - g.roll[c]! > 0.05) continue;
+    g.water[k] = 1;
+    g.fuel[k] = 0;
+  }
+}
+
+/**
+ * An aftermath over a laid ground (RtMod.ash, char, broken): ash in patches, what burns burnt out, the rock broken.
+ * What it does is the place's past, not the fight's: it leaves no events and counts toward no scar.
+ */
+function aftermath(g: RtGround, seed: number, id: RtModId, size: RtClassSize) {
+  const m = RT_MODS[id];
+  const rng = new Rng(hashSeed(`realtime/mod/${id}/${g.kind}/${seed >>> 0}`));
+  if (m.broken)
+    for (const c of g.chunks)
+      if (!c.solid && !c.broken && rng.next() < m.broken) breakChunk(g, c, rng.next() * Math.PI * 2);
+  if (m.ash) {
+    const salt = hashSeed(`realtime/mod/${id}/ash/${seed >>> 0}`) | 0;
+    for (let k = 0; k < g.fn * g.fn; k++) {
+      if (g.water[k]) continue;
+      const x = fireX(g, k);
+      const y = fireY(g, k);
+      const c = cellOf(g, x, y);
+      if (c < 0 || g.heights[c]! - g.roll[c]! > 1.2) continue;
+      if (patch(x, y, m.ash.size, salt) * 0.75 + patch(x, y, m.ash.size / 3, salt + 9) * 0.25 > m.ash.share)
+        continue;
+      g.ash[k] = 1;
+      g.fuel[k] = 0;
+    }
+  }
+  if (m.char)
+    for (const t of [...g.things, ...g.dress]) {
+      if (t.state !== 'whole' || !burnsFor(t) || rng.next() >= m.char) continue;
+      t.charred = true;
+      // (a tree stands burnt out, or lies where it fell; what doesn't topple is a charred heap)
+      if (t.falls === 'topple' && rng.next() < 0.5) {
+        t.dir = rng.next() * Math.PI * 2;
+        layDown(g, t, size);
+      } else if (t.falls !== 'topple') {
+        t.was = t.kind;
+        t.kind = 'rubble';
+        t.state = 'down';
+        t.h = Math.min(t.h, RT_GROUND.step * 0.9 * Math.max(1, t.w / 6));
+        t.stand = true;
+        t.hp = t.hpMax = 0;
+      }
+    }
+  g.events = [];
+  g.changed = [];
+  g.rockDown = 0;
+  g.broken = {};
+  g.fireRev++;
+  g.thingRev++;
 }
 
 /**

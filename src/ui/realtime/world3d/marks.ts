@@ -80,7 +80,10 @@ vec3 groundMarks(vec3 col, vec3 rl, vec3 wp, float up) {
 export class Marks3d {
   readonly tex: THREE.DataTexture;
   private readonly data: Uint8Array;
-  /** The fight clock when each cell went to ash (−1 never), for its embers. */
+  /**
+   * The fight clock when each cell went to ash (NaN never), for its embers; ash the place had before the fight
+   * (R5.10.17's aftermaths) went cold long ago.
+   */
   private readonly burntAt: Float32Array;
   private wait = 0;
   private rev = -1;
@@ -90,7 +93,8 @@ export class Marks3d {
   constructor(private readonly g: RtGround) {
     const n = g.fn;
     this.data = new Uint8Array(n * n * 4);
-    this.burntAt = new Float32Array(n * n).fill(-1);
+    this.burntAt = new Float32Array(n * n).fill(NaN);
+    for (let q = 0; q < n * n; q++) if (g.ash[q] === 1) this.burntAt[q] = -Infinity;
     this.tex = new THREE.DataTexture(this.data, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
     this.tex.magFilter = THREE.LinearFilter;
     this.tex.minFilter = THREE.LinearFilter;
@@ -118,7 +122,7 @@ export class Marks3d {
       const wet = g.water[q] === 1 ? 1 : Math.max(0, Math.min(1, wetFor / MARK.dry));
       const burning = g.fire[q]! > 0;
       const ash = g.ash[q] === 1;
-      if (ash && this.burntAt[q]! < 0) this.burntAt[q] = now;
+      if (ash && Number.isNaN(this.burntAt[q]!)) this.burntAt[q] = now;
       const ember = burning ? 1 : ash ? Math.max(0, 1 - (now - this.burntAt[q]!) / MARK.ember) : 0;
       if (wetFor > 0 || burning || ember > 0) live = true;
       d[o] = wet * 255;

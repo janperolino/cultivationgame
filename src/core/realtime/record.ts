@@ -15,6 +15,7 @@ import {
 } from '../../content/realtime.ts';
 import { REALMS, type RealmId } from '../../content/realms.ts';
 import type { RtGroundKind } from '../../content/realtimeGround.ts';
+import type { RtArenaLook } from '../../content/realtimeHybrid.ts';
 import {
   RT_DT,
   createFight,
@@ -90,6 +91,11 @@ export interface RtDuelSetup {
    * so a record replays in the same light (the dev screen's morning when unset, as in a record made before it).
    */
   day?: number;
+  /**
+   * R5.10.17: the ground's look, its variant, modifiers, season and weather (a record made before it: the variant its
+   * seed picks, nothing over it).
+   */
+  look?: RtArenaLook;
 }
 
 /** You (and your allies) against the foes, as the dev screen lays it out. */
@@ -134,6 +140,7 @@ export function createDuel(s: RtDuelSetup): RtFight {
     s.feel,
     RT_ARTS,
     s.ground ?? 'none',
+    s.look,
   );
 }
 

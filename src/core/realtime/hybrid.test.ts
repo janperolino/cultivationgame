@@ -18,8 +18,9 @@ import { RT_BODY, RT_FEEL_NOW, RT_FEEL_R2C, type RtFeel } from '../../content/re
 import { RT_GROUND, RT_GROUNDS, RT_QINGGONG } from '../../content/realtimeGround.ts';
 import { CANYON_HYBRID } from '../../content/realtimeHybrid.ts';
 
-// (at the dev fight's canyon's size: a duel's arena of 95 m)
-const canyon = (seed: number, R = 95): RtGround => makeGround('canyon', seed, R, 0, () => 10)!;
+// (at the dev fight's canyon's size: a duel's arena of 95 m; its terraces, R5.10.17's first variant)
+const canyon = (seed: number, R = 95): RtGround =>
+  makeGround('canyon', seed, R, 0, () => 10, undefined, undefined, { variant: 'terraces' })!;
 
 function duel(seed = 1, feel: RtFeel = RT_FEEL_R2C): RtFight {
   return createFight(
@@ -32,6 +33,7 @@ function duel(seed = 1, feel: RtFeel = RT_FEEL_R2C): RtFight {
     feel,
     undefined,
     'canyon',
+    { variant: 'terraces' },
   );
 }
 
