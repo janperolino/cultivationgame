@@ -21,6 +21,7 @@ import type { RockMesh } from '../rockGround.ts';
 import { detail, loadImage } from '../rockBake.ts';
 import { BEFORE, BEFORE_ON, DEV_DAY, lightAt, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
 import { clayMaterial, GRADE_SHADER, LIGHT_K, LOOK, RAMP, rockMaterial } from './look.ts';
+import { setWorldStyle, styleRig, WORLD_STYLE } from './style.ts';
 import { Things3d } from './things.ts';
 import type { Kit3d } from './kit.ts';
 import type { Hybrid3d } from './hybrid.ts';
@@ -500,7 +501,7 @@ export class World3d {
    *  ramp, the mist, the clouds and god rays, the cards, the grade. */
   setDay(day: number) {
     this.day = day;
-    const l = (this.light = BEFORE_ON ? BEFORE : lightAt(day));
+    const l = (this.light = styleRig(BEFORE_ON ? BEFORE : lightAt(day)));
     this.sunFrom.set(...l.from).normalize();
     this.sun.color.setRGB(...l.sun);
     this.sun.intensity = l.sunPower;
@@ -521,6 +522,16 @@ export class World3d {
   /** The hour moved on by one double-hour (K in the fight, to look through the day). */
   nextHour() {
     this.setDay(this.day + 1 / 12);
+  }
+
+  /** R5.10.7: the world in the next of the two styles being tried, or off (I in the fight; style.ts). */
+  nextStyle() {
+    setWorldStyle(WORLD_STYLE.at + 1);
+    this.setDay(this.day);
+  }
+
+  get styleName() {
+    return WORLD_STYLE.style.name;
   }
 
   /** The dressing cards (flat pictures, unlit) tinted by the light: each on the colour it was made with. */

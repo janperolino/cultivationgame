@@ -8,6 +8,7 @@
 // length), sized by the thing, turned by its seed, and painted by the rock's material (look.ts): the stones as the
 // cliffs' walls, the trees and the heaps in their own tints under the same light.
 import * as THREE from 'three';
+import { markEdges } from './edges.ts';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RtGround, RtThing } from '../../../core/realtime/ground.ts';
 import { fallSeconds, leanSeconds } from '../../../core/realtime/ground.ts';
@@ -303,6 +304,7 @@ export class Things3d {
     const lean = new THREE.Group();
     obj.add(lean);
     const add = (geo: THREE.BufferGeometry, sx: number, sy: number, sz: number, y = 0, turn = 0) => {
+      if (mat.userData.edges) markEdges(geo);
       const m = new THREE.Mesh(geo, mat);
       m.scale.set(sx, sy, sz);
       m.position.y = y;

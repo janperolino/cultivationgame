@@ -1423,6 +1423,8 @@ function FightCanvas(props: {
         if (k === 'l' && !keys.has(k)) figLook?.next();
         // K: the hour moved on by a double-hour, to look through the day's light (world3d/light.ts)
         if (k === 'k' && !keys.has(k)) world3d?.nextHour();
+        // I: the world in the next painting style being tried, gritty or soft, or off (world3d/style.ts)
+        if (k === 'i' && !keys.has(k)) world3d?.nextStyle();
         // J: everyone the other body, the male model for the female and back, in that body's clothes and hair
         if (k === 'j' && !keys.has(k) && dress) {
           swapped = !swapped;
@@ -1841,7 +1843,7 @@ function FightCanvas(props: {
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${fig3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.kitStats ? `   kit ${world3d.kitStats.placed} pieces ${Math.round(world3d.kitStats.tris / 1000)}k tris` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}${world3d ? ` · K hour: ${world3d.light.name}` : ''}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}${world3d ? ` · K hour: ${world3d.light.name} · I style: ${world3d.styleName}` : ''}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {

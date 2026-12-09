@@ -16,6 +16,7 @@
 // taken out; the painted ground on the tops; the procedural strata relief.
 import * as THREE from 'three';
 import { CLOUD_GLSL, SKY } from './light.ts';
+import { STYLE_U } from './style.ts';
 
 /** The look's switches and numbers (the study's flags; the fight takes the defaults). */
 export interface LookOptions {
@@ -102,6 +103,53 @@ const RAMP_GLSL = /* glsl */ `
           return mix(c, uSun, smoothstep(0.6, 1.3, l));
         }`;
 
+/**
+ * R5.10.7's two styles on the clay (style.ts): the stand-in sandstone by slope (tops, faces, the floor), the grit and
+ * the drip stains, laid on the surface's colour; then, after the light, a line a few pixels wide along each sharp edge
+ * (edges.ts): bright on a ridge, dark in a crease. vBary is the corner's place in its triangle, so vBary / fwidth is
+ * how many pixels a point is from each of its triangle's edges.
+ */
+const STYLE_GLSL = /* glsl */ `
+        uniform float uStyleOn, uRidge, uRidgeSun, uValley, uEdgePx, uGrit, uStains, uFloorTop;
+        varying vec3 vBary;
+        varying vec3 vEdge;
+        uniform vec3 uTopTint, uFaceTint, uFloorTint;
+        float sh1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float sn(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(sh1(i), sh1(i + vec2(1, 0)), f.x), mix(sh1(i + vec2(0, 1)), sh1(i + vec2(1, 1)), f.x), f.y);
+        }
+        void styleSurface(inout vec3 c) {
+          if (uStyleOn < 0.5) return;
+          vec3 wn = normalize(vWN);
+          float up = smoothstep(0.5, 0.8, abs(wn.y));
+          vec3 tint = mix(uFaceTint, vWP.y < uFloorTop ? uFloorTint : uTopTint, up);
+          // (a face's own plane: along it and up it; a top's: the ground's)
+          vec2 along = normalize(vec2(-wn.z, wn.x) + 1e-5);
+          vec2 p = up > 0.5 ? vWP.xz : vec2(dot(vWP.xz, along), vWP.y);
+          float blot = sn(p * 0.22) * 0.6 + sn(p * 0.61 + 7.3) * 0.4;
+          float fine = sn(p * 5.3 + 2.1) * 0.6 + sn(p * 13.0) * 0.4;
+          tint *= 1.0 + uGrit * ((blot - 0.5) * 1.3 + (fine - 0.5) * 0.7);
+          // (drip stains: long dark streaks down the faces, starting under ledges)
+          float drip = smoothstep(0.6, 0.92, sn(vec2(p.x * 1.9, p.y * 0.07 + 3.0))) * (0.6 + 0.4 * sn(vec2(p.x * 1.9, p.y * 0.4)));
+          tint *= 1.0 - uStains * 0.55 * drip * (1.0 - up);
+          // (the green of what grows keeps its own colour, gritted as the rock is)
+          float green = smoothstep(0.0, 0.06, c.g - max(c.r, c.b));
+          c = mix(tint, c * (1.0 + uGrit * (fine - 0.5) * 0.7), green);
+        }
+        void styleEdges(inout vec3 col, float lit) {
+          if (uStyleOn < 0.5) return;
+          vec3 px = vBary / max(fwidth(vBary), vec3(1e-5));
+          vec3 near = 1.0 - smoothstep(0.0, uEdgePx, px);
+          vec3 ridges = near * max(vEdge, 0.0);
+          vec3 creases = near * max(-vEdge, 0.0);
+          float ridge = max(ridges.x, max(ridges.y, ridges.z));
+          float crease = max(creases.x, max(creases.y, creases.z));
+          col *= 1.0 + uRidge * 1.2 * ridge * mix(1.0, lit, uRidgeSun);
+          col *= 1.0 - uValley * 0.7 * crease;
+        }`;
+
 /** R5.10.7's god rays, at the end of a material's light (vWP its world point; light.ts SKY's uniforms). */
 const SHAFTS_GLSL = /* glsl */ `
         #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
@@ -141,17 +189,23 @@ const SHAFTS_GLSL = /* glsl */ `
  */
 export function clayMaterial(): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  mat.customProgramCacheKey = () => 'clay-lit';
+  mat.customProgramCacheKey = () => 'clay-lit-styled';
+  // (the builders mark each geometry's sharp edges for it before it is first drawn: edges.ts markEdges)
+  mat.userData.edges = true;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, SKY);
+    Object.assign(sh.uniforms, SKY, STYLE_U);
     sh.uniforms.uLitGain = LIGHT_K.gain;
     sh.uniforms.uDeep = { value: RAMP.deep };
     sh.uniforms.uShade = { value: RAMP.shade };
     sh.uniforms.uHalf = { value: RAMP.half };
     sh.uniforms.uSun = { value: RAMP.sun };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nattribute vec3 aEdge;\nvarying vec3 vBary;\nvarying vec3 vEdge;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nint cIx = gl_VertexID % 3;\nvBary = vec3(cIx == 0, cIx == 1, cIx == 2);\nvEdge = aEdge;',
+      )
+      .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvWN = mat3(modelMatrix) * objectNormal;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
@@ -159,20 +213,26 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
         uniform vec3 uDeep, uShade, uHalf, uSun;
         uniform float uLitGain;
         varying vec3 vWP;
+        varying vec3 vWN;
         ${CLOUD_GLSL}
         uniform float uShaftK, uShaftTop;
         uniform vec3 uShaftCol;
         uniform mat4 uSunShadowMat;
-        ${RAMP_GLSL}`,
+        ${RAMP_GLSL}
+        ${STYLE_GLSL}`,
       )
+      .replace('#include <color_fragment>', '#include <color_fragment>\n        styleSurface(diffuseColor.rgb);')
       .replace(
         '#include <opaque_fragment>',
-        /* glsl */ `{
+        /* glsl */ `float lit01;
+        {
           vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3));
           float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
           l = mix(l, min(l, 0.3), cloudAt(vWP));
           outgoingLight = diffuseColor.rgb * rampOf(max(l, 0.0));
+          lit01 = clamp(l, 0.0, 1.0);
         }
+        styleEdges(outgoingLight, lit01);
         ${SHAFTS_GLSL}
         #include <opaque_fragment>`,
       );
