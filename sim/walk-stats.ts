@@ -1,6 +1,5 @@
 // How well a body gets about on the hybrid ground's rock (R5.10.13): walkers set on rock tops, each run a few seconds
-// one way, and how far they got, with the walking surface smoothed (RT_GROUND.walkFill, walkCut) and the step up
-// (stepUp) each on or off. `npx tsx sim/walk-stats.ts [walkers]`.
+// one way, and how far they got, with the walking surface smoothed (RT_GROUND.walkFill, walkCut) or not. `npx tsx sim/walk-stats.ts [walkers]`.
 import {
   createFight,
   lineUp,
@@ -8,19 +7,16 @@ import {
   stepFight,
   type RtControls,
 } from '../src/core/realtime/fight.ts';
-import { CANYON_SHAPE, tierAt } from '../src/core/realtime/ground.ts';
+import { tierAt } from '../src/core/realtime/ground.ts';
 import { RT_FEEL_NOW } from '../src/content/realtime.ts';
 import { RT_GROUND } from '../src/content/realtimeGround.ts';
 import { Rng } from '../src/core/rng.ts';
 
-CANYON_SHAPE.hybrid = true;
 const WALKERS = Number(process.argv[2] ?? 200);
-const base = { walkFill: RT_GROUND.walkFill, walkCut: RT_GROUND.walkCut, stepUp: RT_GROUND.stepUp };
+const base = { walkFill: RT_GROUND.walkFill, walkCut: RT_GROUND.walkCut };
 const cases: [string, Partial<typeof base>][] = [
-  ['before (neither)', { walkFill: 0, walkCut: 0, stepUp: RT_GROUND.step }],
-  ['smoothed only', { stepUp: RT_GROUND.step }],
-  ['step up only', { walkFill: 0, walkCut: 0 }],
-  ['both', {}],
+  ['before (not smoothed)', { walkFill: 0, walkCut: 0 }],
+  ['smoothed', {}],
 ];
 for (const [label, set] of cases) {
   Object.assign(RT_GROUND, base, set);

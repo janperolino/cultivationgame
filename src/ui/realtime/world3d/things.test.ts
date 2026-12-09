@@ -13,11 +13,12 @@ describe('the things in 3D', () => {
   });
 
   it('stands a piece for each thing, on its ground, and follows a break', () => {
-    const g = makeGround('canyon', 42, 45, 0, () => 10)!;
+    // (R5.10.16: the models are every ground's rock, so a house stands in for the boulder the canyon placed)
+    const g = makeGround('village', 42, 45, 0, () => 10)!;
     const t3 = new Things3d(new MeshLambertMaterial());
     t3.sync(g);
     expect(t3.pieces.size).toBe(g.things.length + g.dress.length);
-    const t = g.things.find((x) => x.state === 'whole' && x.kind === 'boulder')!;
+    const t = g.things.find((x) => x.state === 'whole' && x.kind === 'house')!;
     const p = t3.pieces.get(t.id)!;
     expect(p.obj.position.toArray()).toEqual([t.x, t.base, t.y]);
     // (a piece fits its thing: its box about as wide as the thing, on the ground)
@@ -28,7 +29,7 @@ describe('the things in 3D', () => {
     expect(box.x).toBeLessThan(t.w * 1.4);
     breakThing(g, t, 0, -1);
     t3.sync(g);
-    // (a boulder broken lies as rubble: a piece of its own, new)
+    // (a house broken lies as rubble: a piece of its own, new)
     const now = g.things.find((x) => x.id === t.id) ?? g.dress.find((x) => x.id === t.id);
     if (now) expect(t3.pieces.get(t.id)!.key.startsWith(now.kind)).toBe(true);
     expect(t3.pieces.size).toBe(g.things.length + g.dress.length);
