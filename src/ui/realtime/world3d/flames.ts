@@ -1,18 +1,26 @@
-// R5.11, fire in 3D (Jan, of the 2D fire: "isnt that good either"; his pick at the talk: painted flames). How stylized
-// games paint fire: camera-facing cards whose shape is a teardrop eaten away by rising noise, its value cut into a few
-// hard colour bands (the RiME talk's stylized fire, and the shaders that copied it), kept to a few cards to hold the
-// overdraw down. Here: a card or two a burning patch of the rules' fire grid and a column of them up whatever stands
-// and burns, all in one draw, and soft smoke puffs rising off them, another. Each card faces the eye but takes its
-// depth as if it stood upright where it burns (as the figures do, upright.ts), so rock in front of a fire hides it and
-// rock behind doesn't.
+// R5.11, fire in 3D. Jan turned down four fires made of a few big cards (hard bands; then spikes, fireballs, crowns:
+// "that still aint it") and pointed at three he likes: an anime fire pack's bright curling shapes with sparks, a
+// Blender fire of many small flickering licks, and a low-poly campfire of small bright pieces rising, shrinking and
+// reddening, with embers and dark smoke over it. All three make a fire out of many small bits, not a few big shapes.
+// So here each burning patch of the rules' fire grid keeps throwing out small flame pieces that rise and sway, shrink,
+// and go from a pale yellow through orange to a deep red as they age; where they crowd the fire is dense and bright,
+// and its outline is never one drawn shape. Over them a soft glow, embers and smoke; under them the fire's light on
+// the ground (marks.ts). Every piece faces the eye but takes its depth as if it stood upright where it is (as the
+// figures do, upright.ts), so rock in front of a fire hides it and rock behind doesn't. One draw for each kind.
 import * as THREE from 'three';
 import { fireX, fireY, type RtGround } from '../../../core/realtime/ground.ts';
 import { RAMP } from './look.ts';
 
-/** How many flame cards and smoke puffs at most; a fire's cards past that are thinned evenly. */
-const CAP = { flames: 420, smoke: 180, embers: 160 };
+/** How many flame pieces, glows, smoke puffs and embers at most. */
+const CAP = { flames: 1600, glow: 160, smoke: 160, embers: 220 };
 /** Smoke: puffs a second for each burning patch (up to `most`), how long one lives, and how fast it rises (m/s). */
-const SMOKE = { each: 0.25, most: 10, life: [2.0, 3.0], rise: [1.3, 2.1], size: [0.9, 1.6], grow: 1.3 } as const;
+const SMOKE = { each: 0.3, most: 12, life: [2.0, 3.2], rise: [1.4, 2.2], size: [0.8, 1.5], grow: 1.4 } as const;
+/**
+ * A flame piece: how many a second a burning patch throws (fewer each when many burn, so the whole holds `CAP`), how
+ * long one lives (s), how fast it rises (m/s, faster as it goes by `lift`), its size at birth (in cells) and the share
+ * of it left at its end, and how far it sways (m).
+ */
+const PIECE = { each: 40, life: [0.3, 0.6], rise: [0.6, 1.1], lift: 1.4, size: [0.32, 0.48], end: 0.15, sway: 0.12 } as const;
 
 /** A card that faces the eye, its depth taken as if it stood upright; `aPos` its foot, `aSize` its width and height. */
 const CARD_VERT = /* glsl */ `
@@ -46,45 +54,30 @@ float fN(vec2 p) {
 float fB(vec2 p) { return fN(p) * 0.55 + fN(p * 2.1 + 1.7) * 0.3 + fN(p * 4.3 + 4.1) * 0.15; }`;
 
 /**
- * A soft painted flame (Jan, of the first, banded one: "that fire doesnt match our style", the hard bands and the
- * spikes): a rounded body that tapers gently and sways, only its upper part licked by slow noise, its colour a smooth
- * run from a deep red edge through orange and yellow to a pale core, its edges soft. Its own light: the hour doesn't
- * dim it. (The cards are the ones a hand-painted flame sequence will play on, when Jan makes one.)
+ * A flame piece: a soft-cornered teardrop pointing up, its colour by its age (`vFade` here runs from 0 at its birth
+ * to 1 at its end): a pale yellow core when new, yellow, orange, then a deep red as it rises and fades. Its own light.
  */
 const FLAME_FRAG = /* glsl */ `
-uniform float uTime;
 varying vec2 vUv;
 varying float vSeed;
 varying float vFade;
-${NOISE}
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 void main() {
-  float y = vUv.y;
-  float t = uTime + vSeed * 7.0;
-  // as a painter draws a fire: a soft rounded bed low down, and three tongues of their own heights rising from it,
-  // each swaying and stretching on its own clock, the middle one tallest
-  float x = vUv.x - 0.5;
-  float bed = clamp(1.0 - length(vec2(x / 0.42, (y - 0.16) / 0.18)), 0.0, 1.0);
-  float v = bed;
-  for (int i = 0; i < 3; i++) {
-    float fi = float(i);
-    float ph = vSeed * 3.0 + fi * 2.1;
-    float cx = (fi - 1.0) * 0.17 + (fN(vec2(y * 1.5 - t * 1.3, ph)) - 0.5) * 0.14 * y;
-    float h = (fi == 1.0 ? 0.92 : 0.62) * (0.8 + 0.25 * fN(vec2(t * 1.7, ph + 4.0)));
-    float u = clamp(y / h, 0.0, 1.0);
-    float w = (fi == 1.0 ? 0.2 : 0.15) * pow(sin(3.14159 * min(u * 1.6, 1.0) * 0.5 + 0.0001), 0.5) * pow(1.0 - u, 0.55);
-    float k = clamp(1.0 - abs(x - cx) / max(w, 1e-3), 0.0, 1.0);
-    v = max(v, k * (1.0 - 0.55 * u) * step(y, h));
-  }
-  // slow licks at the edges
-  v *= 0.8 + 0.4 * fB(vec2(x * 3.0 + vSeed, y * 2.0 - t * 1.8));
-  v *= vFade;
-  float a = smoothstep(0.04, 0.38, v);
-  if (a < 0.01) discard;
-  vec3 c = mix(vec3(0.62, 0.13, 0.06), vec3(0.97, 0.45, 0.12), smoothstep(0.05, 0.4, v));
-  c = mix(c, vec3(1.0, 0.76, 0.3), smoothstep(0.35, 0.7, v));
-  c = mix(c, vec3(1.0, 0.95, 0.78), smoothstep(0.68, 0.95, v));
-  gl_FragColor = vec4(lin(c) * 1.15, a * 0.92);
+  float u = vFade;
+  vec2 p = vUv - vec2(0.5, 0.32);
+  // round below, drawn to a point above (the point leans a little, each piece its own way)
+  p.x -= (vSeed - 0.5) * 0.25 * max(p.y, 0.0);
+  float w = p.y < 0.0 ? 0.3 : 0.3 * pow(max(1.0 - p.y / 0.68, 0.0), 0.8);
+  float d = p.y < 0.0 ? length(p / vec2(0.3, 0.32)) : abs(p.x) / max(w, 1e-3);
+  float inside = 1.0 - smoothstep(0.55, 1.0, d);
+  float a = inside * (1.0 - smoothstep(0.65, 1.0, u));
+  if (a < 0.02) discard;
+  vec3 c = mix(vec3(1.0, 0.95, 0.72), vec3(1.0, 0.78, 0.28), smoothstep(0.0, 0.22, u));
+  c = mix(c, vec3(0.98, 0.46, 0.12), smoothstep(0.2, 0.5, u));
+  c = mix(c, vec3(0.72, 0.16, 0.07), smoothstep(0.5, 0.85, u));
+  // (the middle of a piece hotter than its rim)
+  c = mix(c, vec3(1.0, 0.92, 0.65), (1.0 - smoothstep(0.0, 0.55, d)) * (1.0 - u) * 0.5);
+  gl_FragColor = vec4(lin(c) * 1.1, a);
 }`;
 
 /** A painted glow round a fire: a soft warm halo laid over what is behind it, as a painter brushes light on. */
@@ -202,7 +195,7 @@ class Cards {
   }
 }
 
-interface Puff {
+interface Bit {
   x: number;
   h: number;
   y: number;
@@ -229,8 +222,16 @@ interface Rising {
 }
 
 /** Embers: small bright specks rising off the fire quickly, flickering out. */
-const EMBERS: Rising = { each: 0.8, most: 24, life: [0.8, 1.6], rise: [2.2, 3.6], drift: 0.9, size: [0.07, 0.13], grow: -0.5, from: 0.4 };
-const SMOKES: Rising = { ...SMOKE, drift: 0.3, from: 1.2 };
+const EMBERS: Rising = { each: 1.2, most: 40, life: [0.8, 1.8], rise: [2.4, 3.8], drift: 1.0, size: [0.07, 0.13], grow: -0.5, from: 0.5 };
+const SMOKES: Rising = { ...SMOKE, drift: 0.3, from: 1.6 };
+
+/** Where fire comes from this frame: a point on the ground (or up a burning thing) and the radius it spreads over. */
+interface Source {
+  x: number;
+  y: number;
+  h: number;
+  r: number;
+}
 
 /** The fight's fire, its glow, its embers and its smoke, drawn in the 3D scene from the rules' fire grid. */
 export class Flames3d {
@@ -240,9 +241,10 @@ export class Flames3d {
   private readonly glow: Cards;
   private readonly smoke: Cards;
   private readonly sparks: Cards;
-  private readonly puffs: Puff[] = [];
-  private readonly embers: Puff[] = [];
-  private readonly owed = { smoke: 0, embers: 0 };
+  private readonly pieces: Bit[] = [];
+  private readonly puffs: Bit[] = [];
+  private readonly embers: Bit[] = [];
+  private readonly owed = { pieces: 0, smoke: 0, embers: 0 };
   private seed = 1;
 
   constructor(private readonly g: RtGround) {
@@ -255,7 +257,7 @@ export class Flames3d {
         depthWrite: false,
         ...(additive ? { blending: THREE.AdditiveBlending } : {}),
       });
-    this.glow = new Cards(CAP.flames / 2, card(GLOW_FRAG, {}, true));
+    this.glow = new Cards(CAP.glow, card(GLOW_FRAG, {}, true));
     this.flames = new Cards(CAP.flames, card(FLAME_FRAG));
     this.sparks = new Cards(CAP.embers, card(EMBER_FRAG, {}, true));
     this.smoke = new Cards(CAP.smoke, card(SMOKE_FRAG, { uShade: { value: RAMP.shade }, uHalf: { value: RAMP.half } }));
@@ -272,6 +274,10 @@ export class Flames3d {
     return this.seed / 2147483647;
   }
 
+  private span(r: readonly [number, number]) {
+    return r[0] + this.rnd() * (r[1] - r[0]);
+  }
+
   /** The ground's height under a point (metres). */
   private heightAt(x: number, y: number) {
     const g = this.g;
@@ -280,56 +286,95 @@ export class Flames3d {
     return i < 0 || j < 0 || i >= g.n || j >= g.n ? 0 : g.heights[j * g.n + i]!;
   }
 
-  /** A flame, and every other one a glow round it. */
-  private flame(x: number, h: number, y: number, w: number, tall: number, seed: number, fade = 1) {
-    this.flames.add(x, h, y, w, tall, seed, fade);
-    if (this.flames.n % 2 === 1) this.glow.add(x, h - tall * 0.25, y, w * 3.2, tall * 2.2, seed, fade);
-  }
-
-  /** Lays the frame's flames and moves the embers and smoke on (`dt` seconds). */
-  sync(dt: number) {
+  /** What burns now: each burning patch, and each standing thing on fire as a few spots up its height. */
+  private sources(): Source[] {
     const g = this.g;
-    this.time.value += dt;
-    this.flames.begin();
-    this.glow.begin();
-    // the burning patches: a card or two each (thinned evenly past the cap), sized by how long each still burns
-    const burning = g.burning.length;
-    const stride = Math.max(1, Math.ceil((burning * 1.5) / CAP.flames));
-    const c = g.fcell;
-    for (let q = 0; q < burning; q += stride) {
-      const cell = g.burning[q]!;
-      const x = fireX(g, cell);
-      const y = fireY(g, cell);
-      const h = this.heightAt(x, y);
-      const hot = Math.min(1, g.fire[cell]! / 1.2);
-      const s = Math.sqrt(stride);
-      const j = ((cell * 0.618) % 1) - 0.5;
-      this.flame(x + j * c * 0.4, h, y - j * c * 0.3, c * 1.15 * s, c * (0.95 + 0.45 * hot) * s, cell * 0.37, 0.75 + 0.25 * hot);
-      if (stride === 1 && hot > 0.4) this.flame(x - j * c * 0.5, h, y + j * c * 0.4, c * 0.85, c * 0.9, cell * 0.91, 0.85);
-    }
-    // what stands and burns: flames up its height
+    const out: Source[] = [];
+    // (two clumps a patch, each at its own fixed spot in it: pieces pour from a tight base, so a clump is one fire)
+    for (const cell of g.burning)
+      for (let k = 0; k < 2; k++) {
+        const a = ((cell * 0.618 + k * 0.5) % 1) * Math.PI * 2;
+        const x = fireX(g, cell) + Math.cos(a) * g.fcell * 0.28;
+        const y = fireY(g, cell) + Math.sin(a) * g.fcell * 0.28;
+        out.push({ x, y, h: this.heightAt(x, y), r: g.fcell * 0.1 });
+      }
     for (const list of [g.things, g.dress])
       for (const t of list) {
         if (t.fire <= 0) continue;
-        const wide = Math.max(Math.min(t.w, t.d) * 0.6, t.crown * 0.4, 0.6);
-        const n = Math.max(2, Math.min(7, Math.round(t.h / 2.5)));
-        for (let i = 0; i < n; i++) {
-          const u = i / n;
-          this.flame(t.x, t.base + t.h * u * 0.85, t.y, wide * (1.3 - 0.4 * u), wide * 1.5, t.id * 1.3 + i * 0.71);
-        }
+        const wide = Math.max(Math.min(t.w, t.d) * 0.3, t.crown * 0.2, 0.3);
+        const n = Math.max(2, Math.min(6, Math.round(t.h / 2.5)));
+        for (let i = 0; i < n; i++) out.push({ x: t.x, y: t.y, h: t.base + (t.h * 0.85 * i) / n, r: wide });
       }
-    this.flames.end();
-    this.glow.end();
-    this.rising(this.embers, this.sparks, EMBERS, 'embers', dt, burning, CAP.embers);
-    this.rising(this.puffs, this.smoke, SMOKES, 'smoke', dt, burning, CAP.smoke);
+    return out;
+  }
+
+  /** Throws the frame's new flame pieces and moves every piece, glow, ember and puff on (`dt` seconds). */
+  sync(dt: number) {
+    const g = this.g;
+    this.time.value += dt;
+    const src = this.sources();
+    const c = g.fcell;
+    // new pieces, from the sources at random, the rate shared out so the whole stays under the cap
+    if (src.length) {
+      const life = (PIECE.life[0] + PIECE.life[1]) / 2;
+      const each = Math.min(PIECE.each, CAP.flames / life / src.length);
+      this.owed.pieces += each * src.length * dt;
+      while (this.owed.pieces >= 1 && this.pieces.length < CAP.flames) {
+        this.owed.pieces -= 1;
+        const s = src[Math.floor(this.rnd() * src.length)]!;
+        const a = this.rnd() * Math.PI * 2;
+        const d = Math.sqrt(this.rnd()) * s.r;
+        this.pieces.push({
+          x: s.x + Math.cos(a) * d,
+          y: s.y + Math.sin(a) * d,
+          h: s.h,
+          vx: 0,
+          vy: 0,
+          rise: this.span(PIECE.rise),
+          size: this.span(PIECE.size) * c,
+          age: 0,
+          life: this.span(PIECE.life),
+          seed: this.rnd(),
+        });
+      }
+    }
+    if (this.owed.pieces > 1) this.owed.pieces = 1;
+    const fl = this.flames;
+    fl.begin();
+    // (oldest first, so the new bright pieces at a fire's heart are drawn over the old red ones)
+    let kept = 0;
+    for (const p of this.pieces) {
+      p.age += dt;
+      if (p.age >= p.life) continue;
+      this.pieces[kept++] = p;
+      const u = p.age / p.life;
+      p.h += p.rise * (1 + PIECE.lift * u) * dt;
+      const sway = Math.sin(this.time.value * 5 + p.seed * 40) * PIECE.sway * u;
+      const s = p.size * (1 - (1 - PIECE.end) * u);
+      fl.add(p.x + sway, p.h, p.y, s, s * 1.5, p.seed, u);
+    }
+    this.pieces.length = kept;
+    fl.end();
+    // a glow round each source (thinned evenly past the cap), breathing with the fire
+    const gl = this.glow;
+    gl.begin();
+    const stride = Math.max(1, Math.ceil(src.length / CAP.glow));
+    for (let i = 0; i < src.length; i += stride) {
+      const s = src[i]!;
+      const k = Math.sqrt(stride);
+      gl.add(s.x, s.h - c * 0.6 * k, s.y, c * 3.2 * k, c * 3.4 * k, i * 0.37, 0.9);
+    }
+    gl.end();
+    this.rising(this.embers, this.sparks, EMBERS, 'embers', dt, CAP.embers);
+    this.rising(this.puffs, this.smoke, SMOKES, 'smoke', dt, CAP.smoke);
   }
 
   /** Bits off the burning patches, rising, drifting, growing or shrinking, fading in and out. */
-  private rising(list: Puff[], cards: Cards, k: Rising, owed: 'smoke' | 'embers', dt: number, burning: number, cap: number) {
+  private rising(list: Bit[], cards: Cards, k: Rising, owed: 'smoke' | 'embers', dt: number, cap: number) {
     const g = this.g;
-    const span = (r: readonly [number, number]) => r[0] + this.rnd() * (r[1] - r[0]);
+    const burning = g.burning.length;
     if (burning) this.owed[owed] += Math.min(k.most, burning * k.each) * dt;
-    while (this.owed[owed] >= 1 && list.length < cap) {
+    while (this.owed[owed] >= 1 && list.length < cap && burning) {
       this.owed[owed] -= 1;
       const cell = g.burning[Math.floor(this.rnd() * burning)]!;
       const x = fireX(g, cell) + (this.rnd() - 0.5) * g.fcell;
@@ -340,10 +385,10 @@ export class Flames3d {
         h: this.heightAt(x, y) + g.fcell * k.from,
         vx: (0.4 + this.rnd() * 0.6) * k.drift,
         vy: (this.rnd() - 0.5) * k.drift,
-        rise: span(k.rise),
-        size: span(k.size),
+        rise: this.span(k.rise),
+        size: this.span(k.size),
         age: 0,
-        life: span(k.life),
+        life: this.span(k.life),
         seed: this.rnd() * 10,
       });
     }
