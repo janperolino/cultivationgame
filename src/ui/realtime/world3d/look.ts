@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { CLOUD_GLSL, SKY } from './light.ts';
 import { MARKS, MARKS_GLSL } from './marks.ts';
 import { STYLE_U } from './style.ts';
-import { CUT_GLSL, CUT_U } from './cutaway.ts';
+import { CUT, CUT_GLSL, CUT_U } from './cutaway.ts';
 
 /** The look's switches and numbers (the study's flags; the fight takes the defaults). */
 export interface LookOptions {
@@ -186,17 +186,41 @@ const SHAFTS_GLSL = /* glsl */ `
         #endif`;
 
 /**
+ * R5.10.34, the ground's height made to read at the steeper camera (Jan, at 55°: "if something is elevated on the bottom
+ * area of the screen, its hard to tell"; a 20 m mass in front of a fighter read as flat floor). A face toward the eye
+ * was lit as its top was, and every height was the same clay. As stylized terrain does it (slope by the normal, height
+ * by a ramp, the stops set to the arena's own heights): steep faces darker than tops, by `side`; low ground darker and
+ * cooler, high ground a little lighter, from `low` at `from` metres up to `high` at `to`; the low ground's cool haze
+ * `haze` of its tone. G in the fight turns it off and on (`&nodepth` opens without it).
+ */
+export const DEPTH = { side: 0.6, low: 0.7, high: 1.08, from: 0, to: 18, haze: 0.25 };
+export const DEPTH_U = {
+  uDepthOn: { value: new URLSearchParams(globalThis.location?.search ?? '').has('nodepth') ? 0 : 1 },
+};
+const f3 = (v: number) => v.toFixed(3);
+const DEPTH_GLSL = /* glsl */ `
+uniform float uDepthOn;
+void depthShade(inout vec3 c) {
+  if (uDepthOn < 0.5) return;
+  float side = smoothstep(0.45, 0.8, 1.0 - abs(normalize(vWN).y));
+  float h = smoothstep(${f3(DEPTH.from)}, ${f3(DEPTH.to)}, vWP.y);
+  c *= mix(1.0, ${f3(DEPTH.side)}, side) * mix(${f3(DEPTH.low)}, ${f3(DEPTH.high)}, h);
+  float lum = dot(c, vec3(0.3, 0.55, 0.15));
+  c = mix(c, vec3(0.82, 0.9, 1.12) * lum, (1.0 - h) * ${f3(DEPTH.haze)});
+}`;
+
+/**
  * The clay (R5.10.13's blank ground, to judge the shapes) lit as the hour lights the rock (Jan's light by the hour,
  * light.ts): its own plain colours, no paint and no mist, but its light read through the same ramp and gain, under
  * the same clouds and god rays. Plain Lambert left a low sun's flat ground in the sky's blue and noon near white.
  */
-export function clayMaterial(): THREE.MeshLambertMaterial {
+export function clayMaterial(cut = true): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  mat.customProgramCacheKey = () => 'clay-lit-styled';
+  mat.customProgramCacheKey = () => (cut ? 'clay-lit-styled' : 'clay-lit-styled-whole');
   // (the builders mark each geometry's sharp edges for it before it is first drawn: edges.ts markEdges)
   mat.userData.edges = true;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, SKY, STYLE_U, MARKS, CUT_U);
+    Object.assign(sh.uniforms, SKY, STYLE_U, MARKS, CUT_U, DEPTH_U);
     sh.uniforms.uLitGain = LIGHT_K.gain;
     sh.uniforms.uDeep = { value: RAMP.deep };
     sh.uniforms.uShade = { value: RAMP.shade };
@@ -224,10 +248,12 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
         ${RAMP_GLSL}
         ${STYLE_GLSL}
         ${MARKS_GLSL}
-        ${CUT_GLSL}`,
+        ${CUT_GLSL}
+        ${DEPTH_GLSL}`,
       )
       // (R5.10.34: the rock in front of a fighter cut away, cutaway.ts)
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n        cutAway(vWP);')
+      // (only the ground's: `cut` false keeps the trees and houses whole, so a hole never bites a crown in two)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${cut ? '\n        cutAway(vWP);' : ''}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n        styleSurface(diffuseColor.rgb);')
       .replace(
         '#include <opaque_fragment>',
@@ -243,6 +269,9 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
           lit01 = clamp(l, 0.0, 1.0);
         }
         styleEdges(outgoingLight, lit01);
+        // (R5.10.34: heights made to read, and the dark line round a cut: DEPTH, cutaway.ts)
+        depthShade(outgoingLight);
+        outgoingLight *= 1.0 - ${f3(CUT.rimDark)} * cutRim;
         ${SHAFTS_GLSL}
         #include <opaque_fragment>`,
       );
