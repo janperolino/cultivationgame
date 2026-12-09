@@ -113,8 +113,16 @@ flowchart LR
   subgraph arena["The arena"]
     R8["R5.10.8 The 3D fight, looked at and measured"]
     R13["R5.10.13 The hybrid ground: rolling ground, assets as the height"] --> R4["R5.4 Moving over terrain, shots with height"]
-    R13 -.-> KITS["R5.10.14 The other kinds' asset sets"]
-    KITS -.-> ED["R5.10.11 The editor, for the hybrid"]
+    R13 --> R16["R5.10.16 The 2D ground gone"] --> R17["R5.10.17 Variants as data"]
+    R17 --> WILD["R5.10.18 to R5.10.22 The Border Wilds' terrains"]
+    R17 --> BUILT["R5.10.24 Villages, R5.10.25 Rings, R5.10.27 The Wall"]
+    WILD --> ROADS["R5.10.23 Roads"] --> CTX["R5.10.30 Context"]
+    R16 --> SCALE["R5.10.26 Arenas that scale"] --> TIDE["R5.10.28 Beast tide defence"]
+    BUILT --> TIDE
+    SCALE --> CITY["R5.10.29 Cities"]
+    BUILT --> CITY
+    WILD -.-> REALMS["R5.10.31 Interiors, R5.10.32 Secret realms, R5.10.33 Dungeons"]
+    R16 -.-> ED["R5.10.11 The editor, for the hybrid"]
   end
   subgraph outfits["Outfits and hair"]
     REDO(["Jan's outfit redo"]) --> R20["R5.20 Long skirts on baked skirt bones"] --> R14["R5.14 Cloth in the fight"]
@@ -151,7 +159,25 @@ flowchart LR
 - Superseded by R5.10.13 (Jan, 2026-12-08: abandon the layered heights for the hybrid): R5.10.10 The layout as terrace bands, and R5.10.9 The kit's shapes. The tier kit stays behind a switch (`&kit`)
 - [x] R5.10.12 Dressing by rule: the rock along the cliffs (pulled ahead 2026-12-08, Jan's call; done the same day, Log; it took R5.10.9's dressing step and R5.9's families as layers)
 - [ ] R5.4 Moving over terrain, and shots with height (needs R5.10.13; rules; RA3 needs it)
-- [ ] R5.10.14 The other kinds' asset sets: highlands, forest, field, pass and village as entries of the hybrid's layers (needs R5.10.13; can trail; takes in R5.10.2 to R5.10.5, and R5.9, whose blocks became R5.10.12's)
+- Superseded by the arenas plan (2026-12-09, design.md Arenas): R5.10.14 The other kinds' asset sets, and with it R5.10.2 to R5.10.5 and R5.9. Their kinds are taken in by R5.10.16 to R5.10.24
+- [ ] R5.10.16 The 2D ground gone: every kind on the hybrid ground, the rules and tests too (needs R5.10.13; first of the arenas)
+- [ ] R5.10.17 Variants and modifiers as data (needs R5.10.16)
+- [ ] R5.10.18 Karst hills and sinkholes (needs R5.10.17)
+- [ ] R5.10.19 Hills and grassland (needs R5.10.17; takes in R5.10.2 and R5.10.4)
+- [ ] R5.10.20 Bamboo forest and marsh (needs R5.10.17; takes in R5.10.3)
+- [ ] R5.10.21 The coast, its tide a modifier (needs R5.10.17)
+- [ ] R5.10.22 Needle peaks and the stone forest, high places over mist (needs R5.10.17)
+- [ ] R5.10.23 Roads and bridges through any terrain (needs R5.10.18 or any one terrain)
+- [ ] R5.10.24 Houses and walls by rule; villages and the fort (needs R5.10.17; takes in R5.10.5)
+- [ ] R5.10.25 Training grounds and tournament rings (needs R5.10.24)
+- [ ] R5.10.26 Arenas that scale: shapes, the ground in tiles, drawing by distance (needs R5.10.16; with R5.10.15's measuring)
+- [ ] R5.10.27 The Wall of Piled Bones (needs R5.10.24)
+- [ ] R5.10.28 Beast tide defence: waves, a breach, crowds in tiers (needs R5.10.26 and R5.10.27)
+- [ ] R5.10.29 Cities: River-Bend, then Heaven's Eye and the Guarded Mouth (needs R5.10.24 and R5.10.26)
+- [ ] R5.10.30 Context: a place picks terrain, variant, road and region, the realm the scale (needs R5.10.23; wired to the map with R6)
+- [ ] R5.10.31 Interiors: the mine and the caves (needs R5.10.17)
+- [ ] R5.10.32 The Border Wilds' two secret realms (needs R5.10.18 and R5.10.31)
+- [ ] R5.10.33 Dungeon realms: arenas chained (needs R5.10.32)
 - [ ] R5.10.11 The arena editor, for the hybrid: painting the ground's height and placing assets (needs R5.10.13; can trail)
 
 
@@ -305,13 +331,105 @@ The open phases' specs, grouped as the map in Status groups them; Status has the
 - **R5.10.9 The kit's shapes** (superseded by R5.10.13, 2026-12-08; boxed 2026-12-07 by the plan audit, from the kit's look study, `docs/mockups/r5-10-1-kit-look.md`, and `r5-10-open.md` items 1 and 5; the study's recommendation, takes A and B as the base and then its section 4's gaps in order, is Jan's call and still pending). What the study asks of the pieces and their placing; the paint and the light are R5.10.7's. The column-shaped pieces (take B, `&kitlook=b`) as the walls; diagonal pieces, or rules that learn diagonal edges (a `src/core` change), so cliff lines stop running along the grid as stairs; ledges partway down a tall drop; dressing by rule on the tops (grass tufts, scrub and stones to the lip and onto the ledges); and Jan's wall, corner and column pieces from Blender or Tripo (`docs/mockups/r5-10-1-kit/pieces.md`, `docs/mockups/model-sheets.md`) judged against the stand-ins, the Tripo pieces' feet trimmed finer. Talk through first: Jan's call on the study's six steps, and pieces or rules for the diagonals. Done when a canyon duel's cliffs read as the painted arena's terraces side by side (`&cliffs=r57`; R5.10.1's done line, which it left open), and frame time holds.
 - **R5.10.12 Dressing by rule** (boxed and built 2026-12-08, pulled ahead of R5.10.10 by Jan's call: "the terrain is boring"; `docs/mockups/r5-10-12-dressing.md`). A terrain kind's dressing as layers of data (`src/content/realtimeDress.ts`), each reading where it may stand off the kit's grid (faces, feet, lips, outer and inner corners), placed by `src/core/realtime/dress.ts` from a stream of its own, biggest first, and drawn through the kit's own pieces (`world3d/kit.ts`). The first layers are the canyon's rock along its cliffs (Jan's pick): corner stacks, pocket fills, buttresses, lip caps and talus, from KayKit's CC0 rocks (`art/free/kaykit-forest/`) and the view's own jittered blocks (R5.9's). With it, the terrain is plain lit clay by default (Jan: "remove all the textures of the terrain for now and leave it as blank"; `&painted` shows the textured look) and `&nodress` leaves the dressing off. Done when a seeded canyon duel is dressed along its cliffs, the layers are data, and frame time holds (relative, in a hidden pane; the real check is R5.10.8's).
   - *Left* (the doc's "What's next"): the rules reading the dressing as blockers, so talus and buttresses can stand out on the floor as the painting has them (a rules change, for R5.4's talk); the five-sided blocks read as hex pavers at cap size; the plant and tree layers from Quaternius' packs (in `art/free/` since, with the watercolor textures; Ultimate Stylized Nature's second half, its pines, palms and rocks, never downloaded) and a material that keeps a piece's own colours (R5.10.7's call).
-- **R5.9 Rock-block doodads** (boxed 2026-12-05 from R5.7, Jan's sketch over the fight: big chunky blocks of rock drawn in front of and against the flat cliff walls, "adding doodads that do shi like this"; kept for terrain beyond the canyon: "we could still use it for other terrain"). Procedural rock doodads generated by rule, no new art: each block an irregular convex solid, a box or prism with its corners jittered so its faces slant and no corner is square, in families (tall buttresses jutting from a wall, leaning slabs, blocks heaped at a cliff's foot, caps breaking a lip, lone boulders, scree), placed by rules along cliffs and over flats and seeded, so a layout always looks the same. Each facet lit with the painter's light (R5.7's depth study: warm lit tops and lips, the faces turned left lit and right dark, a cool seam at the foot) and textured with the painted rock of its terrain kind, strata by height, drawn by R5.7's 3D ground (the cliff study's option A, `docs/mockups/r5-7-cliff-study.md`), sorting and hiding with the figures by its depth. They replace the code's grey boulders. Where it goes first: highlands, ruins, quarries, village walls, wherever rock should read chunky. After R5.7. View only. Talk through first: which terrain kinds and families first, and whether a block can break (R5's chunks). Done when a highlands duel's rock reads as blocks like Jan's sketch, beside R5.7's canyon, and frame time holds.
+- **R5.9 Rock-block doodads** (superseded 2026-12-09 by the arenas plan, below; boxed 2026-12-05 from R5.7, Jan's sketch over the fight: big chunky blocks of rock drawn in front of and against the flat cliff walls, "adding doodads that do shi like this"; kept for terrain beyond the canyon: "we could still use it for other terrain"). Procedural rock doodads generated by rule, no new art: each block an irregular convex solid, a box or prism with its corners jittered so its faces slant and no corner is square, in families (tall buttresses jutting from a wall, leaning slabs, blocks heaped at a cliff's foot, caps breaking a lip, lone boulders, scree), placed by rules along cliffs and over flats and seeded, so a layout always looks the same. Each facet lit with the painter's light (R5.7's depth study: warm lit tops and lips, the faces turned left lit and right dark, a cool seam at the foot) and textured with the painted rock of its terrain kind, strata by height, drawn by R5.7's 3D ground (the cliff study's option A, `docs/mockups/r5-7-cliff-study.md`), sorting and hiding with the figures by its depth. They replace the code's grey boulders. Where it goes first: highlands, ruins, quarries, village walls, wherever rock should read chunky. After R5.7. View only. Talk through first: which terrain kinds and families first, and whether a block can break (R5's chunks). Done when a highlands duel's rock reads as blocks like Jan's sketch, beside R5.7's canyon, and frame time holds.
   - *The audit's note, 2026-12-07:* "R5.7's 3D ground" became R5.10's scene. These blocks overlap R5.10.9's dressing by rule and are R5.10.2's stand-ins, so its talk says which of the two places them.
-- **R5.10.2 The highlands kit** (boxed 2026-12-05 with the terrain line; Jan's "hills"). The highlands' slopes, outcrops and ledges as a kit on R5.10.1's grid and rules: low tiers and walkable slopes as ramp pieces, rock outcrops and buttresses at the edges. R5.9's rock-block doodads are the stand-ins until its pieces land. After R5.10.1. Talk through first: which of the highlands' edges are walls and which are slopes, and the piece list. Done when a highlands duel stands on kit ground beside the canyon's, a fighter stops where the rock is drawn, and frame time holds.
-- **R5.10.3 The forest kit** (boxed 2026-12-05 with the terrain line; Jan's "forests"). The forest's trees, roots, banks and undergrowth as kit pieces placed by rules on R5.10.1's grid, the trees as the rules' things (they fall and burn, R5's fire) and the banks as low walls. After R5.10.1. Talk through first: trees as models or painted cards, and how dense a duel's forest is from the fight's camera. Done when a forest duel reads as one painted wood beside the anchors, trees still fall and burn, and frame time holds.
-- **R5.10.4 The field kit** (boxed 2026-12-05 with the terrain line; Jan's "fields"). Open ground: low banks, field walls and hedges, boulders and the odd tree as kit pieces on R5.10.1's grid, the ground itself carried by the painted tiling materials. After R5.10.1. Talk through first: the piece list, and what breaks the flatness. Done when a field duel reads as painted open country beside the anchors, and frame time holds.
-- **R5.10.5 The pass and village kits** (boxed 2026-12-05 with the terrain line, the rules' other ground kinds). The pass's narrow walls on the canyon kit's pieces, and the village's walls, houses and lanes as built pieces (Jan's to make with image generation and Tripo or Meshy, judged from the fight's view). After R5.10.1. Talk through first: which comes first, and how much of the village breaks. Done when a duel in each stands on kit ground, and frame time holds.
+- **R5.10.2 The highlands kit** (superseded 2026-12-09 by the arenas plan, below; boxed 2026-12-05 with the terrain line; Jan's "hills"). The highlands' slopes, outcrops and ledges as a kit on R5.10.1's grid and rules: low tiers and walkable slopes as ramp pieces, rock outcrops and buttresses at the edges. R5.9's rock-block doodads are the stand-ins until its pieces land. After R5.10.1. Talk through first: which of the highlands' edges are walls and which are slopes, and the piece list. Done when a highlands duel stands on kit ground beside the canyon's, a fighter stops where the rock is drawn, and frame time holds.
+- **R5.10.3 The forest kit** (superseded 2026-12-09 by the arenas plan, below; boxed 2026-12-05 with the terrain line; Jan's "forests"). The forest's trees, roots, banks and undergrowth as kit pieces placed by rules on R5.10.1's grid, the trees as the rules' things (they fall and burn, R5's fire) and the banks as low walls. After R5.10.1. Talk through first: trees as models or painted cards, and how dense a duel's forest is from the fight's camera. Done when a forest duel reads as one painted wood beside the anchors, trees still fall and burn, and frame time holds.
+- **R5.10.4 The field kit** (superseded 2026-12-09 by the arenas plan, below; boxed 2026-12-05 with the terrain line; Jan's "fields"). Open ground: low banks, field walls and hedges, boulders and the odd tree as kit pieces on R5.10.1's grid, the ground itself carried by the painted tiling materials. After R5.10.1. Talk through first: the piece list, and what breaks the flatness. Done when a field duel reads as painted open country beside the anchors, and frame time holds.
+- **R5.10.5 The pass and village kits** (superseded 2026-12-09 by the arenas plan, below; boxed 2026-12-05 with the terrain line, the rules' other ground kinds). The pass's narrow walls on the canyon kit's pieces, and the village's walls, houses and lanes as built pieces (Jan's to make with image generation and Tripo or Meshy, judged from the fight's view). After R5.10.1. Talk through first: which comes first, and how much of the village breaks. Done when a duel in each stands on kit ground, and frame time holds.
 - **R5.10.11 The arena editor's leftovers** (boxed 2026-12-07 by the plan audit, from R5.10.6's "Left" and `r5-10-open.md` item 4). Rebuild only the sectors a stroke touched (a stroke rebuilds the whole kit today, about 350 ms, so a long drag steps); keep the fighters' start spots clear on a hand-made arena; brushes for scrub and rubble once the doodads exist (R5.9, R5.10.9); the kit picker listing each kit as R5.10.2 on land; a new arena seeded from the terrace layout once R5.10.10 is in. Done when a long drag paints without stepping, a hand-made arena starts its fighters in the open, and Jan has dressed an arena with the brushes.
+
+#### The arenas of the Border Wilds (planned 2026-12-09)
+
+Jan's talk, 2026-12-09:
+- every terrain on the 3D ground, and the 2D gone;
+- the Border Wilds first ("narrow it down. Lets not worry about the rest for now");
+- variants for each terrain;
+- roads;
+- villages, cities, training grounds, tournament rings, interiors, secret realms, dungeons;
+- beast tide defence on the Wall, and arenas that scale;
+- the realm's arena decided by context ("It cant always be like that after all").
+
+The rule and the families are in design.md, Arenas; every place, variant and asset is in
+`docs/mockups/r5-10-14-arenas.md`. All in the dev screen unless they say otherwise, and each opens with a short talk
+with Jan and a look at how shipped games build it.
+
+- **R5.10.16 The 2D ground gone.** Every kind (field, pass, canyon, forest, village, highlands) laid as the hybrid
+  ground, from its entry in `RT_HYBRID`, reusing the canyon's tools. The rules default to the hybrid
+  (`CANYON_SHAPE.hybrid` and its fallback to the kit go), and the tests and sims that read the kit or the R5.7 layout
+  move to it.
+  - *Gone:* the painted 2D ground (`groundView.ts`'s painting and baked tiles); the tier kit and its switches
+    (`&kit`, `&cliffs=r57`, `&no3d`); the arena editor's tier painting (R5.10.11 takes it up for the hybrid).
+  - *Done when* every kind loads on the hybrid ground in a duel and in the 16-fighter skirmish, nothing draws the 2D
+    ground, and `npm test`, `npm run lint` and `npm run build` pass with the old paths deleted.
+- **R5.10.17 Variants and modifiers as data.** A terrain entry holds variants, each with its own layers, ground and
+  backdrop. A fight picks one by its seed or by what calls it (`&variant=` in the dev screen). Modifiers apply over any
+  variant:
+  - the tide's water line;
+  - an aftermath: burnt, or after a beast tide (scorched ground, broken rock, bones);
+  - the hooks the shader session reads for season, weather and time of day.
+
+  Done when the canyon has two variants and a modifier, picked by seed and by URL.
+- **R5.10.18 Karst hills and sinkholes.** The first new terrain, so it settles how a terrain kit is made.
+  - *Karst tower hills:* round-topped towers by rule (the pillars' method). Variants: a river valley, a tower cluster
+    on paddies, cave-riddled towers with arches, a dry rubble valley.
+  - *Sinkholes:* the floor, the rim, a ring of small ones, Glow-Cap's glowing floor.
+- **R5.10.19 Hills and grassland.** Takes in R5.10.2 and R5.10.4.
+  - *The March's hills:* oak hills, mud wallows, bare ridges, high meadows, terraced farm hills.
+  - *The Spirit Herders' grassland:* open grass, array-fenced paddocks, a river meadow, a burnt-off stretch.
+  - *Trees:* Quaternius' (`art/free/`), on a material that keeps their colours.
+- **R5.10.20 Bamboo forest and marsh.** Takes in R5.10.3.
+  - *Bamboo:* dense bamboo, a grove with a stream, the misty hollows, the Jiao Gorge.
+  - *Marsh:* reed channels, lotus backwater, the ghost-lamp fen in fog, the Drowned Shrine's half-drowned ruins.
+  - *Rules:* trees are the rules' things (they fall and burn, R5's fire); shallow water is walked, with the shader
+    session's water.
+- **R5.10.21 The coast.** Salt flats, kelp flats, crab shoals and reefs, sea cliffs and stacks. High and low tide are a
+  modifier, so the same flats make two arenas.
+- **R5.10.22 Needle peaks and the stone forest.** The first high places.
+  - *Needle peaks:* peak tops over a sea of mist, a ridge saddle, cliff paths and plank roads, the thunder-apes'
+    summit.
+  - *Stone forest:* the dense maze, a glade, the edge, vine-hung pillars.
+  - *Below the high places:* a sea of mist or a far ground image, drawn only.
+  - *With* the movement study's work on rough rock (the context-based movement session).
+- **R5.10.23 Roads and bridges.** A road laid through any terrain along a line: a footpath, a cart road or the
+  military road. Its clutter: ruts, milestones, a wayside shrine, a broken cart, signal towers. Where it meets water: a
+  plank or stone-arch bridge, or a ferry. In the dev screen, `&road=cart&roadAt=<angle>`.
+- **R5.10.24 Houses and walls by rule; villages and the fort.** Takes in R5.10.5.
+  - *A Blender script for buildings* (as `make-rocks.py`): farmhouse, stilt house, cave dwelling, courtyard house,
+    fishing hut, herder tent, inn, teahouse; rammed-earth walls, gatehouses, memorial arches, palisades, watchtowers.
+    Each breaks into rubble.
+  - *Villages as kits:* farming, fishing, stilt, cave, the herder camp, the fort and its fort town, the Nameless
+    Market.
+- **R5.10.25 Training grounds and tournament rings.**
+  - *Training ground:* a sect courtyard with plum-blossom stakes, dummies, weapon racks and a lecture platform.
+  - *Tournament ring:* a ring over water or a drop, with stands and banners, won by ring-out (a rules change: whoever
+    leaves the platform loses).
+- **R5.10.26 Arenas that scale.** Measured in a visible window against R5.10.15's budget.
+  - *Shape:* from what calls the fight (round for a duel, a strip, a corridor), as a width and a depth.
+  - *The rules' ground:* in tiles of one resolution, built as things come near.
+  - *Drawing by distance:* full models near, the light copies further out, pictures or the backdrop furthest; models
+    drawn as instances.
+- **R5.10.27 The Wall of Piled Bones.** Rammed earth and beast-king bone, as tall as cliffs. Variants: the wall top,
+  the bonefield in front, a breach, a fort on the wall. The military road runs along it.
+- **R5.10.28 Beast tide defence.** Rules and view.
+  - *The arena:* a strip of the Wall and the bonefield, the tide in waves, defenders on the wall and in its forts. The
+    Wall can breach.
+  - *Crowds in tiers:* full fighters near the player, cheap movers on a shared flow field further out, a drawn mass
+    furthest. Each moves up a tier as it nears.
+- **R5.10.29 Cities.** River-Bend City first: walls, quays, streets and rooftops (rooftop chases). Then Heaven's Eye,
+  terraced down its sinkhole, and the City of the Guarded Mouth's walls and harbour.
+- **R5.10.30 Context.** A fight called from a place (an atlas id; `&place=` in the dev screen) takes its terrain,
+  variant, road and region, and the realm sets its size.
+  - A place smaller than the fight grows into its surroundings.
+  - Mist below only where the place is high.
+  - Wired to the world map's encounters with R6.
+- **R5.10.31 Interiors.** The Black Jade Vein mine and the cave clans' caves first, then sect halls. The ceilings are
+  cut away for the 40° camera; walls, pillars and galleries carry the scale.
+- **R5.10.32 The Border Wilds' two secret realms.** Each is a kit plus the one twist its atlas entry describes.
+  - *The Realm of Mingled Blood:* a karst cave's gate, below Foundation only.
+  - *The Starfall Remnant:* rooms folded into one another.
+- **R5.10.33 Dungeon realms.** A run of arenas chained (a cave, a hall, a boss chamber), the Starfall Remnant or the
+  mine first. It's a game mode as much as terrain, so its talk settles what carries between arenas.
 
 ### The look, and the effects
 
@@ -563,6 +681,7 @@ Since the three lines (2026-10-20), each line adds its entries under its own hea
 
 - 2026-12-08, the clothes broken off the canyon (Jan to the frame-rate session: "the clothes in the other terrains are broken"; it passed the bug here). Off the canyon the figures are drawn as tiles (`fig3d/layer.ts draw`), each with a shadow pass that lays the whole figure flat on the ground through the scene's own matrix. After that pass the scene's matrix went back to identity but the figure's bones did not: they stayed laid flat until the next draw, so at the next step the cloth's spring bones met their colliders squashed onto the ground and flung the robes up off the legs (the black and gold robe brown and patchy, the gown's panels torn). Not R5.10.7's shading (the look switched off broke the same) nor the upright shadow (the old draw broke the same): stepping with no shadow pass, or no drawing, kept the robes hanging. The draw now places the figure's bones again after the shadow pass. Checked on `?rt&f3d&ground=field`, walking and standing; the canyon draws live and never ran this pass.
 - 2026-12-08, the figure's shadow upright (Jan: "i dont want the shadow to follow the lean ... It should be like the character is not tilted"). In the 3D world a figure's shadow is the sun's own shadow map, so it already followed the hour (checked at dawn, morning, noon, late afternoon and dusk); the fixed `SHADOW` in `fig3d/layer.ts` is only the tiles' path off the canyon. But the shadow map drew the figure as shown: banked and tipped by a glide, and leaned back from the eye by the view's cheat (world3d/upright.ts). Now each figure's meshes cast through `shadowDepth`, a depth material that moves its points by `fig.shadowUp` to where they would be with the figure upright (no lean back, no bank, no tip; the flight's own forward lie kept, `fig.tipIn` the tip's eased share of the pose's pitch); the tiles' shadow pass draws from the upright figure the same way. Checked banked at 33° in flight and standing: a standing figure's shadow now runs along the boulders' shadows, where the lean had skewed it.
+- 2026-12-09, planning: the arenas of the Border Wilds (Jan's talk: every terrain on the 3D ground, the 2D gone; the Border Wilds first; variants; roads; villages, cities, training grounds, tournament rings, interiors, secret realms, dungeons; beast tide defence; arenas that scale; "higher realm arenas should also depend on context"). design.md gains Arenas (the place decides what is there, the realm how big the fight is); the full list is `docs/mockups/r5-10-14-arenas.md`. Boxed as R5.10.16 to R5.10.33; R5.10.14 and with it R5.10.2 to R5.10.5 and R5.9 superseded, their kinds taken in by the new phases.
 - 2026-12-09, R5.10.13, more: the step-up and the skip taken out (Jan: the step-up's bounce "so jumpy and not seamless at all"; the skip, qinggong built in, "you can overshoot and get yourself stuck and its so twitchy. Id genuinely rather have it removed if i cant have it seamless"). Two tries that didn't land, so it stops here: the feet step 0.55 m as before. Kept: the walking surface smoothed (`walkTop`), and each fighter's height as drawn eased over a snap (`scene.ts zLag`: what rises or falls faster than a walkable slope eases out over 0.09 s, the stair smoothing of first-person games), so the figure and the camera glide over a step and a lumpy top. `sim/walk-stats.ts`, the game's feel: 13.4 m in 2 s on average and 4% snagged on something under 3 m without the smoothing, 14.0 m and 1% with. Context-based movement over rough rock, Where Winds Meet's and Assassin's Creed's way (Jan: "something like Where winds meet or assassin's creed's movement which is context based would be really nice"), wants a study of its own.
 - 2026-12-08, R5.10.13, more: getting about on the rock (Jan: "its difficult for characters to stand on them ... Is there a fix without making all the tops of different places level? Or should we just build it into the character that they can 'step' up"; "lets not bother with mantling ... just do the hop if the step up ahead is bigger than usual ... still the running pose but a bounce"; leaps stay the movement arts'). Two of the three ways shipped games do it: feet walk a simpler surface than is drawn (`walkTop` in `ground.ts`: each model's stamped top has its dips under 3 m filled and its spikes under 1.3 m knocked off, never more than 0.4 m under the drawn rock; `RT_GROUND.walkFill`, `walkCut`, `walkSink`), and a body on foot steps up to 1.3 m (`stepUp`, × reach; a ledge that levels off is a step, not a face), a rise ahead past the usual 0.55 m drawn as a bounce in the run (`bounce`, `RtFighter.bounceAt`, `scene.ts bounceOf`: the figure eases up onto it, 0.35 m over 0.3 s). Measured by `sim/walk-stats.ts` (walkers set on rock tops, 2 s each way, the game's feel): 13.4 m on average before, 14.7 m now; snagged on something under 3 m 4% before, none now; the feet's rise and fall 0.11 m a metre walked, 0.10 now. The bounce is drawn but not yet seen in a visible window (the hidden pane holds the fight's clock). One test.
 - 2026-12-08, R5.10.13, more: Jan's Tripo pieces smoothed (Jan: "can you smoothen the tripo textures too?"; the L terrace "kinda too smooth"). `tools/blender/smooth-props.py` replaces `decimate-props.py`'s plain light copies: each full generation voxel-remeshed into one mass, relaxed (14 Laplacian passes, 5 for the L terrace, whose bedding is its look), near-flat patches dissolved into planes, cut to 1,500 triangles, shaded by face-area normals with edges past 42° sharp. Its crumples go and its ledges and steps stay, since they are metres across and the crumples centimetres. Tried on the pillars, the free packs' rocks and the earlier walls and mesas made by rule: it only blurs what is already clean, and the walls' carved pits became dents (Jan: "dont bother with em"), so it is for Tripo's pieces only. The wall-walker test starts mid-floor, so it doesn't hang on where one cover rock lands.
