@@ -84,6 +84,16 @@ newer.
   The canyon has a first pass; the other kinds are R5.10.14.
 - **Textures one at a time**, with the shader session's material notes above.
 
+### Effects into 3D (R5.11, begun, not ticked; R5.11a and R5.11b boxed)
+
+**Built** (same branch, after the frame-rate work):
+- The ground's wet, char and ash marks drawn by the ground's own shader (`world3d/marks.ts`): approved.
+- The fire as 3D flame tongues (`world3d/tongues.ts`, `flames.ts`), the default, `&fire=chunks` the earlier cards. Jan: still bad, settled for now.
+- Kindling Ring in 3D, in chunks (`world3d/arts.ts`): Jan finds it too low-poly.
+- A VFX study and a converter guide (`docs/mockups/r5-11-vfx-study.md`, `r5-11-vfx-port-guide.md`), both marked.
+
+**To continue:** R5.11a, the VFX study redone, in a fresh session (plan.md lists what it starts from: real 3D, the camera, Jan's references first, pilots judged moving); then R5.11b, the technique converter.
+
 ### Frame rate (R5.10.8, begun, not ticked; R5.10.15 boxed)
 
 **Built**, measured live in Edge on Jan's GTX 1650 laptop:
