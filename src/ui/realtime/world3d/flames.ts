@@ -5,8 +5,7 @@
 // So here each burning patch of the rules' fire grid keeps throwing out small flame pieces that rise and sway, shrink,
 // and go from a pale yellow through orange to a deep red as they age; where they crowd the fire is dense and bright,
 // and its outline is never one drawn shape. Over them a soft glow, embers and smoke; under them the fire's light on
-// the ground (marks.ts). Every piece faces the eye but takes its depth as if it stood upright where it is (as the
-// figures do, upright.ts), so rock in front of a fire hides it and rock behind doesn't. One draw for each kind.
+// the ground (marks.ts). Every piece faces the eye but takes its depth as if it stood upright where it is, so rock in front of a fire hides it and rock behind doesn't. One draw for each kind.
 import * as THREE from 'three';
 import { fireX, fireY, type RtGround } from '../../../core/realtime/ground.ts';
 import { RAMP } from './look.ts';
@@ -43,8 +42,7 @@ const PIECE_CARDS = {
 
 /**
  * A card that faces the eye. `aPos` is the ground under it, `aLift` how high above that it is, `aSize` its width and
- * height. Its height is drawn up the screen, leaning back to the eye as the figures do (the camera looks nearly
- * straight down, so a fire rising in true height shrank to a third and every fire was a ball), and its depth is taken
+ * height. Its height is drawn up the screen, facing the eye, and its depth is taken
  * as if it stood upright where it is, so rock in front hides it and rock behind doesn't.
  */
 const CARD_VERT = /* glsl */ `

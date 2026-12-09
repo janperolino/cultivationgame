@@ -27,7 +27,7 @@ import { Arts3d } from './arts.ts';
 import type { RtEvent, RtFight } from '../../../core/realtime/fight.ts';
 import type { Hybrid3d } from './hybrid.ts';
 import { loadPieces, type Piece } from './pieces.ts';
-import { uprightDepth } from './upright.ts';
+import { aimCut } from './cutaway.ts';
 import type { RtGround } from '../../../core/realtime/ground.ts';
 
 /** The sun: the painter's (R5.7's), warm and low from the front left; the sky cool; how dark its shadows are. */
@@ -391,6 +391,8 @@ export class World3d {
     // (R5.10.13: a broken model's fragments fly and sink)
     this.ground?.tick(dt);
     if (!this.composer) this.makeComposer();
+    // (R5.10.34: the rock cut away in front of every figure, where they stand now: cutaway.ts)
+    aimCut(this.cam, this.figures);
     this.composer!.render(dt);
     this.lastMs = performance.now() - t;
   }
@@ -487,7 +489,5 @@ const GHOST_MATERIAL = new THREE.MeshBasicMaterial({
   polygonOffsetFactor: -2,
   polygonOffsetUnits: -400,
 });
-// (seen through rock as it stands, not as it leans: world3d/upright.ts)
-uprightDepth(GHOST_MATERIAL);
 
 export { DEV_DAY } from './light.ts';

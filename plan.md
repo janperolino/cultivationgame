@@ -179,6 +179,7 @@ flowchart LR
 - [ ] R5.10.32 The Border Wilds' two secret realms (needs R5.10.18 and R5.10.31)
 - [ ] R5.10.33 Dungeon realms: arenas chained (needs R5.10.32)
 - [ ] R5.10.11 The arena editor, for the hybrid: painting the ground's height and placing assets (needs R5.10.13; can trail)
+- [ ] R5.10.34 The camera: the figures' lean gone, the view tilted to 55°, the rock in front of a fighter cut away (Jan's call 2026-12-09; numbered past the arenas' R5.10.17 to R5.10.33, and none of theirs; built 2026-12-09, Log; ticked once Jan has looked in a visible window)
 
 
 **Outfits and hair.**
@@ -432,6 +433,18 @@ with Jan and a look at how shipped games build it.
   - *The Starfall Remnant:* rooms folded into one another.
 - **R5.10.33 Dungeon realms.** A run of arenas chained (a cave, a hall, a boss chamber), the Starfall Remnant or the
   mine first. It's a game mode as much as terrain, so its talk settles what carries between arenas.
+- **R5.10.34 The camera** (boxed and built 2026-12-09, Jan's call through the terrain hub: drop the lean, a steeper
+  fixed camera, walls that hide a fighter faded; no turning the camera yet, Q and E in 45° or 90° steps only if walls
+  still hide too much). The figures leaned back from the eye by 35° on top of a 20° view (A Link Between Worlds'
+  trick), which put a head a metre inside the rock behind its feet (world3d/upright.ts's depth hack) and never matched
+  real 3D effects (R5.11). The lean goes, with `&lean=`, its slider and upright.ts; the fight's view opens at 55° (the
+  two together), so a figure reads as upright as it did. The view's scale is set by metres across, so at 55° the
+  screen holds the same 36 m across and about 35 m of ground down it, against 21 m at 20°: no zoom out was needed, and
+  the camera's `CAM.half` stands. Rock nearer the eye than a fighter is cut away round that fighter's body on screen,
+  for every fighter, in the clay's own shader (`world3d/cutaway.ts`; the cutout of Baldur's Gate III and its
+  recreations, since the hybrid ground is one mesh and has no wall pieces to fade one by one), the rim dithered;
+  `&nocut` turns it off. Done when Jan has seen a duel and a skirmish in a visible window at the new tilt, figures
+  read upright, the 2D layer's heights sit on the 3D, and a fighter behind a canyon wall shows through it.
 
 ### The look, and the effects
 

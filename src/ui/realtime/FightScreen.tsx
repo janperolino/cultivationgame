@@ -124,9 +124,10 @@ const START: Setup = {
   foeFights: true,
   skill: 0.5,
   lookScale: 1,
-  // R3's pick (Jan, 2026-12-02): top-down. R5a leans it a little so a cliff shows its face (the figures stay drawn
-  // from straight above); V flips to flat
-  tilt: 20,
+  // R3's pick (Jan, 2026-12-02): top-down. R5a leaned it a little so a cliff shows its face. R5.10.34 (Jan,
+  // 2026-12-09): the figures' own lean back from the eye is gone, and the camera tilts as far as the two did together
+  // (20° and 35°), so a figure reads as upright as it did and stands in the world as the rock does; V flips to flat
+  tilt: 55,
   clock: 'mine',
   feel: RT_FEEL_NOW,
   impact: true,
@@ -1354,7 +1355,7 @@ function FightCanvas(props: {
     const fig3dT = new Samples();
     const draw3d = (dt: number) => {
       if (!scene) return;
-      if (fig3d) scene.figure3d = { lean: fig3d.lean, size: fig3dSize };
+      if (fig3d) scene.figure3d = { size: fig3dSize };
       const tiles = fig3d ? fig3d.frame(dt, fight, scene) : null;
       scene.showFigures3d(tiles ? fig3d!.canvas : null, tiles);
     };

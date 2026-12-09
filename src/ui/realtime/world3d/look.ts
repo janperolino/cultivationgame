@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { CLOUD_GLSL, SKY } from './light.ts';
 import { MARKS, MARKS_GLSL } from './marks.ts';
 import { STYLE_U } from './style.ts';
+import { CUT_GLSL, CUT_U } from './cutaway.ts';
 
 /** The look's switches and numbers (the study's flags; the fight takes the defaults). */
 export interface LookOptions {
@@ -195,7 +196,7 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
   // (the builders mark each geometry's sharp edges for it before it is first drawn: edges.ts markEdges)
   mat.userData.edges = true;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, SKY, STYLE_U, MARKS);
+    Object.assign(sh.uniforms, SKY, STYLE_U, MARKS, CUT_U);
     sh.uniforms.uLitGain = LIGHT_K.gain;
     sh.uniforms.uDeep = { value: RAMP.deep };
     sh.uniforms.uShade = { value: RAMP.shade };
@@ -222,8 +223,11 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
         uniform mat4 uSunShadowMat;
         ${RAMP_GLSL}
         ${STYLE_GLSL}
-        ${MARKS_GLSL}`,
+        ${MARKS_GLSL}
+        ${CUT_GLSL}`,
       )
+      // (R5.10.34: the rock in front of a fighter cut away, cutaway.ts)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n        cutAway(vWP);')
       .replace('#include <color_fragment>', '#include <color_fragment>\n        styleSurface(diffuseColor.rgb);')
       .replace(
         '#include <opaque_fragment>',
