@@ -18,7 +18,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { BEFORE, BEFORE_ON, DEV_DAY, lightAt, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
-import { clayMaterial, DEPTH_U, GRADE_SHADER, LIGHT_K, RAMP } from './look.ts';
+import { clayMaterial, GRADE_SHADER, LIGHT_K, RAMP } from './look.ts';
 import { setWorldStyle, styleRig, WORLD_STYLE } from './style.ts';
 import { Things3d } from './things.ts';
 import { MARKS, Marks3d } from './marks.ts';
@@ -27,7 +27,6 @@ import { Arts3d } from './arts.ts';
 import type { RtEvent, RtFight } from '../../../core/realtime/fight.ts';
 import type { Hybrid3d } from './hybrid.ts';
 import { loadPieces, type Piece } from './pieces.ts';
-import { aimCut } from './cutaway.ts';
 import type { RtGround } from '../../../core/realtime/ground.ts';
 
 /** The sun: the painter's (R5.7's), warm and low from the front left; the sky cool; how dark its shadows are. */
@@ -90,8 +89,6 @@ export class World3d {
   private w = 0;
   private h = 0;
   private res = 1;
-  /** The rules' ground, whose heights the cut reads (cutaway.ts). */
-  private rules: RtGround | null = null;
   /** Metres the map is to each side (the depth picture covers it). */
   private half = 100;
   /** Timings (ms) of the last frame's draw on the page's thread. */
@@ -175,7 +172,6 @@ export class World3d {
   async setGround(g: RtGround) {
     if (this.ground) return;
     this.half = g.half;
-    this.rules = g;
     this.depthMaterial.uniforms.uHalf!.value = g.half;
     const material = clayMaterial();
     const { RT_FOOTPRINTS } = await import('../../../content/realtimeFootprints.ts');
@@ -188,8 +184,7 @@ export class World3d {
     for (const [dir, names] of byDir) for (const [nm, p] of await loadPieces(dir, names)) models.set(nm, p);
     const { Hybrid3d } = await import('./hybrid.ts');
     if (this.ground) return;
-    // (R5.10.34: the things kept whole by the cut in front of a fighter, cutaway.ts; the ground cut)
-    this.things = new Things3d(clayMaterial(false));
+    this.things = new Things3d(material);
     this.scene.add(this.things.group);
     this.ground = new Hybrid3d(g, material, models);
     this.rocks.add(this.ground.group);
@@ -370,15 +365,6 @@ export class World3d {
     return WORLD_STYLE.style.name;
   }
 
-  /** R5.10.34: the ground's heights shaded to read, off and on (G in the fight; look.ts DEPTH). */
-  toggleDepth() {
-    DEPTH_U.uDepthOn.value = DEPTH_U.uDepthOn.value > 0.5 ? 0 : 1;
-  }
-
-  get depthOn() {
-    return DEPTH_U.uDepthOn.value > 0.5;
-  }
-
   /**
    * R5.10.7: what the 2D layer lays over the 3D picture by the hour and the style (Jan: the mist "is not affected by
    * the style"): the edge fog's tint (the hour's own mist colour, the noon mist's as white, dimmed by the style) and
@@ -412,8 +398,6 @@ export class World3d {
     // (R5.10.13: a broken model's fragments fly and sink)
     this.ground?.tick(dt);
     if (!this.composer) this.makeComposer();
-    // (R5.10.34: the rock cut away in front of every figure, where they stand now: cutaway.ts)
-    aimCut(this.cam, this.figures, this.rules, dt);
     this.composer!.render(dt);
     this.lastMs = performance.now() - t;
   }
@@ -491,9 +475,10 @@ export class World3d {
 export const FIGURE_STENCIL = 1;
 
 /**
- * A figure where rock hides it (yours and your allies'; GHOST_FOE_MATERIAL is the foes'): a cool faint shape, drawn only where something nearer the eye is, and not where
- * that something is a figure: a figure's own coat in front of its body counted, and its body showed grey over the
- * clothes (Jan: "fix that so its only terrain and not clothes too"). The figures mark their pixels in the stencil.
+ * A figure where rock hides it (yours and your allies'; GHOST_FOE_MATERIAL is the foes'): a cool faint shape, drawn
+ * only where something nearer the eye is, and not where that something is a figure: a figure's own coat in front of
+ * its body counted, and its body showed grey over the clothes (Jan: "fix that so its only terrain and not clothes
+ * too"). The figures mark their pixels in the stencil.
  */
 const GHOST_MATERIAL = new THREE.MeshBasicMaterial({
   color: new THREE.Color(0.78, 0.86, 1.0).multiplyScalar(0.26),
