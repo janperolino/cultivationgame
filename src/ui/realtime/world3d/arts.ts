@@ -12,8 +12,7 @@ export const IN_3D: ReadonlySet<string> = new Set(['kindling-ring']);
 /**
  * Kindling Ring's numbers, in metres and seconds. The gather: chunks rush in from a ring round the caster to a ball
  * at its hand, more as the windup fills. The release: a flash, sparks flung out, a ring of fire rolling out low. Each
- * rune: its glyph at its true height (`glyph` m tall), heating to white over `kindle` s or within `white` m of its foe,
- * a thin trail of licks behind. Each strike: a column of fire roaring up, sparks, a flash, smoke after.
+ * rune: a comet of chunks at its true height. Each strike: a column of fire roaring up, sparks, a flash, smoke after.
  * A foe it hits: flames licking up its body while it burns.
  */
 const KINDLE = {
@@ -27,7 +26,7 @@ const KINDLE = {
   },
   ball: { rate: 140, size: [0.18, 0.42], life: 0.16, glow: [0.8, 2.6] },
   release: { sparks: 60, ring: 40, ringSpeed: 7, flash: 3.6, flashLife: 0.3 },
-  rune: { rate: 70, life: [0.18, 0.3], size: [0.14, 0.22], glow: 1.4, glyph: 1.25, kindle: 0.6, white: 1.2, cool: 0.38 },
+  rune: { rate: 160, life: [0.2, 0.34], size: [0.2, 0.3], glow: 1.6 },
   column: {
     pieces: 120,
     up: [5, 10],
@@ -154,18 +153,13 @@ export class Arts3d {
         0.6 + 0.4 * k,
       );
     }
-    // each rune in flight, at its true height: its glyph, heating from a dark red to white as it hunts, and a thin
-    // trail of licks left where it was
+    // each rune in flight: a comet of chunks at its true height, the trail left where it was
     for (let bi = 0; bi < fight.bodies.length; bi++) {
       const b = fight.bodies[bi]!;
       if (!b.active || b.art !== 'kindling-ring') continue;
       const ground = fx.heightAt(b.x, b.y);
       const lift = Math.max(0.2, b.z - ground);
-      const foe = b.homing ? fight.fighters[b.target] : undefined;
-      const near = foe ? Math.hypot(foe.x - b.x, foe.y - b.y) : 1e9;
-      const heat = b.homing ? Math.max(Math.min(1, b.age / K.rune.kindle), near < K.rune.white ? 1 : 0, K.rune.cool) : K.rune.cool;
-      fx.rune(b.x, ground, b.y, lift, K.rune.glyph, bi * 1.37 + 0.5, heat);
-      for (let i = this.count(`r${bi}`, K.rune.rate * (0.3 + 0.7 * heat), dt); i > 0; i--)
+      for (let i = this.count(`r${bi}`, K.rune.rate, dt); i > 0; i--)
         fx.piece(
           b.x + (fx.rnd() - 0.5) * 0.18,
           ground,
