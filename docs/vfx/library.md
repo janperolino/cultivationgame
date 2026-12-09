@@ -42,7 +42,7 @@ An effect is a list of layers; a layer throws `count` pieces of one block at `at
 
 ## The lab
 
-`?rt&f3d&vfx` (add `&ground=canyon` or any ground, `&hour=`). The fight opens with the foe standing still; the panel at the left plays the picked effect or block at the foe's feet (a figure for scale), facing away from you, on a loop, with ×1, ×0.5 and ×0.25 speed, 1, 4 or 16 at once (the brawl's budget: the frame time is in the corner), and **Record**, which saves a WebM clip of the canvas to put beside its reference. Keep the window visible: a hidden pane runs too few frames to judge motion.
+`?rt&f3d&vfx` (add `&ground=canyon` or any ground, `&hour=`). The fight opens with the foe standing still; the panel at the left plays the picked effect or block at the foe's feet when it stands within 8 m (a figure for scale), else 4 m before you toward it, facing away from you, on a loop, with ×1, ×0.5 and ×0.25 speed, 1, 4 or 16 at once (the brawl's budget: the frame time is in the corner), and **Record**, which saves a WebM clip of the canvas to put beside its reference. Keep the window visible: a hidden pane runs too few frames to judge motion.
 
 ## Where it touches the rest
 
@@ -60,8 +60,19 @@ An effect is a list of layers; a layer throws `count` pieces of one block at `at
 - **The lights cost nothing until used**: the pool of four is made the first time an effect has a light, or as the fight loads if anyone's bar has an art drawn in 3D (Kindling Ring), so the lit materials' one recompile is under the loading screen.
 - In the game, not only the lab: **rock dust** (`rock-dust`, played by `World3d.syncGround` for each model that crumbles, at its size), **Kindling Ring's real light** (`fire-light`, its release and each rune's column, `arts.ts onLight`), and **a hit flash on the 3D figures** (`fig3d/shade.ts flashFigure`: the scene's `fig.flash`, which only the 2D bodies showed).
 
+## Seen moving (2026-12-09)
+
+Every effect and block was played in the lab and looked at frame by frame, magnified. What it turned up, and fixed:
+
+- **Black specks round the rings**: at the band's edge `sin` went a hair below 0, its `pow` was NaN, and a NaN in the float picture draws black. Clamped.
+- **Puffs read as cream popcorn**: smooth, opaque, near-white balls. Now two sizes of lump, a see-through rim, eaten from the rim in as they age, lit in the palette's body (the near-white core is for a fire's glow). They read as one cloud.
+- **An upright hoop or cut facing across the screen was a line**: the camera is nearly overhead, so a hoop standing straight is edge-on to it. Upright rings and arcs are tipped back 43° (`TIP`), like a shield held up.
+- **The lights blew the sunlit ground out to white**: their strengths halved.
+- **The explosion's smoke stacked into one slate ball**: spread out. **The scorch** was a hard black hole: a soft falloff.
+- The beat flashes the figure white for a sixth of a second and kicks the camera. Sixteen qi explosions at once held 13 ms a frame on Jan's machine.
+
 ## Not yet
 
-- **Nothing seen moving yet**: the lab and the fixes above pass the tests and build but have not been looked at in the browser (the pane needs Jan's approval at the computer).
+- **Rock dust, Kindling's light and the hit flash in a real fight** are the same code the lab plays, but were not caught breaking a rock or casting Kindling Ring on camera.
 - **The techniques' looks are still 2D** (eight of the nine): R5.11b's converter draws them through the blocks.
 - **The fire study (R5.11a) is set aside**, not done (Jan: "just drop it for now"); its rules stand, and a fire pilot can be a block or an effect in this library when it comes back.

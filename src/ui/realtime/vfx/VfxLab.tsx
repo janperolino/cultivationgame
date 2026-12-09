@@ -33,9 +33,12 @@ function playAt(fight: RtFight, w: World3d | null, e: VfxEffect, n: number) {
   if (!w || !g) return;
   const me = fight.fighters[0]!;
   const foe = fight.fighters.find((f) => f.side !== me.side && f.hp > 0 && !f.fled);
-  const cx = foe ? foe.x : me.x + Math.cos(me.facing) * 3;
-  const cy = foe ? foe.y : me.y + Math.sin(me.facing) * 3;
-  const facing = Math.atan2(cy - me.y, cx - me.x);
+  // (at the foe when it is near, a figure for scale; else 4 m before you toward it, where the camera is)
+  const to = foe ? Math.atan2(foe.y - me.y, foe.x - me.x) : me.facing;
+  const near = foe && Math.hypot(foe.x - me.x, foe.y - me.y) < 8;
+  const cx = near ? foe.x : me.x + Math.cos(to) * 4;
+  const cy = near ? foe.y : me.y + Math.sin(to) * 4;
+  const facing = to;
   const side = Math.ceil(Math.sqrt(n));
   w.vfx.reseed(0x5eed);
   for (let i = 0; i < n; i++) {

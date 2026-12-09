@@ -86,7 +86,7 @@ export const VFX_EFFECTS = {
     note: 'A hit: a flash, a shockwave ring on the ground, sparks and shards thrown out, dust, a scorch, a light.',
     layers: [
       { block: 'glow', palette: 'qi', life: 0.22, size: 1.4, grow: 1.8, lift: 1 },
-      { block: 'light', palette: 'qi', life: 0.4, size: 9, strength: 30, lift: 1.2 },
+      { block: 'light', palette: 'qi', life: 0.4, size: 9, strength: 15, lift: 1.2 },
       { block: 'ring', palette: 'qi', life: 0.45, size: 0.4, grow: 7, face: 'ground', shape: 0.18 },
       { block: 'spark', palette: 'qi', count: 26, life: [0.25, 0.6], size: 0.06, lift: 1, dir: 'out', speed: [6, 13], up: [0, 5], gravity: 14, drag: 2 },
       { block: 'shard', palette: 'earth', count: 9, life: [0.6, 1.1], size: [0.12, 0.26], grow: 0.2, lift: 0.4, dir: 'out', speed: [3, 7], up: [3, 7], gravity: 18, spin: [6, 14], face: 'free' },
@@ -103,7 +103,7 @@ export const VFX_EFFECTS = {
       { block: 'ring', palette: 'jade', life: 1.2, size: 1.6, grow: 1.1, face: 'ground', spin: -0.8, shape: 0.08 },
       { block: 'spark', palette: 'jade', count: 40, over: 0.9, life: 0.5, size: 0.05, radius: [1.4, 2.2], lift: [0.3, 1.8], dir: 'in', speed: [2.5, 4] },
       { block: 'glow', palette: 'jade', life: 1.2, size: 0.25, grow: 3.2, lift: 1.1 },
-      { block: 'light', palette: 'jade', life: 1.2, size: 6, strength: 12, lift: 1.1 },
+      { block: 'light', palette: 'jade', life: 1.2, size: 6, strength: 7, lift: 1.1 },
     ],
   },
   slash: {
@@ -113,7 +113,7 @@ export const VFX_EFFECTS = {
       { block: 'arc', palette: 'moon', life: 0.32, size: 1.8, grow: 1.08, lift: 1.1, face: 'ground', shape: 2.6, strength: 1.4 },
       { block: 'arc', palette: 'steel', at: 0.03, life: 0.3, size: 1.55, lift: 1.05, face: 'ground', shape: 2.2, strength: 0.7 },
       { block: 'spark', palette: 'moon', count: 14, at: 0.08, life: [0.2, 0.4], size: 0.04, radius: 1.6, lift: 1.1, dir: 'forward', spread: 1.2, speed: [5, 9], gravity: 6 },
-      { block: 'light', palette: 'moon', life: 0.3, size: 7, strength: 14, lift: 1.1 },
+      { block: 'light', palette: 'moon', life: 0.3, size: 7, strength: 8, lift: 1.1 },
     ],
   },
   explosion: {
@@ -122,11 +122,11 @@ export const VFX_EFFECTS = {
     layers: [
       { block: 'glow', palette: 'fire', life: 0.35, size: 1.2, grow: 3, lift: 0.8 },
       { block: 'puff', palette: 'fire', count: 14, life: [0.5, 0.9], size: [0.5, 0.9], grow: 2, lift: 0.5, dir: 'out', speed: [2, 4], up: [1.5, 3], drag: 3, strength: 1.3 },
-      { block: 'puff', palette: 'smoke', count: 12, at: 0.25, over: 0.2, life: [1.4, 2.2], size: [0.6, 1], grow: 2.2, lift: [1, 2], dir: 'out', speed: [0.5, 1.5], up: [1, 2], drag: 1.5 },
+      { block: 'puff', palette: 'smoke', count: 12, at: 0.25, over: 0.2, life: [1.4, 2.2], size: [0.5, 0.85], grow: 2, radius: [0.4, 1.2], lift: [0.8, 1.8], dir: 'out', speed: [1, 2.2], up: [1, 2], drag: 1.5, strength: 0.85 },
       { block: 'ring', palette: 'fire', life: 0.5, size: 0.5, grow: 9, face: 'ground', shape: 0.3 },
       { block: 'ring', palette: 'ember', at: 0.06, life: 0.6, size: 0.4, grow: 6, lift: 0.8, face: 'upright', shape: 0.1 },
       { block: 'spark', palette: 'ember', count: 40, life: [0.4, 0.9], size: 0.06, lift: 0.8, dir: 'out', speed: [5, 12], up: [2, 8], gravity: 10, drag: 1 },
-      { block: 'light', palette: 'fire', life: 0.9, size: 12, strength: 40, lift: 1.2 },
+      { block: 'light', palette: 'fire', life: 0.9, size: 12, strength: 20, lift: 1.2 },
       { block: 'mark', palette: 'scorch', life: 6, size: 2.2, face: 'ground' },
     ],
   },
@@ -139,7 +139,7 @@ export const VFX_EFFECTS = {
       { block: 'ring', palette: 'ice', life: 0.5, size: 0.4, grow: 5, face: 'ground', shape: 0.2 },
       { block: 'puff', palette: 'frost', count: 8, life: [1, 1.6], size: [0.4, 0.7], grow: 2, radius: 0.5, lift: 0.3, dir: 'out', speed: [0.6, 1.4], up: [0.2, 0.5], drag: 2, strength: 0.6 },
       { block: 'mark', palette: 'frost', life: 5, size: 1.6, face: 'ground' },
-      { block: 'light', palette: 'ice', life: 0.4, size: 7, strength: 16, lift: 1 },
+      { block: 'light', palette: 'ice', life: 0.4, size: 7, strength: 9, lift: 1 },
     ],
   },
   landing: {
@@ -155,7 +155,7 @@ export const VFX_EFFECTS = {
   'fire-light': {
     name: 'Fire\'s light',
     note: 'A burst of fire\'s real light on the ground, rock and figures round it, flickering out: Kindling Ring\'s release and its runes\' columns (world3d/arts.ts), at their size (VfxAt.scale).',
-    layers: [{ block: 'light', palette: 'fire', life: 0.8, size: 10, strength: 30, lift: 1.2 }],
+    layers: [{ block: 'light', palette: 'fire', life: 0.8, size: 10, strength: 15, lift: 1.2 }],
   },
   'rock-dust': {
     name: 'Rock breaking',
@@ -174,7 +174,7 @@ export const VFX_EFFECTS = {
       { block: 'flame', palette: 'fire', count: 30, over: 1, life: [0.55, 0.95], size: [0.3, 0.45], grow: 0.4, radius: 0.25, dir: 'up', speed: [0.3, 0.6] },
       { block: 'spark', palette: 'ember', count: 8, over: 1, life: [1, 2], size: 0.05, radius: 0.3, lift: 0.4, dir: 'up', speed: [1.5, 2.8], spread: 0.4 },
       { block: 'puff', palette: 'smoke', count: 3, over: 1, life: [2, 3], size: [0.35, 0.5], grow: 2, radius: 0.2, lift: 1.2, dir: 'up', speed: [0.8, 1.2], strength: 0.7 },
-      { block: 'light', palette: 'fire', life: 1.2, size: 8, strength: 18, lift: 0.8 },
+      { block: 'light', palette: 'fire', life: 1.2, size: 8, strength: 9, lift: 0.8 },
     ],
   },
 } as const satisfies Record<string, VfxEffect>;
@@ -191,7 +191,7 @@ export const VFX_BLOCK_DEMOS: Record<VfxBlock, VfxEffect> = {
   arc: { name: 'Arc', note: 'A swept crescent: slashes, sword qi, moon edges. Its head bright, its tail eating it.', layers: [{ block: 'arc', palette: 'moon', life: 0.5, size: 1.6, lift: 1, face: 'ground', shape: 2.6, strength: 1.3 }, { block: 'arc', palette: 'jade', at: 0.6, life: 0.5, size: 1.4, lift: 1, face: 'upright', shape: 2.4 }] },
   spark: { name: 'Spark', note: 'Tiny bright points stretched by their speed: the one block that is a card.', layers: [{ block: 'spark', palette: 'ember', count: 40, life: [0.4, 0.9], size: 0.06, lift: 1, dir: 'out', speed: [4, 10], up: [2, 6], gravity: 10 }] },
   mark: { name: 'Mark', note: 'What is left on the ground: a scorch with a hot heart cooling, a frost, a stain.', layers: [{ block: 'mark', palette: 'scorch', life: 3, size: 1.5, face: 'ground' }] },
-  light: { name: 'Light', note: 'A real flickering light on what is near: the ground, the rock and the figures.', layers: [{ block: 'light', palette: 'fire', life: 1.5, size: 9, strength: 30, lift: 1 }, { block: 'glow', palette: 'fire', life: 1.5, size: 0.15, lift: 1 }] },
+  light: { name: 'Light', note: 'A real flickering light on what is near: the ground, the rock and the figures.', layers: [{ block: 'light', palette: 'fire', life: 1.5, size: 9, strength: 15, lift: 1 }, { block: 'glow', palette: 'fire', life: 1.5, size: 0.15, lift: 1 }] },
   flame: { name: 'Flame', note: 'The fight\'s fire pieces (flames.ts), thrown as a layer.', layers: [{ block: 'flame', palette: 'fire', count: 30, over: 1, life: [0.55, 0.95], size: [0.3, 0.45], grow: 0.4, radius: 0.25, dir: 'up', speed: [0.3, 0.6] }] },
-  beat: { name: 'Beat', note: 'The fight\'s answer to a hit: the camera kicks, the fight holds a few frames, the figures near it flash white.', layers: [{ block: 'beat', palette: 'qi', life: 0.2, size: 3, strength: 1 }, { block: 'glow', palette: 'qi', life: 0.2, size: 0.5, grow: 2, lift: 1 }] },
+  beat: { name: 'Beat', note: 'The fight\'s answer to a hit: the camera kicks, the fight holds a few frames, the figures near it flash white.', layers: [{ block: 'beat', palette: 'qi', life: 0.2, size: 5, strength: 1 }, { block: 'glow', palette: 'qi', life: 0.2, size: 0.5, grow: 2, lift: 1 }] },
 };

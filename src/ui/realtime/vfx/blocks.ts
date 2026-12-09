@@ -86,20 +86,25 @@ void main() {
 /** A puff: a lumpy sphere (its vertices pushed by noise), lit by the sun wrapped round it, eaten away by rising noise
  *  as it ages, its rim softened. Smoke, dust, steam; a fire's puffs glow with a strength over 1. */
 const PUFF_SHAPE = /* glsl */ `
-  float lump = noise(position * 2.2 + aA.y * 7.0) - 0.5;
-  p = position * (1.0 + lump * 0.55);
+  // (two sizes of lump, so no two read as the same smooth ball)
+  float lump = (noise(position * 2.2 + aA.y * 7.0) - 0.5) * 0.8 + (noise(position * 5.5 + aA.y * 3.0) - 0.5) * 0.3;
+  p = position * (1.0 + lump);
 `;
 const PUFF_FRAG = /* glsl */ `${HEAD}
 void main() {
   vec3 n = normalize(vN);
   float u = vA.x;
-  float lit = clamp(dot(n, uSun) * 0.5 + 0.5, 0.0, 1.0);
-  float edge = clamp(dot(n, normalize(vV)), 0.0, 1.0);
-  float nz = fbm(vP * 2.4 + vec3(0.0, -uTime * 0.7, 0.0) + vA.y * 10.0);
-  float a = smoothstep(u * 0.85, u * 0.85 + 0.22, nz * 0.55 + edge * 0.6);
-  a *= smoothstep(0.0, 0.06, u);
-  vec3 c = pal(vA.z, clamp(1.0 - lit + u * 0.45, 0.0, 1.0)) * vA.w;
-  gl_FragColor = vec4(c, a * 0.92);
+  float lit = clamp(dot(n, uSun) * 0.6 + 0.4, 0.0, 1.0);
+  float rim = clamp(dot(n, normalize(vV)), 0.0, 1.0);
+  float nz = fbm(vP * 3.0 + vec3(0.0, -uTime * 0.5, 0.0) + vA.y * 10.0);
+  // (eaten by noise as it ages, from its rim in; its silhouette see-through, so a crowd of them reads as one cloud,
+  // not a heap of balls: Jan's first look, 2026-12-09, was cream popcorn)
+  float er = u * 1.1 - 0.2;
+  float a = smoothstep(er, er + 0.2, nz * 0.7 + rim * 0.45 - 0.1);
+  a *= smoothstep(0.0, 0.45, rim) * smoothstep(0.0, 0.08, u);
+  // (lit in the palette's body, shaded toward its edge: its core, the near white, is for a fire's glow)
+  vec3 c = pal(vA.z, clamp(mix(0.3, 0.95, 1.0 - lit) + u * 0.2, 0.0, 1.0)) * vA.w;
+  gl_FragColor = vec4(c, a * 0.8);
 }`;
 
 /** A shard: a faceted solid, each face lit by the sun (a hard light and a soft one), its edges catching a rim. */
@@ -121,7 +126,9 @@ void main() {
   float v = vP.y + 0.5;
   float ang = atan(vP.z, vP.x);
   float n = noise(vec3(ang * 4.0 + vA.y * 20.0, v * 2.0 - uTime * 1.6, vA.y * 9.0));
-  float band = pow(sin(3.14159 * v), 1.4);
+  // (clamped: at the band's very edge sin went a hair below 0, its pow was NaN, and a NaN added into the float picture
+  // drew black specks round the ring)
+  float band = pow(max(sin(3.14159 * clamp(v, 0.0, 1.0)), 0.0), 1.4);
   float a = band * smoothstep(u - 0.15, u + 0.25, n) * (1.0 - u * u);
   vec3 c = pal(vA.z, clamp(abs(v - 0.5) * 1.4 + u * 0.6, 0.0, 1.0));
   gl_FragColor = vec4(c * a * vA.w * 1.5, 1.0);
@@ -195,10 +202,11 @@ void main() {
   vec2 q = vP.xz * 2.0;
   float r = length(q);
   float n = fbm(vec3(q * 2.5, vA.y * 10.0));
-  float body = 1.0 - smoothstep(0.5, 0.95, r + (n - 0.5) * 0.5);
+  // (a soft wide falloff: a hard-edged one read as a black hole in the ground)
+  float body = 1.0 - smoothstep(0.2, 0.95, r + (n - 0.5) * 0.5);
   float hot = (1.0 - smoothstep(0.0, 0.35, u)) * (1.0 - smoothstep(0.0, 0.55, r + (n - 0.5) * 0.35));
   vec3 c = mix(pal(vA.z, 0.85 - n * 0.3), pal(vA.z, 0.0) * 2.2, hot);
-  float a = body * (1.0 - smoothstep(0.7, 1.0, u)) * smoothstep(0.0, 0.03, u) * 0.85;
+  float a = body * (1.0 - smoothstep(0.7, 1.0, u)) * smoothstep(0.0, 0.03, u) * 0.7;
   gl_FragColor = vec4(c, a);
 }`;
 

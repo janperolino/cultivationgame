@@ -21,6 +21,10 @@ import type { Flames3d } from '../world3d/flames.ts';
 /** How many real lights the effects share. */
 const LIGHTS = 4;
 
+/** Radians an upright ring or arc is tipped back from standing: the fight's camera is about 20° from overhead, so a
+ *  hoop standing across the screen was a line. Tipped like a shield held up, it reads as a hoop from every side. */
+const TIP = 0.75;
+
 /** Where an effect plays: the ground point under its heart, in the scene's own metres (x across, h the ground's
  *  height, y down the map), and the way it faces (radians, as a fighter's `facing`). */
 export interface VfxAt {
@@ -371,9 +375,10 @@ export class Vfx3d {
         const tall = size * p.shape;
         s.set(size, tall, size);
         if (p.face === 'upright') {
-          // (its axis along the way it faces: a hoop standing across the way, turning about its axis)
-          q.setFromAxisAngle(this.Z, Math.PI / 2);
-          q.premultiply(this.tmp.setFromAxisAngle(this.X, p.turn));
+          // (its axis along the way it faces, tipped up by TIP: a hoop standing across the way, turning about its
+          // axis. Standing straight, one facing across the screen was edge-on to the camera nearly overhead, a line)
+          q.setFromAxisAngle(this.Y, p.turn);
+          q.premultiply(this.tmp.setFromAxisAngle(this.Z, Math.PI / 2 - TIP));
           q.premultiply(this.q2);
         } else {
           // (standing on the ground round its heart, its foot a little under it)
@@ -385,8 +390,8 @@ export class Vfx3d {
       case 'arc':
         s.setScalar(size);
         if (p.face === 'upright') {
-          // (in the upright plane through the way it faces: a vertical cut)
-          q.setFromAxisAngle(this.X, Math.PI / 2 + p.turn);
+          // (in the upright plane through the way it faces, a vertical cut, tipped over by TIP so the camera sees it)
+          q.setFromAxisAngle(this.X, Math.PI / 2 - TIP + p.turn);
           q.premultiply(this.q2);
         } else {
           q.setFromAxisAngle(this.Y, p.turn);
