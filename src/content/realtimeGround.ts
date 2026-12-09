@@ -294,13 +294,6 @@ export const RT_GROUND = {
   walkFill: 3,
   walkCut: 1.3,
   walkSink: 0.4,
-  /**
-   * R5.10.13: the most a body on foot steps up (× reach), more than `step` (Jan: "maybe just do the hop if the step up
-   * ahead is bigger than usual ... still the running pose but a bounce"): a rise past `step` it takes with a bounce,
-   * `bounce.high` metres up over `bounce.time` seconds, drawn only.
-   */
-  stepUp: 1.3,
-  bounce: { high: 0.35, time: 0.3 },
   /** Metres a leap carries you up (× reach): Qi Condensation 3, Foundation about 7, Core about 15. */
   leap: 3,
   /** A leap along the feet (the AI's hop) carries this share of its height across. */
