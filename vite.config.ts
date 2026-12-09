@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, normalizePath, type Connect, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -60,8 +60,34 @@ const saveLooks: Plugin = {
     }),
 };
 
+// The effects' frame grabs (docs/vfx/library.md, The lab): a page in a hidden window runs throttled and its screenshots
+// go stale, so frames are stepped by hand (__rtStep), copied off the canvas and posted here as a PNG, which the dev
+// server writes to .shots/<name>.png to be looked at. Only `npm run dev` has it.
+const SHOT_NAME = /^[a-z0-9][a-z0-9-]{0,60}$/;
+const saveShots: Plugin = {
+  name: 'save-shots',
+  configureServer: (server) =>
+    void server.middlewares.use('/__shots/save', (req, res) => {
+      const name = new URL(req.url ?? '', 'http://x').searchParams.get('name') ?? '';
+      if (req.method !== 'POST' || !SHOT_NAME.test(name)) {
+        res.statusCode = 400;
+        res.end();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const dir = fileURLToPath(new URL('./.shots/', import.meta.url));
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(`${dir}${name}.png`, Buffer.concat(chunks));
+        res.statusCode = 200;
+        res.end('saved');
+      });
+    }),
+};
+
 export default defineConfig({
-  plugins: [react(), isolateMapSpike, saveLooks],
+  plugins: [react(), isolateMapSpike, saveLooks, saveShots],
   // (a Save from the look viewer would otherwise reload the page under it)
   server: { watch: { ignored: ['**/src/ui/realtime/ss/saved/**'] } },
   // Module workers, so the map spike's workers can import PixiJS and split chunks.

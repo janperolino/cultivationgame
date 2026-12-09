@@ -1013,7 +1013,18 @@ export class RtScene implements LookWorld {
         const look = ART_LOOKS[b.art];
         if (!b.active || !flying(b) || !look || !this.converted(look)) return;
         const h = b.z - RT_GROUND.chest + shotRise(b) / FIGS.up;
-        this.world3d!.holdLight(i, b.x, h + 0.3, this.trueBodyY[i] ?? b.y, plainColour(b.art), b.basic ? 3 : 7, 6);
+        const ty = this.trueBodyY[i] ?? b.y;
+        this.world3d!.holdLight(i, b.x, h + 0.3, ty, plainColour(b.art), b.basic ? 3 : 7, 6);
+        // its shadow, cast along the hour's sun onto the ground under it: soft, drawn in the scene (the 2D one was a
+        // hard-edged vector ellipse, and with no antialiasing on the 2D layer its edge read as pixels)
+        const g = fight.ground;
+        if (!g) return;
+        const sun = this.world3d!.sunDir;
+        const up = Math.max(0, h - groundAt(g, b.x, ty));
+        const sx = b.x - (sun.x / Math.max(0.2, sun.y)) * up;
+        const sy = ty - (sun.z / Math.max(0.2, sun.y)) * up;
+        const r = Math.max(0.15, b.radius) * 1.3;
+        this.looks3d!.shadow(sx, groundAt(g, sx, sy), sy, r, 0.32 * Math.min(1, b.t / RISE));
       });
     }
     // Each fighter's looks play on its own clock (R2), as its rules do.
@@ -1612,7 +1623,9 @@ export class RtScene implements LookWorld {
       DEPTH.add(b.x * U, b.y * U, Math.max(1.5, r * 6) * U, ty + r + 0.3, drawnHeight(b) - r, flying(b));
       // its shadow on the ground under it, toward the sun's far side: what says it is in the air
       const up = shotRise(b);
-      if (up > 0.05) {
+      // (a look drawn through the converter has its shadow in 3D: frameLifted)
+      const look = ART_LOOKS[b.art];
+      if (up > 0.05 && !(look && this.looks3d && this.converted(look))) {
         const s = sunOffset(up, this.topDown);
         shadows
           .ellipse(b.x + s.x, this.gy(b.x, ty) + s.y, r * 1.15, r * 0.8)

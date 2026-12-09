@@ -269,6 +269,11 @@ export class World3d {
     return this.vfxLib;
   }
 
+  /** The way to the sun or moon now (unit, scene axes), for what casts its own shadow. */
+  get sunDir(): { readonly x: number; readonly y: number; readonly z: number } {
+    return this.sunFrom;
+  }
+
   /** R5.11b's converter: the looks drawn in this scene (vfx/looks3d.ts), added to it. */
   makeLooks3d(): Looks3d {
     const l = new Looks3d();

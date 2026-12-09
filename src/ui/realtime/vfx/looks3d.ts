@@ -208,6 +208,8 @@ export class Looks3d {
   private readonly p = new THREE.Vector3();
   private readonly s = new THREE.Vector3();
   private readonly Y = new THREE.Vector3(0, 1, 0);
+  private readonly X = new THREE.Vector3(1, 0, 0);
+  private readonly tip = new THREE.Quaternion();
   /** The particles' stand-in for the engine's (ss/engine.ts Particles), handed to a look drawn in 3D. */
   readonly particles: Particles;
 
@@ -267,19 +269,32 @@ export class Looks3d {
     this.ellipsoid(this.glow, this.at, w / 2 / U, h / 2 / U, f, col, a);
   }
 
-  /** A look's upright ring across f (M.ring, in u: radius r, the band's width w; `asp`, the 2D squash of an upright
-   *  hoop seen from above, is what a real one standing there shows). */
-  ring(x: number, y: number, f: number, r: number, w: number, col: SsColor, a: number) {
+  /** A look's upright ring across f (M.ring, in u: radius r, the band's width w, `asp` how wide the 2D look drew it
+   *  along f against across: a hoop standing straight across the screen was a line to the camera nearly overhead, so
+   *  it is tipped back just enough to show the oval the look was drawn as). */
+  ring(x: number, y: number, f: number, r: number, asp: number, w: number, col: SsColor, a: number) {
     if (a <= 0 || r <= 0) return;
     this.place(x, y, this.at);
     const R = (r + w * 0.3) / U;
     const fr = (f * Math.PI) / 180;
-    // (the disc's face turned along f: its own +z to the way it faces, standing)
+    // (the disc's face turned along f: its own +z to the way it faces, standing; then tipped about its own across)
     this.q.setFromAxisAngle(this.Y, Math.PI / 2 - fr);
+    this.q.multiply(this.tip.setFromAxisAngle(this.X, -Math.asin(Math.min(0.95, Math.max(0, asp)))));
     this.p.set(this.at.x, this.at.h, this.at.y);
     this.s.set(R, R, R);
     this.m.compose(this.p, this.q, this.s);
     this.rings.add(this.m, col, Math.min(1, a), r / U / R, w / U / R);
+  }
+
+  /** A soft shadow on the ground (metres: where, the ground's height there, its radius, how dark): a low dome of the
+   *  laid-over draw, its lower half under the ground, so from above it is a round dark patch fading to its rim. */
+  shadow(x: number, gh: number, y: number, r: number, a: number) {
+    if (a <= 0.003) return;
+    this.q.identity();
+    this.p.set(x, gh, y);
+    this.s.set(r, r * 0.35, r);
+    this.m.compose(this.p, this.q, this.s);
+    this.smoke.add(this.m, BLACK, a);
   }
 
   private ellipsoid(d: Draw, at: { x: number; h: number; y: number }, rx: number, rz: number, f: number, col: SsColor, a: number) {
@@ -341,3 +356,4 @@ export class Looks3d {
 }
 
 const WHITE = { r: 255, g: 255, b: 255, a: 255 } as SsColor;
+const BLACK = { r: 0, g: 0, b: 0, a: 255 } as SsColor;
