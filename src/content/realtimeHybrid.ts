@@ -29,8 +29,22 @@ export interface RtPropLayer {
   /** Where on the map: a band of distance from its middle, as a share of the map's half width (1 is its edge). */
   from: number;
   to: number;
-  /** How many: one a this many square metres of its band, on average. */
+  /**
+   * Or a box instead of the band, in shares of the half width (x0, x1, y0, y1; -y is north, the far side the camera
+   * looks to): the backdrop past the map's edge.
+   */
+  area?: readonly [number, number, number, number];
+  /** How many: one a this many square metres of its band, on average (a group's worth, when it is grouped). */
   per: number;
+  /** Or just how many, whatever the map's size: a handful of landmarks. */
+  count?: RtRange;
+  /**
+   * Grouped, not sprinkled (a pillar forest, a boulder field, a scree of stones), with open ground between groups: how
+   * many to a group, how far its members stand from its middle (metres), and the least metres between two groups'
+   * middles. The first of a group stands tallest, the rest at most `under` of its height, so a group reads as one
+   * landform with a peak.
+   */
+  cluster?: { size: RtRange; radius: number; apart: number; under?: number };
   /** Its height (metres); it is scaled evenly to it, so it keeps its own shape. */
   high: RtRange;
   /** The least metres between its edge and another's of this layer (negative: they overlap that much). */
@@ -41,8 +55,12 @@ export interface RtPropLayer {
   sink: number;
   /** Smaller ones heaped round its foot: how many, how far out (metres), and their size against its own. */
   heap?: { count: RtRange; spread: number; scale: RtRange; pieces?: readonly string[] };
-  /** Never breaks (the map's edge). */
+  /** Never breaks (the map's edge, the landmarks). */
   solid?: boolean;
+  /** Stands over what was laid before it (the terraces' rows), which it buries; those are left out. */
+  over?: boolean;
+  /** Drawn only, never rock a body meets: the backdrop past the map's edge, its feet in the sea of cloud. */
+  scenery?: boolean;
   /**
    * How much wider and deeper than its own shape each stands, rolled each way (1 its own; under 1 narrower, a pillar):
    * with a mirror half the time, so the same model reads as many (Jan: "its looking repetitive").
@@ -120,12 +138,44 @@ export interface RtHybrid {
   layers: readonly RtPropLayer[];
 }
 
-const STACKS = ['Rock_1_J', 'Rock_1_K', 'Rock_1_L', 'Rock_1_M', 'Rock_1_N', 'Rock_1_O', 'Rock_1_P', 'Rock_1_Q'];
+const STACKS = [
+  'Rock_1_J',
+  'Rock_1_K',
+  'Rock_1_L',
+  'Rock_1_M',
+  'Rock_1_N',
+  'Rock_1_O',
+  'Rock_1_P',
+  'Rock_1_Q',
+];
 // (Jan's Tripo buttes and terraces, as their light copies: tools/blender/decimate-props.py, about 1,500 triangles from
 // about 11,700)
 const BUTTES = ['T_butte_peak', 'T_butte_step', 'T_terrace_l'];
-const BOULDERS = ['Rock_2_E', 'Rock_2_F', 'Rock_2_G', 'Rock_2_H', 'Rock_3_M', 'Rock_3_N', 'Rock_3_O', 'Q_Rock_Medium_1', 'Q_Rock_Medium_2', 'Q_Rock_Medium_3'];
-const CHUNKS = ['Rock_3_G', 'Rock_3_H', 'Rock_3_I', 'Rock_3_J', 'Rock_3_K', 'Rock_3_L', 'Rock_2_C', 'Rock_2_D'];
+const PILLARS = 'abcdefghij'.split('').map((k) => `B_pillar_${k}`);
+// (the slender ones, for the landmarks: a stout one at 150 m reads as a hill)
+const SPIRES = ['B_pillar_a', 'B_pillar_c', 'B_pillar_e', 'B_pillar_f', 'B_pillar_g', 'B_pillar_h'];
+const BOULDERS = [
+  'Rock_2_E',
+  'Rock_2_F',
+  'Rock_2_G',
+  'Rock_2_H',
+  'Rock_3_M',
+  'Rock_3_N',
+  'Rock_3_O',
+  'Q_Rock_Medium_1',
+  'Q_Rock_Medium_2',
+  'Q_Rock_Medium_3',
+];
+const CHUNKS = [
+  'Rock_3_G',
+  'Rock_3_H',
+  'Rock_3_I',
+  'Rock_3_J',
+  'Rock_3_K',
+  'Rock_3_L',
+  'Rock_2_C',
+  'Rock_2_D',
+];
 const STONES = ['Rock_3_A', 'Rock_3_B', 'Rock_3_C', 'Rock_3_D', 'Rock_3_E', 'Rock_3_F'];
 
 /**
@@ -143,6 +193,9 @@ export const RT_PROP_TOUGH: readonly (readonly [string, number])[] = [
   ['Q_Rock_', 1.4],
   // Jan's Tripo buttes and terraces (and their light copies, T_): soft, worn rock
   ['T_', 0.8],
+  // the stone pillars made by rule (tools/blender/make-rocks.py): sandstone, split down its length
+  ['B_pillar_', 1],
+  ['B_fallen_', 1],
   ['butte_', 0.8],
   ['terrace_', 0.8],
 ];
@@ -170,24 +223,45 @@ export const CANYON_HYBRID: RtHybrid = {
     // (a ramp's slope under RT_GROUND.steep: 18 m over 26)
     ramp: { every: 95, wide: 10, run: 26 },
     climb: 3.5,
-    cover: { pieces: ['T_butte_step', 'T_butte_peak', 'T_terrace_l'], gap: 3.5, rise: 1.5 },
+    cover: { pieces: ['T_butte_step', 'T_butte_peak', 'T_terrace_l'], gap: 4.5, rise: 1.5 },
     // (Jan: "its looking repetitive ... Refer to mystical terrain ... Or real life terrain but more exaggerted": the
     // steps take the characters of the landforms xianxia draws on, from the same few pieces)
     styles: [
       // Danxia: long bedded walls, layer on layer (Zhangye, Mount Langshan)
-      { name: 'bedded', pieces: ['T_terrace_l', 'T_terrace_l', 'T_terrace_l', 'T_butte_step'], top: ['T_terrace_l', 'T_terrace_l', 'T_butte_step'] },
+      {
+        name: 'bedded',
+        pieces: ['T_terrace_l', 'T_terrace_l', 'T_terrace_l', 'T_butte_step'],
+        top: ['T_terrace_l', 'T_terrace_l', 'T_butte_step'],
+      },
       // blocky buttresses, broad and stepped
-      { name: 'buttressed', pieces: ['T_butte_step', 'T_butte_step', 'T_terrace_l'], top: ['T_butte_step', 'T_butte_peak'], spire: { odds: 0.12, rise: [4, 9], wide: [0.7, 1] } },
+      {
+        name: 'buttressed',
+        pieces: ['T_butte_step', 'T_butte_step', 'T_terrace_l'],
+        top: ['T_butte_step', 'T_butte_peak'],
+        spire: { odds: 0.12, rise: [4, 9], wide: [0.7, 1] },
+      },
       // Zhangjiajie: a crown of spires over the wall, tall narrow towers standing out of it
-      { name: 'spired', pieces: ['T_butte_step', 'T_terrace_l', 'T_butte_peak'], top: ['T_butte_peak', 'T_butte_peak', 'Rock_1_N', 'Rock_1_O', 'Rock_1_P', 'Rock_1_Q'], spire: { odds: 0.35, rise: [8, 22], wide: [0.45, 0.7] } },
+      {
+        name: 'spired',
+        pieces: ['T_butte_step', 'T_terrace_l', 'T_butte_peak'],
+        top: ['T_butte_peak', 'T_butte_peak', 'Rock_1_N', 'Rock_1_O', 'Rock_1_P', 'Rock_1_Q'],
+        spire: { odds: 0.35, rise: [8, 22], wide: [0.45, 0.7] },
+      },
     ],
     rows: {
       // (the faces from Jan's Tripo terrace and buttes only: they are bedded and stepped, so a row of them reads as a
       // cliff; KayKit's mounds read as a row of beads, and its bevelled blocks, at a cliff's size, as smooth humps)
-      pieces: ['T_terrace_l', 'T_terrace_l', 'T_terrace_l', 'T_butte_step', 'T_butte_step', 'T_butte_peak'],
+      pieces: [
+        'T_terrace_l',
+        'T_terrace_l',
+        'T_terrace_l',
+        'T_butte_step',
+        'T_butte_step',
+        'T_butte_peak',
+      ],
       top: ['T_terrace_l', 'T_butte_step', 'T_butte_step', 'T_butte_peak'],
       high: 10,
-      spacing: [0.35, 0.55],
+      spacing: [0.45, 0.65],
       back: 0.55,
       ahead: 1.2,
       setback: 1.2,
@@ -198,6 +272,76 @@ export const CANYON_HYBRID: RtHybrid = {
     },
   },
   layers: [
+    {
+      // the landmarks (Jan: "Its the sense of scale that really matters"): a handful of towers three to five times
+      // anything else, on the ledges and the edge, so the fighter, a boulder, a pillar and a giant read as a ladder of
+      // sizes and the giant is seen from anywhere
+      id: 'giants',
+      pieces: SPIRES,
+      from: 0.55,
+      to: 1.0,
+      per: 1,
+      count: [3, 4],
+      high: [110, 165],
+      gap: 45,
+      clear: 30,
+      sink: 0.08,
+      solid: true,
+      over: true,
+      stretch: [0.42, 0.55],
+      heap: { count: [4, 7], spread: 10, scale: [0.06, 0.12], pieces: [...BUTTES, ...BOULDERS] },
+    },
+    {
+      // past the map's far edge, the side the camera looks to: groups of peaks out of the sea of cloud, taller still,
+      // drawn only (Zhangjiajie's stone forest, exaggerated)
+      id: 'backdrop',
+      pieces: [...SPIRES, ...SPIRES, ...BUTTES],
+      from: 0,
+      to: 0,
+      area: [-2.6, 2.6, -2.7, -1.25],
+      per: 14000,
+      cluster: { size: [3, 6], radius: 55, apart: 110, under: 0.7 },
+      high: [150, 320],
+      gap: -15,
+      clear: 0,
+      sink: 0.3,
+      solid: true,
+      scenery: true,
+      stretch: [0.5, 0.9],
+    },
+    {
+      // and lower down either flank
+      id: 'flank-w',
+      pieces: [...SPIRES, ...BUTTES],
+      from: 0,
+      to: 0,
+      area: [-2.2, -1.25, -1.25, 0.5],
+      per: 7000,
+      cluster: { size: [2, 5], radius: 40, apart: 90, under: 0.7 },
+      high: [90, 200],
+      gap: -10,
+      clear: 0,
+      sink: 0.3,
+      solid: true,
+      scenery: true,
+      stretch: [0.5, 0.9],
+    },
+    {
+      id: 'flank-e',
+      pieces: [...SPIRES, ...BUTTES],
+      from: 0,
+      to: 0,
+      area: [1.25, 2.2, -1.25, 0.5],
+      per: 7000,
+      cluster: { size: [2, 5], radius: 40, apart: 90, under: 0.7 },
+      high: [90, 200],
+      gap: -10,
+      clear: 0,
+      sink: 0.3,
+      solid: true,
+      scenery: true,
+      stretch: [0.5, 0.9],
+    },
     {
       id: 'rim',
       pieces: BUTTES,
@@ -213,18 +357,20 @@ export const CANYON_HYBRID: RtHybrid = {
       stretch: [0.75, 1.4],
     },
     {
-      // Zhangjiajie's sandstone pillars (Wulingyuan): tall narrow towers on the ledges and the edge, the old layered
-      // stacks drawn up thin
+      // Zhangjiajie's sandstone pillars (Wulingyuan): tall narrow towers on the ledges and the edge, made by rule
+      // after Jan's references (stout, slender, crooked, snapped, stepped, twin)
       id: 'pillars',
-      pieces: ['Rock_1_N', 'Rock_1_O', 'Rock_1_P', 'Rock_1_Q', 'T_butte_peak'],
+      pieces: PILLARS,
       from: 0.3,
       to: 1.05,
-      per: 1100,
-      high: [24, 52],
-      gap: 8,
+      // (in forests, a tall one and its lesser round it, open ground between forests)
+      per: 5000,
+      cluster: { size: [3, 6], radius: 20, apart: 55, under: 0.65 },
+      high: [30, 75],
+      gap: 3,
       clear: 15,
       sink: 0.05,
-      stretch: [0.4, 0.65],
+      stretch: [0.75, 1.1],
       heap: { count: [2, 5], spread: 4, scale: [0.08, 0.16], pieces: [...BOULDERS, ...CHUNKS] },
     },
     {
@@ -254,12 +400,28 @@ export const CANYON_HYBRID: RtHybrid = {
       heap: { count: [2, 4], spread: 2, scale: [0.1, 0.25], pieces: [...BOULDERS, ...CHUNKS] },
     },
     {
+      // pillars that came down: lying in the drums they broke into, low cover across the floor
+      id: 'fallen',
+      pieces: ['B_fallen_a', 'B_fallen_b', 'B_fallen_c'],
+      from: 0.3,
+      to: 0.9,
+      per: 900,
+      high: [4.5, 7.5],
+      gap: 8,
+      stretch: [0.85, 1.25],
+      clear: 12,
+      sink: 0.1,
+      heap: { count: [2, 4], spread: 3, scale: [0.15, 0.3], pieces: [...BOULDERS, ...CHUNKS] },
+    },
+    {
       id: 'boulders',
       pieces: BOULDERS,
       from: 0.2,
       to: 0.9,
-      per: 260,
-      high: [2, 5],
+      // (in fields, not sprinkled)
+      per: 1500,
+      cluster: { size: [3, 7], radius: 8, apart: 24, under: 0.7 },
+      high: [2, 6],
       gap: 5,
       stretch: [0.7, 1.4],
       clear: 6,
@@ -271,7 +433,9 @@ export const CANYON_HYBRID: RtHybrid = {
       pieces: [...CHUNKS, ...STONES],
       from: 0,
       to: 1,
-      per: 90,
+      // (in screes)
+      per: 900,
+      cluster: { size: [5, 10], radius: 3.5, apart: 18, under: 0.8 },
       high: [0.4, 1.2],
       gap: 1.5,
       stretch: [0.7, 1.5],

@@ -362,7 +362,14 @@ export function rtWear(c: RtChunk): 0 | 1 | 2 {
  * a chunk's integrity is its volume, so what a realm breaks is how much rock its blow is worth. Returns what of the
  * blow is left once the chunk broke (a shot flies on with that into the rock behind), or −1 if it held.
  */
-export function hitChunk(g: RtGround, c: RtChunk, raw: number, x: number, y: number, dir: number): number {
+export function hitChunk(
+  g: RtGround,
+  c: RtChunk,
+  raw: number,
+  x: number,
+  y: number,
+  dir: number,
+): number {
   if (c.broken || raw <= 0) return raw;
   if (c.solid) return -1;
   if (raw < c.hp) {
@@ -427,7 +434,8 @@ export function breakChunk(g: RtGround, c: RtChunk, dir: number) {
     g.changed.push(b.id);
     g.events.push({ kind: 'rockfall', chunk: b.id, dir, drop });
     for (const t of g.things)
-      if (Math.hypot(t.x - b.x, t.y - b.y) < b.r * 1.6) t.base = Math.min(t.base, tierAt(g, t.x, t.y));
+      if (Math.hypot(t.x - b.x, t.y - b.y) < b.r * 1.6)
+        t.base = Math.min(t.base, tierAt(g, t.x, t.y));
     g.thingRev++;
     for (const id of near) {
       const o = g.chunks[id]!;
@@ -457,7 +465,14 @@ function alone(g: RtGround, c: RtChunk): boolean {
  * A blast of `raw` goes off at (x, y, z), `radius` wide: every chunk whose top it reaches takes half of it, once.
  * Returns how many broke.
  */
-export function blastChunks(g: RtGround, x: number, y: number, z: number, radius: number, raw: number): number {
+export function blastChunks(
+  g: RtGround,
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  raw: number,
+): number {
   const i0 = Math.max(0, Math.floor((x - radius + g.half) / g.cell));
   const i1 = Math.min(g.n - 1, Math.floor((x + radius + g.half) / g.cell));
   const j0 = Math.max(0, Math.floor((y - radius + g.half) / g.cell));
@@ -638,7 +653,15 @@ function waver(rng: Rng, a1: number, l1: number, a2: number, l2: number): (x: nu
 }
 
 /** A lobed blob round (cx, cy), radii rx and ry, `h` high. */
-function blob(rng: Rng, cx: number, cy: number, rx: number, ry: number, h: number, rough = 0.16): Plan {
+function blob(
+  rng: Rng,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  h: number,
+  rough = 0.16,
+): Plan {
   const p1 = rng.next() * Math.PI * 2;
   const p2 = rng.next() * Math.PI * 2;
   const reach = Math.sqrt(1.6);
@@ -667,7 +690,15 @@ function boxed(p: Plan, cx: number, cy: number, r: number): Plan {
 }
 
 /** A ramp `w` wide from (x0, y0) at h0 up to (x1, y1) at h1. */
-function ramp(x0: number, y0: number, x1: number, y1: number, w: number, h0: number, h1: number): Plan {
+function ramp(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  w: number,
+  h0: number,
+  h1: number,
+): Plan {
   const lx = x1 - x0;
   const ly = y1 - y0;
   const len2 = lx * lx + ly * ly;
@@ -790,7 +821,8 @@ export function makeGround(
     plans.push({ top: h, at: (x, y) => (side * y >= edge(x) ? h : NaN) });
   /** Features set along x every `gap` metres across the whole map, each from its own roll. */
   const along = (gap: number, make: (x: number) => void) => {
-    for (let x = -Math.ceil(E / gap) * gap; x <= E; x += gap) make(x + (rng.next() - 0.5) * gap * 0.6);
+    for (let x = -Math.ceil(E / gap) * gap; x <= E; x += gap)
+      make(x + (rng.next() - 0.5) * gap * 0.6);
   };
   const u = () => rng.next();
 
@@ -801,7 +833,8 @@ export function makeGround(
         const x = (u() - 0.5) * 2 * E;
         const y = (u() - 0.5) * 2 * E;
         const r = 6 + u() * 10;
-        if (clearOfStarts(x, y, r)) plans.push(blob(rng, x, y, r, r * (0.6 + u() * 0.4), 0.4 + u() * 0.1, 0.25));
+        if (clearOfStarts(x, y, r))
+          plans.push(blob(rng, x, y, r, r * (0.6 + u() * 0.4), 0.4 + u() * 0.1, 0.25));
       }
       break;
     }
@@ -855,14 +888,20 @@ export function makeGround(
         const x = (u() - 0.5) * 2 * E;
         const y = (u() - 0.5) * 2 * E;
         const r = (4 + u() * 7) * wide;
-        if (!near(x, y, r)) plans.push(boxed(blob(rng, x, y, r, r * 0.8, (14 + u() * 30) * tall, 0.18), x, y, r * 1.5));
+        if (!near(x, y, r))
+          plans.push(
+            boxed(blob(rng, x, y, r, r * 0.8, (14 + u() * 30) * tall, 0.18), x, y, r * 1.5),
+          );
       }
       // spires
       for (let i = 0; i < Math.min(18, Math.round(hills / 2)); i++) {
         const x = (u() - 0.5) * 2 * E;
         const y = (u() - 0.5) * 2 * E;
         const r = (1.6 + u() * 2.2) * wide;
-        if (!near(x, y, r)) plans.push(boxed(blob(rng, x, y, r, r * 0.85, (18 + u() * 50) * tall, 0.15), x, y, r * 1.5));
+        if (!near(x, y, r))
+          plans.push(
+            boxed(blob(rng, x, y, r, r * 0.85, (18 + u() * 50) * tall, 0.15), x, y, r * 1.5),
+          );
       }
       break;
     }
@@ -892,7 +931,7 @@ export function makeGround(
       // Independent erosion profiles instead of repeated sine-wave ribbons.
       // Broad bends, short angular shoulders, alcoves and benches have different scales.
       const profile = (gap: number, low: number, high: number) => {
-        const count = Math.ceil(2 * E / gap) + 3;
+        const count = Math.ceil((2 * E) / gap) + 3;
         const points = Array.from({ length: count }, () => low + u() * (high - low));
         return (x: number) => {
           const q = Math.max(0, Math.min(count - 1.001, (x + E) / gap));
@@ -905,7 +944,15 @@ export function makeGround(
       // (smoothed: a line averaged over `w` metres each side, the teeth gone, the fracture chips smaller)
       const sm = Math.max(0, Math.min(1, CANYON_SHAPE.smooth));
       const soft = (f: (x: number) => number, w: number) =>
-        sm > 0 ? (x: number) => (f(x - w * sm) + f(x - w * sm * 0.5) + 2 * f(x) + f(x + w * sm * 0.5) + f(x + w * sm)) / 6 : f;
+        sm > 0
+          ? (x: number) =>
+              (f(x - w * sm) +
+                f(x - w * sm * 0.5) +
+                2 * f(x) +
+                f(x + w * sm * 0.5) +
+                f(x + w * sm)) /
+              6
+          : f;
       const bend = soft(profile(28, -10, 10), 10);
       const north = soft(profile(15, 9, 24), 9);
       const south = soft(profile(19, 9, 26), 9);
@@ -928,12 +975,15 @@ export function makeGround(
           points.push({ x, y: (fracture - 0.45) * amplitude * (fracture < 0.65 ? 0.22 : 1.15) });
         }
         return (x: number) => {
-          let lo = 0, hi = points.length - 1;
+          let lo = 0,
+            hi = points.length - 1;
           while (hi - lo > 1) {
             const mid = (lo + hi) >> 1;
-            if (points[mid]!.x <= x) lo = mid; else hi = mid;
+            if (points[mid]!.x <= x) lo = mid;
+            else hi = mid;
           }
-          const a = points[lo]!, b = points[hi]!;
+          const a = points[lo]!,
+            b = points[hi]!;
           const t = Math.max(0, Math.min(1, ((x - a.x) / (b.x - a.x) - 0.18) / 0.64));
           return a.y + (b.y - a.y) * t;
         };
@@ -953,10 +1003,14 @@ export function makeGround(
       // Broad two-dimensional rises and dips vary the lip elevation and the top plane.
       const relief = (x: number, y: number, base: number) => {
         if (base === 0) return 0;
-        const fx = x / 13, fy = y / 19;
-        const ix = Math.floor(fx), iy = Math.floor(fy);
-        const tx = fx - ix, ty = fy - iy;
-        const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+        const fx = x / 13,
+          fy = y / 19;
+        const ix = Math.floor(fx),
+          iy = Math.floor(fy);
+        const tx = fx - ix,
+          ty = fy - iy;
+        const sx = tx * tx * (3 - 2 * tx),
+          sy = ty * ty * (3 - 2 * ty);
         const value = (i: number, j: number) => jitter(i, j, salt + Math.round(base) * 173)[0];
         const a = value(ix, iy) * (1 - sx) + value(ix + 1, iy) * sx;
         const b = value(ix, iy + 1) * (1 - sx) + value(ix + 1, iy + 1) * sx;
@@ -981,7 +1035,15 @@ export function makeGround(
           },
         });
       };
-      const wayUp = (x0: number, y0: number, x1: number, y1: number, w: number, h0: number, h1: number) => {
+      const wayUp = (
+        x0: number,
+        y0: number,
+        x1: number,
+        y1: number,
+        w: number,
+        h0: number,
+        h1: number,
+      ) => {
         // (the kit has no ramps: a tier is leapt)
         if (!kitted) plans.push(ramp(x0, y0, x1, y1, w, relief(x0, y0, h0), relief(x1, y1, h1)));
       };
@@ -1003,7 +1065,10 @@ export function makeGround(
         const r = 2 + u() * 4;
         const y = side * (edge + r * 0.3);
         if (clearOfStarts(x, y, r))
-          plans.push({ ...blob(rng, x, y, r, r * (0.65 + u() * 0.5), side < 0 ? 4 : 3, 0.35), solid: true });
+          plans.push({
+            ...blob(rng, x, y, r, r * (0.65 + u() * 0.5), side < 0 ? 4 : 3, 0.35),
+            solid: true,
+          });
       });
       // mesas and stacks standing in the floor
       along(30, (x) => {
@@ -1012,13 +1077,20 @@ export function makeGround(
         const h = 2.5 + u() * 5;
         if (!clearOfStarts(x, y, r)) return;
         plans.push(blob(rng, x, y, r, r * (0.7 + u() * 0.3), h, 0.38));
-        if (u() < 0.5) plans.push(blob(rng, x + r * 0.9, y + r * 0.7, r * 0.6, r * 0.5, h * 0.4, 0.2));
+        if (u() < 0.5)
+          plans.push(blob(rng, x + r * 0.9, y + r * 0.7, r * 0.6, r * 0.5, h * 0.4, 0.2));
       });
       // buttes on the plateaus
       along(70, (x) => {
         const r = 8 + u() * 12;
-        plans.push({ ...blob(rng, x, -(n0(x) + 60 + u() * 60), r, r * 0.8, 40 + 15 + u() * 30), solid: true });
-        plans.push({ ...blob(rng, x + 20, s0(x) + 50 + u() * 60, r, r * 0.7, 30 + 12 + u() * 25), solid: true });
+        plans.push({
+          ...blob(rng, x, -(n0(x) + 60 + u() * 60), r, r * 0.8, 40 + 15 + u() * 30),
+          solid: true,
+        });
+        plans.push({
+          ...blob(rng, x + 20, s0(x) + 50 + u() * 60, r, r * 0.7, 30 + 12 + u() * 25),
+          solid: true,
+        });
       });
       break;
     }
@@ -1031,11 +1103,17 @@ export function makeGround(
     // but the map's edge
     const ground = groundOf(hybrid, seed, g.half, starts);
     const floor = newChunk(g, 0, true);
-    lay(g, (x, y) => Math.max(0.01, ground.at(x, y)), true, () => floor);
+    lay(
+      g,
+      (x, y) => Math.max(0.01, ground.at(x, y)),
+      true,
+      () => floor,
+    );
     g.roll = g.heights.slice();
     g.props = layoutHybrid(hybrid, seed, g.half, starts, ground);
     const cellIx = (v: number) => Math.max(0, Math.min(g.n - 1, Math.floor((v + g.half) / g.cell)));
     for (const p of g.props) {
+      if (p.scenery) continue;
       const c = newChunk(g, g.layers.length, p.solid);
       p.chunk = c;
       g.chunks[c]!.model = true;
@@ -1049,11 +1127,15 @@ export function makeGround(
         for (let i = span[0]; i <= span[2]; i++) {
           const k = j * g.n + i;
           const o = g.top[k]!;
-          if (o === floor || o < 0 || g.heights[k]! < p.z + 0.25 || g.chunks[o]!.top > middle) continue;
-          if (!Number.isNaN(propHeight(p, -g.half + (i + 0.5) * g.cell, -g.half + (j + 0.5) * g.cell))) on.add(o);
+          if (o === floor || o < 0 || g.heights[k]! < p.z + 0.25 || g.chunks[o]!.top > middle)
+            continue;
+          if (
+            !Number.isNaN(propHeight(p, -g.half + (i + 0.5) * g.cell, -g.half + (j + 0.5) * g.cell))
+          )
+            on.add(o);
         }
       for (const o of on) (g.chunks[o]!.holds ??= []).push(c);
-      lay(g, (x, y) => propHeight(p, x, y), p.solid, () => c, span);
+      lay(g, walkTop(g, p, span), p.solid, () => c, span);
     }
   } else if (kitted) layKit(g, plans, hashSeed(`realtime/kit/${kind}/${seed >>> 0}`), starts);
   else {
@@ -1104,17 +1186,19 @@ export function makeGround(
     // (rock that never breaks needs no integrity: its volume is never asked, so the rock under it isn't walked)
     // (a placed model's volume is its own, from its footprint, set below: its rock isn't walked here)
     if (c.solid || c.model) vol = n * area * c.top;
-    else for (const k of c.cells) {
-      const x = -g.half + ((k % g.n) + 0.5) * g.cell;
-      const y = -g.half + (Math.floor(k / g.n) + 0.5) * g.cell;
-      vol += (g.layers[c.layer]!.at(x, y) - under(g, c, k)[0]) * area;
-    }
+    else
+      for (const k of c.cells) {
+        const x = -g.half + ((k % g.n) + 0.5) * g.cell;
+        const y = -g.half + (Math.floor(k / g.n) + 0.5) * g.cell;
+        vol += (g.layers[c.layer]!.at(x, y) - under(g, c, k)[0]) * area;
+      }
     c.volume = Math.max(vol, 0.5);
     c.hpMax = c.hp = c.solid ? Infinity : g.rock * c.volume;
   }
   // R5.10.13: a model's rock is its own volume, as tough as its kind
   for (const p of g.props ?? []) {
-    const c = g.chunks[p.chunk!]!;
+    if (p.chunk === undefined) continue;
+    const c = g.chunks[p.chunk]!;
     c.volume = Math.max(0.5, propVolume(p));
     if (!c.solid) c.hpMax = c.hp = g.rock * c.volume * p.tough;
   }
@@ -1127,6 +1211,65 @@ export function makeGround(
   // ancient trees, which stood taller than its cliffs)
   placeThings(g, rng, size, starts, hybrid ? ['boulder', 'stone', 'rock', 'spire', 'ancient'] : []);
   return g;
+}
+
+/**
+ * A placed model's top as feet meet it (Jan: "its difficult for characters to stand on them ... Is there a fix without
+ * making all the tops of different places level?"): shipped games walk a simpler shape than they draw. Its surface on
+ * the rules' cells, its dips narrower than about `RT_GROUND.walkFill` metres filled and its spikes narrower than
+ * `walkCut` knocked off (a closing, then an opening, over its own cells only) and never more than `walkSink` under the
+ * drawn rock, so a top that reads flat to the eye is flat underfoot; its outline and its big forms (ledges, crowns,
+ * steps) are left as drawn.
+ */
+function walkTop(
+  g: RtGround,
+  p: RtProp,
+  span: readonly [number, number, number, number],
+): (x: number, y: number) => number {
+  const [i0, j0, i1, j1] = span;
+  const w = i1 - i0 + 1;
+  const h = j1 - j0 + 1;
+  let top = new Float32Array(w * h);
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++)
+      top[j * w + i] = propHeight(
+        p,
+        -g.half + (i0 + i + 0.5) * g.cell,
+        -g.half + (j0 + j + 0.5) * g.cell,
+      );
+  /** Each of its cells the most (or least) of its own cells within `r`. */
+  const spread = (src: Float32Array, r: number, most: boolean) => {
+    const out = new Float32Array(src.length);
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        const v = src[j * w + i]!;
+        if (Number.isNaN(v)) {
+          out[j * w + i] = NaN;
+          continue;
+        }
+        let best = v;
+        for (let b = Math.max(0, j - r); b <= Math.min(h - 1, j + r); b++)
+          for (let a = Math.max(0, i - r); a <= Math.min(w - 1, i + r); a++) {
+            const o = src[b * w + a]!;
+            if (Number.isNaN(o)) continue;
+            if (most ? o > best : o < best) best = o;
+          }
+        out[j * w + i] = best;
+      }
+    return out;
+  };
+  const fill = Math.round(RT_GROUND.walkFill / 2 / g.cell);
+  const cut = Math.round(RT_GROUND.walkCut / 2 / g.cell);
+  const drawn = top;
+  if (fill > 0) top = spread(spread(top, fill, true), fill, false);
+  if (cut > 0) top = spread(spread(top, cut, false), cut, true);
+  // (never sunk more than `walkSink` under the rock as drawn: feet stand on it, not in it)
+  for (let k = 0; k < top.length; k++) top[k] = Math.max(top[k]!, drawn[k]! - RT_GROUND.walkSink);
+  return (x, y) => {
+    const i = Math.floor((x + g.half) / g.cell) - i0;
+    const j = Math.floor((y + g.half) / g.cell) - j0;
+    return i < 0 || j < 0 || i >= w || j >= h ? NaN : top[j * w + i]!;
+  };
 }
 
 /** Lays a layer of rock on the grid: its height at each cell's middle, and the chunk each cell of it is cut into. */
@@ -1167,7 +1310,12 @@ function lay(
  * one layer of whole tiers, and the breakable blocks a layer a level, a block's level
  * one chunk.
  */
-function layKit(g: RtGround, plans: readonly Plan[], salt: number, starts: readonly (readonly [number, number])[]) {
+function layKit(
+  g: RtGround,
+  plans: readonly Plan[],
+  salt: number,
+  starts: readonly (readonly [number, number])[],
+) {
   // the rock that never breaks, the local plans in buckets so a sample asks only those near it
   const BUCKET = 16;
   const wide: Plan[] = [];
@@ -1223,10 +1371,15 @@ function layKit(g: RtGround, plans: readonly Plan[], salt: number, starts: reado
 function layKitGrid(g: RtGround, kit: RtKit) {
   g.kit = kit;
   const rock = newChunk(g, 0, true);
-  lay(g, (x, y) => {
-    const c = kitCell(kit, x, y);
-    return c < 0 || !kit.tiers[c] ? NaN : kit.tiers[c]! * kit.tier;
-  }, true, () => rock);
+  lay(
+    g,
+    (x, y) => {
+      const c = kitCell(kit, x, y);
+      return c < 0 || !kit.tiers[c] ? NaN : kit.tiers[c]! * kit.tier;
+    },
+    true,
+    () => rock,
+  );
   for (let level = 1; level <= RT_KIT_LEVELS(kit); level++) {
     const li = g.layers.length;
     lay(
@@ -1250,7 +1403,20 @@ const RT_KIT_LEVELS = (kit: RtKit) => kit.blocks.reduce((m, b) => Math.max(m, b.
 
 function newChunk(g: RtGround, layer: number, solid: boolean): number {
   const id = g.chunks.length;
-  g.chunks.push({ id, layer, cells: [], x: 0, y: 0, r: 0, top: 0, volume: 0, hp: 0, hpMax: 0, broken: false, solid });
+  g.chunks.push({
+    id,
+    layer,
+    cells: [],
+    x: 0,
+    y: 0,
+    r: 0,
+    top: 0,
+    volume: 0,
+    hp: 0,
+    hpMax: 0,
+    broken: false,
+    solid,
+  });
   return id;
 }
 
@@ -1260,12 +1426,49 @@ function newChunk(g: RtGround, layer: number, solid: boolean): number {
  * design § The fight map at scale), and never more than RT_GROUND.things.
  */
 const STANDS: Record<Exclude<RtGroundKind, 'none'>, readonly [RtThingKind, number][]> = {
-  field: [['boulder', 160], ['tree', 500], ['stone', 1400], ['rock', 2200], ['crag', 12000], ['ancient', 9000]],
-  forest: [['tree', 42], ['boulder', 420], ['rock', 2600], ['ancient', 2400]],
-  pass: [['boulder', 110], ['stone', 700], ['rock', 1500], ['spire', 30000]],
-  canyon: [['boulder', 130], ['stone', 900], ['rock', 1700], ['tree', 1100], ['spire', 40000]],
-  village: [['cart', 900], ['boulder', 1500], ['tree', 700], ['tower', 6000], ['pagoda', 14000], ['hall', 16000]],
-  highlands: [['boulder', 150], ['tree', 600], ['stone', 800], ['rock', 1800], ['ancient', 12000], ['spire', 36000]],
+  field: [
+    ['boulder', 160],
+    ['tree', 500],
+    ['stone', 1400],
+    ['rock', 2200],
+    ['crag', 12000],
+    ['ancient', 9000],
+  ],
+  forest: [
+    ['tree', 42],
+    ['boulder', 420],
+    ['rock', 2600],
+    ['ancient', 2400],
+  ],
+  pass: [
+    ['boulder', 110],
+    ['stone', 700],
+    ['rock', 1500],
+    ['spire', 30000],
+  ],
+  canyon: [
+    ['boulder', 130],
+    ['stone', 900],
+    ['rock', 1700],
+    ['tree', 1100],
+    ['spire', 40000],
+  ],
+  village: [
+    ['cart', 900],
+    ['boulder', 1500],
+    ['tree', 700],
+    ['tower', 6000],
+    ['pagoda', 14000],
+    ['hall', 16000],
+  ],
+  highlands: [
+    ['boulder', 150],
+    ['tree', 600],
+    ['stone', 800],
+    ['rock', 1800],
+    ['ancient', 12000],
+    ['spire', 36000],
+  ],
 };
 
 function placeThings(
@@ -1282,13 +1485,19 @@ function placeThings(
     const def: RtThingDef = RT_THINGS[k];
     // (what the arena's realm no longer counts as an object stays as dressing: design § The fight map at scale)
     const dress = def.cls < lowest;
-    if (dress ? g.dress.length >= RT_GROUND.dressing : g.things.length >= RT_GROUND.things) return false;
+    if (dress ? g.dress.length >= RT_GROUND.dressing : g.things.length >= RT_GROUND.things)
+      return false;
     const r = Math.max(def.w, def.d) / 2;
     if (waterAt(g, x, y)) return false;
     if (Math.hypot(x, y) + r > R * 0.95) return false;
     for (const [sx, sy] of starts) if (Math.hypot(x - sx, y - sy) < r + 3.5) return false;
     const h = tierAt(g, x, y);
-    for (const [ox, oy] of [[r, 0], [-r, 0], [0, r], [0, -r]] as const)
+    for (const [ox, oy] of [
+      [r, 0],
+      [-r, 0],
+      [0, r],
+      [0, -r],
+    ] as const)
       if (Math.abs(tierAt(g, x + ox, y + oy) - h) > RT_GROUND.step) return false;
     for (const o of g.things) {
       const ro = Math.max(o.w, o.d) / 2;
@@ -1335,7 +1544,8 @@ function placeThings(
         if (rng.next() < 0.5) place('wall', x, side * (5 + b.d + 5), 0);
       // a second row behind, looser
       for (let x = -R; x < R; x += b.w + 5 + rng.next() * 6)
-        if (rng.next() < 0.6) place('house', x + b.w / 2, side * (5 + b.d * 2.4 + rng.next() * 4), 0);
+        if (rng.next() < 0.6)
+          place('house', x + b.w / 2, side * (5 + b.d * 2.4 + rng.next() * 4), 0);
     }
     place('well', (rng.next() - 0.5) * 6, 2.5, 0);
   }
@@ -1459,7 +1669,10 @@ function layWaterAndFuel(g: RtGround, seed: number) {
     const p2 = rng.next() * 6;
     wet = (x, y) => {
       const a = Math.atan2(y - cy, x - cx);
-      return Math.hypot(x - cx, y - cy) < r * (1 + 0.18 * Math.sin(a * 3 + p1) + 0.1 * Math.sin(a * 5 + p2));
+      return (
+        Math.hypot(x - cx, y - cy) <
+        r * (1 + 0.18 * Math.sin(a * 3 + p1) + 0.1 * Math.sin(a * 5 + p2))
+      );
     };
   }
   const share = RT_FUEL[g.kind];
@@ -1473,14 +1686,21 @@ function layWaterAndFuel(g: RtGround, seed: number) {
     }
     // (nothing burns past the arena's edge: a fire stops where the fight's window does)
     if (h > 1.2 || share <= 0 || Math.hypot(x, y) > R) continue;
-    if (share >= 1 || patch(x, y, 7, salt) * 0.8 + patch(x, y, 2.3, salt + 17) * 0.2 < 0.25 + share * 0.5)
+    if (
+      share >= 1 ||
+      patch(x, y, 7, salt) * 0.8 + patch(x, y, 2.3, salt + 17) * 0.2 < 0.25 + share * 0.5
+    )
       g.fuel[k] = 1;
   }
 }
 
 /** A cell that would catch: it has something to burn, and isn't burning, ash, water or wet. */
 const catches = (g: RtGround, k: number) =>
-  g.fuel[k] === 1 && g.fire[k]! <= 0 && g.ash[k] === 0 && g.water[k] === 0 && g.wetUntil[k]! <= g.clock;
+  g.fuel[k] === 1 &&
+  g.fire[k]! <= 0 &&
+  g.ash[k] === 0 &&
+  g.water[k] === 0 &&
+  g.wetUntil[k]! <= g.clock;
 
 function light(g: RtGround, k: number, by: number, seconds = 0) {
   const least = (1.6 * g.fcell) / RT_GROUND.fireSpread;
@@ -1493,7 +1713,9 @@ function light(g: RtGround, k: number, by: number, seconds = 0) {
 
 /** What a thing is made of burns (wood, thatch): its kind's, or what it was before it fell. */
 const burnsFor = (t: RtThing): number =>
-  t.kind === 'rubble' ? 0 : ((RT_THINGS[t.kind === 'fallen' ? t.was : t.kind] as RtThingDef).burns ?? 0);
+  t.kind === 'rubble'
+    ? 0
+    : ((RT_THINGS[t.kind === 'fallen' ? t.was : t.kind] as RtThingDef).burns ?? 0);
 
 /** Sets a thing alight (if it burns): the ground under it burns as long as it does. */
 function lightThing(g: RtGround, t: RtThing, by: number) {
@@ -1544,7 +1766,8 @@ export function igniteAt(g: RtGround, x: number, y: number, radius: number, by: 
     }
   for (const list of [g.things, g.dress])
     for (const t of list)
-      if (Math.hypot(t.x - x, t.y - y) < r + Math.max(t.w, t.d) / 2 + t.crown / 5) lightThing(g, t, by);
+      if (Math.hypot(t.x - x, t.y - y) < r + Math.max(t.w, t.d) / 2 + t.crown / 5)
+        lightThing(g, t, by);
   return n;
 }
 
@@ -1682,7 +1905,7 @@ export function scarText(s: RtScar): string {
   if (s.kind === 'rock') return `${s.volume.toLocaleString('en-US')} m³ of rock brought down`;
   if (s.kind === 'burn') return `${s.area.toLocaleString('en-US')} m² of ground burned`;
   const def = RT_THINGS[s.thing];
-  const how = def.falls === 'topple' ? 'toppled' : def.falls === 'collapse' ? 'brought down' : 'shattered';
+  const how =
+    def.falls === 'topple' ? 'toppled' : def.falls === 'collapse' ? 'brought down' : 'shattered';
   return `${s.count} × ${def.name.toLowerCase()} ${how}`;
 }
-

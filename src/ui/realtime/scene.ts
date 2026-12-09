@@ -19,7 +19,18 @@ import {
   type RtFighter,
 } from '../../core/realtime/fight.ts';
 import { hashSeed, mulberry32 } from '../../core/rng.ts';
-import { Batch, Color, DEPTH, DETAIL, Particles, STAND, Shakes, U, drawInto, type Vec } from './ss/engine.ts';
+import {
+  Batch,
+  Color,
+  DEPTH,
+  DETAIL,
+  Particles,
+  STAND,
+  Shakes,
+  U,
+  drawInto,
+  type Vec,
+} from './ss/engine.ts';
 import { M } from './ss/motion.ts';
 import { FighterTarget, type Look, type LookWorld, type Target } from './ss/look.ts';
 import { IceShardLook } from './ss/iceShard.ts';
@@ -60,7 +71,11 @@ import { FloatSwords } from './floatSword.ts';
  * face it lies on that can (the hybrid's rock faces and steps run over metres, where the kit's tiers were one line, so
  * the cursor would land partway up a face, at a height no one stands at; Jan: "fix the elevation targeting").
  */
-function standable(g: NonNullable<RtFight['ground']>, x: number, y: number): { x: number; y: number } {
+function standable(
+  g: NonNullable<RtFight['ground']>,
+  x: number,
+  y: number,
+): { x: number; y: number } {
   const flat = (px: number, py: number) => {
     const h = groundAt(g, px, py);
     const e = g.cell;
@@ -74,7 +89,8 @@ function standable(g: NonNullable<RtFight['ground']>, x: number, y: number): { x
   };
   if (flat(x, y)) return { x, y };
   // (up the screen is up the face: a step's or a rock's top lies north of its face, as the view leans)
-  for (let d = g.cell * 0.5; d <= 6; d += g.cell * 0.5) if (flat(x, y - d) && groundAt(g, x, y - d) >= groundAt(g, x, y)) return { x, y: y - d };
+  for (let d = g.cell * 0.5; d <= 6; d += g.cell * 0.5)
+    if (flat(x, y - d) && groundAt(g, x, y - d) >= groundAt(g, x, y)) return { x, y: y - d };
   return { x, y };
 }
 
@@ -266,7 +282,11 @@ export class RtScene implements LookWorld {
     const p = root.getGlobalPosition();
     const wt = root.worldTransform;
     // (`drop`: px from there down to the ground under it, while it is in the air)
-    const drop = (this.airOf[i] ?? 0) * this.lean * Math.cos(Math.atan(this.lean)) * this.figureLayer.worldTransform.d;
+    const drop =
+      (this.airOf[i] ?? 0) *
+      this.lean *
+      Math.cos(Math.atan(this.lean)) *
+      this.figureLayer.worldTransform.d;
     return { x: p.x, y: p.y, ppm: Math.hypot(wt.a, wt.b), alpha: root.alpha, drop };
   }
   /** R5.10: where fighter i's figure stands in the 3D scene (fig3d/layer.ts SpotSource.figurePlace). */
@@ -281,7 +301,7 @@ export class RtScene implements LookWorld {
       x: root.position.x,
       // (the root is drawn at y − z·k, squashed: its ground y back)
       y: root.position.y / squash + f.z * this.lean,
-      z: f.z,
+      z: f.z + bounceOf(f, this.fight!.time),
       scale: Math.hypot(wt.a, wt.b) / (this.world.scale.x || 1),
       alpha: root.alpha,
     };
@@ -349,7 +369,11 @@ export class RtScene implements LookWorld {
         // the shadow on the ground under it: down by its height, and slid along the sun by that height
         const high = tilt > 0.05 ? at.drop / Math.sin(tilt) : 0;
         pieces.push({
-          ...piece(f.index * 2 + 1, tiles.sun.x * high, at.drop + tiles.sun.z * high * Math.cos(tilt)),
+          ...piece(
+            f.index * 2 + 1,
+            tiles.sun.x * high,
+            at.drop + tiles.sun.z * high * Math.cos(tilt),
+          ),
           ghost: false,
         });
         bodies.push(piece(f.index * 2, 0, 0));
@@ -361,7 +385,10 @@ export class RtScene implements LookWorld {
     // (its pieces are in the screen's px: the world's own place and scale undone)
     const w = this.world;
     this.figurePicture.container.scale.set(1 / (w.scale.x || 1), 1 / (w.scale.y || 1));
-    this.figurePicture.container.position.set(-w.position.x / (w.scale.x || 1), -w.position.y / (w.scale.y || 1));
+    this.figurePicture.container.position.set(
+      -w.position.x / (w.scale.x || 1),
+      -w.position.y / (w.scale.y || 1),
+    );
     this.figurePicture.show(canvas, !!tiles?.changed, pieces, !!tiles?.smooth);
     // the melee swords floating by their wielders (floatSword.ts), in the same px, under and over the figures
     for (const layer of [this.swords.under, this.swords.over]) {
@@ -385,7 +412,13 @@ export class RtScene implements LookWorld {
           facing: this.figureFacing(i) ?? f.facing,
           ground: at.ppm,
           // (liftToChest: a chest's height up the tilted ground, squashed with it)
-          chest: RT_GROUND.chest * FIGS.scale * FIGS.up * this.lean * Math.cos(Math.atan(this.lean)) * at.ppm,
+          chest:
+            RT_GROUND.chest *
+            FIGS.scale *
+            FIGS.up *
+            this.lean *
+            Math.cos(Math.atan(this.lean)) *
+            at.ppm,
         };
       },
       (i) => this.kits[i]?.iron.swing ?? null,
@@ -567,7 +600,11 @@ export class RtScene implements LookWorld {
     if (this.withTerrain && fight.ground) {
       this.groundView = new GroundView(fight.ground);
       if (this.world3d) this.groundView.useLive(this.world3d);
-      this.groundLayer.addChild(this.groundView.sprite, this.groundView.paint, this.groundView.rock);
+      this.groundLayer.addChild(
+        this.groundView.sprite,
+        this.groundView.paint,
+        this.groundView.rock,
+      );
       this.fireView = new FireView(fight.ground);
       this.fireLayer.addChild(this.fireView.stain);
       this.flameLayer.addChild(this.fireView.flames);
@@ -691,7 +728,8 @@ export class RtScene implements LookWorld {
         if (e.kind === 'hit') (e as { y: number }).y -= zf(e.fighter) * k;
         else if (e.kind === 'release') (e as { y: number }).y -= zf(e.fighter) * k;
         else if (e.kind === 'pop')
-          (e as { y: number }).y -= ((this.fight.bodies[e.body]?.z ?? RT_GROUND.chest) - RT_GROUND.chest) * k;
+          (e as { y: number }).y -=
+            ((this.fight.bodies[e.body]?.z ?? RT_GROUND.chest) - RT_GROUND.chest) * k;
       }
     }
     this.lift();
@@ -877,7 +915,9 @@ export class RtScene implements LookWorld {
     this.kits.forEach((k, i) => k.water.step(dt * (fight.fighters[i]?.tempo ?? 1)));
     this.stepView(fight, dt);
     this.drawFigures(fight, dt);
-    this.wind.update(fight, dt, this.lean, this.figureScale(), (i) => (this.lifted ? (this.trueY[i] ?? fight.fighters[i]!.y) : fight.fighters[i]!.y));
+    this.wind.update(fight, dt, this.lean, this.figureScale(), (i) =>
+      this.lifted ? (this.trueY[i] ?? fight.fighters[i]!.y) : fight.fighters[i]!.y,
+    );
     this.drawSteps(dt);
     this.camera(fight, realDt);
     const ground = this.withTerrain ? this.groundView : null;
@@ -889,7 +929,8 @@ export class RtScene implements LookWorld {
     const tilt = Math.atan(this.lean);
     FIGS.up =
       this.lean > 0.05
-        ? (this.figure3d.size * Math.sin(tilt + (this.figure3d.lean * Math.PI) / 180)) / Math.sin(tilt)
+        ? (this.figure3d.size * Math.sin(tilt + (this.figure3d.lean * Math.PI) / 180)) /
+          Math.sin(tilt)
         : 1;
     this.markDepths(fight);
     if (!this.over.ready) return;
@@ -1076,7 +1117,9 @@ export class RtScene implements LookWorld {
       if (realm >= realmIndex(FIGURE.avatarFrom)) {
         // the avatar's outline: a tall robe and a head, behind the disc, along the facing
         const L = Math.max(
-          FIGURE.length * (FIGURE.avatarSize + FIGURE.avatarGrow * (realm - realmIndex(FIGURE.avatarFrom))) * U,
+          FIGURE.length *
+            (FIGURE.avatarSize + FIGURE.avatarGrow * (realm - realmIndex(FIGURE.avatarFrom))) *
+            U,
           34 * px,
         );
         const fx = Math.cos(f.facing);
@@ -1243,7 +1286,8 @@ export class RtScene implements LookWorld {
           t: 0,
         });
       }
-    if (f.index === this.focus && hard > 0.7) this.impactShakes.shake(this.realNow, STEPS.kick, 0.07);
+    if (f.index === this.focus && hard > 0.7)
+      this.impactShakes.shake(this.realNow, STEPS.kick, 0.07);
   }
 
   /** The steps' streaks, a frame older; drawn under the figures. */
@@ -1354,15 +1398,36 @@ export class RtScene implements LookWorld {
     this.debris.draw(this.chunkLayer, this.chunkShadows, k, (x, y) => groundAt(g, x, y), hidden);
     const ty = this.trueY;
     const near = (x: number, y: number, r: number) =>
-      fight.fighters.some((f) => f.alive && !f.fled && Math.hypot(f.x - x, (ty[f.index] ?? f.y) - y) < r);
-    drawThings(g, this.thingShadows, this.things, this.crowns, this.warn, near, this.now, k, hidden, view.version);
+      fight.fighters.some(
+        (f) => f.alive && !f.fled && Math.hypot(f.x - x, (ty[f.index] ?? f.y) - y) < r,
+      );
+    drawThings(
+      g,
+      this.thingShadows,
+      this.things,
+      this.crowns,
+      this.warn,
+      near,
+      this.now,
+      k,
+      hidden,
+      view.version,
+    );
     // R5.10: drawn in 3D, the things are the scene's (world3d/things.ts); only their landing strips stay drawn here
     const in3d = !!this.world3d && view.drawnLive;
     this.things.visible = this.thingShadows.visible = this.crowns.visible = !in3d;
     if (in3d) this.world3d!.syncThings(g);
     const fire = this.fireView;
     if (fire) {
-      fire.sync(dt, this.now, k, (x, y) => y - view.height(x, y) * k, hidden, (x, y) => view.height(x, y), view.version);
+      fire.sync(
+        dt,
+        this.now,
+        k,
+        (x, y) => y - view.height(x, y) * k,
+        hidden,
+        (x, y) => view.height(x, y),
+        view.version,
+      );
       // smoke off the fire, a wisp or two a frame
       for (let i = 0; i < 2; i++) {
         const at = this.rand() < 0.5 ? fire.smokeAt(this.rand()) : null;
@@ -1402,7 +1467,14 @@ export class RtScene implements LookWorld {
       if (!b.active) continue;
       const r = Math.max(0.15, b.radius);
       const ty = this.trueBodyY[i] ?? b.y;
-      DEPTH.add(b.x * U, b.y * U, Math.max(1.5, r * 6) * U, ty + r + 0.3, drawnHeight(b) - r, flying(b));
+      DEPTH.add(
+        b.x * U,
+        b.y * U,
+        Math.max(1.5, r * 6) * U,
+        ty + r + 0.3,
+        drawnHeight(b) - r,
+        flying(b),
+      );
       // its shadow on the ground under it, toward the sun's far side: what says it is in the air
       const up = shotRise(b);
       if (up > 0.05) {
@@ -1447,8 +1519,24 @@ export class RtScene implements LookWorld {
         const cols = chunkColours(t.was);
         // (a thing that topples keeps its body; one that shatters or collapses goes to pieces now)
         if (t.kind === 'rubble') {
-          debris.burst(e.x, e.y, t.base + 0.5, Math.min(60, Math.round(14 + big * 5)), big * 0.07, (5 + big * 0.5) * scale ** 0.5, cols);
-          debris.burst(e.x, e.y, t.base + 1, Math.min(30, Math.round(6 + big * 2)), big * 0.13, (3 + big * 0.3) * scale ** 0.5, cols);
+          debris.burst(
+            e.x,
+            e.y,
+            t.base + 0.5,
+            Math.min(60, Math.round(14 + big * 5)),
+            big * 0.07,
+            (5 + big * 0.5) * scale ** 0.5,
+            cols,
+          );
+          debris.burst(
+            e.x,
+            e.y,
+            t.base + 1,
+            Math.min(30, Math.round(6 + big * 2)),
+            big * 0.13,
+            (3 + big * 0.3) * scale ** 0.5,
+            cols,
+          );
         } else debris.burst(e.x, e.y, t.base + 0.5, 12, big * 0.05, 4 * scale ** 0.5, cols);
         this.blast(e.x, this.gy(e.x, e.y), Math.min(7, 1 + big * 0.55));
         this.shakes.shake(this.now, Math.min(30, 4 + big), 0.25);
@@ -1470,7 +1558,17 @@ export class RtScene implements LookWorld {
           // leaves shaken out of the crown where it struck
           const cx = e.x + Math.cos(t.ang) * e.length * 0.5;
           const cy = e.y + Math.sin(t.ang) * e.length * 0.5;
-          debris.burst(cx, cy, t.base + 1.5, 40, 0.14, 5, chunkColours('tree').slice(2), null, true);
+          debris.burst(
+            cx,
+            cy,
+            t.base + 1.5,
+            40,
+            0.14,
+            5,
+            chunkColours('tree').slice(2),
+            null,
+            true,
+          );
         }
         this.shakes.shake(this.now, Math.min(45, 8 + e.length * 0.5), 0.45);
         break;
@@ -1478,13 +1576,32 @@ export class RtScene implements LookWorld {
       case 'lean': {
         const t = at(e.thing);
         if (t.kind === 'tree' || t.kind === 'ancient')
-          debris.burst(t.x, t.y, t.base + t.h, 16, 0.12, 3, chunkColours('tree').slice(2), null, true);
+          debris.burst(
+            t.x,
+            t.y,
+            t.base + t.h,
+            16,
+            0.12,
+            3,
+            chunkColours('tree').slice(2),
+            null,
+            true,
+          );
         break;
       }
       case 'rock': {
         // a chunk struck and holding: chips spat back the way the blow came
         const c = g.chunks[e.chunk]!;
-        debris.burst(e.x, e.y, Math.min(c.top, groundAt(g, e.x, e.y)) * 0.5 + 0.6, 7, 0.13, 6, rock, e.dir);
+        debris.burst(
+          e.x,
+          e.y,
+          Math.min(c.top, groundAt(g, e.x, e.y)) * 0.5 + 0.6,
+          7,
+          0.13,
+          6,
+          rock,
+          e.dir,
+        );
         this.dust(e.x, this.gy(e.x, e.y), 4, 12);
         break;
       }
@@ -1493,8 +1610,25 @@ export class RtScene implements LookWorld {
         const c = g.chunks[e.chunk]!;
         const big = Math.cbrt(c.volume);
         const z = groundAt(g, c.x, c.y);
-        debris.burst(c.x, c.y, z + e.drop * 0.5, Math.min(46, Math.round(8 + big * 5)), 0.1 + big * 0.07, 3 + big * 1.2, rock, e.dir);
-        debris.burst(c.x, c.y, z + e.drop * 0.3, Math.min(60, Math.round(10 + big * 8)), 0.06 + big * 0.025, 2.5 + big * 0.8, rock);
+        debris.burst(
+          c.x,
+          c.y,
+          z + e.drop * 0.5,
+          Math.min(46, Math.round(8 + big * 5)),
+          0.1 + big * 0.07,
+          3 + big * 1.2,
+          rock,
+          e.dir,
+        );
+        debris.burst(
+          c.x,
+          c.y,
+          z + e.drop * 0.3,
+          Math.min(60, Math.round(10 + big * 8)),
+          0.06 + big * 0.025,
+          2.5 + big * 0.8,
+          rock,
+        );
         this.blast(c.x, this.gy(c.x, c.y), Math.min(8, 1.2 + c.r * 0.9 + big * 0.4));
         this.shakes.shake(this.now, Math.min(40, 3 + big * 3), 0.2 + Math.min(0.4, big * 0.04));
         break;
@@ -1512,7 +1646,8 @@ export class RtScene implements LookWorld {
         const y = this.gy(f.x, this.trueY[e.fighter] ?? f.y);
         if (e.damage > 0) this.blast(f.x, y, 1.8 * f.reach);
         else if (e.drop > 1.5 * f.reach) this.dust(f.x, y, 6, 10);
-        if (e.damage > 0 && e.fighter === this.focus) this.impact(Math.min(1, e.damage / f.hpMax / 0.3));
+        if (e.damage > 0 && e.fighter === this.focus)
+          this.impact(Math.min(1, e.damage / f.hpMax / 0.3));
         break;
       }
       case 'jump': {
@@ -1593,7 +1728,10 @@ export class RtScene implements LookWorld {
       // (the figures' layer undoes the lean's squash)
       // the stride's push: the figure drives forward off each step and settles as the next lands (STEPS.surge)
       const sp = Math.hypot(f.vx, f.vy);
-      const push = sp > 0.5 && air < 0.05 ? (body.surge * STEPS.surge * Math.min(1, sp / 5) * this.figureScale()) / sp : 0;
+      const push =
+        sp > 0.5 && air < 0.05
+          ? (body.surge * STEPS.surge * Math.min(1, sp / 5) * this.figureScale()) / sp
+          : 0;
       body.root.position.set(x + f.vx * push, (y + f.vy * push) * squash);
       const faced = body.face(f, dt);
       body.root.rotation = faced + sway;
@@ -1617,10 +1755,7 @@ export class RtScene implements LookWorld {
       // (not over your own: Jan, "lose the health bar and mana bar on the character... They already see it on the
       // bottom left")
       fig.bars.visible = f.alive && !f.fled && f.index !== this.focus;
-      fig.bars.position.set(
-        f.x - w / 2,
-        fy - z * k - (this.far ? 1.1 * least : 1.3),
-      );
+      fig.bars.position.set(f.x - w / 2, fy - z * k - (this.far ? 1.1 * least : 1.3));
       fig.bars.scale.set(1, 1 / Math.cos(Math.atan(k)));
       fig.barBack.width = w;
       fig.barBack.height = 0.22 * least;
@@ -1670,7 +1805,10 @@ export class RtScene implements LookWorld {
       ty = this.freeY;
     }
     if (me) {
-      const most = Math.min(fight.radius + 2, Math.max(CAM.half, CAM.reach * rtArenaRadius([me.size], fight.feel.maps ?? 1)));
+      const most = Math.min(
+        fight.radius + 2,
+        Math.max(CAM.half, CAM.reach * rtArenaRadius([me.size], fight.feel.maps ?? 1)),
+      );
       const half = Math.min(most, Math.max(CAM.least, CAM.half / this.zoom));
       this.zoom = CAM.half / half;
       // (drawn back a little with your speed, eased slowly, the wheel's zoom kept as you set it)
@@ -1739,17 +1877,30 @@ export class RtScene implements LookWorld {
       const ex = cx + dx * t;
       const ey = cy + dy * t;
       const a = Math.atan2(dy, dx);
-      const far = Math.hypot(f.x - me.x, (this.trueY[f.index] ?? f.y) - (this.trueY[me.index] ?? me.y));
+      const far = Math.hypot(
+        f.x - me.x,
+        (this.trueY[f.index] ?? f.y) - (this.trueY[me.index] ?? me.y),
+      );
       const k = Math.max(0.6, Math.min(1.25, 1.4 - far / (CAM.half * 6)));
       const r = EDGE.size * k;
       const col = SIDE_COLOURS[f.side % 2]!.glow;
       const foe = f.side !== me.side;
       const c = Math.cos(a);
       const n = Math.sin(a);
-      g.poly([ex + c * r, ey + n * r, ex - c * r * 0.6 - n * r * 0.75, ey - n * r * 0.6 + c * r * 0.75, ex - c * r * 0.25, ey - n * r * 0.25, ex - c * r * 0.6 + n * r * 0.75, ey - n * r * 0.6 - c * r * 0.75])
+      g.poly([
+        ex + c * r,
+        ey + n * r,
+        ex - c * r * 0.6 - n * r * 0.75,
+        ey - n * r * 0.6 + c * r * 0.75,
+        ex - c * r * 0.25,
+        ey - n * r * 0.25,
+        ex - c * r * 0.6 + n * r * 0.75,
+        ey - n * r * 0.6 - c * r * 0.75,
+      ])
         .fill({ color: col, alpha: 0.9 })
         .stroke({ color: 0x0c0a08, width: 1.5, alpha: 0.8 });
-      if (foe) g.circle(ex - c * r * 1.3, ey - n * r * 1.3, r * 0.32).fill({ color: col, alpha: 0.9 });
+      if (foe)
+        g.circle(ex - c * r * 1.3, ey - n * r * 1.3, r * 0.32).fill({ color: col, alpha: 0.9 });
     }
   }
 
@@ -1791,7 +1942,8 @@ export class RtScene implements LookWorld {
     const k = this.lean;
     if (!g || k <= 0) return { x, y };
     const step = g.cell * 0.5;
-    for (let wy = y + g.peak * k; wy > y; wy -= step) if (wy - groundAt(g, x, wy) * k <= y) return standable(g, x, wy);
+    for (let wy = y + g.peak * k; wy > y; wy -= step)
+      if (wy - groundAt(g, x, wy) * k <= y) return standable(g, x, wy);
     return { x, y };
   }
 
@@ -1804,4 +1956,16 @@ export class RtScene implements LookWorld {
     this.edges.destroy();
     this.world.destroy({ children: true });
   }
+}
+
+/**
+ * R5.10.13: a step up past RT_GROUND.step drawn as a bounce in the run (Jan: "not an actual 'hop' maybe just like still
+ * the running pose but a bounce"): the rules put the feet on the ledge at once; the figure eases up onto it from where
+ * it was over `bounce.time`, rising `bounce.high` past it at the arc's top. Metres to add to its height.
+ */
+function bounceOf(f: { bounceAt: number; bounceRise: number; reach: number }, now: number): number {
+  const e = (now - f.bounceAt) / RT_GROUND.bounce.time;
+  if (f.bounceAt < 0 || e < 0 || e >= 1) return 0;
+  const ease = e * e * (3 - 2 * e);
+  return -f.bounceRise * (1 - ease) + RT_GROUND.bounce.high * f.reach * Math.sin(Math.PI * e);
 }

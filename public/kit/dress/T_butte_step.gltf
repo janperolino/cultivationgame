@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":1352,
+			"count":2674,
 			"max":[
-				6.305714130401611,
-				12.019804954528809,
-				6.320805072784424
+				6.248547077178955,
+				11.833126068115234,
+				6.251893520355225
 			],
 			"min":[
-				-6.2364959716796875,
-				-0.05490550771355629,
-				-6.431637763977051
+				-6.110713481903076,
+				-3.5762788286319847e-08,
+				-6.391489028930664
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":1352,
+			"count":2674,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":4500,
+			"count":4497,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":16224,
+			"byteLength":32088,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":16224,
-			"byteOffset":16224,
+			"byteLength":32088,
+			"byteOffset":32088,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":9000,
-			"byteOffset":32448,
+			"byteLength":8994,
+			"byteOffset":64176,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":41448,
+			"byteLength":73172,
 			"uri":"T_butte_step.bin"
 		}
 	]
