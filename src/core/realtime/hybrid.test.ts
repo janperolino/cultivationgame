@@ -172,10 +172,11 @@ describe('the hybrid ground', () => {
     const fight = duel(2);
     const g = fight.ground!;
     g.things.length = 0;
-    // the first step north of the middle, walked at straight from the floor
+    // the first rock north of the floor's middle line, walked at straight from it (whatever stands first, a step's row
+    // or a rock on its foot)
     const f = fight.fighters[0]!;
     const sx = 0;
-    const sy = -(CANYON_HYBRID.walls!.floor * g.half - 9);
+    const sy = -1;
     Object.assign(f, { x: sx, y: sy, z: tierAt(g, sx, sy), air: false, vx: 0, vy: 0 });
     Object.assign(fight.fighters[1]!, { x: 20, y: 0, z: tierAt(g, 20, 0) });
     const z0 = f.z;

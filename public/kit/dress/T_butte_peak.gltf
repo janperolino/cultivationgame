@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":1595,
+			"count":3132,
 			"max":[
-				8.22096061706543,
-				12.203496932983398,
-				7.42869234085083
+				8.200812339782715,
+				11.669425010681152,
+				7.291010856628418
 			],
 			"min":[
-				-7.997077941894531,
-				-0.4097875952720642,
-				-7.457293510437012
+				-8.018529891967773,
+				-0.05619548633694649,
+				-7.266933917999268
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":1595,
+			"count":3132,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":4500,
+			"count":4497,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":19140,
+			"byteLength":37584,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":19140,
-			"byteOffset":19140,
+			"byteLength":37584,
+			"byteOffset":37584,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":9000,
-			"byteOffset":38280,
+			"byteLength":8994,
+			"byteOffset":75168,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":47280,
+			"byteLength":84164,
 			"uri":"T_butte_peak.bin"
 		}
 	]
