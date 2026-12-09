@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":6571,
+			"count":1935,
 			"max":[
-				5.051191329956055,
-				12.004547119140625,
-				4.5918378829956055
+				3.48165225982666,
+				12.12482738494873,
+				2.8868491649627686
 			],
 			"min":[
-				-5.051191329956055,
-				0,
-				-4.5918378829956055
+				-3.4812207221984863,
+				5.401644011726603e-05,
+				-2.8866825103759766
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":6571,
+			"count":1935,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":6594,
+			"count":7674,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":78852,
+			"byteLength":23220,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":78852,
-			"byteOffset":78852,
+			"byteLength":23220,
+			"byteOffset":23220,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":13188,
-			"byteOffset":157704,
+			"byteLength":15348,
+			"byteOffset":46440,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":170892,
+			"byteLength":61788,
 			"uri":"B_pillar_b.bin"
 		}
 	]
