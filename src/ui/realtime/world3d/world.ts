@@ -29,7 +29,7 @@ import { Arts3d, IN_3D } from './arts.ts';
 import { Vfx3d, type VfxBeat } from '../vfx/vfx3d.ts';
 import { VFX_U } from '../vfx/blocks.ts';
 import { VFX_EFFECTS } from '../../../content/vfx.ts';
-import { Looks3d, LOOKS_U } from '../vfx/looks3d.ts';
+import { Looks3d } from '../vfx/looks3d.ts';
 
 const HELD = new THREE.Color();
 import { groundAt } from '../../../core/realtime/ground.ts';
@@ -269,11 +269,6 @@ export class World3d {
     return this.vfxLib;
   }
 
-  /** The way to the sun or moon now (unit, scene axes), for what casts its own shadow. */
-  get sunDir(): { readonly x: number; readonly y: number; readonly z: number } {
-    return this.sunFrom;
-  }
-
   /** R5.11b's converter: the looks drawn in this scene (vfx/looks3d.ts), added to it. */
   makeLooks3d(): Looks3d {
     const l = new Looks3d();
@@ -328,8 +323,6 @@ export class World3d {
     const y0 = (v.height / 2 - v.y) / (s * cos);
     this.eye.set(0, cos, sin);
     this.vfxLib?.eye.copy(this.eye);
-    // (the looks' smallest blobs are held to a few pixels: vfx/looks3d.ts)
-    LOOKS_U.uPx.value = s * this.res;
     for (const cam of [this.cam, this.ghostCam]) {
       cam.left = -v.width / 2 / s;
       cam.right = v.width / 2 / s;

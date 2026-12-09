@@ -43,7 +43,7 @@ const glow = new SpriteAPI('glow');
  *  look draws, null for the rest, which draw on the 2D layer as they always have. */
 export interface LookSink {
   blob(x: number, y: number, w: number, h: number, f: number, col: Color, a: number): void;
-  ring(x: number, y: number, f: number, r: number, asp: number, w: number, col: Color, a: number): void;
+  ring(x: number, y: number, f: number, r: number, w: number, col: Color, a: number): void;
 }
 export const SINK: { to: LookSink | null } = { to: null };
 
@@ -113,7 +113,7 @@ export const M = {
   /** An upright ring across direction f, as the top-down camera sees it. */
   ring(x: number, y: number, f: number, r: number, asp: number, w: number, col: Color, a: number) {
     if (a <= 0 || r <= 0) return;
-    if (SINK.to) return SINK.to.ring(x, y, f, r, asp, w, col, a);
+    if (SINK.to) return SINK.to.ring(x, y, f, r, w, col, a);
     GL11.glDisable(GL11.GL_TEXTURE_2D);
     GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
     const c = fcos(f);
