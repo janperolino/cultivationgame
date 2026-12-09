@@ -8,11 +8,65 @@ import type { RtGround } from '../../../core/realtime/ground.ts';
 import { mulberry32 } from '../../../core/rng.ts';
 import type { RtProp } from '../../../core/realtime/hybrid.ts';
 import { Buf, putPiece, topTone, type Piece } from './pieces.ts';
+import { shapeOf } from './things.ts';
+
+/**
+ * How near each of the ground's cells is to rock (1 at a model's or a rock's foot, 0 from EDGE_REACH metres out): a
+ * two-pass chamfer distance from every cell a model stands on (higher than the rolling floor) or a rock, pillar or tree
+ * covers.
+ */
+export function edgeNearness(g: RtGround): Float32Array {
+  const n = g.n;
+  const far = 1e9;
+  const d = new Float32Array(n * n).fill(far);
+  const roll = g.roll!;
+  for (let k = 0; k < n * n; k++) if (g.heights[k]! > roll[k]! + 0.5) d[k] = 0;
+  for (const t of g.things) {
+    const sh = shapeOf(t);
+    if (sh !== 'rock' && sh !== 'pillar' && sh !== 'tree') continue;
+    const r = Math.max(t.w, t.d) / 2;
+    const i0 = Math.floor((t.x - r + g.half) / g.cell);
+    const i1 = Math.floor((t.x + r + g.half) / g.cell);
+    const j0 = Math.floor((t.y - r + g.half) / g.cell);
+    const j1 = Math.floor((t.y + r + g.half) / g.cell);
+    for (let j = Math.max(0, j0); j <= Math.min(n - 1, j1); j++)
+      for (let i = Math.max(0, i0); i <= Math.min(n - 1, i1); i++) d[j * n + i] = 0;
+  }
+  const D = Math.SQRT2;
+  const relax = (k: number, o: number, w: number) => {
+    if (d[o]! + w < d[k]!) d[k] = d[o]! + w;
+  };
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      if (i > 0) relax(k, k - 1, 1);
+      if (j > 0) {
+        relax(k, k - n, 1);
+        if (i > 0) relax(k, k - n - 1, D);
+        if (i < n - 1) relax(k, k - n + 1, D);
+      }
+    }
+  for (let j = n - 1; j >= 0; j--)
+    for (let i = n - 1; i >= 0; i--) {
+      const k = j * n + i;
+      if (i < n - 1) relax(k, k + 1, 1);
+      if (j < n - 1) {
+        relax(k, k + n, 1);
+        if (i < n - 1) relax(k, k + n + 1, D);
+        if (i > 0) relax(k, k + n - 1, D);
+      }
+    }
+  const out = new Float32Array(n * n);
+  for (let k = 0; k < n * n; k++) out[k] = Math.max(0, 1 - (d[k]! * g.cell) / EDGE_REACH);
+  return out;
+}
 
 /** Metres a sector of merged geometry is on a side (culled whole). */
 const SECTOR = 32;
 /** The floor's quads are this many of the rules' cells on a side. */
 const FLOOR_STEP = 2;
+/** Metres from rock over which the floor turns to the edge ground (paint.ts), full at the rock's foot. */
+const EDGE_REACH = 3.5;
 /**
  * A crumble: how many fragments a model splits into (by its size), how fast they fly out and up (metres a second),
  * gravity, how long they lie before sinking, and how long the sinking takes (seconds); the stones left behind.
@@ -68,6 +122,7 @@ export class Hybrid3d {
     const n = g.n;
     const at = (i: number, j: number) => roll[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))]!;
     const bufs = new Map<string, Buf>();
+    const edge = edgeNearness(g);
     const corner = (b: Buf, i: number, j: number) => {
       const x = -g.half + i * g.cell;
       const y = -g.half + j * g.cell;
@@ -78,7 +133,8 @@ export class Hybrid3d {
       b.p.push(x, h, y);
       b.n.push(nx / l, (2 * g.cell) / l, ny / l);
       b.c.push(...topTone(h));
-      b.q.push(0, 0, 0, 0);
+      // (the floor's cue: its nearness to rock, and y −1 marking it the floor for the paint)
+      b.q.push(edge[Math.min(n - 1, j) * n + Math.min(n - 1, i)]!, -1, 0, 0);
     };
     const S = FLOOR_STEP;
     for (let j = 0; j < n; j += S)
