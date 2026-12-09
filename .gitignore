@@ -57,3 +57,6 @@ docs/mockups/r5-10-1-kit/*.png
 
 # Python bytecode (tools/blender/garment_lib.py is imported by the garment scripts)
 __pycache__/
+
+# The effects' frame grabs (vite.config.ts saveShots), looked at, not kept.
+.shots/

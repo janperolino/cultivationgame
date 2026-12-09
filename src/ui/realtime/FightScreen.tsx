@@ -73,6 +73,7 @@ import { RtScene } from './scene.ts';
 import { DIRS, HEADING } from './figureBody.ts';
 import { VIEW } from './view.ts';
 import { LookViewer } from './LookViewer.tsx';
+import { VfxLab } from './vfx/VfxLab.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
 import type { World3d } from './world3d/world.ts';
 import { groundTone } from './groundView.ts';
@@ -216,6 +217,11 @@ export function FightScreen() {
       allies: Math.max(0, Number(q.get('allies')) || START.allies),
       foeKit: (q.get('kit') as RtKit | null) ?? START.foeKit,
       allyKit: (q.get('kit') as RtKit | null) ?? START.allyKit,
+      // (&bar=ember-bolt,ice-shard: the arts on your keys from 1, the rest as the launcher has them; a look's pilot
+      // is tried on its own art)
+      hotbar: q.get('bar')
+        ? START.hotbar.map((was, i) => (q.get('bar')!.split(',')[i] as RtArtId | undefined) ?? was)
+        : START.hotbar,
     };
   });
   const [mode, setMode] = useState<Mode | null>(() => {
@@ -1173,6 +1179,9 @@ function FightCanvas(props: {
   // the loadout as the fight began (it can't change mid-fight)
   const [{ hotbar, moves }] = useState(() => ({ hotbar: setup.hotbar, moves: setup.moves }));
   const [fight] = useState(() => makeFight(setup, mode));
+  // the VFX library's lab over the fight (&vfx; vfx/VfxLab.tsx), and the 3D scene it plays in once it is made
+  const [vfxLab] = useState(() => new URLSearchParams(location.search).has('vfx'));
+  const world3dRef = useRef<World3d | null>(null);
   // the duel's settings as it began, for its record
   const [atStart] = useState(() => duelSetup(setup));
   const back = useRef(props.onBack);
@@ -1452,6 +1461,7 @@ function FightCanvas(props: {
         const m = await import('./world3d/world.ts');
         if (disposed) return;
         world3d = new m.World3d(0x07080b);
+        world3dRef.current = world3d;
         // (lit by the hour the fight began at)
         world3d.setDay((mode.kind === 'replay' ? mode.record.setup.day : setup.day) ?? m.DEV_DAY);
         world3d.setSize(w, h, resolution);
@@ -1511,6 +1521,14 @@ function FightCanvas(props: {
           scene!.impact(k);
         }
       };
+      // A beat in a VFX library effect (vfx3d.ts): the camera kicks and the figures near it flash by its weight, and
+      // with hit-stop on the fight holds as a hit's would.
+      if (world3d)
+        world3d.onBeat = (w, at, reach) => {
+          if (setup.impact) stop = Math.max(stop, (IMPACT.light + (IMPACT.heavyFrames - IMPACT.light) * w) / 60);
+          scene!.impact(w);
+          if (reach > 0) scene!.flashNear(at.x, at.y, reach, w);
+        };
       /** True once __rtStep has taken the loop over: the frames are then stepped by hand only. */
       let manual = false;
       // Nothing starts before it is all loaded (Jan): the fight's clock holds and presses are dropped until the ground
@@ -1709,6 +1727,7 @@ function FightCanvas(props: {
   return (
     <div className="rt-fight">
       <div className="rt-canvas" ref={host} />
+      {vfxLab && !loading && <VfxLab fight={fight} world={world3dRef} />}
       <div className="rt-hud" ref={hud}>
         <div className="rt-title">{title}</div>
         <pre className="rt-perf" />

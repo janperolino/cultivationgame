@@ -49,14 +49,6 @@ export function rockDepth() {
   return rock;
 }
 
-/** Writes texel i's ground y (metres, the map `half` each side of its middle). */
-export function putDepth(i: number, y: number, half: number) {
-  const r = rockDepth();
-  const e = Math.round(Math.min(1, Math.max(0, (y + half) / (2 * half))) * 65535);
-  r.data[i * 4] = e >> 8;
-  r.data[i * 4 + 1] = e & 255;
-}
-
 /**
  * Each frame, after the camera moves: where the rock's picture is on the canvas (`sprite`, ROCK_PX texels square),
  * the map's half width and the view's k; off (nothing hidden) with no sprite, or looking straight down.
@@ -94,17 +86,31 @@ vec2 rockUV(vec2 p) {
 
 /**
  * The fragment shader's part: `rockHides(uv, d)` is 1 where the rock drawn at uv is nearer the eye than a thing whose
- * y (its margin added) is d.x, standing on ground d.y metres high (its margin added).
+ * y (its margin added) is d.x, standing on ground d.y metres high (its margin added), 0 where it is not, and between
+ * along the edge: the test is made at the four texels round the point and blended by where it falls among them. (A
+ * texel is about six pixels of the screen, and the test made at one alone cut a look along the rock's edge in
+ * texel-sized steps; Jan, of Kindling Ring's runes skimming the rolling floor: "too pixelly".)
  */
 export const ROCK_FRAG = `
 uniform sampler2D uDepth;
 uniform vec4 uRock;
-float rockHides(vec2 uv, vec2 d) {
-  if (uRock.w < 0.5 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
+float rockHidesAt(vec2 uv, vec2 d) {
   vec4 t = texture(uDepth, uv);
   float ry = (t.r * 65280.0 + t.g * 255.0) / 65535.0 * uRock.x + uRock.y;
   float py = uv.y * uRock.x + uRock.y;
   return (ry > d.x && ry - py > d.y * uRock.z) ? 1.0 : 0.0;
+}
+float rockHides(vec2 uv, vec2 d) {
+  if (uRock.w < 0.5 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
+  vec2 px = uv * ${ROCK_PX.toFixed(1)} - 0.5;
+  vec2 f = fract(px);
+  vec2 b = (floor(px) + 0.5) / ${ROCK_PX.toFixed(1)};
+  float s = 1.0 / ${ROCK_PX.toFixed(1)};
+  float h00 = rockHidesAt(b, d);
+  float h10 = rockHidesAt(b + vec2(s, 0.0), d);
+  float h01 = rockHidesAt(b + vec2(0.0, s), d);
+  float h11 = rockHidesAt(b + vec2(s, s), d);
+  return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
 }`;
 
 /** A y no rock is ever nearer than: what the looks with no depth of their own are given (never hidden). */

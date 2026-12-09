@@ -21,7 +21,7 @@
 //
 // The garments' own colours wait for Jan's painted textures (his call); this shades whatever colour they carry.
 import type { VRM } from '@pixiv/three-vrm';
-import { Color, type Material, type Mesh, Vector2, type WebGLRenderer } from 'three';
+import { Color, type Material, type Mesh, type Object3D, type ShaderMaterial, Vector2, type WebGLRenderer } from 'three';
 import { CLOUD_GLSL, SKY } from '../world3d/light.ts';
 
 /** A figure look's numbers. */
@@ -169,7 +169,26 @@ const U = {
   figSat: { value: 1 },
   figLinePx: { value: 0 },
   figViewH: { value: 1080 },
+  /** The figure being drawn's hit flash (0 to 1), set as each of its meshes is drawn: flashFigure. */
+  figFlash: { value: 0 },
 };
+
+/**
+ * A figure's hit flash (the inventory's gap: the 2D bodies flashed, the 3D figures never did): `flash` read as each
+ * of its meshes is drawn and set on the uniform every figure material shares. A material drawn twice running does not
+ * send its uniforms again, so one is marked to when the value changes.
+ */
+export function flashFigure(root: Object3D, flash: () => number) {
+  root.traverse((o) => {
+    if (!(o as Mesh).isMesh) return;
+    o.onBeforeRender = (_r, _s, _c, _g, m) => {
+      const v = flash();
+      if (U.figFlash.value === v) return;
+      U.figFlash.value = v;
+      (m as ShaderMaterial).uniformsNeedUpdate = true;
+    };
+  });
+}
 
 /** The look the figures have now. */
 export const FIG_SHADE = { at: START, look: FIG_LOOKS[START]! };
@@ -204,6 +223,7 @@ uniform float figAmb;
 uniform vec3 figCool;
 uniform float figLift;
 uniform float figSat;
+uniform float figFlash;
 float figN = 0.5;
 float figH( vec3 p ) { return fract( sin( dot( p, vec3( 127.1, 311.7, 74.7 ) ) ) * 43758.5453 ); }
 float figNoise( vec3 p ) {
@@ -277,6 +297,11 @@ export function shadeFigure(vrm: VRM) {
           .replace(
             'vec3 col = lightColor * BRDF_Lambert( mix( material.shadeColor, material.diffuseColor, shading ) );',
             `vec3 col = lightColor * BRDF_Lambert( figOn > 0.5 ? figPaint( material.diffuseColor, shading ) : mix( material.shadeColor, material.diffuseColor, shading ) );`,
+          )
+          // (struck: the whole figure, its line too, toward a warm white)
+          .replace(
+            '  #ifdef OPAQUE\n    diffuseColor.a = 1.0;',
+            '  col = mix( col, vec3( 1.0, 0.96, 0.9 ), figFlash * 0.85 );\n\n  #ifdef OPAQUE\n    diffuseColor.a = 1.0;',
           )
           .replaceAll(
             'reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );',

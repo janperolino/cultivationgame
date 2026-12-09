@@ -704,20 +704,13 @@ export class KindlingLook extends Look {
     const white = r.t < 0.08 || left < 0.06;
     const heat = r.homing ? smoothR(0, this.kindle(), r.age) : 0.3 * smoothR(0, 0.15, r.t);
     if (r.homing) {
-      const pts = M.along(L.hist, (70 * kg) / 2); // a trail of fire behind it
-      for (let k = 0; k < pts.length - 1; k++) {
-        const u = 1 - pts[k]!.u;
-        M.seg(
-          pts[k]!.x,
-          pts[k]!.y,
-          pts[k + 1]!.x,
-          pts[k + 1]!.y,
-          (1 + 3 * u) * kg * 0.5,
-          u > 0.6 ? f(2) : f(4),
-          a * u * 0.8,
-          false,
-        );
-      }
+      // a trail of fire behind it: one soft ribbon, gold at the head going orange, its glow as wide as the old band's
+      // (3 × the line), a hotter middle inside it (motion.ts ribbon)
+      const pts = M.along(L.hist, (70 * kg) / 2);
+      const lw = (u: number) => (1 + 3 * (1 - u)) * kg * 0.5;
+      const hue = (u: number) => (u < 0.4 ? f(2) : f(4));
+      M.ribbon(pts, (u) => lw(u) * 1.5, hue, (u) => a * (1 - u) * 0.55);
+      M.ribbon(pts, (u) => lw(u) * 0.6, hue, (u) => a * (1 - u) * 0.8);
     }
     const col = white
       ? WHITE

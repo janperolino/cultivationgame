@@ -545,14 +545,17 @@ export function drawThings(
   k: number,
   hidden: Hidden = NONE,
   rockRev = 0,
+  warnOnly = false,
 ) {
   // Nothing is redrawn while nothing changed (Jan: "it also lags massively"): the things only move while one leans
-  // or falls, and a crown only fades as a fighter walks under or out from under it.
+  // or falls, and a crown only fades as a fighter walks under or out from under it. (`warnOnly`: the things are drawn
+  // in 3D, world3d/things.ts, so only the landing strips are drawn here, and no crown's fade matters.)
   let moving = false;
   let under = '';
   for (const t of g.things) {
     if (t.state === 'lean' || t.state === 'falling') moving = true;
     else if (
+      !warnOnly &&
       t.crown > 0 &&
       t.state === 'whole' &&
       (near(t.x, t.y - (t.base + t.h) * k, t.crown / 2) || near(t.x, t.y, t.crown / 2))
@@ -561,12 +564,13 @@ export function drawThings(
   }
   for (const t of g.dress)
     if (
+      !warnOnly &&
       t.crown > 0 &&
       t.state === 'whole' &&
       (near(t.x, t.y - (t.base + t.h) * k, t.crown / 2) || near(t.x, t.y, t.crown / 2))
     )
       under += `${t.id},`;
-  const key = `${g.thingRev}|${k}|${rockRev}|${under}`;
+  const key = `${g.thingRev}|${k}|${rockRev}|${under}|${warnOnly}`;
   const cache = body as Graphics & { thingsKey?: string; thingsOf?: RtGround };
   if (!moving && cache.thingsKey === key && cache.thingsOf === g) return;
   cache.thingsKey = moving ? '' : key;
@@ -618,6 +622,7 @@ export function drawThings(
         ])
         .fill({ color: 0x000000, alpha: 0.25 + pulse * (t.state === 'falling' ? 1.5 : 1) });
     }
+    if (warnOnly) continue;
     if (t.kind === 'rubble') {
       const r = mulberry32(hashSeed(`rubble/${t.id}`));
       const big = Math.max(t.w, t.d) / 2;
