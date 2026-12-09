@@ -145,15 +145,14 @@ export class FloatSwords {
   }
 
   /**
-   * A frame: `spot(i)` is where fighter i is drawn (null: not at all), `tilt` the view's tilt and `rise` the
-   * figures' lean back from it (radians), `now` and `dt` the scene's own seconds.
+   * A frame: `spot(i)` is where fighter i is drawn (null: not at all), `tilt` the view's tilt (radians), `now` and
+   * `dt` the scene's own seconds.
    */
   frame(
     fight: RtFight | null,
     spot: (i: number) => SwordSpot | null,
     held: (i: number) => HeldBlade | null,
     tilt: number,
-    rise: number,
     now: number,
     dt: number,
   ) {
@@ -161,11 +160,9 @@ export class FloatSwords {
     this.over.clear();
     if (!fight) return;
     const flat = Math.cos(tilt);
-    // where the sword is goes by the figure as drawn, leaning back by its rise; the blade itself lies in the world,
-    // straight up from the ground (Jan: "The sword doesnt have to follow the lean but it should still look it", "kinda
-    // level but lined up")
-    const up = Math.sin(Math.min(Math.PI / 2, tilt + rise));
-    const level = Math.sin(tilt);
+    // (R5.10.34: the figures stand upright in the world as the blade does, so both rise by the view's own tilt)
+    const up = Math.sin(tilt);
+    const level = up;
     for (const f of fight.fighters) {
       if (!f.alive || f.fled || !carries(fight, f)) continue;
       const at = spot(f.index);

@@ -4,7 +4,6 @@
 // as it rises, shaded across its form so it has volume, writing depth so figures and rock sort with it. One instanced
 // draw for all of them. Its colour by its age, from a pale yellow heart to orange to a deep red; its own light.
 import * as THREE from 'three';
-import { UPRIGHT } from './upright.ts';
 
 /** A flame tongue, 1 m tall and about 0.5 m across at its widest, its foot at the origin: a twisted, tapered spindle. */
 function tongueGeometry(): THREE.BufferGeometry {
@@ -81,8 +80,6 @@ export class Tongues {
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
-  private readonly lean = new THREE.Quaternion();
-  private readonly x = new THREE.Vector3(1, 0, 0);
   private readonly p = new THREE.Vector3();
   private readonly s = new THREE.Vector3();
 
@@ -110,10 +107,6 @@ export class Tongues {
     const lean = 0.22 * Math.sin(t * 3.1 + seed * 17);
     this.e.set(lean, seed * 6.283 + t * (0.6 + seed), 0.22 * Math.cos(t * 2.7 + seed * 11));
     this.q.setFromEuler(this.e);
-    // (leaning back toward the eye by the figures' own angle, as everything upright here does, so the camera nearly
-    // overhead sees a flame's height and not only its top)
-    this.lean.setFromAxisAngle(this.x, UPRIGHT.value);
-    this.q.premultiply(this.lean);
     this.p.set(x, h + lift, y);
     this.s.set(size * 0.75, size, size * 0.75);
     this.m.compose(this.p, this.q, this.s);
