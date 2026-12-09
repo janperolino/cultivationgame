@@ -62,6 +62,10 @@ export class Arts3d {
   /** The pieces each caster's gather and each rune owe, carried between frames. */
   private readonly owed = new Map<string, number>();
 
+  /** A flash's real light on the ground, rock and figures round it (the world plays the VFX library's fire light):
+   *  where, and how big (1: the release's). */
+  onLight: ((x: number, h: number, y: number, size: number) => void) | null = null;
+
   constructor(private readonly fx: Flames3d) {}
 
   private span(r: readonly [number, number]) {
@@ -229,6 +233,7 @@ export class Arts3d {
     const h = f?.z ?? fx.heightAt(x, y);
     const chest = KINDLE.gather.chest;
     this.flashes.push({ x, h, y, lift: chest, size: K.flash, t: 0, life: K.flashLife });
+    this.onLight?.(x, h, y, 1);
     for (let i = 0; i < K.sparks; i++) {
       const a = fx.rnd() * Math.PI * 2;
       const sp = 4 + fx.rnd() * 5;
@@ -274,6 +279,7 @@ export class Arts3d {
     const K = KINDLE.column;
     const h = fx.heightAt(x, y);
     this.flashes.push({ x, h, y, lift: 1.2, size: K.flash, t: 0, life: 0.35 });
+    this.onLight?.(x, h, y, 1.25);
     for (let i = 0; i < K.pieces; i++) {
       const r = Math.sqrt(fx.rnd()) * 0.4;
       const a = fx.rnd() * Math.PI * 2;

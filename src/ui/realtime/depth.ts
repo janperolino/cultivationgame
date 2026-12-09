@@ -49,14 +49,6 @@ export function rockDepth() {
   return rock;
 }
 
-/** Writes texel i's ground y (metres, the map `half` each side of its middle). */
-export function putDepth(i: number, y: number, half: number) {
-  const r = rockDepth();
-  const e = Math.round(Math.min(1, Math.max(0, (y + half) / (2 * half))) * 65535);
-  r.data[i * 4] = e >> 8;
-  r.data[i * 4 + 1] = e & 255;
-}
-
 /**
  * Each frame, after the camera moves: where the rock's picture is on the canvas (`sprite`, ROCK_PX texels square),
  * the map's half width and the view's k; off (nothing hidden) with no sprite, or looking straight down.

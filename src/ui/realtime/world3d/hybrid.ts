@@ -182,16 +182,19 @@ export class Hybrid3d {
     }
   }
 
-  /** Brings the models up to the rules: each one broken since the last call crumbles, and its sector is built again. */
-  sync() {
+  /** Brings the models up to the rules: each one broken since the last call crumbles, and its sector is built again.
+   *  Returns the models that crumbled now (for their dust: world.ts). */
+  sync(): RtProp[] {
     const g = this.g;
     const dirty = new Set<string>();
+    const fell: RtProp[] = [];
     while (this.seen < g.changed.length) {
       const id = g.changed[this.seen++]!;
       const p = this.byChunk.get(id);
       if (!p || !g.chunks[id]!.broken || (p as { crumbled?: boolean }).crumbled) continue;
       (p as { crumbled?: boolean }).crumbled = true;
       this.crumble(p);
+      fell.push(p);
       const sec = sectorOf(p.x, p.y);
       dirty.add(sec);
       // what it leaves: a few stones where it stood, at the ground's height there now
@@ -212,6 +215,7 @@ export class Hybrid3d {
       }
     }
     for (const id of dirty) this.buildSector(id);
+    return fell;
   }
 
   /** Splits a model into fragments (its triangles gathered round a few seeds), each flying out from its middle. */

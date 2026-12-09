@@ -71,7 +71,7 @@ interface Bit {
   w?: number;
 }
 interface Fx {
-  kind: 'muzzle' | 'core' | 'star' | 'ring' | 'rime';
+  kind: 'muzzle' | 'core' | 'star' | 'ring';
   x: number;
   y: number;
   tgt?: Target;
@@ -290,25 +290,6 @@ export class Kit {
     }
     this.kick(1.6 * Math.sqrt(S), 0.12);
   }
-  /** Ice Shard's rime on tgt at `at`: spreads in 0.2 s, holds for `seconds` (x bigLinger), goes from the edge in. */
-  rime(tgt: Target, at: Vec, f: number, S: number, seconds: number) {
-    if (tgt.air) return;
-    const tl = tgt.getLocation();
-    this.fx.push({
-      kind: 'rime',
-      x: 0,
-      y: 0,
-      linger: true,
-      tgt,
-      ox: at.x - tl.x - fcos(f) * 2,
-      oy: at.y - tl.y - fsin(f) * 2,
-      f,
-      t: 0,
-      life: seconds * this.kLinger() + 0.5,
-      K: S * this.kHit(),
-      seed: Math.floor(this.clock * 17) % 89,
-    });
-  }
   /** Upright rings across f that roll out fast and settle (hard rule 4); drift: back along f. */
   ring(x: number, y: number, f: number, r: number, n: number, life: number, col: Color, drift = 0) {
     for (let i = 0; i < n; i++)
@@ -331,9 +312,7 @@ export class Kit {
   step(amount: number) {
     this.clock += amount;
     for (const m of this.fx) m.t += amount;
-    this.fx = this.fx.filter(
-      (m) => m.life > m.t && (!m.tgt || m.tgt.isAlive() || m.kind !== 'rime'),
-    );
+    this.fx = this.fx.filter((m) => m.life > m.t);
     for (const b of this.bits) {
       b.age += amount;
       if (b.age < 0) continue;
@@ -466,8 +445,6 @@ export class Kit {
           m.col!,
           a * 0.95 * fade,
         );
-      } else if (m.kind === 'rime') {
-        drawRime(x, y, m.t, m.life, m.K, m.seed!, P, a);
       }
     }
   }

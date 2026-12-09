@@ -213,22 +213,6 @@ export const M = {
     }
     return out;
   },
-  /** A trail tapering and fading from the head (width w) to nothing at its tail. */
-  trail(pts: readonly AlongPt[], w: number, col: Color, a: number) {
-    for (let i = 0; i < pts.length - 1; i++) {
-      const k = 1 - pts[i]!.u;
-      this.seg(
-        pts[i]!.x,
-        pts[i]!.y,
-        pts[i + 1]!.x,
-        pts[i + 1]!.y,
-        w * (0.3 + 0.7 * k),
-        col,
-        a * k * k,
-        false,
-      );
-    }
-  },
   /** The point dist back along a history (an after-image's place), or null. */
   back(hist: readonly PathPt[], dist: number): Vec | null {
     let d = 0;

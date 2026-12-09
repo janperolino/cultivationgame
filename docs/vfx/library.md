@@ -32,6 +32,7 @@ Every block is real 3D in the scene: a volume, a solid, a band or a swept arc, n
 | **mark** | a disc on the ground with a ragged edge, a hot heart cooling, fading at its end | scorch, frost, stains |
 | **light** | a real point light, flickering, from a pool of four that never grows (three recompiles every lit material when the count changes) | every effect's light on the ground, rock and figures |
 | **flame** | the fight's own fire pieces (`world3d/flames.ts`), so the flame tongues | fire |
+| **beat** | not drawn: a camera kick, a hit-stop and a white flash on the figures near it, by its weight | every hit's weight |
 
 The palettes (`VFX_PALETTES`) are a core, a body and an edge each: fire, ember, ice, water, blood, qi, jade, moon, steel, earth, dust, smoke, scorch, frost.
 
@@ -49,10 +50,18 @@ An effect is a list of layers; a layer throws `count` pieces of one block at `at
 - `FightScreen.tsx`: `&vfx` mounts the lab.
 - Nothing in the game plays a library effect yet. R5.11b's converter is where the techniques' looks start drawing through the blocks.
 
-## Not yet, and known gaps
+## The gaps closed (2026-12-09, Jan: "why dont you fix those all?")
 
-- **The lights' colour on the ground.** The clay's shader turns all light into one brightness through the painter's ramp (`look.ts`), so a point light brightens the ground in the ramp's colours, not the fire's. Tinting it is the shader session's call (`look.ts` is theirs).
-- **Marks lie flat**: a mark on a slope clips into it; in the fight the ground's own marks (`marks.ts`) stay the way to mark terrain.
-- **Puffs are not sorted** among themselves; a thick crowd of them may show a puff behind drawn over one in front.
-- **No beat block yet** (camera kick, hit-stop, a hit flash on the figure): they live in the scene (`scene.ts`) and come in with R5.11b.
+- **The lights keep their colour on the ground.** The clay's and the rock's shaders (`look.ts`, `FX_LIGHT_GLSL`) take the point lights out of the light they read through the ramp and add them back after it in their own colour, so a fire's light is orange on the ground. The figures' MToon already lit them in colour.
+- **Marks lie on the ground**: a mark sits at the ground's height where it falls and turns to its slope (`Vfx3d.groundAt`, the fight's ground).
+- **Puffs are drawn far to near** (sorted along the camera's way to the eye each frame), so one behind never shows through one in front.
+- **The beat block**: a layer `{ block: 'beat', strength: weight, size: reach }` kicks the camera, holds the fight a few frames when hit-stop is on (R2b's, by the same weight) and flashes white the figures within its reach. The world hands it to the fight (`World3d.onBeat`, set in `FightScreen.tsx`).
+- **An effect plays at a size**: `VfxAt.scale` scales its pieces, reaches, speeds and lights (a big rock's dust).
+- **The lights cost nothing until used**: the pool of four is made the first time an effect has a light, or as the fight loads if anyone's bar has an art drawn in 3D (Kindling Ring), so the lit materials' one recompile is under the loading screen.
+- In the game, not only the lab: **rock dust** (`rock-dust`, played by `World3d.syncGround` for each model that crumbles, at its size), **Kindling Ring's real light** (`fire-light`, its release and each rune's column, `arts.ts onLight`), and **a hit flash on the 3D figures** (`fig3d/shade.ts flashFigure`: the scene's `fig.flash`, which only the 2D bodies showed).
+
+## Not yet
+
+- **Nothing seen moving yet**: the lab and the fixes above pass the tests and build but have not been looked at in the browser (the pane needs Jan's approval at the computer).
+- **The techniques' looks are still 2D** (eight of the nine): R5.11b's converter draws them through the blocks.
 - **The fire study (R5.11a) is set aside**, not done (Jan: "just drop it for now"); its rules stand, and a fire pilot can be a block or an effect in this library when it comes back.

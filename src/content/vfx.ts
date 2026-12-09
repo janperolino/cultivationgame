@@ -1,6 +1,6 @@
 // The VFX library's effects, as data (docs/vfx/library.md; Jan, 2026-12-09: "lets establish a vfx library"). An
 // effect is a recipe of layers, and each layer throws pieces of one building block (ui/realtime/vfx/blocks.ts): a
-// glow, a puff, a shard, a ring, an arc, a spark, a ground mark, a light or a flame. Every block is real 3D in the
+// glow, a puff, a shard, a ring, an arc, a spark, a ground mark, a light, a flame or a beat. Every block is real 3D in the
 // scene (a volume, a solid, a band or a swept arc), never a flat card turned to the eye, except the spark, the one
 // place a card belongs. A new effect is an entry here, not new code; a restyle is a change to a block, and reaches
 // every effect that uses it.
@@ -12,7 +12,7 @@
 export type VfxSpan = number | readonly [number, number];
 
 /** The building blocks (ui/realtime/vfx/blocks.ts). */
-export type VfxBlock = 'glow' | 'puff' | 'shard' | 'ring' | 'arc' | 'spark' | 'mark' | 'light' | 'flame';
+export type VfxBlock = 'glow' | 'puff' | 'shard' | 'ring' | 'arc' | 'spark' | 'mark' | 'light' | 'flame' | 'beat';
 
 /** The palettes: each a hot core, a body and an edge (sRGB hex), the colour running core to edge as a piece ages or
  *  away from its heart. Greyscale shapes coloured by a shared palette is how one effect serves many elements (Riot's
@@ -65,7 +65,8 @@ export interface VfxLayer {
   spin?: VfxSpan;
   /** How it lies: flat on the ground, standing (leaning back to the eye as the figures do), or turned freely. */
   face?: 'ground' | 'upright' | 'free';
-  /** How bright (1); for a light its strength. */
+  /** How bright (1); for a light its strength. For a beat its weight (0 to 1): how hard the camera kicks, how many
+   *  frames the fight holds (a hit-stop), and how white the figures within its size (metres) flash. */
   strength?: number;
   /** An arc's sweep (radians, π), a ring's height as a share of its radius (0.25), a spark's stretch by speed (0.06). */
   shape?: number;
@@ -91,6 +92,7 @@ export const VFX_EFFECTS = {
       { block: 'shard', palette: 'earth', count: 9, life: [0.6, 1.1], size: [0.12, 0.26], grow: 0.2, lift: 0.4, dir: 'out', speed: [3, 7], up: [3, 7], gravity: 18, spin: [6, 14], face: 'free' },
       { block: 'puff', palette: 'dust', count: 10, at: 0.03, life: [0.8, 1.4], size: [0.4, 0.7], grow: 2.4, radius: 0.3, lift: 0.2, dir: 'out', speed: [1.5, 3], up: [0.3, 0.9], drag: 2.5 },
       { block: 'mark', palette: 'scorch', life: 4, size: 1.3, grow: 1.1, face: 'ground' },
+      { block: 'beat', palette: 'qi', life: 0.2, size: 2.5, strength: 0.6 },
     ],
   },
   'cast-circle': {
@@ -147,6 +149,22 @@ export const VFX_EFFECTS = {
       { block: 'ring', palette: 'dust', life: 0.5, size: 0.4, grow: 5, face: 'ground', shape: 0.15, strength: 0.6 },
       { block: 'puff', palette: 'dust', count: 16, life: [0.7, 1.2], size: [0.3, 0.55], grow: 2.2, radius: 0.4, lift: 0.1, dir: 'out', speed: [2.5, 4.5], up: [0.1, 0.5], drag: 3 },
       { block: 'shard', palette: 'earth', count: 6, life: [0.5, 0.8], size: [0.06, 0.12], lift: 0.1, dir: 'out', speed: [2, 4], up: [2, 4], gravity: 18, spin: 10, face: 'free' },
+      { block: 'beat', palette: 'dust', life: 0.2, size: 0, strength: 0.3 },
+    ],
+  },
+  'fire-light': {
+    name: 'Fire\'s light',
+    note: 'A burst of fire\'s real light on the ground, rock and figures round it, flickering out: Kindling Ring\'s release and its runes\' columns (world3d/arts.ts), at their size (VfxAt.scale).',
+    layers: [{ block: 'light', palette: 'fire', life: 0.8, size: 10, strength: 30, lift: 1.2 }],
+  },
+  'rock-dust': {
+    name: 'Rock breaking',
+    note: 'A rock model crumbling (world3d/hybrid.ts): a cloud of dust rolling out and up from where it stood, grit, a dust ring. Played at the rock\'s size (VfxAt.scale), in every fight.',
+    layers: [
+      { block: 'puff', palette: 'dust', count: 12, life: [1.2, 2], size: [0.5, 0.9], grow: 2.6, radius: 0.5, lift: [0.3, 1.2], dir: 'out', speed: [1.2, 2.6], up: [0.4, 1.2], drag: 1.8, strength: 0.85 },
+      { block: 'puff', palette: 'earth', count: 5, at: 0.1, life: [1.6, 2.4], size: [0.6, 1], grow: 2.2, radius: 0.3, lift: 0.2, dir: 'out', speed: [0.4, 1], up: [0.6, 1.1], drag: 1.5, strength: 0.6 },
+      { block: 'ring', palette: 'dust', life: 0.6, size: 0.6, grow: 4, face: 'ground', shape: 0.15, strength: 0.5 },
+      { block: 'shard', palette: 'earth', count: 10, life: [0.5, 0.9], size: [0.05, 0.12], lift: 0.6, dir: 'out', speed: [2, 5], up: [2, 5], gravity: 16, spin: 12, face: 'free' },
     ],
   },
   campfire: {
@@ -175,4 +193,5 @@ export const VFX_BLOCK_DEMOS: Record<VfxBlock, VfxEffect> = {
   mark: { name: 'Mark', note: 'What is left on the ground: a scorch with a hot heart cooling, a frost, a stain.', layers: [{ block: 'mark', palette: 'scorch', life: 3, size: 1.5, face: 'ground' }] },
   light: { name: 'Light', note: 'A real flickering light on what is near: the ground, the rock and the figures.', layers: [{ block: 'light', palette: 'fire', life: 1.5, size: 9, strength: 30, lift: 1 }, { block: 'glow', palette: 'fire', life: 1.5, size: 0.15, lift: 1 }] },
   flame: { name: 'Flame', note: 'The fight\'s fire pieces (flames.ts), thrown as a layer.', layers: [{ block: 'flame', palette: 'fire', count: 30, over: 1, life: [0.55, 0.95], size: [0.3, 0.45], grow: 0.4, radius: 0.25, dir: 'up', speed: [0.3, 0.6] }] },
+  beat: { name: 'Beat', note: 'The fight\'s answer to a hit: the camera kicks, the fight holds a few frames, the figures near it flash white.', layers: [{ block: 'beat', palette: 'qi', life: 0.2, size: 3, strength: 1 }, { block: 'glow', palette: 'qi', life: 0.2, size: 0.5, grow: 2, lift: 1 }] },
 };

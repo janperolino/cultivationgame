@@ -170,21 +170,22 @@ All canvas 2D or CSS. There is no Pixi or three.js on these screens.
 
 ## Gaps, dead code and left-behinds
 
-- **Missing in 3D**:
-  - No hit flash on the figures.
-  - No bloom and no tone mapping.
-  - No real light from fire or spells.
-  - No dust when rock breaks.
-  - `rockMaterial`'s mist and brushed terminator are unused (only the clay is drawn).
-- **Still 2D over the 3D scene**: scars, debris, pebbles, landing strips, shot shadows, floating swords, wind and step streaks, edge fog and eight of the nine looks.
-- **Running hidden**: `drawThings` rebuilds the hidden 2D things every frame (`scene.ts:1454`).
-- **The look viewer** (`?rt&look=<art>`, `LookViewer.tsx`) has no 3D world, so it shows the 2D looks on a 2D floor, with no fog or vignette.
-- **Dead or unused**:
-  - Files and functions: `fx.ts` (nothing imports it), `depth.ts`'s `putDepth`, `view.ts`'s `PAINT_TILT`, `M.trail`, `stacked()`, `Kit.rime`.
-  - Particles: the nebula kind.
-  - Water Escape's clump, mist and flash kinds.
-  - Kindling's saved `gap` and `turn` in 3D.
-  - `tools/fx-bake-fire.py`, a rejected pilot; `public/fx/` does not exist.
+Closed the same day (Jan: "why dont you fix those all?"; `library.md`, The gaps closed):
+
+- **Missing in 3D**, now there:
+  - A hit flash on the figures (`fig3d/shade.ts flashFigure`).
+  - Real light from Kindling Ring's fire (the library's lights), in its own colour on the ground (`look.ts`).
+  - Dust when rock breaks (`rock-dust`).
+  - Bloom and tone mapping, as switches: `&bloom` (or `&bloom=0.8`) and `&tonemap=agx` or `aces` (`world3d/world.ts POST`). They change the whole picture, so they stay off until Jan picks.
+- **Running hidden**, fixed: with the things drawn in 3D, `drawThings` draws only the landing strips (`warnOnly`).
+- **Dead code, removed**: `fx.ts`, `putDepth`, `PAINT_TILT`, `M.trail`, `stacked()`, `Kit.rime`, the nebula particle's spawner (its sprite stays in the atlas), `tools/fx-bake-fire.py`.
+
+Left, on purpose:
+
+- `rockMaterial`'s mist and brushed terminator: unused because only the clay is drawn (Jan: "leave it as blank"), not dead.
+- **Still 2D over the 3D scene**: scars, debris, pebbles, landing strips, shot shadows, floating swords, wind and step streaks, edge fog and eight of the nine looks. Moving them in is R5.11b's converter and the phases after.
+- **The look viewer** (`?rt&look=<art>`) has no 3D world; the lab (`?rt&f3d&vfx`) is the 3D one.
+- Water Escape's clump, mist and flash kinds and Kindling's saved `gap` and `turn`: knobs of the 2D looks, which go with R5.11b.
 
 ## What recurs: the seed of the building blocks
 

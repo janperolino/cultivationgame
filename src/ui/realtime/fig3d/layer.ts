@@ -36,7 +36,7 @@ import { findHair, type Hair, moveHair } from './hair.ts';
 import { relight, sunlight } from './lit.ts';
 import { dress, type Look, setRamps } from './look.ts';
 import { applyShape, type Shape } from './shape.ts';
-import { shadeFigure } from './shade.ts';
+import { flashFigure, shadeFigure } from './shade.ts';
 import { wash } from './wash.ts';
 import {
   BODIES,
@@ -587,7 +587,7 @@ export interface SpotSource {
   focus: number;
   /** R5.10, live: where fighter i's figure stands in the world (metres: x, y on the ground, z its height), its size
    *  (a fighter's metre in the world's), and how it shows. */
-  figurePlace?(i: number): { x: number; y: number; z: number; scale: number; alpha: number } | null;
+  figurePlace?(i: number): { x: number; y: number; z: number; scale: number; alpha: number; flash?: number } | null;
 }
 
 /** R5.10: the scene's layer your own figure is drawn on again, faint, where rock hides it (world3d/world.ts GHOST). */
@@ -922,6 +922,8 @@ export class Fig3dLayer {
       inner.add(vrm.scene);
       spot.add(inner);
       spot.visible = false;
+      // (struck, it flashes white: the scene's figurePlace says how much, shade.ts flashFigure)
+      flashFigure(vrm.scene, () => (spot.userData.flash as number | undefined) ?? 0);
       // (a figure it had already, from an earlier load: its new clothes replace it here)
       if (first) this.figuresIn = i + 1;
       const was = this.figs[i];
@@ -1281,6 +1283,7 @@ export class Fig3dLayer {
       return;
     }
     fig.spot.visible = true;
+    fig.spot.userData.flash = at.flash ?? 0;
     fig.spot.position.set(at.x, at.z, at.y);
     fig.spot.scale.setScalar(at.scale * FIG_SIZE);
     // its shadow's move: parent · (spot, not leaned back) · (inner, upright) · inner⁻¹ · spot⁻¹ · parent⁻¹

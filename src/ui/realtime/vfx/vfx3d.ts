@@ -28,7 +28,12 @@ export interface VfxAt {
   h: number;
   y: number;
   facing: number;
+  /** How big it plays (1): its pieces' sizes, reaches and speeds, and its lights' reach (a big rock's dust). */
+  scale?: number;
 }
+
+/** What a beat asks of the fight (World3d hands it on): its weight (0 to 1), where, and how far round it figures flash. */
+export type VfxBeat = (weight: number, at: VfxAt, reach: number) => void;
 
 interface Piece {
   block: DrawnBlock;
@@ -50,6 +55,8 @@ interface Piece {
   strength: number;
   shape: number;
   face: 'ground' | 'upright' | 'free';
+  /** A mark's lie: the ground's slope where it fell (up turned to the ground's normal), or null on the flat. */
+  tilt: THREE.Quaternion | null;
   /** Its turn about the way it faces, its spin (rad/s) and spin's axis, and its yaw (radians about up). */
   turn: number;
   spin: number;
@@ -79,8 +86,16 @@ export class Vfx3d {
   readonly group = new THREE.Group();
   /** The fight's fire, for flame layers (set by the world once its fire is made). */
   flames: Flames3d | null = null;
+  /** The ground's height (metres) at a point of the map, so a mark lies on the ground where it falls, along its slope
+   *  (set by the world from the fight's ground); null: the effect's own height, flat. */
+  groundAt: ((x: number, y: number) => number) | null = null;
+  /** A beat layer's call to the fight (set by whoever plays effects in one: the kick, the hit-stop, the flash). */
+  onBeat: VfxBeat | null = null;
+  /** The way to the eye (the camera's, set by the world), so the puffs are drawn far to near. */
+  readonly eye = new THREE.Vector3(0, 1, 0);
   private readonly draws = {} as Record<DrawnBlock, BlockDraw>;
   private readonly pieces: Piece[] = [];
+  private readonly puffs: Piece[] = [];
   private readonly emitters: Emitter[] = [];
   private readonly lights: LightSlot[] = [];
   private rnd = mulberry32(0x5eed_f00d);
@@ -98,11 +113,23 @@ export class Vfx3d {
       this.draws[b] = new BlockDraw(b);
       this.group.add(this.draws[b].mesh);
     }
-    for (let i = 0; i < LIGHTS; i++) {
-      const light = new THREE.PointLight(0xffffff, 0, 8, 2);
-      this.group.add(light);
-      this.lights.push({ light, age: 1, life: 1, strength: 0, seed: 0 });
-    }
+  }
+
+  /** Makes the lights now (as the fight loads, so the recompile is under the loading screen, not mid-fight). */
+  readyLights() {
+    this.lightPool();
+  }
+
+  /** The pool of lights, made the first time an effect has one (adding lights recompiles every lit material once, so
+   *  a fight whose effects have none, its rock dust, never pays it). */
+  private lightPool(): LightSlot[] {
+    if (!this.lights.length)
+      for (let i = 0; i < LIGHTS; i++) {
+        const light = new THREE.PointLight(0xffffff, 0, 8, 2);
+        this.group.add(light);
+        this.lights.push({ light, age: 1, life: 1, strength: 0, seed: 0 });
+      }
+    return this.lights;
   }
 
   /** How many pieces are in the air now, and how many effects are still throwing. */
@@ -163,9 +190,18 @@ export class Vfx3d {
       p.y += p.vy * dt;
       p.z += p.vz * dt;
       p.turn += p.spin * dt;
-      this.lay(p);
+      if (p.block === 'puff') this.puffs.push(p);
+      else this.lay(p);
     }
     this.pieces.length = kept;
+    // (the puffs are see-through and write no depth, so they are laid far to near: one behind drawn over one in front
+    // showed through it)
+    if (this.puffs.length) {
+      const e = this.eye;
+      this.puffs.sort((a, b) => a.x * e.x + a.z * e.y + a.y * e.z - (b.x * e.x + b.z * e.y + b.y * e.z));
+      for (const p of this.puffs) this.lay(p);
+      this.puffs.length = 0;
+    }
     for (const b of DRAWN_BLOCKS) this.draws[b].end();
     for (const l of this.lights) {
       l.age += dt;
@@ -183,12 +219,13 @@ export class Vfx3d {
 
   private spawn(l: VfxLayer, at: VfxAt) {
     const pal = VFX_PALETTE_IDS.indexOf(l.palette);
+    const k = at.scale ?? 1;
     const life = Math.max(0.01, this.span(l.life));
-    const size = this.span(l.size);
-    const radius = this.span(l.radius);
-    const lift = this.span(l.lift);
-    const speed = this.span(l.speed);
-    const up = this.span(l.up);
+    const size = this.span(l.size) * k;
+    const radius = this.span(l.radius) * k;
+    const lift = this.span(l.lift) * k;
+    const speed = this.span(l.speed) * k;
+    const up = this.span(l.up) * k;
     // where across the ground it starts, and which way it goes
     const a = this.rnd() * Math.PI * 2;
     let x = at.x + Math.cos(a) * radius;
@@ -233,6 +270,10 @@ export class Vfx3d {
     }
     const seed = this.rnd();
     const strength = l.strength ?? 1;
+    if (l.block === 'beat') {
+      this.onBeat?.(Math.min(1, strength), at, size);
+      return;
+    }
     if (l.block === 'light') return this.addLight(l, at, x, y, lift, life, size, strength, seed);
     if (l.block === 'flame') {
       this.flames?.piece(x, at.h, y, lift, vx, vy, vz, life, size, {
@@ -243,15 +284,26 @@ export class Vfx3d {
       return;
     }
     const axis = new THREE.Vector3(this.rnd() - 0.5, this.rnd() - 0.5, this.rnd() - 0.5).normalize();
+    const face = l.face ?? (l.block === 'mark' ? 'ground' : 'free');
+    // (a mark lies on the ground where it falls, turned to its slope: on a slope a flat disc cut into it)
+    let z = at.h + lift;
+    let tilt: THREE.Quaternion | null = null;
+    const g = this.groundAt;
+    if (l.block === 'mark' && g) {
+      const e = 0.5;
+      z = g(x, y) + lift;
+      const n = new THREE.Vector3(-(g(x + e, y) - g(x - e, y)) / (2 * e), 1, -(g(x, y + e) - g(x, y - e)) / (2 * e)).normalize();
+      if (n.y < 0.9999) tilt = new THREE.Quaternion().setFromUnitVectors(this.Y, n);
+    }
     this.pieces.push({
       block: l.block,
       x,
       y,
-      z: at.h + lift,
+      z,
       vx,
       vy,
       vz,
-      gravity: l.gravity ?? 0,
+      gravity: (l.gravity ?? 0) * k,
       drag: l.drag ?? 0,
       age: 0,
       life,
@@ -261,7 +313,8 @@ export class Vfx3d {
       pal,
       strength,
       shape: l.shape ?? (l.block === 'arc' ? Math.PI : l.block === 'ring' ? 0.25 : l.block === 'spark' ? 0.06 : 0),
-      face: l.face ?? (l.block === 'mark' ? 'ground' : 'free'),
+      face,
+      tilt,
       turn: l.block === 'shard' || l.block === 'puff' ? seed * Math.PI * 2 : 0,
       spin: this.span(l.spin) * (l.block === 'shard' && this.rnd() < 0.5 ? -1 : 1),
       axis,
@@ -271,8 +324,9 @@ export class Vfx3d {
 
   private addLight(l: VfxLayer, at: VfxAt, x: number, y: number, lift: number, life: number, size: number, strength: number, seed: number) {
     // (the slot nearest its end)
-    let best = this.lights[0]!;
-    for (const s of this.lights) if (s.age / s.life > best.age / best.life) best = s;
+    const pool = this.lightPool();
+    let best = pool[0]!;
+    for (const s of pool) if (s.age / s.life > best.age / best.life) best = s;
     best.age = 0;
     best.life = life;
     best.strength = strength;
@@ -309,6 +363,7 @@ export class Vfx3d {
         break;
       case 'mark':
         q.setFromAxisAngle(this.Y, p.seed * Math.PI * 2);
+        if (p.tilt) q.premultiply(p.tilt);
         s.setScalar(size);
         z += 0.02;
         break;

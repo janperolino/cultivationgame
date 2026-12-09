@@ -296,7 +296,7 @@ export class RtScene implements LookWorld {
     return { x: p.x, y: p.y, ppm: Math.hypot(wt.a, wt.b), alpha: root.alpha, drop };
   }
   /** R5.10: where fighter i's figure stands in the 3D scene (fig3d/layer.ts SpotSource.figurePlace). */
-  figurePlace(i: number): { x: number; y: number; z: number; scale: number; alpha: number } | null {
+  figurePlace(i: number): { x: number; y: number; z: number; scale: number; alpha: number; flash: number } | null {
     const fig = this.figures[i];
     const f = this.fight?.fighters[i];
     if (!fig || !f) return null;
@@ -312,7 +312,17 @@ export class RtScene implements LookWorld {
       // is drawn as height; Jan: "does the jumping/mountain leap/dashes have that weird size increase still")
       scale: Math.hypot(wt.a, wt.b) / (root.scale.x || 1) / (this.world.scale.x || 1),
       alpha: root.alpha,
+      // (struck: the figure flashes white, fading in a sixth of a second)
+      flash: fig.flash,
     };
+  }
+  /** A beat's flash (the VFX library's, vfx3d.ts): every figure within `reach` metres of (x, y) flashes by `k`. */
+  flashNear(x: number, y: number, reach: number, k: number) {
+    const fighters = this.fight?.fighters ?? [];
+    for (const f of fighters) {
+      const fig = this.figures[f.index];
+      if (fig && f.alive && Math.hypot(f.x - x, (this.trueY[f.index] ?? f.y) - y) <= reach) fig.flash = Math.max(fig.flash, k);
+    }
   }
   /** R5.10: how the world lies on the screen, for the 3D scene's camera (world3d/world.ts WorldView). */
   worldView() {
@@ -1451,9 +1461,10 @@ export class RtScene implements LookWorld {
     const ty = this.trueY;
     const near = (x: number, y: number, r: number) =>
       fight.fighters.some((f) => f.alive && !f.fled && Math.hypot(f.x - x, (ty[f.index] ?? f.y) - y) < r);
-    drawThings(g, this.thingShadows, this.things, this.crowns, this.warn, near, this.now, k, hidden, view.version);
     // R5.10: drawn in 3D, the things are the scene's (world3d/things.ts); only their landing strips stay drawn here
+    // (and only they are drawn: the hidden 2D bodies were rebuilt every frame one leaned or fell)
     const in3d = !!this.world3d && view.drawnLive;
+    drawThings(g, this.thingShadows, this.things, this.crowns, this.warn, near, this.now, k, hidden, view.version, in3d);
     this.things.visible = this.thingShadows.visible = this.crowns.visible = !in3d;
     if (in3d) this.world3d!.syncThings(g);
     const fire = this.fireView;

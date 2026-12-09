@@ -106,6 +106,29 @@ const RAMP_GLSL = /* glsl */ `
         }`;
 
 /**
+ * The effects' own lights (the VFX library's point lights, vfx/vfx3d.ts), apart from the sun's: the ramp turns light
+ * into one brightness, which took a fire's orange off the ground. Inside main, after three's lights: `fxLit` is what
+ * the point lights alone gave the diffuse (over the albedo, as directDiffuse is), taken out of the ramp's light and
+ * added back after it in its own colour.
+ */
+const FX_LIGHT_GLSL = /* glsl */ `
+        vec3 fxLit = vec3(0.0);
+        #if NUM_POINT_LIGHTS > 0
+        {
+          PointLight fxPl;
+          IncidentLight fxIl;
+          #pragma unroll_loop_start
+          for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+            fxPl = pointLights[ i ];
+            getPointLightInfo( fxPl, geometryPosition, fxIl );
+            fxLit += saturate( dot( geometryNormal, fxIl.direction ) ) * fxIl.color;
+          }
+          #pragma unroll_loop_end
+          fxLit *= RECIPROCAL_PI;
+        }
+        #endif`;
+
+/**
  * R5.10.7's two styles on the clay (style.ts): the stand-in sandstone by slope (tops, faces, the floor), the grit and
  * the drip stains, laid on the surface's colour; then, after the light, a line a few pixels wide along each sharp edge
  * (edges.ts): bright on a ridge, dark in a crease. vBary is the corner's place in its triangle, so vBary / fwidth is
@@ -251,11 +274,12 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
       .replace(
         '#include <opaque_fragment>',
         /* glsl */ `float lit01;
+        ${FX_LIGHT_GLSL}
         {
           // (the gain makes up for a sun lower than the old one, so it lifts the sun's light only: on the sky's too, a
           // grazing sun's cast shadows came out barely darker than the ground it lit; Jan, of 6 pm: "where are the
           // shadows")
-          vec3 dir = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(1e-3));
+          vec3 dir = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(1e-3)) - fxLit;
           vec3 amb = (outgoingLight - reflectedLight.directDiffuse) / max(diffuseColor.rgb, vec3(1e-3));
           float l = dot(dir, vec3(0.3, 0.55, 0.15)) * uLitGain + dot(amb, vec3(0.3, 0.55, 0.15));
           l = mix(l, min(l, 0.3), cloudAt(vWP));
@@ -263,6 +287,8 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
           outgoingLight = diffuseColor.rgb * rl;
           // (R5.11: what the fight left on the ground, marks.ts)
           outgoingLight = groundMarks(outgoingLight, rl, vWP, dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
+          // (the effects' lights in their own colour, on top)
+          outgoingLight += diffuseColor.rgb * fxLit;
           lit01 = clamp(l, 0.0, 1.0);
         }
         styleEdges(outgoingLight, lit01);
@@ -512,9 +538,10 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
         '#include <opaque_fragment>',
         /* glsl */ `
         #ifdef RAMP
+        ${FX_LIGHT_GLSL}
         {
           // how lit the point is (the light over the albedo), nudged by world noise, through the painted ramp
-          vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3));
+          vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3)) - fxLit;
           float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
           l += (fbm(vWP.xz * 0.9 + vWP.y * 0.7) - 0.5) * uBrush * 2.0;
           // (a cloud over the sun takes the lit ground down toward the shade; what was in shade stays)
@@ -523,6 +550,7 @@ export function rockMaterial(face: THREE.Texture, top: THREE.Texture, o: LookOpt
           outgoingLight = diffuseColor.rgb * rl;
           // (R5.11: what the fight left on the ground, marks.ts)
           outgoingLight = groundMarks(outgoingLight, rl, vWP, dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
+          outgoingLight += diffuseColor.rgb * fxLit;
         }
         #endif
         #ifdef MIST

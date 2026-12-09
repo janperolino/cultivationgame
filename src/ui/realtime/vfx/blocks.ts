@@ -233,7 +233,7 @@ interface BlockDef {
 }
 
 /** The drawn blocks. */
-export type DrawnBlock = Exclude<VfxBlock, 'light' | 'flame'>;
+export type DrawnBlock = Exclude<VfxBlock, 'light' | 'flame' | 'beat'>;
 
 const ARC_VERT = vert(ARC_SHAPE).replace('varying vec3 vW;', 'varying vec3 vW;\nvarying vec2 vSW;').replace('vA = aA;', 'vA = aA;\n  vSW = position.xy;');
 

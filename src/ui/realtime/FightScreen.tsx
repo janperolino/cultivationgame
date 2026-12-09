@@ -1453,6 +1453,14 @@ function FightCanvas(props: {
           scene!.impact(k);
         }
       };
+      // A beat in a VFX library effect (vfx3d.ts): the camera kicks and the figures near it flash by its weight, and
+      // with hit-stop on the fight holds as a hit's would.
+      if (world3d)
+        world3d.onBeat = (w, at, reach) => {
+          if (setup.impact) stop = Math.max(stop, (IMPACT.light + (IMPACT.heavyFrames - IMPACT.light) * w) / 60);
+          scene!.impact(w);
+          if (reach > 0) scene!.flashNear(at.x, at.y, reach, w);
+        };
       /** True once __rtStep has taken the loop over: the frames are then stepped by hand only. */
       let manual = false;
       // Nothing starts before it is all loaded (Jan): the fight's clock holds and presses are dropped until the ground
