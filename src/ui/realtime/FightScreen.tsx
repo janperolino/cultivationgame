@@ -204,6 +204,11 @@ export function FightScreen() {
       allies: Math.max(0, Number(q.get('allies')) || START.allies),
       foeKit: (q.get('kit') as RtKit | null) ?? START.foeKit,
       allyKit: (q.get('kit') as RtKit | null) ?? START.allyKit,
+      // (&bar=ember-bolt,ice-shard: the arts on your keys from 1, the rest as the launcher has them; a look's pilot
+      // is tried on its own art)
+      hotbar: q.get('bar')
+        ? START.hotbar.map((was, i) => (q.get('bar')!.split(',')[i] as RtArtId | undefined) ?? was)
+        : START.hotbar,
     };
   });
   const [mode, setMode] = useState<Mode | null>(() => {

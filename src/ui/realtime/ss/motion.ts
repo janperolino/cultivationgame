@@ -39,6 +39,14 @@ export type Pt = [number, number];
 
 const glow = new SpriteAPI('glow');
 
+/** Where a look drawn in 3D sends its drawing calls (R5.11b's converter, vfx/looks3d.ts): set by the scene while that
+ *  look draws, null for the rest, which draw on the 2D layer as they always have. */
+export interface LookSink {
+  blob(x: number, y: number, w: number, h: number, f: number, col: Color, a: number): void;
+  ring(x: number, y: number, f: number, r: number, w: number, col: Color, a: number): void;
+}
+export const SINK: { to: LookSink | null } = { to: null };
+
 /** Two-unit soft strip along pts (the Studio's strip()). GL state set by the caller. */
 function strip(pts: readonly Pt[], width: number, c: Color, a: number) {
   if (pts.length < 2) return;
@@ -94,6 +102,7 @@ export const M = {
   /** A soft additive blob, stretched along angle f (a smear when w > h). */
   blob(x: number, y: number, w: number, h: number, f: number, col: Color, a: number) {
     if (a <= 0.003) return;
+    if (SINK.to) return SINK.to.blob(x, y, w, h, f, col, a);
     glow.setAdditiveBlend();
     glow.setColor(col);
     glow.setAlphaMult(Math.min(1, a));
@@ -104,6 +113,7 @@ export const M = {
   /** An upright ring across direction f, as the top-down camera sees it. */
   ring(x: number, y: number, f: number, r: number, asp: number, w: number, col: Color, a: number) {
     if (a <= 0 || r <= 0) return;
+    if (SINK.to) return SINK.to.ring(x, y, f, r, w, col, a);
     GL11.glDisable(GL11.GL_TEXTURE_2D);
     GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
     const c = fcos(f);

@@ -29,6 +29,9 @@ import { Arts3d, IN_3D } from './arts.ts';
 import { Vfx3d, type VfxBeat } from '../vfx/vfx3d.ts';
 import { VFX_U } from '../vfx/blocks.ts';
 import { VFX_EFFECTS } from '../../../content/vfx.ts';
+import { Looks3d } from '../vfx/looks3d.ts';
+
+const HELD = new THREE.Color();
 import { groundAt } from '../../../core/realtime/ground.ts';
 import type { RtEvent, RtFight } from '../../../core/realtime/fight.ts';
 import type { Hybrid3d } from './hybrid.ts';
@@ -264,6 +267,19 @@ export class World3d {
       this.scene.add(lib.group);
     }
     return this.vfxLib;
+  }
+
+  /** R5.11b's converter: the looks drawn in this scene (vfx/looks3d.ts), added to it. */
+  makeLooks3d(): Looks3d {
+    const l = new Looks3d();
+    this.scene.add(l.group);
+    return l;
+  }
+
+  /** A light held on a bolt in flight, in a look's colour (0 to 255, the screen's): Vfx3d.hold. */
+  holdLight(key: number, x: number, h: number, y: number, c: { r: number; g: number; b: number }, strength: number, reach: number) {
+    HELD.setRGB(c.r / 255, c.g / 255, c.b / 255, THREE.SRGBColorSpace);
+    this.vfx.hold(key, x, h, y, HELD, strength, reach);
   }
 
   /** The way to the eye (the camera's), for what is drawn far to near. */

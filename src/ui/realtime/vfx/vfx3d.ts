@@ -82,6 +82,8 @@ interface LightSlot {
   life: number;
   strength: number;
   seed: number;
+  /** What it is held on (hold), or −1 for an effect's own light. */
+  key: number;
 }
 
 const ZERO_Q = new THREE.Quaternion();
@@ -131,7 +133,7 @@ export class Vfx3d {
       for (let i = 0; i < LIGHTS; i++) {
         const light = new THREE.PointLight(0xffffff, 0, 8, 2);
         this.group.add(light);
-        this.lights.push({ light, age: 1, life: 1, strength: 0, seed: 0 });
+        this.lights.push({ light, age: 1, life: 1, strength: 0, seed: 0, key: -1 });
       }
     return this.lights;
   }
@@ -335,10 +337,32 @@ export class Vfx3d {
     best.life = life;
     best.strength = strength;
     best.seed = seed;
+    best.key = -1;
     const [core, body] = VFX_PALETTES[l.palette];
     best.light.color.set(core).lerp(new THREE.Color(body), 0.5);
     best.light.distance = size;
     best.light.position.set(x, at.h + lift, y);
+  }
+
+  /**
+   * A light held on something that moves (a bolt in flight, R5.11b's converter): called each frame it shines, `key`
+   * naming it, so it keeps one slot of the pool and follows; let go, it fades out in a tenth of a second.
+   */
+  hold(key: number, x: number, h: number, y: number, color: THREE.Color, strength: number, reach: number) {
+    const pool = this.lightPool();
+    let slot = pool.find((s) => s.key === key && s.age < s.life);
+    if (!slot) {
+      slot = pool[0]!;
+      for (const s of pool) if (s.age / s.life > slot.age / slot.life) slot = s;
+      slot.key = key;
+      slot.seed = (key % 97) / 97;
+    }
+    slot.age = 0;
+    slot.life = 0.1;
+    slot.strength = strength;
+    slot.light.color.copy(color);
+    slot.light.distance = reach;
+    slot.light.position.set(x, h, y);
   }
 
   /** Lays a piece into its block's draw. */
