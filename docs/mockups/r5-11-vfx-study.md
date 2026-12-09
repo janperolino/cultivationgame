@@ -1,5 +1,7 @@
 # R5.11: a VFX study, the arts' look in the 3D scene
 
+> **To be redone (R5.11a, plan.md; Jan, 2026-12-09).** This study's research and directions stand as input, but it missed what mattered: every fire built from it was a picture on a flat card, in what was meant to be the 2D-to-3D port, and its Blender pilot was rejected ("it sucks"). The redo starts from real 3D, the camera, Jan's references and pilots judged moving; R5.11a lists what it starts from.
+
 Written 2026-12-09 at Jan's ask, after a day of fire looks that missed ("lets maybe do a vfx study bruh cuz what the hell"). The engineering half, how the Starsector looks get into the 3D scene at all, is `r5-11-vfx-port-guide.md`; every effect and its cost is in `r5-10-8-effects.md`. This half is the style: what the arts should look like there, from how shipped games build theirs, with a pick for Jan to make before anything more is built.
 
 ## What went wrong today

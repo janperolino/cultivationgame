@@ -1,5 +1,7 @@
 # R5.11: carrying the Starsector looks into the 3D scene (a converter guide)
 
+> **The starting point for R5.11b, the technique converter (plan.md).** Its two pieces (the look-file porter, the primitives in 3D) stand; the primitives' style comes from R5.11a, and must be real 3D, not flat cards (route A below, the 2D batch drawn in the 3D scene, is at most a stopgap for sorting).
+
 Written 2026-12-09 at Jan's ask ("lets maybe do a vfx study … should also include maybe a converter guide for the starsector moves to 3d"). Widened the same day (Jan: "i also just meant in general yknow? Since we hve a lot of techniques we can move? And we're gonna be moving shi from it primaarily"): not only the nine looks already here, but any of the mod's, since the library comes from it (133 techniques, `docs/technique-port.md`; design § Porting the mod's library). This half is the engineering: how a look from the Starsector mod's Technique Studio gets into the 3D scene, the nine already ported (`src/ui/realtime/ss/`) and every one still in the mod. The other half, which look they should have once there, is `r5-11-vfx-study.md`. Every effect and its cost is listed in `r5-10-8-effects.md`.
 
 ## What the looks are today

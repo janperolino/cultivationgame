@@ -1,3 +1,4 @@
+# Rejected pilot, kept for the VFX study's redo (Jan, 2026-12-09: "it sucks"; its game code and sheet removed).
 # R5.11, the VFX study's pilot (docs/mockups/r5-11-vfx-study.md, Blender's smoke and fire; Jan: "Yes, bake a
 # pilot"): a small fire simulated in Blender (Mantaflow), shaded soft and warm, rendered from the side as the game's
 # cards stand (they face the eye and draw height up the screen, as the figures lean), and packed into looping 8 x 8
