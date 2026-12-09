@@ -10,6 +10,7 @@
 // rules' chunks stand. Every roll is the layout's own (the kit's salt and the cell), so a layout is always dressed
 // the same. All of it goes through the look's rock material (look.ts), merged a sector a mesh.
 import * as THREE from 'three';
+import { markEdges } from './edges.ts';
 import { rtWear, type RtGround } from '../../../core/realtime/ground.ts';
 import type { RtKit } from '../../../core/realtime/kit.ts';
 import { dressKit, type RtDressPut } from '../../../core/realtime/dress.ts';
@@ -170,6 +171,8 @@ export class Buf {
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
     g.setAttribute('cue', new THREE.Float32BufferAttribute(this.q, 4));
     g.computeBoundingSphere();
+    // (the clay's lines along the sharp edges, R5.10.7's styles: edges.ts)
+    if (material.userData.edges) markEdges(g);
     const m = new THREE.Mesh(g, material);
     m.castShadow = m.receiveShadow = true;
     m.matrixAutoUpdate = false;

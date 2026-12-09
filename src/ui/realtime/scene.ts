@@ -34,6 +34,7 @@ import { IronFistLook } from './ss/ironFist.ts';
 import { WaxingMoonLook } from './ss/waxingMoon.ts';
 import { MountainRamLook } from './ss/mountainRam.ts';
 import { buildEdgeFog, driftEdgeFog } from './edgeFog.ts';
+import { vignetteTexture } from './vignette.ts';
 import { VIEW, sunOffset } from './view.ts';
 import { groundAt, type RtGroundEvent } from '../../core/realtime/ground.ts';
 import { RT_GROUND, RT_QINGGONG } from '../../content/realtimeGround.ts';
@@ -205,6 +206,9 @@ export class RtScene implements LookWorld {
   /** Fog over the arena's edge and all past it (Jan: "use fog to signify the borders"): built once a fight, still. */
   private readonly fog = new Container();
   private fogToken = 0;
+  /** R5.10.7: the style's dark corners, over the whole picture, fog and all (vignette.ts; world3d's atmosphere). */
+  private readonly vignette = new Sprite();
+  private vignetteFor = '';
   private readonly figures: Figure[] = [];
   private readonly figureLayer = new Container();
   /** The wind streaks off fighters in the air, and how far the camera has drawn back for your speed (CAM.speedOut). */
@@ -517,7 +521,8 @@ export class RtScene implements LookWorld {
       this.fxLayerOver,
       this.barLayer,
     );
-    app.stage.addChild(this.world, this.edges);
+    app.stage.addChild(this.world, this.vignette, this.edges);
+    this.vignette.visible = false;
   }
 
   /** Draws the looks' texture atlas; call once before load(). */
@@ -886,6 +891,29 @@ export class RtScene implements LookWorld {
     }
     this.drawPointer(fight);
     driftEdgeFog(this.fog, this.realNow);
+    this.drawAtmosphere();
+  }
+
+  /** R5.10.7: the edge fog lit by the hour and the style, and the frame's dark corners over everything (world3d). */
+  private drawAtmosphere() {
+    const a = this.world3d?.atmosphere() ?? null;
+    this.fog.tint = a ? a.fog : 0xffffff;
+    const v = this.vignette;
+    v.visible = !!a && a.vignette > 0.001;
+    if (!a || !v.visible) return;
+    const W = this.app.screen.width;
+    const H = this.app.screen.height;
+    const key = `${Math.round(W)}x${Math.round(H)}`;
+    if (key !== this.vignetteFor) {
+      this.vignetteFor = key;
+      const old = v.texture;
+      v.texture = vignetteTexture(W / Math.max(1, H));
+      if (old && old !== Texture.EMPTY) old.destroy(true);
+    }
+    v.position.set(0, 0);
+    v.width = W;
+    v.height = H;
+    v.alpha = Math.min(1, a.vignette);
   }
 
   private frameLifted(fight: RtFight, dt: number, realDt: number) {
@@ -1198,7 +1226,7 @@ export class RtScene implements LookWorld {
     fight.fighters.forEach((f, i) => {
       const was = this.zWas[i];
       let lag = (this.zLag[i] ?? 0) * keep;
-      // (a hop, R5.10.13, is drawn as it goes: its arc is already smooth)
+      // (a qinggong jump, R5.10.13, is drawn as it goes: its arc is already smooth)
       if (was && !f.air && !f.hop) {
         // (what rises or falls past a walkable slope over the way it went: a step, not a slope)
         const along = Math.hypot(f.x - was[0], f.y - was[1]);
