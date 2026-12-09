@@ -62,7 +62,6 @@ import {
   rtPower,
   rtSweeps,
 } from './parts.ts';
-import { arenaRadius, type RtArena } from './arena.ts';
 import { RT_GROUND, type RtGroundKind } from '../../content/realtimeGround.ts';
 import {
   blastChunks,
@@ -589,8 +588,6 @@ export function createFight(
   feel: RtFeel = RT_FEEL_R2,
   arts: Readonly<Record<string, RtArt>> = RT_ARTS,
   groundKind: RtGroundKind = 'none',
-  /** R5.10.6: an arena made by hand (arena.ts), laid in place of the seeded ground; its grid sets the map's size. */
-  arena?: RtArena,
 ): RtFight {
   const fighters = specs.map((s, index): RtFighter => {
     const size = rtSize(s.realm, s.stage);
@@ -689,12 +686,10 @@ export function createFight(
     const foe = nearestFoe(fighters, f);
     if (foe) f.facing = Math.atan2(foe.y - f.y, foe.x - f.x);
   }
-  const radius = arena
-    ? arenaRadius(arena)
-    : rtArenaRadius(
-        fighters.map((f) => f.size),
-        feel.maps ?? 1,
-      );
+  const radius = rtArenaRadius(
+    fighters.map((f) => f.size),
+    feel.maps ?? 1,
+  );
   const top = fighters.reduce((a, f) => (f.size > a.size ? f : a), fighters[0]!);
   const ground = top
     ? makeGround(
@@ -705,7 +700,6 @@ export function createFight(
         classSize,
         fighters.map((f) => [f.x, f.y] as const),
         feel.rock,
-        arena,
       )
     : null;
   if (ground) for (const f of fighters) f.z = groundAt(ground, f.x, f.y);
@@ -725,33 +719,6 @@ export function createFight(
     arts,
     ground,
   };
-}
-
-/**
- * R5.10.6, the arena editor: lays a fight's ground again from an arena made by hand, in place (the same object, so
- * whatever holds it sees the new rock), its grid the same size. The fighters are stood on the new ground. Returns
- * false when there is no ground to lay or the arena's size isn't the ground's.
- */
-export function rtRelayArena(fight: RtFight, arena: RtArena): boolean {
-  const g = fight.ground;
-  const top = fight.fighters.reduce((a, f) => (f.size > a.size ? f : a), fight.fighters[0]!);
-  if (!g || !top || !g.kit || arena.n !== g.kit.n) return false;
-  const fresh = makeGround(
-    arena.kind,
-    arena.seed,
-    fight.radius,
-    realmIndex(top.realm),
-    classSize,
-    fight.fighters.map((f) => [f.x, f.y] as const),
-    fight.feel.rock,
-    arena,
-  );
-  if (!fresh) return false;
-  const rev = g.thingRev;
-  Object.assign(g, fresh);
-  g.thingRev = rev + 1;
-  for (const f of fight.fighters) f.z = groundAt(g, f.x, f.y);
-  return true;
 }
 
 /** The size a thing's class stands for (design § Scale of destruction): its realm at the fifth stage; mortal a tenth. */
@@ -2569,8 +2536,8 @@ function dashOverGround(
     return false;
   }
   if (h > f.z + step || trunkAt(g, nx, ny, f.z, RT_BODY.radius)) return true;
-  // (on a kit's grid, the body's edge meets the wall line)
-  if ((g.kit || g.props) && bodyOut(g, nx, ny, f.z + step, bodyRadius(g))) return true;
+  // (the body's edge meets the rock as drawn)
+  if (bodyOut(g, nx, ny, f.z + step, bodyRadius())) return true;
   // (over a drop it skims on at its height, and falls once it ends)
   if (h >= f.z - step) f.z = h;
   return false;
@@ -2606,10 +2573,8 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
   if (f.air) {
     // (a flyer that meets a face remembers how high it stands over it, and rises up it: flightStep)
     f.rise = f.flying ? Math.max(0, groundAt(g, f.x, f.y) - f.z) : 0;
-    if (g.kit || g.props) {
-      const wall = kitWall(fight, g, f, f.z + 0.05);
-      if (wall > 0 && f.flying) f.rise = Math.max(f.rise, wall - f.z);
-    }
+    const wall = kitWall(fight, g, f, f.z + 0.05);
+    if (wall > 0 && f.flying) f.rise = Math.max(f.rise, wall - f.z);
     if (groundAt(g, f.x, f.y) > f.z + 0.05) {
       // it struck a face in the air: hurled into it, the rock takes the blow; then it slides down along it
       const sp = Math.hypot(f.kx, f.ky);
@@ -2634,9 +2599,8 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
     return;
   }
   const step = RT_GROUND.step * f.reach;
-  // R5.10.1: on a kit's grid the body's circle stops on the wall line, where the wall is drawn
-  // (and on the hybrid: its rock stops the body's whole circle, kept clear of the figure's lean and sword)
-  const wall = g.kit || g.props ? kitWall(fight, g, f, f.z + step) : 0;
+  // (the rock stops the body's whole circle, where it is drawn, kept clear of the figure's lean and sword)
+  const wall = kitWall(fight, g, f, f.z + step);
   let h = groundAt(g, f.x, f.y);
   // A slope too steep to walk (Jan: "its walking into the cliff"): the grid's cells are small, so a face that leans
   // back a little is a stair of steps each low enough to take, and feet went up it. What rises faster than
@@ -2683,16 +2647,16 @@ function footing(fight: RtFight, g: RtGround, f: RtFighter, ox: number, oy: numb
   } else f.z = h;
 }
 
-/** The body's circle against the rock: its radius, and on the hybrid its pad (RT_GROUND.rockPad) more. */
-const bodyRadius = (g: RtGround) => RT_BODY.radius + (g.props ? RT_GROUND.rockPad : 0);
+/** The body's circle against the rock: its radius and its pad (RT_GROUND.rockPad). */
+const bodyRadius = () => RT_BODY.radius + RT_GROUND.rockPad;
 
 /**
- * R5.10.1: the body's circle against the walls of a kit's grid (bodyOut): pushed back onto the wall line and sliding
- * along it, its way into the wall taken off its speed; hurled into it, the rock takes the blow. The height of the
- * rock it met (0 none).
+ * R5.10.1: the body's circle against the rock (bodyOut; named for the tier kit it was first made for): pushed back
+ * onto the rock's edge and sliding along it, its way into the rock taken off its speed; hurled into it, the rock takes
+ * the blow. The height of the rock it met (0 none).
  */
 function kitWall(fight: RtFight, g: RtGround, f: RtFighter, top: number): number {
-  const out = bodyOut(g, f.x, f.y, top, bodyRadius(g));
+  const out = bodyOut(g, f.x, f.y, top, bodyRadius());
   if (!out) return 0;
   const sp = Math.hypot(f.kx, f.ky);
   if (sp > 2) {

@@ -1118,11 +1118,11 @@ export interface RtFeel {
    *  realm"): 2 in the dev screen; unset, 1, in a record made before. */
   maps?: number;
   /**
-   * How the rock is cut (Jan: "make terrain a little stronger and break in bigger chunks"): `chunk`, a chunk's
-   * width against RT_GROUND.chunk's, and `tough`, a cubic metre's integrity against RT_GROUND.rock's. A chunk's
-   * integrity is its rock, so one 1.6 times as wide holds 2.5 times as much. Unset, 1 and 1, in a record made before.
+   * How tough the rock is (Jan: "make terrain a little stronger"): `tough`, a cubic metre's integrity against
+   * RT_GROUND.rock's; unset, 1, in a record made before. (`chunk`, how wide R5.7's chunks were cut, is in records made
+   * before R5.10.16 and no longer read: every chunk is a placed model now.)
    */
-  rock?: { chunk: number; tough: number };
+  rock?: { chunk?: number; tough: number };
   /**
    * Backpedalling (Jan: "make backpedalling even slower. And smaller steps too cuz it just looks like running
    * backwards"): on the ground, casting or recovering (when a fighter faces its aim) and moving against that
@@ -1184,8 +1184,8 @@ export const RT_FEEL_NOW: RtFeel = {
   reachHeights: true,
   // (Jan, a second time: "double the size of the arena at every realm again")
   maps: 4,
-  // (chunks 1.6 times as wide, each taking half again the blows it did)
-  rock: { chunk: 1.6, tough: 0.6 },
+  // (each cubic metre of rock taking 0.6 of the blows it did)
+  rock: { tough: 0.6 },
   // (Jan: "just lose the forward motion that happens when a sword is swung. just keep it off for now")
   lunge: false,
   backpedal: 0.55,

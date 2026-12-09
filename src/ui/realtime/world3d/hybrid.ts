@@ -1,14 +1,13 @@
 // R5.10.13, the hybrid ground drawn (plan.md): the ground (rolling, stepped into terraces) as a smooth surface, and
 // each model the rules placed (core/realtime/hybrid.ts) set where they stamped it, turned and scaled the same, so the
-// rock a body stops at is the rock drawn. All of it through the look's rock material (or the clay), merged a sector a
-// mesh, as the kit is. When the rules break a model's rock (Jan: "make the asset split and crumble when they run out
+// rock a body stops at is the rock drawn. All of it through the clay (look.ts), merged a sector a mesh. When the rules break a model's rock (Jan: "make the asset split and crumble when they run out
 // of hp"), it is taken out of its sector, split into fragments that tumble out and sink away, and a few stones are
 // left where it stood.
 import * as THREE from 'three';
 import type { RtGround } from '../../../core/realtime/ground.ts';
 import { mulberry32 } from '../../../core/rng.ts';
 import type { RtProp } from '../../../core/realtime/hybrid.ts';
-import { Buf, putPiece, topTone, type Piece } from './kit.ts';
+import { Buf, putPiece, topTone, type Piece } from './pieces.ts';
 
 /** Metres a sector of merged geometry is on a side (culled whole). */
 const SECTOR = 32;
@@ -33,10 +32,7 @@ interface Fragment {
 
 export class Hybrid3d {
   readonly group = new THREE.Group();
-  /** No painted cards: the dressing is models here. */
-  dress = new Float32Array(0);
   placed = 0;
-  dressed = 0;
   tris = 0;
   /** Each sector's models, its mesh of them, and which sectors want building again. */
   private readonly bySector = new Map<string, RtProp[]>();
@@ -60,7 +56,6 @@ export class Hybrid3d {
       this.bySector.set(id, [...(this.bySector.get(id) ?? []), p]);
       if (p.chunk !== undefined) this.byChunk.set(p.chunk, p);
       this.placed++;
-      if (p.layer !== 'rim' && p.layer !== 'walls') this.dressed++;
     }
     for (const id of this.bySector.keys()) this.buildSector(id);
     this.seen = g.changed.length;

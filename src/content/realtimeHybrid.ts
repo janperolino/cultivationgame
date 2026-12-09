@@ -5,8 +5,10 @@
 // and overlapping. A new kind's ground, or a new layer, is an entry here; a new model is a glTF in a prop folder and a
 // run of tools/prop-footprints.mjs.
 
-import type { RtGroundKind } from './realtimeGround.ts';
-import type { RtRange } from './realtimeDress.ts';
+import type { RtGroundKind, RtThingKind } from './realtimeGround.ts';
+
+/** A range a roll falls in (metres, or a count), low to high. */
+export type RtRange = readonly [number, number];
 
 /** The rolling ground under everything: smooth noise, metres. */
 export interface RtRoll {
@@ -93,8 +95,8 @@ export interface RtWalls {
   step: RtRange;
   /** How each step's line wanders: two swells, each an amplitude and a wavelength (metres). */
   wobble: readonly (readonly [number, number])[];
-  /** A ramp up a step every `every` metres along it, `wide` across and `run` long. */
-  ramp: { every: number; wide: number; run: number };
+  /** A ramp up a step every `every` metres along it, `wide` across and `run` long; none, no way up on foot. */
+  ramp?: { every: number; wide: number; run: number };
   /**
    * Metres the ground's step climbs over, behind its line: the rock in front covers it (shipped games build cliffs so,
    * the ground's slope inside the rock models, never seen; Survival Kids, and the heightmap-and-rocks threads).
@@ -136,6 +138,11 @@ export interface RtHybrid {
   walls?: RtWalls;
   /** Biggest first: each keeps clear of what stood before it (by `gap` within its own layer, its edge otherwise). */
   layers: readonly RtPropLayer[];
+  /**
+   * The rules' own things left off this ground (ground.ts placeThings): where the models are the rock, its boulders,
+   * stones and spires aren't stood as well, and the ancient trees not where they would stand over its cliffs.
+   */
+  without: readonly RtThingKind[];
 }
 
 const STACKS = [
@@ -443,9 +450,117 @@ export const CANYON_HYBRID: RtHybrid = {
       sink: 0.15,
     },
   ],
+  without: ['boulder', 'stone', 'rock', 'spire', 'ancient'],
 };
 
-/** Each terrain kind laid as the hybrid; a kind with none here keeps its old ground. */
-export const RT_HYBRID: Partial<Record<Exclude<RtGroundKind, 'none'>, RtHybrid>> = {
+/** One of the canyon's layers by its id, to take into another kind's (retuned with a spread). */
+const canyon = (id: string): RtPropLayer => CANYON_HYBRID.layers.find((l) => l.id === id)!;
+/** The rules' rock left off wherever the models are the rock. */
+const MODEL_ROCK: readonly RtThingKind[] = ['boulder', 'stone', 'rock', 'spire'];
+
+// R5.10.16 (Jan, 2026-12-09: "every terrain on the 3D ground, and the 2D gone"): the other kinds' first entries, from
+// the canyon's layers retuned. Their own terrains are later phases (R5.10.17 on, docs/mockups/r5-10-14-arenas.md).
+
+/** Open country: long low swells, boulder fields and screes, a stack or two; its trees and ancient trees the rules'. */
+export const FIELD_HYBRID: RtHybrid = {
+  roll: { high: 3, size: 48, fine: 0.3, fineSize: 12, flatStarts: 6 },
+  layers: [
+    { ...canyon('backdrop'), pieces: BUTTES, high: [40, 90] },
+    { ...canyon('flank-w'), pieces: BUTTES, high: [30, 70] },
+    { ...canyon('flank-e'), pieces: BUTTES, high: [30, 70] },
+    { ...canyon('stacks'), from: 0.4, to: 1, per: 1, count: [1, 3], high: [5, 9] },
+    { ...canyon('boulders'), from: 0.15, to: 1, per: 2600 },
+    { ...canyon('stones'), per: 1400 },
+  ],
+  without: MODEL_ROCK,
+};
+
+/** A wood: rolling ground, a few low outcrops and boulders among its trees (the rules' trees, which fall and burn). */
+export const FOREST_HYBRID: RtHybrid = {
+  roll: { high: 3.5, size: 36, fine: 0.35, fineSize: 10, flatStarts: 6 },
+  layers: [
+    { ...canyon('backdrop'), pieces: BUTTES, high: [50, 110] },
+    { ...canyon('stacks'), from: 0.3, to: 1, per: 1, count: [2, 4], high: [4, 8] },
+    { ...canyon('boulders'), from: 0.15, to: 1, per: 2200 },
+    { ...canyon('stones'), per: 1600 },
+  ],
+  without: MODEL_ROCK,
+};
+
+/** A village street: near level (its houses stand on level ground), stones only at its edges; houses the rules'. */
+export const VILLAGE_HYBRID: RtHybrid = {
+  roll: { high: 0.5, size: 60, fine: 0.2, fineSize: 15, flatStarts: 8 },
+  layers: [
+    { ...canyon('backdrop'), pieces: BUTTES, high: [40, 90] },
+    { ...canyon('stones'), from: 0.6, to: 1, per: 2400 },
+  ],
+  without: MODEL_ROCK,
+};
+
+/**
+ * A mountain pass: a narrow floor between two walls of stacked rock, two steps up on the north and one on the south;
+ * peaks past the edge, and fallen rock on the floor.
+ */
+export const PASS_HYBRID: RtHybrid = {
+  roll: { high: 1.2, size: 30, fine: 0.3, fineSize: 9, flatStarts: 6 },
+  walls: {
+    ...CANYON_HYBRID.walls!,
+    floor: 0.3,
+    north: 2,
+    south: 1,
+    depth: [6, 10],
+    step: [26, 34],
+    // (straighter than the canyon's: a pass is a cut, its floor narrow enough already)
+    wobble: [
+      [2, 90],
+      [0.8, 28],
+    ],
+    // (no ramps: a wall this tall is climbed by a movement art or flown over, and a ramp's run ate the narrow floor)
+    ramp: undefined,
+  },
+  layers: [
+    canyon('backdrop'),
+    canyon('flank-w'),
+    canyon('flank-e'),
+    canyon('rim'),
+    { ...canyon('fallen'), from: 0.25, per: 700 },
+    { ...canyon('boulders'), from: 0.15, per: 1200 },
+    canyon('stones'),
+  ],
+  without: ['boulder', 'stone', 'rock', 'spire', 'ancient'],
+};
+
+/** Broken highlands: big swells, a step up to the north, buttes, stacks and pillars in groups, a giant or two. */
+export const HIGHLANDS_HYBRID: RtHybrid = {
+  roll: { high: 9, size: 55, fine: 0.3, fineSize: 14, flatStarts: 7 },
+  walls: {
+    ...CANYON_HYBRID.walls!,
+    floor: 0.5,
+    north: 1,
+    south: 0,
+    step: [8, 14],
+  },
+  layers: [
+    { ...canyon('giants'), count: [1, 2], high: [70, 110] },
+    canyon('backdrop'),
+    canyon('flank-w'),
+    canyon('flank-e'),
+    canyon('rim'),
+    { ...canyon('pillars'), from: 0.25, per: 3800 },
+    { ...canyon('buttes'), from: 0.3, to: 0.95, per: 2400 },
+    { ...canyon('stacks'), from: 0.25, to: 1 },
+    canyon('boulders'),
+    canyon('stones'),
+  ],
+  without: ['boulder', 'stone', 'rock', 'spire', 'ancient'],
+};
+
+/** Each terrain kind laid as the hybrid (R5.10.16: every kind; the old ground is gone). */
+export const RT_HYBRID: Record<Exclude<RtGroundKind, 'none'>, RtHybrid> = {
+  field: FIELD_HYBRID,
+  pass: PASS_HYBRID,
   canyon: CANYON_HYBRID,
+  forest: FOREST_HYBRID,
+  village: VILLAGE_HYBRID,
+  highlands: HIGHLANDS_HYBRID,
 };

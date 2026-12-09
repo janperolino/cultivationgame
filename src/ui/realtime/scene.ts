@@ -578,7 +578,7 @@ export class RtScene implements LookWorld {
     if (this.withTerrain && fight.ground) {
       this.groundView = new GroundView(fight.ground);
       if (this.world3d) this.groundView.useLive(this.world3d);
-      this.groundLayer.addChild(this.groundView.sprite, this.groundView.paint, this.groundView.rock);
+      this.groundLayer.addChild(this.groundView.sprite);
       this.fireView = new FireView(fight.ground);
       this.fireLayer.addChild(this.fireView.stain);
       this.flameLayer.addChild(this.fireView.flames);
@@ -1141,16 +1141,6 @@ export class RtScene implements LookWorld {
   get groundReady(): boolean {
     return !this.withTerrain || !this.groundView || this.groundView.ready;
   }
-  /** The fight's ground as a grey blockout at `deg` of tilt (GroundView.blockout), or null with no ground. */
-  blockout(deg: number) {
-    return this.groundView?.blockout(deg) ?? null;
-  }
-
-  /** R5.7: the tilt the ground's painting is worn at, once it has loaded (null: no painting). */
-  get paintedTilt(): number | null {
-    return this.groundView?.paintedTilt ?? null;
-  }
-
   /** tan(tilt): how far up the world container's y a metre of height sits. */
   private get lean() {
     return Math.tan((Math.min(VIEW.max, Math.max(0, this.tiltDeg)) * Math.PI) / 180);

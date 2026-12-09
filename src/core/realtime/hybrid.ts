@@ -10,10 +10,10 @@ import { RT_FOOT, RT_FOOTPRINTS } from '../../content/realtimeFootprints.ts';
 import {
   RT_PROP_TOUGH,
   type RtHybrid,
+  type RtRange,
   type RtRoll,
   type RtWalls,
 } from '../../content/realtimeHybrid.ts';
-import type { RtRange } from '../../content/realtimeDress.ts';
 
 /** A model placed on the hybrid ground. */
 export interface RtProp {
@@ -137,11 +137,20 @@ export function rollOf(roll: RtRoll, seed: number, starts: readonly (readonly [n
     roll.high *
     ((1 - roll.fine) * noise(salt, x / roll.size, y / roll.size) +
       roll.fine * noise(salt ^ 0x5bd1e995, x / roll.fineSize, y / roll.fineSize));
+  return levelStarts(raw, starts, roll.flatStarts);
+}
+
+/** A height held at each start's own within `flat` metres of it, easing back to its own over the next `flat`. */
+function levelStarts(
+  raw: (x: number, y: number) => number,
+  starts: readonly (readonly [number, number])[],
+  flat: number,
+) {
   const at = starts.map(([x, y]) => raw(x, y));
   return (x: number, y: number) => {
     let h = raw(x, y);
     starts.forEach(([sx, sy], i) => {
-      const d = Math.hypot(x - sx, y - sy) / roll.flatStarts;
+      const d = Math.hypot(x - sx, y - sy) / flat;
       if (d < 2) {
         const t = d <= 1 ? 1 : 1 - (d - 1) * (d - 1) * (3 - 2 * (d - 1));
         h += (at[i]! - h) * t;
@@ -183,12 +192,14 @@ export function stepsOf(w: RtWalls, seed: number, half: number): RtStep[] {
           depth + swells.reduce((v, [a, l, ph]) => v + a * Math.sin((x / l) * Math.PI * 2 + ph), 0),
         );
       const ramps: number[] = [];
-      for (
-        let x = -half * 1.2 + w.ramp.every * (0.3 + rng.next() * 0.6);
-        x < half * 1.2;
-        x += w.ramp.every * (0.75 + rng.next() * 0.5)
-      )
-        ramps.push(x);
+      const r = w.ramp;
+      if (r)
+        for (
+          let x = -half * 1.2 + r.every * (0.3 + rng.next() * 0.6);
+          x < half * 1.2;
+          x += r.every * (0.75 + rng.next() * 0.5)
+        )
+          ramps.push(x);
       out.push({ side, k, high: roll(rng, w.step), at, ramps });
       prev = at;
     }
@@ -200,7 +211,7 @@ export function stepsOf(w: RtWalls, seed: number, half: number): RtStep[] {
 const rampAt = (s: RtStep, w: RtWalls, x: number) => {
   let most = 0;
   for (const c of s.ramps) {
-    const d = Math.abs(x - c) - w.ramp.wide / 2;
+    const d = Math.abs(x - c) - w.ramp!.wide / 2;
     most = Math.max(most, d <= 0 ? 1 : d < 1.5 ? 1 - d / 1.5 : 0);
   }
   return most;
@@ -216,7 +227,7 @@ export function groundOf(
   const rolling = rollOf(h.roll, seed, starts);
   const w = h.walls;
   const steps = w ? stepsOf(w, seed, half) : [];
-  const at = (x: number, y: number) => {
+  const stepped = (x: number, y: number) => {
     let v = rolling(x, y);
     const side = y < 0 ? -1 : 1;
     const d = Math.abs(y);
@@ -226,12 +237,15 @@ export function groundOf(
       // (the step climbs over `climb` metres behind its line, inside the rock that stands in front of it)
       const hard = Math.min(1, Math.max(0, (d - line) / w!.climb));
       const ramp = rampAt(s, w!, x);
-      const soft = Math.min(1, Math.max(0, (d - (line - w!.ramp.run / 2)) / w!.ramp.run));
+      const run = w!.ramp?.run ?? 1;
+      const soft = ramp > 0 ? Math.min(1, Math.max(0, (d - (line - run / 2)) / run)) : 0;
       v += s.high * (hard * (1 - ramp) + soft * ramp);
     }
     return v;
   };
-  return { at, steps };
+  // (R5.10.16: the starts held level on the steps too, as the rolling ground holds them: on a small arena's narrow
+  // floor a step's climb or a ramp's run reaches them; where the steps stand clear of them this changes nothing)
+  return { at: levelStarts(stepped, starts, h.roll.flatStarts), steps };
 }
 
 /** Where every model of a ground's hybrid stands: the terraces' rows first, then its layers (biggest first). */

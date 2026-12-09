@@ -1,8 +1,9 @@
 // How well the hybrid ground's models are laid (R5.10.13): per layer how many and their triangles, how much of each
 // model's top is buried under another's (drawn for nothing), how many stand mostly buried, and how much of the floor
-// they leave bare. `npx tsx sim/hybrid-stats.ts [seeds]`.
+// they leave bare. `npx tsx sim/hybrid-stats.ts [kind] [seeds]` (the canyon by default).
 import { readFileSync } from 'node:fs';
-import { CANYON_SHAPE, makeGround } from '../src/core/realtime/ground.ts';
+import { makeGround } from '../src/core/realtime/ground.ts';
+import type { RtGroundKind } from '../src/content/realtimeGround.ts';
 import { footOf, propHeight, type RtProp } from '../src/core/realtime/hybrid.ts';
 import { RT_FOOT, RT_FOOTPRINTS } from '../src/content/realtimeFootprints.ts';
 
@@ -34,11 +35,12 @@ function topOf(p: RtProp): [number, number, number][] {
   return out;
 }
 
-CANYON_SHAPE.hybrid = true;
-const seeds = process.argv.slice(2).map(Number);
+const args = process.argv.slice(2);
+const kind = (args[0] && Number.isNaN(Number(args[0])) ? args.shift()! : 'canyon') as RtGroundKind;
+const seeds = args.map(Number);
 for (const seed of seeds.length ? seeds : [1, 2, 3]) {
-  const g = makeGround('canyon', seed, 95, 0, () => 10)!;
-  const props = g.props!;
+  const g = makeGround(kind, seed, 95, 0, () => 10)!;
+  const props = g.props;
   // what stands where, by 8 m bucket
   const B = 8;
   const near = new Map<string, RtProp[]>();

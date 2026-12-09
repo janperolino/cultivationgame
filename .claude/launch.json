@@ -79,17 +79,15 @@
       "port": 5181
     },
     {
-      "name": "look-study",
+      "name": "dev-ground",
       "runtimeExecutable": "C:/Users/Jan Perolino/AppData/Roaming/fnm/node-versions/v26.13.1/installation/node.exe",
       "runtimeArgs": [
         "node_modules/vite/bin/vite.js",
-        "--config",
-        "tools/look-study/vite.config.ts",
         "--port",
-        "5187",
+        "5193",
         "--strictPort"
       ],
-      "port": 5187
+      "port": 5193
     }
   ]
 }

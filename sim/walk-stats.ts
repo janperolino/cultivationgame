@@ -7,12 +7,11 @@ import {
   stepFight,
   type RtControls,
 } from '../src/core/realtime/fight.ts';
-import { CANYON_SHAPE, tierAt } from '../src/core/realtime/ground.ts';
+import { tierAt } from '../src/core/realtime/ground.ts';
 import { RT_FEEL_NOW } from '../src/content/realtime.ts';
 import { RT_GROUND } from '../src/content/realtimeGround.ts';
 import { Rng } from '../src/core/rng.ts';
 
-CANYON_SHAPE.hybrid = true;
 const WALKERS = Number(process.argv[2] ?? 200);
 const base = { walkFill: RT_GROUND.walkFill, walkCut: RT_GROUND.walkCut };
 const cases: [string, Partial<typeof base>][] = [

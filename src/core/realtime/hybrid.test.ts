@@ -2,7 +2,7 @@
 // it, laid the same from the same seed, each model stamped into the rules' heights by its footprint, the starts on
 // even ground, a walker stopped at the rock as drawn, and the rock breaking: each model its own chunk, as tough as its
 // kind, and what is stacked on it coming down with it.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   createFight,
   lineUp,
@@ -11,10 +11,10 @@ import {
   type RtControls,
   type RtFight,
 } from './fight.ts';
-import { CANYON_SHAPE, breakChunk, hitChunk, makeGround, tierAt, type RtGround } from './ground.ts';
+import { breakChunk, hitChunk, makeGround, tierAt, type RtGround } from './ground.ts';
 import { dropBuried, propHeight, propVolume, toughOf } from './hybrid.ts';
 import { RT_BODY, RT_FEEL_R2C, type RtFeel } from '../../content/realtime.ts';
-import { RT_GROUND } from '../../content/realtimeGround.ts';
+import { RT_GROUND, RT_GROUNDS } from '../../content/realtimeGround.ts';
 import { CANYON_HYBRID } from '../../content/realtimeHybrid.ts';
 
 // (at the dev fight's canyon's size: a duel's arena of 95 m)
@@ -35,18 +35,10 @@ function duel(seed = 1, feel: RtFeel = RT_FEEL_R2C): RtFight {
 }
 
 describe('the hybrid ground', () => {
-  beforeEach(() => {
-    CANYON_SHAPE.hybrid = true;
-  });
-  afterEach(() => {
-    CANYON_SHAPE.hybrid = false;
-  });
-
-  it('lays rolling ground and models, not the kit, the same from the same seed', () => {
+  it('lays rolling ground and models the same from the same seed', () => {
     const a = canyon(4);
-    expect(a.kit).toBeUndefined();
-    expect(a.props!.length).toBeGreaterThan(20);
-    const layers = new Set(a.props!.map((p) => p.layer));
+    expect(a.props.length).toBeGreaterThan(20);
+    const layers = new Set(a.props.map((p) => p.layer));
     for (const id of ['walls', 'rim', 'boulders', 'stones']) expect(layers.has(id)).toBe(true);
     const b = canyon(4);
     expect(b.props).toEqual(a.props);
@@ -57,7 +49,7 @@ describe('the hybrid ground', () => {
   it('opens on a floor a body can walk, and steps up in terraces either side of it', () => {
     const g = canyon(6);
     const floor = CANYON_HYBRID.walls!.floor * g.half;
-    const roll = g.roll!;
+    const roll = g.roll;
     let lo = Infinity;
     let hi = -Infinity;
     let steepest = 0;
@@ -68,7 +60,7 @@ describe('the hybrid ground', () => {
         Math.abs(y) >
         floor -
           3 -
-          CANYON_HYBRID.walls!.ramp.run / 2 -
+          CANYON_HYBRID.walls!.ramp!.run / 2 -
           CANYON_HYBRID.walls!.wobble.reduce((s, [a]) => s + a, 0)
       )
         continue;
@@ -94,7 +86,7 @@ describe('the hybrid ground', () => {
 
   it('stacks the terraces faces in rows of rock: a tall step takes rocks standing on rocks', () => {
     const g = canyon(8);
-    const walls = g.props!.filter((p) => p.layer === 'walls');
+    const walls = g.props.filter((p) => p.layer === 'walls');
     expect(walls.length).toBeGreaterThan(60);
     const stacked = walls.filter((p) => (g.chunks[p.chunk!]!.holds ?? []).length > 0);
     expect(stacked.length).toBeGreaterThan(5);
@@ -102,7 +94,7 @@ describe('the hybrid ground', () => {
 
   it('stamps each model into the heights by its footprint: its top is the rules rock there, smoothed underfoot', () => {
     const g = canyon(7);
-    for (const p of g.props!.filter((q) => q.layer === 'walls' || q.layer === 'rim').slice(0, 30)) {
+    for (const p of g.props.filter((q) => q.layer === 'walls' || q.layer === 'rim').slice(0, 30)) {
       let most = -Infinity;
       // (at the rules' cells' middles, where they read the ground)
       const at = (v: number) => -g.half + (Math.floor((v + g.half) / g.cell) + 0.5) * g.cell;
@@ -125,7 +117,7 @@ describe('the hybrid ground', () => {
     const fight = duel(3);
     const g = fight.ground!;
     for (const f of fight.fighters) {
-      for (const p of g.props!.filter((q) => q.layer !== 'stones'))
+      for (const p of g.props.filter((q) => q.layer !== 'stones'))
         expect(Math.hypot(p.x - f.x, p.y - f.y)).toBeGreaterThan(p.r);
       for (const [dx, dy] of [
         [2, 0],
@@ -142,7 +134,7 @@ describe('the hybrid ground', () => {
   it('lays it at a grand scale: a few giants, peaks past the edge drawn only, groups not sprinkles, nothing wholly buried', () => {
     for (const seed of [3, 7]) {
       const g = canyon(seed);
-      const props = g.props!;
+      const props = g.props;
       // (Jan: "Its the sense of scale that really matters": a handful of towers well over 100 m, three times the rest)
       const giants = props.filter((p) => p.layer === 'giants' && p.top - p.z > 100);
       expect(giants.length).toBeGreaterThanOrEqual(1);
@@ -207,9 +199,9 @@ describe('the hybrid ground', () => {
 
   it('breaks a model as rock: its integrity its volume times its kinds toughness, the edge never', () => {
     const g = canyon(9);
-    const rim = g.props!.find((p) => p.layer === 'rim')!;
+    const rim = g.props.find((p) => p.layer === 'rim')!;
     expect(g.chunks[rim.chunk!]!.solid).toBe(true);
-    const boulders = g.props!.filter((p) => p.layer === 'boulders');
+    const boulders = g.props.filter((p) => p.layer === 'boulders');
     const b = boulders[0]!;
     const c = g.chunks[b.chunk!]!;
     expect(c.solid).toBe(false);
@@ -232,7 +224,7 @@ describe('the hybrid ground', () => {
 
   it('brings down what is stacked on a rock when it breaks: nothing floats', () => {
     const g = canyon(8);
-    const lower = g.props!.find(
+    const lower = g.props.find(
       (p) => p.layer === 'walls' && (g.chunks[p.chunk!]!.holds ?? []).length > 0,
     )!;
     const held = g.chunks[lower.chunk!]!.holds!.map((id) => g.chunks[id]!);
@@ -246,7 +238,7 @@ describe('the hybrid ground', () => {
 
   it('covers ground too steep to walk with rock, so what cannot be walked up reads as rock', () => {
     const g = canyon(11);
-    const roll = g.roll!;
+    const roll = g.roll;
     let steep = 0;
     let under = 0;
     for (let j = 1; j < g.n - 1; j++)
@@ -267,15 +259,41 @@ describe('the hybrid ground', () => {
     const g = canyon(12);
     expect(g.things.some((t) => t.kind === 'ancient')).toBe(false);
     const pine = 11;
-    const steps = g.props!.filter((p) => p.layer === 'walls');
+    const steps = g.props.filter((p) => p.layer === 'walls');
     expect(steps.reduce((m, p) => Math.max(m, p.top - p.z), 0)).toBeGreaterThan(pine);
     expect(g.peak).toBeGreaterThan(pine * 3);
   });
 
-  it('keeps the tier kit when the switch is off', () => {
-    CANYON_SHAPE.hybrid = false;
-    const g = canyon(4);
-    expect(g.kit).toBeTruthy();
-    expect(g.props).toBeUndefined();
+  it('R5.10.16: lays every kind as the hybrid, its starts on even ground, its trees and houses standing', () => {
+    for (const { id } of RT_GROUNDS) {
+      if (id === 'none') continue;
+      for (const R of [23, 95]) {
+        const g = makeGround(id, 3, R, 0, () => 10)!;
+        expect(g.roll.length, id).toBe(g.n * g.n);
+        expect(g.props.length, id).toBeGreaterThan(0);
+        // (the floor is one rock that never breaks; every other chunk is a model)
+        expect(
+          g.chunks.filter((c) => c.solid && !g.props.some((p) => p.chunk === c.id)).length,
+          id,
+        ).toBe(1);
+        for (const x of [-0.35 * R, 0.35 * R]) {
+          const h = tierAt(g, x, 0);
+          for (const [dx, dy] of [
+            [2, 0],
+            [-2, 0],
+            [0, 2],
+            [0, -2],
+          ] as const)
+            expect(Math.abs(tierAt(g, x + dx, dy) - h), `${id} ${R}`).toBeLessThan(RT_GROUND.step);
+        }
+      }
+    }
+    // (the rules' own things still stand where the kind has them: a forest's trees, a village's houses)
+    expect(
+      makeGround('forest', 3, 95, 0, () => 10)!.things.filter((t) => t.kind === 'tree').length,
+    ).toBeGreaterThan(10);
+    expect(makeGround('village', 3, 95, 0, () => 10)!.things.some((t) => t.kind === 'house')).toBe(
+      true,
+    );
   });
 });
