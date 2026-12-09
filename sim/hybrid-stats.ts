@@ -89,6 +89,27 @@ for (const seed of seeds.length ? seeds : [1, 2, 3]) {
   console.log(
     `seed ${seed}: ${props.length} models, ${(allTris / 1000).toFixed(0)}k tris, ${((wasted / allTris) * 100).toFixed(0)}% of them buried; floor ${((floorCovered / floorN) * 100).toFixed(0)}% under rock; ${((stack3 / cells) * 100).toFixed(0)}% of the map under 3+ models`,
   );
+  // underfoot: of the rock's top cells (what stands over the rolling ground), how many a body walks on from each
+  // neighbour without a rise past a step (0.55 m), and past the step-up (1.3 m)
+  let tops = 0;
+  let smooth = 0;
+  let steppable = 0;
+  const n = g.n;
+  for (let j = 1; j < n - 1; j++)
+    for (let i = 1; i < n - 1; i++) {
+      const k = j * n + i;
+      if (g.heights[k]! < g.roll![k]! + 0.5) continue;
+      tops++;
+      let most = 0;
+      for (const o of [k - 1, k + 1, k - n, k + n])
+        if (g.heights[o]! > g.roll![o]! + 0.5)
+          most = Math.max(most, Math.abs(g.heights[o]! - g.heights[k]!));
+      if (most <= 0.55) smooth++;
+      if (most <= 1.3) steppable++;
+    }
+  console.log(
+    `  underfoot: ${((smooth / tops) * 100).toFixed(0)}% of rock top cells within a step of their neighbours, ${((steppable / tops) * 100).toFixed(0)}% within 1.3 m`,
+  );
   for (const [id, r] of rows)
     console.log(
       `  ${id.padEnd(9)} ${String(r.n).padStart(4)} models ${String(Math.round(r.tris / 1000)).padStart(4)}k tris  ${String(Math.round((r.hidden / r.tris) * 100)).padStart(3)}% buried  ${r.buried} mostly buried`,

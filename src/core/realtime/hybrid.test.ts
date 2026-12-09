@@ -13,14 +13,14 @@ import {
 } from './fight.ts';
 import { CANYON_SHAPE, breakChunk, hitChunk, makeGround, tierAt, type RtGround } from './ground.ts';
 import { dropBuried, propHeight, propVolume, toughOf } from './hybrid.ts';
-import { RT_BODY, RT_FEEL_R2C } from '../../content/realtime.ts';
+import { RT_BODY, RT_FEEL_NOW, RT_FEEL_R2C, type RtFeel } from '../../content/realtime.ts';
 import { RT_GROUND } from '../../content/realtimeGround.ts';
 import { CANYON_HYBRID } from '../../content/realtimeHybrid.ts';
 
 // (at the dev fight's canyon's size: a duel's arena of 95 m)
 const canyon = (seed: number, R = 95): RtGround => makeGround('canyon', seed, R, 0, () => 10)!;
 
-function duel(seed = 1): RtFight {
+function duel(seed = 1, feel: RtFeel = RT_FEEL_R2C): RtFight {
   return createFight(
     seed,
     lineUp([
@@ -28,7 +28,7 @@ function duel(seed = 1): RtFight {
       { realm: 'qi-condensation', stage: 5, count: 1, ai: false, mastery: 0.5 },
     ]),
     'ground',
-    RT_FEEL_R2C,
+    feel,
     undefined,
     'canyon',
   );
@@ -100,7 +100,7 @@ describe('the hybrid ground', () => {
     expect(stacked.length).toBeGreaterThan(5);
   });
 
-  it('stamps each model into the heights by its footprint: its top is the rules rock there', () => {
+  it('stamps each model into the heights by its footprint: its top is the rules rock there, smoothed underfoot', () => {
     const g = canyon(7);
     for (const p of g.props!.filter((q) => q.layer === 'walls' || q.layer === 'rim').slice(0, 30)) {
       let most = -Infinity;
@@ -111,8 +111,9 @@ describe('the hybrid ground', () => {
           const h = propHeight(p, x, y);
           if (!Number.isNaN(h)) {
             most = Math.max(most, h);
+            // (its spikes knocked off for feet, never more than walkSink: RT_GROUND.walkFill, walkCut)
             if (Math.abs(x) < g.half && Math.abs(y) < g.half)
-              expect(tierAt(g, x, y)).toBeGreaterThanOrEqual(h - 1e-3);
+              expect(tierAt(g, x, y)).toBeGreaterThanOrEqual(h - RT_GROUND.walkSink - 1e-3);
           }
         }
       if (Math.abs(p.x) < g.half - p.r && Math.abs(p.y) < g.half - p.r)
@@ -202,6 +203,66 @@ describe('the hybrid ground', () => {
         );
         expect(d).toBeGreaterThan(keep - 0.05);
       }
+  });
+
+  it('steps up a ledge past a step, with a bounce, and stops at one past the step up', () => {
+    // (the game's feel: a slope too steep to walk is a wall, so a ledge is told from a face)
+    const fight = duel(2, RT_FEEL_NOW);
+    const g = fight.ground!;
+    g.things.length = 0;
+    const f = fight.fighters[0]!;
+    const at = (x: number, y: number) => tierAt(g, x, y);
+    /** A spot with a ledge `lo` to `hi` metres high 1.2 m north of it, level beyond, and level ground behind. */
+    const ledge = (lo: number, hi: number): [number, number] | null => {
+      for (let y = -g.half * 0.6; y < g.half * 0.6; y += 0.5)
+        for (let x = -g.half * 0.6; x < g.half * 0.6; x += 0.5) {
+          const h0 = at(x, y);
+          const up = at(x, y - 1.2) - h0;
+          if (up < lo || up > hi) continue;
+          if (
+            Math.abs(at(x, y - 2.6) - at(x, y - 1.2)) > 0.2 ||
+            Math.abs(at(x, y + 0.6) - h0) > 0.1
+          )
+            continue;
+          if (
+            [-0.4, 0.4].some(
+              (dx) =>
+                Math.abs(at(x + dx, y - 1.2) - h0 - up) > 0.3 || Math.abs(at(x + dx, y) - h0) > 0.1,
+            )
+          )
+            continue;
+          return [x, y];
+        }
+      return null;
+    };
+    const walk = ([x, y]: [number, number]) => {
+      Object.assign(f, {
+        x,
+        y,
+        z: at(x, y),
+        fallFrom: at(x, y),
+        air: false,
+        vx: 0,
+        vy: 0,
+        bounceAt: -1,
+      });
+      const z0 = f.z;
+      // (the highest its feet got: past the ledge it walks on, and may walk off the far side)
+      let most = 0;
+      for (let s = 0; s < 90; s++) {
+        stepFight(fight, [{ ...noControls(), moveY: -1 }, noControls()]);
+        if (!f.air) most = Math.max(most, f.z - z0);
+      }
+      return most;
+    };
+    // (Jan: "maybe just do the hop if the step up ahead is bigger than usual")
+    const low = ledge(RT_GROUND.step + 0.15, RT_GROUND.stepUp * f.reach - 0.1)!;
+    expect(low).not.toBeNull();
+    expect(walk(low)).toBeGreaterThan(RT_GROUND.step);
+    expect(f.bounceAt).toBeGreaterThan(0);
+    const high = ledge(RT_GROUND.stepUp * f.reach + 0.3, 3)!;
+    expect(high).not.toBeNull();
+    expect(walk(high)).toBeLessThan(RT_GROUND.step);
   });
 
   it('breaks a model as rock: its integrity its volume times its kinds toughness, the edge never', () => {
