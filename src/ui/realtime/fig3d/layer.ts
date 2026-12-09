@@ -23,6 +23,8 @@ import {
   Quaternion,
   ReplaceStencilOp,
   Scene,
+  type Skeleton,
+  type SkinnedMesh,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
@@ -226,6 +228,26 @@ const SLANT = new Matrix4();
  */
 const STEADY = { hips: 0.45, trunk: 0.4, head: 0.5, sway: 0.3 };
 const STILL = new Quaternion();
+/**
+ * R5.10.8: one skeleton for the meshes that share a skin. three's glTF loader gives every primitive a skeleton of its
+ * own, so a garment of eleven parts had eleven, each brought up to date and sent to the GPU every frame: 146 for a
+ * skirmish's sixteen figures, of 46 different. Meshes on the same bones with the same rest pose now share one.
+ */
+function shareSkeletons(root: Object3D) {
+  const byBones = new Map<string, Skeleton>();
+  root.traverse((o) => {
+    const m = o as SkinnedMesh;
+    if (!m.isSkinnedMesh) return;
+    const key = m.skeleton.bones.map((b) => b.id).join(',');
+    const s = byBones.get(key);
+    if (!s) byBones.set(key, m.skeleton);
+    else if (s !== m.skeleton && s.boneInverses.every((b, i) => b.equals(m.skeleton.boneInverses[i]!))) {
+      m.skeleton.dispose();
+      m.skeleton = s;
+    }
+  });
+}
+
 function steady(fig: Fig) {
   const run = fig.mix.get('Jog_Fwd_Loop') ?? 0;
   if (run < 0.01) return;
@@ -587,6 +609,13 @@ const WEAR = typeof location === 'undefined' ? null : new URLSearchParams(locati
  *  skirt stepped that coarsely at a run flew through the legs), and set back to rest after a longer gap. */
 const SPRING_STEP = 1 / 60;
 const SPRING_GAP = 0.25;
+/**
+ * R5.10.8: in the 3D scene a figure is posed every frame, and a slow frame took a step per 60th of it: a 150 ms frame
+ * stepped every garment's springs nine times (16 figures' springs cost ~10 ms a step), which made the next frame slower
+ * still. There, at most two steps a frame of at most a 30th each, the way physics engines cap their substeps: at 30 fps
+ * or better nothing changes, below it the steps grow, and below 15 fps the cloth lets the rest of the time go.
+ */
+const LIVE_SPRING = { steps: 2, most: 1 / 30 };
 
 /**
  * The air a figure runs through, blowing on its pieces' spring bones from in front of it, so a coat's panels and the
@@ -867,6 +896,7 @@ export class Fig3dLayer {
       });
       const shadowUp = { value: new Matrix4() };
       const depth = shadowDepth(shadowUp);
+      shareSkeletons(vrm.scene);
       vrm.scene.traverse((o) => {
         o.frustumCulled = false;
         if ((o as Mesh).isMesh) o.customDepthMaterial = depth;
@@ -1192,10 +1222,15 @@ export class Fig3dLayer {
           fig.vrm.springBoneManager?.reset();
           for (const m of fig.springs) m.reset();
         } else {
-          const steps = Math.max(1, Math.ceil(fig.held / SPRING_STEP - 1e-6));
+          let steps = Math.max(1, Math.ceil(fig.held / SPRING_STEP - 1e-6));
+          let step = fig.held / steps;
+          if (this.live && steps > LIVE_SPRING.steps) {
+            steps = LIVE_SPRING.steps;
+            step = Math.min(LIVE_SPRING.most, fig.held / steps);
+          }
           for (let k = 0; k < steps; k++) {
-            fig.vrm.update(fig.held / steps);
-            for (const m of fig.springs) m.update(fig.held / steps);
+            fig.vrm.update(step);
+            for (const m of fig.springs) m.update(step);
           }
         }
         fig.held = 0;
@@ -1286,6 +1321,21 @@ export class Fig3dLayer {
     fig.spot.updateMatrixWorld(true);
     r.setScissorTest(false);
     fig.spot.visible = false;
+  }
+
+  /**
+   * R5.10.8: every figure drawn once by `render`, wherever it stands, under the loading screen. A figure's first draw
+   * readies its shaders and textures (on Windows' D3D backend some are built only as they are first drawn), which took
+   * a frame of half a second; without this, the last figure in, and any off the screen, met it in the fight.
+   */
+  warm(render: () => void) {
+    if (!this.live) return;
+    const was = this.figs.map((f) => f?.spot.visible ?? false);
+    for (const f of this.figs) if (f) f.spot.visible = true;
+    render();
+    this.figs.forEach((f, i) => {
+      if (f) f.spot.visible = was[i]!;
+    });
   }
 
   destroy() {

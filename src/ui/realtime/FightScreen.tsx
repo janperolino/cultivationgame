@@ -170,6 +170,9 @@ class Samples {
     this.i = (this.i + 1) % this.buf.length;
     this.n = Math.min(this.n + 1, this.buf.length);
   }
+  reset() {
+    this.n = this.i = 0;
+  }
   stats(): { mean: number; p95: number; max: number } {
     if (this.n === 0) return { mean: 0, p95: 0, max: 0 };
     let sum = 0;
@@ -1716,6 +1719,7 @@ function FightCanvas(props: {
       // goes on as it is, rather than hang.)
       const loadFrom = performance.now();
       let loaded = false;
+      let warmed = false;
       let said = '';
       const stillLoading = (): string | null => {
         if (loaded) return null;
@@ -1723,6 +1727,13 @@ function FightCanvas(props: {
         const of = fig3d?.figuresOf ?? -1;
         const figs = of >= 0 && fig3d!.figuresIn >= of;
         if ((ground && figs) || performance.now() - loadFrom > LOAD_GIVE_UP * 1000) {
+          // (R5.10.8: one frame more under the loading screen, every figure drawn once: fig3d/layer.ts warm)
+          if (ground && figs && !warmed && world3d && fig3d) {
+            warmed = true;
+            const w3 = world3d;
+            fig3d.warm(() => w3.render(0));
+            return 'Readying the fight';
+          }
           loaded = true;
           return null;
         }
@@ -1737,9 +1748,11 @@ function FightCanvas(props: {
         acc += frameDt;
         const t0 = performance.now();
         const wait = stillLoading();
-        if (wait !== said) {
+        if ((wait ?? '') !== said) {
           said = wait ?? '';
           setLoading(wait);
+          // (R5.10.8: the counter starts as the fight does: the loading screen's long frames read as the fight's)
+          if (wait === null) for (const t of [frameT, stepT, drawT, fig3dT]) t.reset();
         }
         if (wait !== null) {
           // (held: no step, and what was pressed is let go)
@@ -1860,6 +1873,7 @@ function FightCanvas(props: {
       // A hand on the loop for checking the looks where animation frames are held back (a hidden pane):
       // steps the fight and draws n frames of 1/60 s, with your hands set to `hands` for them.
       (window as unknown as { __rtScene?: unknown }).__rtScene = scene;
+      (window as unknown as { __rtWorld?: unknown }).__rtWorld = world3d;
       (window as unknown as { __rtStep?: unknown }).__rtStep = (
         n: number,
         hands: Partial<RtControls> = {},

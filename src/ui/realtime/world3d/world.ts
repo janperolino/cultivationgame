@@ -118,6 +118,28 @@ export class World3d {
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 1200;
     this.scene.add(this.sun, this.sun.target);
+    // (R5.10.8: a figure's MToon outline is a second draw of each of its meshes, and the sun's shadow map drew it
+    // again in plain depth, uninflated: 138 of a skirmish's 723 draws and a third of its triangles. The outlines are
+    // hidden while the shadow map is drawn. The outline is back-sided, so it cast the mesh's front faces and the body
+    // its back faces; the body now casts both, and the map is the same, so the figures' own shade is unchanged.)
+    const shadowMap = this.renderer.shadowMap;
+    const drawShadows = shadowMap.render.bind(shadowMap);
+    const hidden: THREE.Material[] = [];
+    shadowMap.render = (lights, scene, camera) => {
+      if (lights.length)
+        this.figures.traverseVisible((o) => {
+          const ms = (o as THREE.Mesh).material;
+          if (!Array.isArray(ms)) return;
+          const line = ms.find((m) => (m as { isOutline?: boolean }).isOutline && m.visible && m.side === THREE.BackSide);
+          if (!line || ms.some((m) => m !== line && m.side === THREE.BackSide)) return;
+          line.visible = false;
+          hidden.push(line);
+          for (const m of ms) if (m !== line && m.side === THREE.FrontSide) m.shadowSide = THREE.DoubleSide;
+        });
+      drawShadows(lights, scene, camera);
+      for (const m of hidden) m.visible = true;
+      hidden.length = 0;
+    };
     // (the god rays read the sun's own shadow matrix, which three updates as it draws the shadow)
     SKY.uSunShadowMat.value = this.sun.shadow.matrix;
     this.sky = new THREE.HemisphereLight(SUN.sky, SUN.ground, SUN.skyPower);
@@ -443,12 +465,28 @@ export class World3d {
       stencilBuffer: true,
     });
     const composer = new EffectComposer(this.renderer, target);
+    // (R5.10.8: only the colour is resolved out of the multisampled buffers. Nothing reads the resolved depth or
+    // stencil, and resolving a stencil is very slow on Windows' D3D backend (three.js #27799): three resolves a frame
+    // took 27 of 49 ms of a GTX 1650's frame. The ghost pass still tests the multisampled depth and stencil, which
+    // stay in place.)
+    for (const t of [composer.renderTarget1, composer.renderTarget2]) {
+      t.resolveDepthBuffer = false;
+      t.resolveStencilBuffer = false;
+    }
     composer.setPixelRatio(this.res);
     composer.setSize(this.w, this.h);
     composer.addPass(new RenderPass(this.scene, this.cam));
     // your own figure, faint where rock nearer the eye hides it (R5.2's silhouette)
     const ghost = new RenderPass(this.scene, this.ghostCam, GHOST_MATERIAL);
     ghost.clear = false;
+    // (R5.10.8: the scene pass has just brought every matrix up to date this frame, bones and all, so the ghost's pass
+    // leaves them as they are: going over the scene's four thousand objects again took 4 to 6 ms of the page's frame)
+    const drawGhost = ghost.render.bind(ghost);
+    ghost.render = (...args: Parameters<RenderPass['render']>) => {
+      this.scene.matrixWorldAutoUpdate = false;
+      drawGhost(...args);
+      this.scene.matrixWorldAutoUpdate = true;
+    };
     composer.addPass(ghost);
     composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GRADE_SHADER);

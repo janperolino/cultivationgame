@@ -2154,7 +2154,9 @@ export class FireView {
       return hidden(x, y, ground(x, y), m);
     };
     this.wait -= dt;
-    if ((g.fireRev !== this.rev && this.wait <= 0) || k !== this.k || rockRev !== this.rock) {
+    // (R5.10.8: a change in the rock waits its turn as the fire's does: in a brawl rock breaks nearly every frame, and
+    // with water on the ground the five passes below took up to 8 ms of every frame)
+    if (((g.fireRev !== this.rev || rockRev !== this.rock) && this.wait <= 0) || k !== this.k) {
       this.rev = g.fireRev;
       this.k = k;
       this.rock = rockRev;
