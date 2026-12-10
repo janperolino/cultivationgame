@@ -73,6 +73,22 @@ From the most visible:
 - **The raked canyon** (`&variant=raked`, `RtRake`) is moot if the camera turns. Turning is itself the fix for terrain
   hiding the player: turn to the open side.
 
+## After it: the tilt that eases itself (`&autotilt`)
+
+Jan, after trying the turn: the execution is fine, but "the player still has to move it themselves", and turning or
+tilting by hand isn't seamless in a fast fight. Fast WASD-and-cursor games (Diablo, Path of Exile, Hades, Last Epoch)
+keep the camera fixed and solve hiding in the level and the renderer. So the next trial is a camera nobody drives:
+`?rt&f3d&foes=2&autotilt`.
+
+- It stays at the tilt set by hand (45°) until rock nearer the eye hides you or the foe nearest you (within 20 m).
+- It then eases steeper (toward straight down) just far enough to see over that rock, a metre up the figure, with
+  3° to spare, no lower than 15°. Past that, the ghost shows the rest.
+- Once the rock is passed, it waits 0.7 s and eases back slowly, the delayed recovery Tears of the Kingdom's camera
+  uses, so a wall clearing for a moment doesn't bounce the view.
+- It only tilts, never turns, so WASD keeps its ways. It works with `&turn` too, looking down the turned way.
+- The rule is `src/ui/realtime/autoTilt.ts` (`clearTilt`, `AutoTilt`, the numbers in `AUTO_TILT`), with tests. It
+  reads the rules' heights (`groundAt`), so trees and houses don't count. It costs about 0.03 ms a frame.
+
 ## Not done
 
 - No keys for turning (Q and E cycle the movement arts).
