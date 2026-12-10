@@ -41,6 +41,8 @@ interface RoomProps {
   onBack: () => void;
   /** Opens another door of the place (the teahouse's Rest upstairs is the inn). */
   onDoor: (id: string) => void;
+  /** Optional specific shop pre-selected when opening a market/craft room from a city map. */
+  initialShopId?: string;
   /** The door's own picture, from the place's sheet. */
   art?: string;
   /** Where the door's flavor line is read: the place the art is. */
@@ -137,7 +139,9 @@ function Keeper({ shopId, title }: { shopId: string; title?: string }) {
 /** A street of vendors as small cards, the picked vendor's counter beside (the free market). */
 function MarketRoom(p: RoomProps) {
   const d = p.door.market!;
-  const [at, setAt] = useState(d.shops[0]!);
+  const [at, setAt] = useState(() =>
+    p.initialShopId && d.shops.includes(p.initialShopId) ? p.initialShopId : d.shops[0]!,
+  );
   const shopId = d.shops.includes(at) ? at : d.shops[0]!;
   const { notable } = notables(p.game, d);
   const trust = (name: string) => notable.find((n) => n.name === name)?.trust;
@@ -193,7 +197,9 @@ function CraftRoom(p: RoomProps) {
   const d = p.door.market!;
   const kind = d.kind as keyof typeof CRAFT_DRESS;
   const dress = CRAFT_DRESS[kind] ?? CRAFT_DRESS.alchemy;
-  const [at, setAt] = useState(d.shops[0]!);
+  const [at, setAt] = useState(() =>
+    p.initialShopId && d.shops.includes(p.initialShopId) ? p.initialShopId : d.shops[0]!,
+  );
   const [start, setStart] = useState<string | undefined>(undefined);
   const shopId = d.shops.includes(at) ? at : d.shops[0]!;
   const lots = craftShelf(p.game, shopId, dress.kinds).slice(0, kind === 'talisman' ? 6 : 4);

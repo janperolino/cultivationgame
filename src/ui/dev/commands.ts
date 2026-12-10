@@ -22,7 +22,8 @@ import { ensureMap, getDevPace, hereWords, mapOf, setDevPace } from '../../core/
 import { enterAt } from '../../core/map/gate.ts';
 import { raise } from '../../core/map/fog.ts';
 import { placeById } from '../../core/map/region.ts';
-import type { Encounter } from '../../core/map/schema.ts';
+import { LANDMARK_STATES, type Encounter, type LandmarkState } from '../../core/map/schema.ts';
+import { go } from '../nav.ts';
 import { HOME_REGION } from '../../content/resolver.ts';
 import { makeBond } from '../../core/resolver/followers.ts';
 import { addFame } from '../../core/resolver/names.ts';
@@ -1566,6 +1567,52 @@ export const COMMANDS: Record<string, Command> = {
     run(_, store) {
       void store.saveNow();
       return 'Saved.';
+    },
+  },
+  riverbend: {
+    usage: 'riverbend',
+    help: 'Teleports to River-Bend City, enters it, and opens the Map screen.',
+    run(_, store) {
+      const s = needGame(store);
+      const map = mapOf(ensureMap(s));
+      const p = map ? placeById(map, 'qm-hewan-cheng') : null;
+      if (!p || !map) return 'River-Bend City not found.';
+      const msg = apply(
+        store,
+        (g) => {
+          const m = ensureMap(g);
+          const life = raise(m.map!, p.id, 'seen');
+          return {
+            ...m,
+            unlocks: [...new Set([...m.unlocks, 'world'])],
+            map: { ...life, at: [p.x, p.y] as [number, number], course: null, inside: p.id },
+          };
+        },
+        'Entered River-Bend City.',
+      );
+      go('world');
+      return msg;
+    },
+  },
+  citystate: {
+    usage: 'citystate <placeId> <thriving|normal|declining|ruined|razed|clear>',
+    help: 'Overrides a settlement state on the world & city maps for testing.',
+    run([placeId, state], store) {
+      if (!placeId || !state) return 'Usage: citystate <placeId> <thriving|normal|declining|ruined|razed|clear>';
+      if (state !== 'clear' && !LANDMARK_STATES.includes(state as LandmarkState)) {
+        return `Unknown state "${state}". Try ${LANDMARK_STATES.join(', ')}, or clear.`;
+      }
+      return apply(
+        store,
+        (g) => {
+          const m = ensureMap(g);
+          const prev = { ...(m.map!.placeStates ?? {}) };
+          if (state === 'clear') delete prev[placeId];
+          else prev[placeId] = state as LandmarkState;
+          return { ...m, map: { ...m.map!, placeStates: prev } };
+        },
+        state === 'clear' ? `Cleared state override for ${placeId}.` : `${placeId} → ${state}.`,
+      );
     },
   },
   clear: {

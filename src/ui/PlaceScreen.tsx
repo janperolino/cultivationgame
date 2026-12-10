@@ -17,6 +17,7 @@ import { doorLine } from '../content/doorLines.ts';
 import { band, bandAt, depthInfo, qiAt } from '../core/map/depth.ts';
 import { accessOf, enterAt, gateOf, placeKindOf, shownRealm, stepOut } from '../core/map/gate.ts';
 import { areaById, type MapPlace, type RegionMap } from '../core/map/region.ts';
+import { hasPlaceMap } from '../core/map/placeMap.ts';
 import { liPerDay, mapOf, pin, stopHere } from '../core/map/travel.ts';
 import { market, prosperityOf, prosperityWord, writtenProsperity } from '../core/markets.ts';
 import { whyOf } from '../core/making.ts';
@@ -32,6 +33,7 @@ import { go } from './nav.ts';
 import { useGame } from './store.ts';
 import { hasAiKey, useSettings } from './settings.ts';
 import { Counter, type Act } from './PlaceCounters.tsx';
+import { CityMapView } from './CityMapView.tsx';
 import { Room } from './PlaceRooms.tsx';
 import { bannerArt, doorArt } from './placeArt.ts';
 import { goInAt } from './goin.ts';
@@ -92,6 +94,8 @@ export function PlaceScreen({ game, map, place, onMap, shut = false }: Props) {
   const [tab, setTab] = useState<string | null>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [room, setRoom] = useState<string | null>(null);
+  const [roomShop, setRoomShop] = useState<string | null>(null);
+  const [gridFallback, setGridFallback] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   // Inside a place, its doors' guide can fire (ui/guide.ts).
   useEffect(() => {
@@ -127,10 +131,12 @@ export function PlaceScreen({ game, map, place, onMap, shut = false }: Props) {
     setTab(null);
     setPick(null);
     setRoom(null);
+    setRoomShop(null);
   };
-  const openDoor = (id: string) => {
+  const openDoor = (id: string, shopId?: string) => {
     endGuide('place-doors');
     setRoom(id);
+    setRoomShop(shopId ?? null);
   };
   // Going in at a door, or the streets at the head of the screen (P3.9b).
   const goIn = (id: string | null) => {
@@ -149,6 +155,8 @@ export function PlaceScreen({ game, map, place, onMap, shut = false }: Props) {
           : place.id
       : place.id;
   const whole = view === 'place' && (layout === 'village' || layout === 'site');
+  const useCityMap = view === 'place' && !shut && hasPlaceMap(place.id);
+  const showCityMap = useCityMap && !gridFallback;
 
   // What's under the banner: a room when a door is open, else the view's layout.
   let under: ReactNode;
@@ -156,15 +164,24 @@ export function PlaceScreen({ game, map, place, onMap, shut = false }: Props) {
   if (inRoom && (view === 'inside' || (view === 'place' && layout === 'grid'))) {
     under = (
       <Room
-        key={inRoom.id}
+        key={`${inRoom.id}:${roomShop ?? ''}`}
         game={game}
         map={map}
         place={place}
         door={inRoom}
         back={view === 'inside' ? 'Inside' : place.name}
         keyed={keyed}
-        onBack={() => setRoom(null)}
-        onDoor={(id) => doors.some((d) => d.id === id) && setRoom(id)}
+        initialShopId={roomShop ?? undefined}
+        onBack={() => {
+          setRoom(null);
+          setRoomShop(null);
+        }}
+        onDoor={(id) => {
+          if (doors.some((d) => d.id === id)) {
+            setRoom(id);
+            setRoomShop(null);
+          }
+        }}
         art={doorArt(artAt, inRoom.art)}
         artAt={artAt}
         act={act}
@@ -204,7 +221,7 @@ export function PlaceScreen({ game, map, place, onMap, shut = false }: Props) {
       />
     );
   } else if (layout === 'grid') {
-    under = (
+    under = showCityMap ? null : (
       <Grid
         tabs={gridTabs(doors)}
         tab={tab}
@@ -250,7 +267,11 @@ export function PlaceScreen({ game, map, place, onMap, shut = false }: Props) {
   }
 
   return (
-    <div className={`place-screen is-${whole ? layout : view === 'place' ? 'grid' : 'hall'}`}>
+    <div
+      className={`place-screen is-${whole ? layout : view === 'place' ? 'grid' : 'hall'}${
+        showCityMap && !inRoom ? ' is-city-map' : ''
+      }`}
+    >
       <Painting url={bannerArt(artAt)} whole={whole} place={place} />
       {whole ? (
         <>
@@ -272,6 +293,14 @@ export function PlaceScreen({ game, map, place, onMap, shut = false }: Props) {
               onPlace={view !== 'place' && !own ? () => go2('place') : undefined}
               onHall={view === 'inside' ? () => go2('hall') : undefined}
               act={act}
+              toggleView={
+                useCityMap && !inRoom
+                  ? {
+                      label: gridFallback ? 'City map' : 'List view',
+                      onToggle: () => setGridFallback((x) => !x),
+                    }
+                  : undefined
+              }
             />
             {view === 'hall' && power ? (
               <PowerHead game={game} map={map} place={place} power={power} />
@@ -309,6 +338,18 @@ export function PlaceScreen({ game, map, place, onMap, shut = false }: Props) {
               !shut && <GateStrip game={game} map={map} place={place} />
             )}
             <MarkStrip game={game} place={place} />
+            {showCityMap && (
+              <CityMapView
+                game={game}
+                map={map}
+                place={place}
+                doors={doors}
+                hidden={!!inRoom}
+                onOpenDoor={openDoor}
+                act={act}
+                say={say}
+              />
+            )}
             {under}
           </div>
         </>
@@ -358,6 +399,7 @@ function Crumbs({
   onPlace,
   onHall,
   act,
+  toggleView,
 }: {
   map: RegionMap;
   place: MapPlace;
@@ -368,6 +410,7 @@ function Crumbs({
   onPlace?: () => void;
   onHall?: () => void;
   act: Act;
+  toggleView?: { label: string; onToggle: () => void };
 }) {
   const own = power === place.id;
   return (
@@ -407,16 +450,23 @@ function Crumbs({
         </>
       )}
       {!shut && (
-        <button
-          type="button"
-          className="place-back is-quiet"
-          onClick={() => {
-            act(stepOut);
-            onMap();
-          }}
-        >
-          Step out
-        </button>
+        <div className="place-crumb-actions">
+          {toggleView && (
+            <button type="button" className="place-back is-quiet" onClick={toggleView.onToggle}>
+              {toggleView.label}
+            </button>
+          )}
+          <button
+            type="button"
+            className="place-back is-quiet"
+            onClick={() => {
+              act(stepOut);
+              onMap();
+            }}
+          >
+            Step out
+          </button>
+        </div>
       )}
     </div>
   );

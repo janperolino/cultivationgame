@@ -37,6 +37,7 @@ import {
   type WayId,
 } from '../content/map/travel.ts';
 import { ENTER_LI } from '../content/map/places.ts';
+import { hasPlaceMap } from '../core/map/placeMap.ts';
 import { worldWhen } from '../core/chronicle.ts';
 import { daysPerRealMs } from '../core/loop.ts';
 import { band, bandAt, depthInfo, pullsIn, qiAt } from '../core/map/depth.ts';
@@ -319,6 +320,8 @@ function MapView({
           life,
           yourBand: band0,
           hover: hover?.id ?? null,
+          world: game.world,
+          day: game.calendar.day,
           ground: groundPiles(game),
           veins: readVeins,
           veinRings: Object.values(life.veinRings ?? {}),
@@ -457,7 +460,11 @@ function MapView({
         else if (!act((s) => enterAt(s, map, atPlace, { bribe }))) onGoIn();
       };
       if (life.inside === atPlace.id)
-        items.push({ t: 'Go back in', s: 'its own screen', run: onGoIn });
+        items.push({
+          t: hasPlaceMap(atPlace.id) ? 'Open city map' : 'Go back in',
+          s: hasPlaceMap(atPlace.id) ? 'districts & destinations' : 'its own screen',
+          run: onGoIn,
+        });
       else if (gate.kind === 'refused') {
         items.push({ t: 'Enter', s: 'the watch knows your face', warn: true, run: () => goIn() });
         items.push({
@@ -467,13 +474,15 @@ function MapView({
         });
       } else
         items.push({
-          t: 'Enter',
+          t: hasPlaceMap(atPlace.id) ? 'Enter city map' : 'Enter',
           s:
             gate.kind === 'toll'
               ? `the toll is ${gate.toll} low-grade`
               : gate.kind === 'shut'
                 ? 'the gate is shut to you'
-                : 'its own screen',
+                : hasPlaceMap(atPlace.id)
+                  ? 'districts & destinations'
+                  : 'its own screen',
           run: () => goIn(),
         });
       // A power's shut gate: its way in, a gift, and restitution for a marked face (the checkpoint).
@@ -1019,6 +1028,7 @@ function MapView({
               {stateWords(known(life, hover.id))}
               {'outline' in hover && isDeadly(map, hover, band0) ? ' · deadly' : ''}
               {'gated' in hover && hover.gated ? ' · gated' : ''}
+              {hasPlaceMap(hover.id) ? ' · city map' : ''}
             </p>
             {hover.lore && known(life, hover.id) !== 'unknown' && <p>{hover.lore}</p>}
             {known(life, hover.id) !== 'seen' && life.told[hover.id] && (

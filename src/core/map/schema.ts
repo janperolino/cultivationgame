@@ -62,6 +62,10 @@ export const RegionGenSchema = z.object({
 export const KNOW_STATES = ['rumored', 'sketched', 'seen'] as const;
 export type KnowState = (typeof KNOW_STATES)[number] | 'unknown';
 
+/** Visual & economic state of a settlement or world-map landmark (growth, decline, ruin). */
+export const LANDMARK_STATES = ['thriving', 'normal', 'declining', 'ruined', 'razed'] as const;
+export type LandmarkState = (typeof LANDMARK_STATES)[number];
+
 export const ROAD_HOUR_IDS = [...ROAD_HOUR_KINDS, ...HOUR_KIND_IDS] as const;
 const roadHour = z.enum(ROAD_HOUR_IDS);
 
@@ -247,6 +251,10 @@ export const MapLifeSchema = z.object({
     })
     .nullable()
     .optional(),
+  /** Discovered hidden destination node IDs per place ID inside nested place/city maps. */
+  placeFound: z.record(z.string(), z.array(z.string())).optional(),
+  /** Dynamic settlement state overrides per place ID (growth, decline, destruction). */
+  placeStates: z.record(z.string(), z.enum(LANDMARK_STATES)).optional(),
   /** Lines from the road since you last looked: what the stance settled. */
   road: z.array(
     z.object({
