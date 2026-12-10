@@ -120,6 +120,10 @@ const artOf = (id: string) => RT_ARTS[id as RtArtId];
 /** Whether an art is a movement art (Shift can use it). */
 const isMove = (id: string) => rtMoves(artOf(id).forms[0]!);
 
+/** Degrees of tilt a pixel of middle-button drag gives, and how fast the view eases to its tilt (per second). */
+const TILT_DRAG = 0.25;
+const TILT_EASE = 14;
+
 const START: Setup = {
   youRealm: 'qi-condensation',
   youStage: 5,
@@ -209,7 +213,9 @@ export function FightScreen() {
       crowd: Number(q.get('crowd')) || START.crowd,
       // (R5.10.7: the fight begins at the open life's moment of the world day, or &hour=17 a clock hour; with neither,
       // the dev screen's morning, world3d/light.ts DEV_DAY)
-      day: q.has('hour') ? dayAtClock(Number(q.get('hour'))) : useGame.getState().game?.calendar.day,
+      day: q.has('hour')
+        ? dayAtClock(Number(q.get('hour')))
+        : useGame.getState().game?.calendar.day,
       // (&foes=4&allies=2 a skirmish; &kit=random the kits of everyone but you)
       foes: Math.max(1, Number(q.get('foes')) || START.foes),
       // the foes stand still, a dummy, unless &fight (Jan: "its annoying getting shot at")
@@ -390,11 +396,11 @@ function Launcher(props: {
               technique you last pressed, and its key right as the string ends links a finisher ·
               Shift: the picked movement art, the way you&apos;re moving (wheel or Q/E pick) ·
               Space: qinggong, a jump to the cursor (again in the air to chain it, each costing more
-              Focus) · F:
-              gather your Shield (rooted, a hit breaks it) · Alt: slow-down · Ctrl+wheel zooms · Esc
-              leaves. A heavy hit breaks a windup and staggers; a windup&apos;s aim locks 60% in
-              (the red line); past halfway a dodge waits for it; a dodge is untouchable only in its
-              middle. Every duel is recorded: the end screen copies a summary and saves the record.
+              Focus) · F: gather your Shield (rooted, a hit breaks it) · Alt: slow-down · Ctrl+wheel
+              zooms · Esc leaves. A heavy hit breaks a windup and staggers; a windup&apos;s aim
+              locks 60% in (the red line); past halfway a dodge waits for it; a dodge is untouchable
+              only in its middle. Every duel is recorded: the end screen copies a summary and saves
+              the record.
             </p>
             <RealmPick
               label="You"
@@ -550,10 +556,17 @@ function Launcher(props: {
             <label className="rt-field">
               <span>Hour</span>
               <select
-                value={s.day === undefined ? '' : String(Math.floor((((s.day % 1) + 1) % 1) * HOURS_PER_DAY))}
+                value={
+                  s.day === undefined
+                    ? ''
+                    : String(Math.floor((((s.day % 1) + 1) % 1) * HOURS_PER_DAY))
+                }
                 onChange={(e) =>
                   set({
-                    day: e.target.value === '' ? undefined : Math.floor(s.day ?? 0) + (Number(e.target.value) + 0.5) / HOURS_PER_DAY,
+                    day:
+                      e.target.value === ''
+                        ? undefined
+                        : Math.floor(s.day ?? 0) + (Number(e.target.value) + 0.5) / HOURS_PER_DAY,
                   })
                 }
               >
@@ -660,7 +673,8 @@ function Launcher(props: {
                 onChange={(e) => set({ crowd: Number(e.target.value) })}
               />
               <span className="rt-num">
-                {s.crowd}, half at your realm against half at the foe&apos;s, with the foes&apos; kit
+                {s.crowd}, half at your realm against half at the foe&apos;s, with the foes&apos;
+                kit
               </span>
             </label>
             <div className="rt-actions">
@@ -1156,12 +1170,7 @@ const IMPACT = { light: 3, heavyFrames: 8, heavy: 0.08 };
 /** Seconds the fight waits for its ground and figures before it goes on without them (a load that never comes). */
 const LOAD_GIVE_UP = 90;
 
-function FightCanvas(props: {
-  setup: Setup;
-  mode: Mode;
-  onBack(): void;
-  onAgain(): void;
-}) {
+function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(): void }) {
   const host = useRef<HTMLDivElement>(null);
   const hud = useRef<HTMLDivElement>(null);
   const [ended, setEnded] = useState<string | null>(null);
@@ -1174,8 +1183,9 @@ function FightCanvas(props: {
   const [copied, setCopied] = useState<string | null>(null);
   const { setup, mode } = props;
   const lookScale = setup.lookScale;
-  // R3: the view's tilt, changed mid-fight by V, [ and ] (the scene reads it; the fight never does)
-  const tilt = useRef({ now: setup.tilt, last: setup.tilt || VIEW.preset });
+  // R3: the view's tilt, changed mid-fight by V, [ and ] and a drag with the middle button (the scene reads it; the
+  // fight never does). `goal` is where they put it, and the view eases there each frame (Jan: "make it smooth").
+  const tilt = useRef({ now: setup.tilt, goal: setup.tilt, last: setup.tilt || VIEW.preset });
   // the loadout as the fight began (it can't change mid-fight)
   const [{ hotbar, moves }] = useState(() => ({ hotbar: setup.hotbar, moves: setup.moves }));
   const [fight] = useState(() => makeFight(setup, mode));
@@ -1224,18 +1234,28 @@ function FightCanvas(props: {
       void import('./fig3d/layer.ts').then((m) => {
         if (disposed || fig3d) return;
         fig3dSize = m.FIG_SIZE;
-        fig3d = new m.Fig3dLayer(el, fight.ground ? groundTone(fight.ground.kind) : undefined, world3d?.figures ?? null);
+        fig3d = new m.Fig3dLayer(
+          el,
+          fight.ground ? groundTone(fight.ground.kind) : undefined,
+          world3d?.figures ?? null,
+        );
         (window as unknown as { __rtFigs?: unknown }).__rtFigs = fig3d;
-        figLook = { next: () => m.setFigLook(m.FIG_SHADE.at + 1), name: () => m.FIG_SHADE.look.name };
+        figLook = {
+          next: () => m.setFigLook(m.FIG_SHADE.at + 1),
+          name: () => m.FIG_SHADE.look.name,
+        };
         // (you stand as the model is; the rest are their own height, build and colours, and with &kids every
         // third a child)
         const kids = new URLSearchParams(location.search).has('kids');
         const buildQ = new URLSearchParams(location.search).get('build');
         const build = buildQ
-          ? Object.fromEntries(buildQ.split(',').map((kv) => [kv.split(':')[0]!, Number(kv.split(':')[1] ?? 1)]))
+          ? Object.fromEntries(
+              buildQ.split(',').map((kv) => [kv.split(':')[0]!, Number(kv.split(':')[1] ?? 1)]),
+            )
           : null;
         dress = () => {
-          const other = (b: 'male' | 'female' | undefined): 'male' | 'female' => (b === 'male' ? 'female' : 'male');
+          const other = (b: 'male' | 'female' | undefined): 'male' | 'female' =>
+            b === 'male' ? 'female' : 'male';
           const looks = fight.fighters.map((f, i) =>
             i === me
               ? swapped
@@ -1254,17 +1274,17 @@ function FightCanvas(props: {
           if (n > 1) setDressing(true);
           void fig3d
             ?.load(
-            fight.fighters.map((f, i) =>
-              i === me
-                ? // (you stand as the model is, in what O and H put you in)
-                  { shape: null, look: shifted[i]! }
-                : {
-                    shape: kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
-                    // (&build=muscle:1,bust:1 sets everyone's build, to check the builds and the fit)
-                    look: shifted[i]!,
-                  },
-            ),
-          )
+              fight.fighters.map((f, i) =>
+                i === me
+                  ? // (you stand as the model is, in what O and H put you in)
+                    { shape: null, look: shifted[i]! }
+                  : {
+                      shape: kids && i % 3 === 1 ? m.KID : m.shapeOf(f.id),
+                      // (&build=muscle:1,bust:1 sets everyone's build, to check the builds and the fit)
+                      look: shifted[i]!,
+                    },
+              ),
+            )
             .finally(() => {
               if (n === dressed) setDressing(false);
             });
@@ -1329,7 +1349,8 @@ function FightCanvas(props: {
       // (typing in a panel is the panel's)
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       const slot = /^\d$/.test(k) ? hotbar[Number(k) - 1] : undefined;
-      if (['w', 'a', 's', 'd', 'q', 'e', 'f', 'c', ' ', 'alt', 'shift'].includes(k) || slot) e.preventDefault();
+      if (['w', 'a', 's', 'd', 'q', 'e', 'f', 'c', ' ', 'alt', 'shift'].includes(k) || slot)
+        e.preventDefault();
       if (down) {
         if (k === 'alt' && !keys.has(k)) pressed.slow = true;
         // (R5.10.13: Shift the picked movement art along the feet, Space qinggong to the cursor)
@@ -1341,11 +1362,10 @@ function FightCanvas(props: {
         if (slot && !keys.has(k)) pressed.slots.push(Number(k) - 1);
         if (!keys.has(k) && (k === 'v' || k === '[' || k === ']')) {
           const v = tilt.current;
-          if (k === 'v') v.now = v.now > 0 ? 0 : v.last;
+          if (k === 'v') v.goal = v.goal > 0 ? 0 : v.last;
           else
-            v.now = Math.min(VIEW.max, Math.max(0, v.now + (k === ']' ? VIEW.step : -VIEW.step)));
-          if (v.now > 0) v.last = v.now;
-          if (scene) scene.tiltDeg = v.now;
+            v.goal = Math.min(VIEW.max, Math.max(0, v.goal + (k === ']' ? VIEW.step : -VIEW.step)));
+          if (v.goal > 0) v.last = v.goal;
         }
         // (Jan: the leap is off your keys; a movement art aimed at other ground, or flight on X, takes you there.
         // The rule stays, for the foes that leap by themselves)
@@ -1406,10 +1426,31 @@ function FightCanvas(props: {
       }
       toCanvas(e);
     };
-    // The left button plays the basic of the technique you hold (R2b).
+    // The left button plays the basic of the technique you hold (R2b); the middle button held and dragged tilts the
+    // view (Jan, 2026-12-09: "make it so the camera angle is draggable with middle mouse"): up tilts it back toward
+    // the horizon, down toward straight down, `TILT_DRAG` degrees a pixel.
+    let tiltDrag = false;
     const onDown = (e: MouseEvent) => {
       toCanvas(e);
       if (e.button === 0) pressed.basic = true;
+      if (e.button === 1) {
+        // (no browser autoscroll)
+        e.preventDefault();
+        tiltDrag = true;
+      }
+    };
+    const onDrag = (e: MouseEvent) => {
+      if (!tiltDrag) return;
+      if (!(e.buttons & 4)) {
+        tiltDrag = false;
+        return;
+      }
+      const v = tilt.current;
+      v.goal = Math.min(VIEW.max, Math.max(0, v.goal - e.movementY * TILT_DRAG));
+      if (v.goal > 0) v.last = v.goal;
+    };
+    const onUp = (e: MouseEvent) => {
+      if (e.button === 1) tiltDrag = false;
     };
     // The wheel cycles the movement arts (R2 playtest); Ctrl and the wheel zoom.
     const onWheel = (e: WheelEvent) => {
@@ -1417,7 +1458,10 @@ function FightCanvas(props: {
       // (the stress test has no arts to pick: its wheel zooms with or without Ctrl, as far in as a duel's view)
       if (!e.ctrlKey && me >= 0) cycle(e.deltaY > 0 ? 1 : -1);
       else if (scene)
-        scene.zoom = Math.min(me < 0 ? 60 : 4, Math.max(0.1, scene.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+        scene.zoom = Math.min(
+          me < 0 ? 60 : 4,
+          Math.max(0.1, scene.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)),
+        );
     };
     const noMenu = (e: Event) => e.preventDefault();
 
@@ -1490,6 +1534,9 @@ function FightCanvas(props: {
       el.appendChild(app.canvas);
       app.canvas.addEventListener('mousemove', onMove);
       app.canvas.addEventListener('mousedown', onDown);
+      // (on the window, so a drag that leaves the canvas keeps tilting till the button is let go)
+      window.addEventListener('mousemove', onDrag);
+      window.addEventListener('mouseup', onUp);
       app.canvas.addEventListener('wheel', onWheel, { passive: false });
       app.canvas.addEventListener('contextmenu', noMenu);
       scene = new RtScene(app, mode.kind === 'stress' ? 12000 : 6000);
@@ -1525,7 +1572,8 @@ function FightCanvas(props: {
       // with hit-stop on the fight holds as a hit's would.
       if (world3d)
         world3d.onBeat = (w, at, reach) => {
-          if (setup.impact) stop = Math.max(stop, (IMPACT.light + (IMPACT.heavyFrames - IMPACT.light) * w) / 60);
+          if (setup.impact)
+            stop = Math.max(stop, (IMPACT.light + (IMPACT.heavyFrames - IMPACT.light) * w) / 60);
           scene!.impact(w);
           if (reach > 0) scene!.flashNear(at.x, at.y, reach, w);
         };
@@ -1554,7 +1602,11 @@ function FightCanvas(props: {
           loaded = true;
           return null;
         }
-        return !ground ? 'Building the arena' : of < 0 ? 'Loading the figures' : `Dressing the figures ${fig3d!.figuresIn} of ${of}`;
+        return !ground
+          ? 'Building the arena'
+          : of < 0
+            ? 'Loading the figures'
+            : `Dressing the figures ${fig3d!.figuresIn} of ${of}`;
       };
       const tick = (now: number) => {
         if (disposed || !scene || manual) return;
@@ -1625,6 +1677,13 @@ function FightCanvas(props: {
           }
         }
         const t1 = performance.now();
+        // (the tilt eased to where the keys or the drag put it, a quick follow with no lag felt)
+        const v = tilt.current;
+        if (v.now !== v.goal) {
+          v.now += (v.goal - v.now) * (1 - Math.exp(-frameDt * TILT_EASE));
+          if (Math.abs(v.goal - v.now) < 0.01) v.now = v.goal;
+          scene.tiltDeg = v.now;
+        }
         scene.mark = me >= 0 ? controls[me]! : null;
         scene.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), frameDt);
         // R5.6: the figures in 3D are drawn on their own canvas first, then shown in the scene from it
@@ -1649,7 +1708,7 @@ function FightCanvas(props: {
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${fig3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.groundStats ? `   ground ${world3d.groundStats.placed} models ${Math.round(world3d.groundStats.tris / 1000)}k tris` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${scene.tiltDeg}°`} · V flips · [ ] tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}${world3d ? ` · K hour: ${world3d.light.name} · I style: ${world3d.styleName}` : ''}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${Math.round(scene.tiltDeg)}°`} · V flips · [ ] or middle-drag tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}${world3d ? ` · K hour: ${world3d.light.name} · I style: ${world3d.styleName}` : ''}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {
@@ -1714,6 +1773,8 @@ function FightCanvas(props: {
       disposed = true;
       cancelAnimationFrame(raf);
       window.removeEventListener('keydown', down);
+      window.removeEventListener('mousemove', onDrag);
+      window.removeEventListener('mouseup', onUp);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', letGo);
       document.removeEventListener('visibilitychange', letGo);
@@ -1722,7 +1783,18 @@ function FightCanvas(props: {
       if (app.renderer) app.destroy(true, { children: true });
       world3d?.dispose();
     };
-  }, [fight, mode, lookScale, setup.clock, setup.day, setup.impact, setup.seed, atStart, hotbar, moves]);
+  }, [
+    fight,
+    mode,
+    lookScale,
+    setup.clock,
+    setup.day,
+    setup.impact,
+    setup.seed,
+    atStart,
+    hotbar,
+    moves,
+  ]);
 
   return (
     <div className="rt-fight">
