@@ -40,6 +40,7 @@ const HELP = `npm run capture -- [options]
   --name <s>       the files' name (default from the URL)
   --ready <js>     what to wait for (default: window.fig3dReady on &fig3d, window.rtReady in a fight, else load)
   --settle <s>     seconds to wait after ready (default 1)
+  --timeout <s>    how long to wait for ready before giving up and saying what the page waits on (default 600)
   --gl <how>       auto (the GPU, else SwiftShader), gpu or swiftshader (default auto)
   --base <url>     a dev server to use; otherwise one of this checkout's is reused, or one is started`;
 
@@ -60,6 +61,7 @@ const { values: o } = parseArgs({
     name: { type: 'string' },
     ready: { type: 'string' },
     settle: { type: 'string', default: '1' },
+    timeout: { type: 'string', default: '600' },
     gl: { type: 'string', default: 'auto' },
     base: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
@@ -334,6 +336,80 @@ function clearOld() {
   for (const f of readdirSync(OUT)) if (mine.test(f)) rmSync(path.join(OUT, f));
 }
 
+// ---- opening: the page's requests followed, so a slow or stuck load says what it waits on instead of hanging. Not
+// the load event: a cold dev server can take minutes over a thousand modules, and the ready flag comes after it anyway.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function open(page, url, ready) {
+  const limit = Number(o.timeout) * 1000;
+  const pending = new Map();
+  let done = 0;
+  let aborted = 0;
+  let crashed = false;
+  let loads = 0;
+  let reloading = false;
+  page.on('request', (r) => pending.set(r, Date.now()));
+  page.on('requestfinished', (r) => {
+    pending.delete(r);
+    done++;
+  });
+  page.on('requestfailed', (r) => {
+    pending.delete(r);
+    const why = r.failure()?.errorText ?? '';
+    // (Windows telling Chromium its network changed, a VPN or a Hyper-V, WSL or Docker adapter coming and going, aborts
+    // every request in flight, localhost's too)
+    if (why.includes('ERR_NETWORK_CHANGED')) aborted++;
+    else errors.push(`request failed: ${r.url()} (${why})`);
+  });
+  page.on('crash', () => (crashed = true));
+  page.on('framenavigated', (f) => {
+    if (f !== page.mainFrame() || ++loads === 1 || reloading) return;
+    log('the page loaded again by itself: Vite reloads it when a file it watches changes or it optimizes new dependencies');
+  });
+  const started = Date.now();
+  const secs = () => ((Date.now() - started) / 1000).toFixed(0);
+  const status = () => {
+    const [oldest] = [...pending].sort((a, b) => a[1] - b[1]);
+    if (!oldest) return `${done} requests done, none open: the page isn't waiting on the server, so it never set ${ready} (the wrong page? see its errors)`;
+    return `${done} requests done, ${pending.size} open, the oldest for ${((Date.now() - oldest[1]) / 1000).toFixed(0)} s: ${oldest[0].url().replace(server.base, '')}`;
+  };
+  // (a crashed page never answers, so every look into it is given up after a while)
+  const isReady = () =>
+    crashed ? false : Promise.race([page.evaluate(ready).catch(() => false), sleep(5000).then(() => false)]);
+
+  log(`opening ${url.href}, then waiting for ${ready}`);
+  await page.goto(url.href, { waitUntil: 'commit', timeout: limit });
+  let tries = 0;
+  let seen = 0;
+  let said = Date.now();
+  for (;;) {
+    if (crashed)
+      throw new Error(`the page crashed after ${secs()} s (Chromium's renderer died, often its GPU process): run it again, or with --gl swiftshader`);
+    if (await isReady()) {
+      log(`ready after ${secs()} s (${done} requests)`);
+      return;
+    }
+    if (aborted > seen) {
+      seen = aborted;
+      if (++tries > 3)
+        throw new Error(
+          `Windows keeps telling Chromium its network changed: ${aborted} requests aborted with ERR_NETWORK_CHANGED, and 3 fresh loads didn't get past it. A VPN or a virtual network adapter (Hyper-V, WSL, Docker) coming and going does it; try again once it settles.`,
+        );
+      log(`${aborted} request(s) aborted with ERR_NETWORK_CHANGED (Windows told Chromium its network changed); loading again, ${tries} of 3`);
+      await sleep(1000);
+      reloading = true;
+      await page.reload({ waitUntil: 'commit', timeout: limit }).catch(() => {});
+      reloading = false;
+      continue;
+    }
+    if (Date.now() - started > limit) throw new Error(`not ready after ${o.timeout} s: ${status()}`);
+    if (Date.now() - said > 15_000) {
+      said = Date.now();
+      log(`still loading after ${secs()} s: ${status()}`);
+    }
+    await sleep(500);
+  }
+}
+
 // ---- the run
 const server = await devServer();
 log(server.how);
@@ -350,15 +426,12 @@ try {
     if (m.type() === 'error') errors.push(`console error: ${m.text()}`);
     else if (o.console) messages.push(`console ${m.type()}: ${m.text()}`);
   });
-  page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()} (${r.failure()?.errorText})`));
-  page.on('response', (r) => r.status() >= 400 && errors.push(`HTTP ${r.status()}: ${r.url()}`));
+  page.on('response', (r) => {
+    if (r.status() >= 400) errors.push(`HTTP ${r.status()}: ${r.url()}`);
+  });
   const url = new URL(o.url, `${server.base}/`);
   if (o.step) await page.clock.install(); // (flowing as real time does until watching starts)
-  log(`opening ${url.href}`);
-  await page.goto(url.href, { waitUntil: 'load', timeout: 120_000 });
-  const ready = o.ready ?? defaultReady(url);
-  log(`waiting for ${ready}`);
-  await page.waitForFunction(ready, null, { timeout: 180_000, polling: 250 });
+  await open(page, url, o.ready ?? defaultReady(url));
   await page.waitForTimeout(Number(o.settle) * 1000);
   for (const s of steps(o.before)) await step(page, s, (ms) => page.waitForTimeout(ms));
 
@@ -377,6 +450,9 @@ try {
   }
   for (const f of files) log(`saved ${f}`);
   log(`WebGL ran on ${launched.how}`);
+} catch (e) {
+  log(`FAILED: ${String(e.message ?? e).split('\n')[0]}`);
+  process.exitCode = 1;
 } finally {
   for (const m of messages.slice(0, 40)) log(`  ${m.slice(0, 300)}`);
   if (errors.length) {
