@@ -78,7 +78,8 @@ export class Hybrid3d {
       b.p.push(x, h, y);
       b.n.push(nx / l, (2 * g.cell) / l, ny / l);
       b.c.push(...topTone(h));
-      b.q.push(0, 0, 0, 0);
+      // vCue.w = -1 marks the rolling ground floor mesh so the painterly shader never mistakes elevated hills for rock tops
+      b.q.push(0, 0, 0, -1);
     };
     const S = FLOOR_STEP;
     for (let j = 0; j < n; j += S)

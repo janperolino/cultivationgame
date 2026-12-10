@@ -181,6 +181,7 @@ export interface RegionPalette {
   faceAccent: RGB;
   strataK: number;
   moss: number;
+  meadowMix: number;
   stoneTint: RGB;
 }
 
@@ -195,6 +196,7 @@ export const REGION_PALETTES: Record<Exclude<RtGroundKind, 'none'>, RegionPalett
     faceAccent: [0.24, 0.33, 0.48],
     strataK: 1.0,
     moss: 0.0,
+    meadowMix: 0.0,
     stoneTint: [1.0, 1.0, 1.0],
   },
   pass: {
@@ -206,6 +208,7 @@ export const REGION_PALETTES: Record<Exclude<RtGroundKind, 'none'>, RegionPalett
     faceAccent: [0.27, 0.34, 0.46],
     strataK: 0.58,
     moss: 0.1,
+    meadowMix: 0.06,
     stoneTint: [0.56, 0.82, 1.55],
   },
   highlands: {
@@ -217,6 +220,7 @@ export const REGION_PALETTES: Record<Exclude<RtGroundKind, 'none'>, RegionPalett
     faceAccent: [0.26, 0.35, 0.49],
     strataK: 0.78,
     moss: 0.22,
+    meadowMix: 0.34,
     stoneTint: [0.50, 0.80, 1.75],
   },
   forest: {
@@ -228,6 +232,7 @@ export const REGION_PALETTES: Record<Exclude<RtGroundKind, 'none'>, RegionPalett
     faceAccent: [0.31, 0.35, 0.38],
     strataK: 0.26,
     moss: 0.82,
+    meadowMix: 0.88,
     stoneTint: [0.66, 0.86, 1.32],
   },
   field: {
@@ -239,6 +244,7 @@ export const REGION_PALETTES: Record<Exclude<RtGroundKind, 'none'>, RegionPalett
     faceAccent: [0.34, 0.36, 0.39],
     strataK: 0.24,
     moss: 0.56,
+    meadowMix: 0.78,
     stoneTint: [0.76, 0.90, 1.24],
   },
   village: {
@@ -250,6 +256,7 @@ export const REGION_PALETTES: Record<Exclude<RtGroundKind, 'none'>, RegionPalett
     faceAccent: [0.32, 0.35, 0.40],
     strataK: 0.32,
     moss: 0.24,
+    meadowMix: 0.14,
     stoneTint: [0.92, 0.90, 0.86],
   },
 };
@@ -305,6 +312,7 @@ export const STYLE_U = {
   uRegFaceAccent: { value: new THREE.Color(...C0.faceAccent) },
   uRegStrataK: { value: C0.strataK },
   uRegMoss: { value: C0.moss },
+  uRegMeadow: { value: C0.meadowMix },
   uRegStoneTint: { value: new THREE.Color(...C0.stoneTint) },
   uStyleTime: { value: 0 },
 };
@@ -320,6 +328,7 @@ export function setWorldRegion(kind: RtGroundKind) {
   STYLE_U.uRegFaceAccent.value.setRGB(...p.faceAccent);
   STYLE_U.uRegStrataK.value = p.strataK;
   STYLE_U.uRegMoss.value = p.moss;
+  STYLE_U.uRegMeadow.value = p.meadowMix;
   STYLE_U.uRegStoneTint.value.setRGB(...p.stoneTint);
 }
 

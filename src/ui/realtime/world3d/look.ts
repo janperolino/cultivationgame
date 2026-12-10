@@ -144,6 +144,8 @@ export const PAINT_TEX = {
   tWashDirt: { value: neutralTex(120) as THREE.Texture },
   tPaintStrata: { value: neutralTex(140) as THREE.Texture },
   tRockTop: { value: neutralTex(140) as THREE.Texture },
+  tGroundEarth: { value: neutralTex(140) as THREE.Texture },
+  tGroundMeadow: { value: neutralTex(132) as THREE.Texture },
 };
 
 let paintTexLoaded = false;
@@ -170,6 +172,8 @@ export function loadPaintTextures() {
   load('wash-dirt.webp', PAINT_TEX.tWashDirt);
   load('strata.webp', PAINT_TEX.tPaintStrata);
   load('rock-top.webp', PAINT_TEX.tRockTop);
+  load('ground-earth.webp', PAINT_TEX.tGroundEarth);
+  load('ground-meadow.webp', PAINT_TEX.tGroundMeadow);
 }
 
 /**
@@ -182,9 +186,9 @@ export function loadPaintTextures() {
 const STYLE_GLSL = /* glsl */ `
         uniform float uStyleOn, uRidge, uRidgeSun, uValley, uEdgePx, uGrit, uFine, uStains, uFloorTop;
         uniform float uPaint, uSnow, uFootAO, uStrata, uMistBand, uDetailFocus, uOpenDetail, uBrushStep, uStyleTime;
-        uniform float uRegStrataK, uRegMoss;
+        uniform float uRegStrataK, uRegMoss, uRegMeadow;
         uniform vec3 uRegFloorA, uRegFloorB, uRegTop, uRegFaceWarm, uRegFaceDark, uRegFaceAccent;
-        uniform sampler2D tWashStone, tWashDirt, tPaintStrata, tRockTop;
+        uniform sampler2D tWashStone, tWashDirt, tPaintStrata, tRockTop, tGroundEarth, tGroundMeadow;
         varying vec3 vBary;
         varying vec3 vEdge;
         varying vec4 vCue;
@@ -238,19 +242,49 @@ const STYLE_GLSL = /* glsl */ `
             float sunCheck = dot(wn.xz, vec2(-0.62, 0.28));
             vec3 planeTemp = mix(vec3(0.93, 0.94, 1.05), vec3(1.07, 1.01, 0.92), smoothstep(-0.6, 0.6, sunCheck));
 
-            // Horizontal surfaces: region-tuned earth washes on arena floor; selective rock grain on plateaus/tops
-            float floorMix = smoothstep(uFloorTop - 0.3, uFloorTop + 1.1, vWP.y);
+            // Horizontal surfaces: rolling ground mesh (vCue.w < -0.5) always uses hand-painted gouache ground textures
+            // regardless of hill elevation; 3D rock props always use rock tops (even low floor boulders).
+            float isFloorMesh = step(vCue.w, -0.5);
+            float floorMix = 1.0 - isFloorMesh;
             vec3 topTexA = texture2D(tRockTop, wpXZ * 0.082).rgb;
             vec3 topTexB = texture2D(tRockTop, wpXZ * 0.042 + vec2(0.31, 0.57)).rgb;
             vec3 topRaw = mix(topTexA, topTexB, 0.45);
             // Re-tint tRockTop luminances into the region's own rock top palette so slate/granite/sandstone stay true
             float topLum = dot(topRaw, vec3(0.3, 0.55, 0.15));
             vec3 topTex = mix(topRaw * vec3(1.16, 0.96, 0.72), uRegTop * (0.62 + 0.96 * topLum), 0.72);
-            vec3 floorCol = uRegFloorA * (1.0 + wash * 0.48 + macro * 0.28);
-            floorCol = mix(floorCol, uRegFloorB * (1.0 + wash * 0.38), smoothstep(-0.15, 0.36, macro) * 0.62);
-            // Soft painted stony patches across the clearing floor (kept calm so fighters & VFX pop)
-            float stonePatch = smoothstep(0.18, 0.48, sn(wpXZ * 0.13 + vec2(3.1, 7.4)) - 0.5 + wash * 0.30);
-            floorCol = mix(floorCol, topTex * 0.66, stonePatch * mix(0.36, openK * 0.85 + 0.26 * focal, uDetailFocus));
+
+            // Hand-painted gouache earth ground (patch-masked dual-scale rotation keeps brushstrokes crisp with zero grid tiling)
+            float tileBlend = smoothstep(0.28, 0.72, sn(wpXZ * 0.042 + vec2(2.1, 6.3)));
+            vec2 gUvA = wpXZ * 0.095;
+            vec2 gUvB = vec2(wpXZ.x * 0.76 - wpXZ.y * 0.65, wpXZ.x * 0.65 + wpXZ.y * 0.76) * 0.068 + vec2(0.37, 0.71);
+            vec3 earthRaw = mix(texture2D(tGroundEarth, gUvA).rgb, texture2D(tGroundEarth, gUvB).rgb, tileBlend);
+            float earthLum = dot(earthRaw, vec3(0.3, 0.55, 0.15));
+            vec3 floorBase = mix(uRegFloorA, uRegFloorB, smoothstep(-0.18, 0.38, macro + wash * 0.30));
+            // SRGBColorSpace decodes mid-tone gouache earth around ~0.25 linear; expand stroke contrast cleanly around it
+            float earthStroke = clamp((earthLum - 0.25) * 2.4, -0.34, 0.36);
+            vec3 earthChroma = mix(vec3(1.0), earthRaw / max(earthLum, 0.08), 0.62);
+            vec3 earthCol = floorBase * (1.0 + earthStroke) * earthChroma;
+
+            // Hand-painted mossy meadow / woodland loam ground blended organically for Forest, Field & Highlands
+            vec3 meadowTex = vec3(0.28, 0.34, 0.17);
+            vec3 floorCol = earthCol;
+            if (uRegMeadow > 0.01 || uRegMoss > 0.01) {
+              vec2 mUvA = wpXZ * 0.125;
+              vec2 mUvB = vec2(wpXZ.x * 0.94 - wpXZ.y * 0.34, wpXZ.x * 0.34 + wpXZ.y * 0.94) * 0.092 + vec2(0.53, 0.29);
+              vec3 meadowRaw = mix(texture2D(tGroundMeadow, mUvA).rgb, texture2D(tGroundMeadow, mUvB).rgb, tileBlend);
+              float meadowLum = dot(meadowRaw, vec3(0.3, 0.55, 0.15));
+              float meadowStroke = clamp((meadowLum - 0.21) * 2.5, -0.38, 0.42);
+              vec3 meadowChroma = mix(vec3(1.0), meadowRaw / max(meadowLum, 0.08), 0.78);
+              meadowTex = mix(meadowRaw * 1.48, floorBase * (1.0 + meadowStroke) * meadowChroma, 0.45);
+              if (uRegMeadow > 0.01) {
+                float turfPatch = smoothstep(0.16, 0.78, uRegMeadow + macro * 0.44 + wash * 0.24);
+                floorCol = mix(earthCol, meadowTex, turfPatch);
+              }
+            }
+            floorCol *= 1.0 + wash * 0.18;
+            // Subtle stony/gravel transition patches near rock feet & clearing edges (calm so fighters & VFX pop)
+            float stonePatch = smoothstep(0.22, 0.52, sn(wpXZ * 0.13 + vec2(3.1, 7.4)) - 0.5 + wash * 0.28);
+            floorCol = mix(floorCol, topTex * 0.68, stonePatch * mix(0.24, openK * 0.55 + 0.22 * focal, uDetailFocus) * (1.0 - 0.65 * uRegMeadow));
             // Broad sunlit gouache top planes in open areas; crisp fractured grain concentrated near lips & cracks
             vec3 topBase = uRegTop * (1.0 + wash * 0.44 + macro * 0.18) * planeTemp;
             float topTexMix = mix(0.68, openK + (0.80 - openK) * focal, uDetailFocus);
@@ -291,12 +325,13 @@ const STYLE_GLSL = /* glsl */ `
 
             vec3 rock = mix(faceCol, horiz, topMask);
 
-            // Painterly muted dusty-olive moss / lichen draping over upward-facing boulder crowns & crevices (forest/field/highlands)
+            // Painterly muted dusty-olive moss / lichen draping over upward-facing boulder crowns & crevices
             if (uRegMoss > 0.01) {
               float mossPatch = smoothstep(0.32, 0.76, wn.y + wash * 0.42 + macro * 0.22 + nearCrease * 0.25 - 0.12);
               float mossMask = mossPatch * floorMix * uRegMoss * smoothstep(0.18, 0.78, brushBreak + 0.28);
               vec3 mossBase = mix(vec3(0.24, 0.30, 0.15), vec3(0.37, 0.40, 0.19), smoothstep(-0.2, 0.35, wash + macro * 0.5));
-              rock = mix(rock, mossBase, clamp(mossMask * 0.86, 0.0, 0.88));
+              mossBase = mix(mossBase, meadowTex * 1.12, 0.58);
+              rock = mix(rock, mossBase, clamp(mossMask * 0.88, 0.0, 0.90));
             }
 
             // Deep grounded contact AO at rock bases (vCue.y) & cool slate-violet crevice ink pooling
@@ -399,7 +434,7 @@ const SHAFTS_GLSL = /* glsl */ `
 export function clayMaterial(): THREE.MeshLambertMaterial {
   loadPaintTextures();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  mat.customProgramCacheKey = () => 'clay-lit-styled-v3';
+  mat.customProgramCacheKey = () => 'clay-lit-styled-v6';
   // (the builders mark each geometry's sharp edges for it before it is first drawn: edges.ts markEdges)
   mat.userData.edges = true;
   mat.onBeforeCompile = (sh) => {
