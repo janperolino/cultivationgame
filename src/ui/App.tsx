@@ -3,6 +3,7 @@ import { CultivateScreen } from './CultivateScreen.tsx';
 import { CreationScreen } from './CreationScreen.tsx';
 import { DevConsole } from './dev/DevConsole.tsx';
 import { RealtimeDev } from './realtime/RealtimeDev.tsx';
+import { useRtOpen } from './realtime/open.ts';
 import { RoutineScreen } from './RoutineScreen.tsx';
 import { GlassBackground } from './GlassBackground.tsx';
 import { ShellHeader } from './ShellHeader.tsx';
@@ -241,6 +242,7 @@ export function App() {
   const inScene = useGame((s) => !!s.game?.goin);
   const leavingCard = useGoIn((u) => u.leaving !== null);
   const going = !fighting && (inScene || leavingCard);
+  const rtOpen = useRtOpen((s) => s.open);
 
   // Opening a screen clears its dot, and so does something new arriving while it is open.
   const here = phase === 'playing' && !creating ? current.id : null;
@@ -278,8 +280,8 @@ export function App() {
               </Suspense>
             </div>
           )}
-          {phase === 'playing' && !creating && <GuideLayer />}
-          <ItemTipLayer />
+          {phase === 'playing' && !creating && !rtOpen && <GuideLayer />}
+          {!rtOpen && <ItemTipLayer />}
           <div
             className={`shell is-${current.id}`}
             hidden={(fighting || going) && phase === 'playing'}
@@ -372,12 +374,12 @@ export function App() {
               )}
             </div>
 
-            <Toasts />
+            {!rtOpen && <Toasts />}
             <SlotNotice />
-            {/* The real-time prototype opens on ?rt in every build, so friends can try it (Jan). */}
-            <RealtimeDev />
             {import.meta.env.DEV && <DevConsole />}
           </div>
+          {/* The real-time prototype opens on ?rt in every build, so friends can try it (Jan). */}
+          <RealtimeDev />
         </div>
       </div>
     </>

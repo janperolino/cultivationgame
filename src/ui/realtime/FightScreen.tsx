@@ -419,9 +419,10 @@ function Launcher(props: {
               stage={s.foeStage}
               onChange={(realm, stage) => set({ foeRealm: realm, foeStage: stage })}
             />
-            <label className="rt-field">
-              <span>Foes</span>
+            <div className="rt-field is-kit">
+              <label htmlFor="rt-foes">Foes</label>
               <input
+                id="rt-foes"
                 type="range"
                 min={1}
                 max={24}
@@ -430,17 +431,23 @@ function Launcher(props: {
                 onChange={(e) => set({ foes: Number(e.target.value) })}
               />
               <span className="rt-num">{s.foes}</span>
-              <select value={s.foeKit} onChange={(e) => set({ foeKit: e.target.value as RtKit })}>
+              <select
+                className="rt-kit"
+                aria-label="Foe loadout"
+                value={s.foeKit}
+                onChange={(e) => set({ foeKit: e.target.value as RtKit })}
+              >
                 {KITS.map((k) => (
                   <option key={k.id} value={k.id}>
                     {k.name}
                   </option>
                 ))}
               </select>
-            </label>
-            <label className="rt-field">
-              <span>Allies</span>
+            </div>
+            <div className="rt-field is-kit">
+              <label htmlFor="rt-allies">Allies</label>
               <input
+                id="rt-allies"
                 type="range"
                 min={0}
                 max={23}
@@ -448,9 +455,11 @@ function Launcher(props: {
                 value={s.allies}
                 onChange={(e) => set({ allies: Number(e.target.value) })}
               />
-              <span className="rt-num">{s.allies === 0 ? 'none: you alone' : s.allies}</span>
+              <span className="rt-num">{s.allies === 0 ? 'none (you alone)' : s.allies}</span>
               {s.allies > 0 && (
                 <select
+                  className="rt-kit"
+                  aria-label="Ally loadout"
                   value={s.allyKit}
                   onChange={(e) => set({ allyKit: e.target.value as RtKit })}
                 >
@@ -461,7 +470,7 @@ function Launcher(props: {
                   ))}
                 </select>
               )}
-            </label>
+            </div>
             {s.allies > 0 && (
               <RealmPick
                 label="Allies are"
@@ -480,8 +489,12 @@ function Launcher(props: {
             <label className="rt-field">
               <span>Ground</span>
               <select
+                className="rt-wide"
                 value={s.ground}
-                onChange={(e) => set({ ground: e.target.value as RtGroundKind })}
+                onChange={(e) => {
+                  const ground = e.target.value as RtGroundKind;
+                  set({ ground, look: s.look ? { ...s.look, variant: undefined } : undefined });
+                }}
               >
                 {RT_GROUNDS.map((g) => (
                   <option key={g.id} value={g.id}>
@@ -491,9 +504,10 @@ function Launcher(props: {
               </select>
             </label>
             {s.ground !== 'none' && (
-              <label className="rt-field">
+              <div className="rt-field">
                 <span>Variant</span>
                 <select
+                  aria-label="Ground variant"
                   value={s.look?.variant ?? ''}
                   onChange={(e) =>
                     set({ look: { ...s.look, variant: e.target.value || undefined } })
@@ -506,20 +520,24 @@ function Launcher(props: {
                     </option>
                   ))}
                 </select>
-                {(Object.keys(RT_MODS) as RtModId[]).map((m) => (
-                  <span key={m} className="rt-num">
-                    <input
-                      type="checkbox"
-                      checked={s.look?.mods?.includes(m) ?? false}
-                      onChange={(e) => {
-                        const mods = (s.look?.mods ?? []).filter((o) => o !== m);
-                        set({ look: { ...s.look, mods: e.target.checked ? [...mods, m] : mods } });
-                      }}
-                    />
-                    {m}
-                  </span>
-                ))}
-              </label>
+                <span className="rt-checks">
+                  {(Object.keys(RT_MODS) as RtModId[]).map((m) => (
+                    <label key={m} className="rt-check">
+                      <input
+                        type="checkbox"
+                        checked={s.look?.mods?.includes(m) ?? false}
+                        onChange={(e) => {
+                          const mods = (s.look?.mods ?? []).filter((o) => o !== m);
+                          set({
+                            look: { ...s.look, mods: e.target.checked ? [...mods, m] : mods },
+                          });
+                        }}
+                      />
+                      <span>{m}</span>
+                    </label>
+                  ))}
+                </span>
+              </div>
             )}
             <label className="rt-field">
               <span>Mastery</span>
@@ -535,15 +553,20 @@ function Launcher(props: {
                 {Math.round(s.mastery * 100)}% · cooldowns −{Math.round(s.mastery * 40)}%
               </span>
             </label>
-            <label className="rt-field">
-              <span>Foe</span>
-              <input
-                type="checkbox"
-                checked={s.foeFights}
-                onChange={(e) => set({ foeFights: e.target.checked })}
-              />
+            <label className="rt-field is-toggle">
+              <span>Foe AI</span>
+              <span className="rt-toggle">
+                <input
+                  type="checkbox"
+                  checked={s.foeFights}
+                  onChange={(e) => set({ foeFights: e.target.checked })}
+                />
+                <span>Fights back</span>
+              </span>
               <span className="rt-num">
-                {s.foeFights ? 'fights back' : 'stands still (a dummy for judging looks)'}
+                {s.foeFights
+                  ? 'active opponent using Battle IQ below'
+                  : 'unchecked: stands still as a dummy for testing looks'}
               </span>
             </label>
             <label className="rt-field">
@@ -770,7 +793,7 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
         </button>
       </div>
       <h3>Hotbar</h3>
-      <div className="rt-lo-row">
+      <div className="rt-lo-row is-hotbar">
         {s.hotbar.map((id, i) => (
           <div
             key={i}
@@ -862,7 +885,8 @@ function Loadout(props: { setup: Setup; onChange(s: Setup): void }) {
               </span>
               <span className="rt-lo-stats">
                 qi {Math.round(form.qi * 100)}% · Focus {form.focus.toFixed(2)} · cooldown{' '}
-                {form.cooldown} s · windup {form.windup} s{range ? ` · ${range} m` : ''}
+                {form.cooldown}&#8239;s · windup {form.windup}&#8239;s
+                {range ? ` · ${range}\u202fm` : ''}
               </span>
               <span className="rt-lo-tags">
                 {a.basic && <i>basic string + finisher</i>}
@@ -895,9 +919,12 @@ function FeelSwitches(props: { setup: Setup; onChange(s: Setup): void }) {
   const s = props.setup;
   const feel = (patch: Partial<RtFeel>) => props.onChange({ ...s, feel: { ...s.feel, ...patch } });
   const box = (label: string, on: boolean, set: (v: boolean) => void, says: string) => (
-    <label className="rt-field">
+    <label className="rt-field is-toggle">
       <span>{label}</span>
-      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+      <span className="rt-toggle">
+        <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+        <span>{on ? 'On' : 'Off'}</span>
+      </span>
       <span className="rt-num">{says}</span>
     </label>
   );
@@ -1211,10 +1238,16 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
   const onBack = () => back.current();
   const realmName = (id: RealmId) => REALMS.find((r) => r.id === id)!.name;
   const arenaName = RT_ARENA_NAMES[arenaRealm(fight)] ?? RT_ARENA_NAMES.default;
-  const title =
+  const groundName = fight.ground
+    ? RT_GROUNDS.find((g) => g.id === fight.ground!.kind)?.name
+    : undefined;
+  const placeTitle = groundName ? `${groundName} · ${arenaName}` : arenaName;
+  const titleHead = `${mode.kind === 'replay' ? 'Replay · ' : mode.kind === 'stress' ? `Stress test (${fight.fighters.length}) · ` : ''}${placeTitle} · ${Math.round(fight.radius * 2)} m`;
+  const titleSub =
     mode.kind !== 'stress'
-      ? `${mode.kind === 'replay' ? 'Replay · ' : ''}${arenaName} · ${Math.round(fight.radius * 2)} m across · you ${realmName(setup.youRealm)} ${setup.youStage} (×${fight.fighters[0]!.tempo.toFixed(2)}) vs ${setup.foes > 1 ? `${setup.foes} × ` : ''}${realmName(setup.foeRealm)} ${setup.foeStage} (×${(fight.fighters.find((x) => x.side === 1) ?? fight.fighters[0]!).tempo.toFixed(2)})${setup.allies > 0 ? ` · ${setup.allies} beside you` : ''} · ${setup.clock === 'mine' ? 'your clock' : 'the world’s clock'}`
-      : `Stress test · ${fight.fighters.length} fighters · ${arenaName}, ${Math.round(fight.radius * 2)} m across`;
+      ? `You ${realmName(setup.youRealm)} ${setup.youStage} (×${fight.fighters[0]!.tempo.toFixed(2)}) vs ${setup.foes > 1 ? `${setup.foes}× ` : ''}${realmName(setup.foeRealm)} ${setup.foeStage} (×${(fight.fighters.find((x) => x.side === 1) ?? fight.fighters[0]!).tempo.toFixed(2)})${setup.allies > 0 ? ` · +${setup.allies}` : ''} · ${setup.clock === 'mine' ? 'your clock' : 'world clock'}`
+      : 'Half at your realm vs half at foe’s';
+  const foeLabel = `${setup.foes > 1 ? `Foe (1/${setup.foes}) · ` : 'Foe · '}${realmName(setup.foeRealm)} ${setup.foeStage}${setup.foeFights ? '' : ' · dummy'}`;
 
   useEffect(() => {
     const el = host.current!;
@@ -1718,11 +1751,13 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           const perf = hudEl.querySelector<HTMLElement>('.rt-perf');
           if (perf)
             perf.textContent =
-              `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · worst ${f.max.toFixed(1)}\n` +
-              `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${fig3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.groundStats ? `   ground ${world3d.groundStats.placed} models ${Math.round(world3d.groundStats.tris / 1000)}k tris` : ''}\n` +
-              `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
-` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${Math.round(scene.tiltDeg)}°`}${autoTilt ? ` (auto, set ${Math.round(tilt.current.now)}°)` : ''} · V flips · [ ] or middle-drag tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}${world3d ? ` · K hour: ${world3d.light.name} · I style: ${world3d.styleName}` : ''}`;
+              `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · max ${f.max.toFixed(1)}\n` +
+              `rules ${s.mean.toFixed(2)} · draw ${d.mean.toFixed(2)}${fig3d ? ` · 3D ${fig3dT.stats().mean.toFixed(2)}` : ''}${world3d ? ` · world ${world3d.lastMs.toFixed(2)}` : ''} ms\n` +
+              `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight${world3d?.groundStats ? ` · ${world3d.groundStats.placed} props ${Math.round(world3d.groundStats.tris / 1000)}k tris` : ''}`;
+          const devbar = hudEl.querySelector<HTMLElement>('.rt-devbar');
+          if (devbar)
+            devbar.textContent =
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${Math.round(scene.tiltDeg)}°`}${autoTilt ? ` (auto, set ${Math.round(tilt.current.now)}°)` : ''} · V flip · [ ] or middle-drag tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}${world3d ? ` · K hour: ${world3d.light.name} · I style: ${world3d.styleName}` : ''}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {
@@ -1816,9 +1851,16 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       <div className="rt-canvas" ref={host} />
       {vfxLab && !loading && <VfxLab fight={fight} world={world3dRef} />}
       <div className="rt-hud" ref={hud}>
-        <div className="rt-title">{title}</div>
+        <div className="rt-title">
+          <strong>{titleHead}</strong>
+          <span>{titleSub}</span>
+        </div>
         <pre className="rt-perf" />
         <div className="rt-foe">
+          <div className="rt-foe-head">
+            <span className="rt-foe-name">{foeLabel}</span>
+            <span className="rt-foe-val" />
+          </div>
           <div className="rt-bar rt-shield">
             <i />
           </div>
@@ -1829,17 +1871,33 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         {mode.kind !== 'stress' && (
           <div className="rt-me">
             <div className="rt-bars">
-              <div className="rt-bar rt-hp">
-                <i />
+              <div className="rt-bar-row">
+                <span className="rt-bar-lbl">HP</span>
+                <div className="rt-bar rt-hp">
+                  <i />
+                </div>
+                <span className="rt-bar-val" data-val="hp" />
               </div>
-              <div className="rt-bar rt-shield">
-                <i />
+              <div className="rt-bar-row">
+                <span className="rt-bar-lbl">Shield</span>
+                <div className="rt-bar rt-shield">
+                  <i />
+                </div>
+                <span className="rt-bar-val" data-val="shield" />
               </div>
-              <div className="rt-bar rt-qi">
-                <i />
+              <div className="rt-bar-row">
+                <span className="rt-bar-lbl">Qi</span>
+                <div className="rt-bar rt-qi">
+                  <i />
+                </div>
+                <span className="rt-bar-val" data-val="qi" />
               </div>
-              <div className="rt-bar rt-focus">
-                <i />
+              <div className="rt-bar-row">
+                <span className="rt-bar-lbl">Focus</span>
+                <div className="rt-bar rt-focus">
+                  <i />
+                </div>
+                <span className="rt-bar-val" data-val="focus" />
               </div>
             </div>
             <div className="rt-slots">
@@ -1849,6 +1907,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
                     <i />
                     <b>{i + 1}</b>
                     <span>{artOf(id).name}</span>
+                    <em className="rt-cd" />
                   </div>
                 ) : (
                   <div key={i} className="rt-slot is-empty">
@@ -1857,21 +1916,26 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
                 ),
               )}
             </div>
-            <div className="rt-slots rt-moves">
-              {moves.map((id, i) => (
-                <div
-                  key={id}
-                  className={`rt-slot rt-move${i === 0 ? ' is-picked' : ''}`}
-                  data-art={id}
-                >
-                  <i />
-                  <b />
-                  <span>{artOf(id).name}</span>
-                </div>
-              ))}
+            <div className="rt-moves-wrap">
+              <div className="rt-moves-hint">Shift · Q/E or wheel</div>
+              <div className="rt-slots rt-moves">
+                {moves.map((id, i) => (
+                  <div
+                    key={id}
+                    className={`rt-slot rt-move${i === 0 ? ' is-picked' : ''}`}
+                    data-art={id}
+                  >
+                    <i />
+                    <b />
+                    <span>{artOf(id).name}</span>
+                    <em className="rt-cd" />
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
+        <div className="rt-devbar" />
       </div>
       {loading && (
         <div className="rt-loading" role="status" aria-live="polite">
@@ -1937,18 +2001,33 @@ function updateHud(el: HTMLElement, fight: RtFight, me: number) {
     const bar = el.querySelector<HTMLElement>(sel);
     if (bar) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, v))})`;
   };
+  const setText = (sel: string, text: string) => {
+    const node = el.querySelector<HTMLElement>(sel);
+    if (node && node.textContent !== text) node.textContent = text;
+  };
+  const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`;
   const foe =
     fight.fighters.find((f) => f.side === 1 && f.alive) ?? fight.fighters.find((f) => f.side === 1);
   if (foe) {
-    setBar('.rt-foe .rt-hp i', foe.hp / foe.hpMax);
-    setBar('.rt-foe .rt-shield i', foe.shield / foe.shieldMax);
+    const fHp = foe.hp / Math.max(1, foe.hpMax);
+    const fSh = foe.shieldMax > 0 ? foe.shield / foe.shieldMax : 0;
+    setBar('.rt-foe .rt-hp i', fHp);
+    setBar('.rt-foe .rt-shield i', fSh);
+    setText('.rt-foe-val', `HP ${pct(fHp)} · Sh ${pct(fSh)}`);
   }
   const f = fight.fighters[me];
   if (!f) return;
-  setBar('.rt-me .rt-hp i', f.hp / f.hpMax);
-  setBar('.rt-me .rt-shield i', f.shield / f.shieldMax);
-  setBar('.rt-me .rt-qi i', f.qi / f.qiMax);
+  const hp = f.hp / Math.max(1, f.hpMax);
+  const sh = f.shieldMax > 0 ? f.shield / f.shieldMax : 0;
+  const qi = f.qi / Math.max(1, f.qiMax);
+  setBar('.rt-me .rt-hp i', hp);
+  setBar('.rt-me .rt-shield i', sh);
+  setBar('.rt-me .rt-qi i', qi);
   setBar('.rt-me .rt-focus i', f.focus);
+  setText('[data-val="hp"]', pct(hp));
+  setText('[data-val="shield"]', pct(sh));
+  setText('[data-val="qi"]', pct(qi));
+  setText('[data-val="focus"]', f.slowing ? `SLOW ${pct(f.focus)}` : pct(f.focus));
   el.querySelector('.rt-me .rt-focus')?.classList.toggle('is-slowing', f.slowing);
   // the technique whose basic the left button plays
   el.querySelectorAll<HTMLElement>('.rt-slots:not(.rt-moves) .rt-slot').forEach((slot) =>
@@ -1957,9 +2036,18 @@ function updateHud(el: HTMLElement, fight: RtFight, me: number) {
   RT_ART_IDS.forEach((id) => {
     // an art can sit in more than one place (Mountain Leap on the bar and among the movement arts)
     const cd = rtCooldown(f, id);
-    const full = RT_ARTS[id].forms[0]!.cooldown;
-    el.querySelectorAll<HTMLElement>(`.rt-slot[data-art="${id}"] i`).forEach((slot) => {
-      slot.style.transform = `scaleY(${Math.min(1, cd / full)})`;
+    const form = RT_ARTS[id].forms[0]!;
+    const full = form.cooldown;
+    const cooling = cd > 0.04;
+    const noQi = form.qi > 0 && f.qi < form.qi * f.qiMax;
+    const cdText = cooling ? (cd >= 10 ? `${Math.ceil(cd)}` : cd.toFixed(1)) : '';
+    el.querySelectorAll<HTMLElement>(`.rt-slot[data-art="${id}"]`).forEach((slot) => {
+      slot.classList.toggle('is-cooling', cooling);
+      slot.classList.toggle('is-no-qi', !cooling && noQi);
+      const curtain = slot.querySelector<HTMLElement>('i');
+      if (curtain) curtain.style.transform = `scaleY(${full > 0 ? Math.min(1, cd / full) : 0})`;
+      const label = slot.querySelector<HTMLElement>('.rt-cd');
+      if (label && label.textContent !== cdText) label.textContent = cdText;
     });
   });
 }

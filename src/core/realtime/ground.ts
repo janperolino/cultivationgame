@@ -1096,20 +1096,44 @@ function placeThings(
     return true;
   };
   if (g.kind === 'village') {
-    // a street through the starts: houses in two rows, walls behind them, a well by the middle
+    // a street through the starts: well by the middle, then houses in two rows and walls behind them,
+    // expanding outward from x = 0 so large higher-realm arenas keep the village centred on the duel
     const b = RT_THINGS.house;
-    for (const side of [-1, 1]) {
-      const y = side * (5 + b.d / 2);
-      for (let x = -R; x < R; x += b.w + 2 + rng.next() * 3)
-        if (rng.next() < 0.85) place('house', x + b.w / 2, y + (rng.next() - 0.5), 0);
-      for (let x = -R; x < R; x += RT_THINGS.wall.w + 4)
-        if (rng.next() < 0.5) place('wall', x, side * (5 + b.d + 5), 0);
-      // a second row behind, looser
-      for (let x = -R; x < R; x += b.w + 5 + rng.next() * 6)
-        if (rng.next() < 0.6)
-          place('house', x + b.w / 2, side * (5 + b.d * 2.4 + rng.next() * 4), 0);
-    }
+    const cap = Math.floor(RT_GROUND.things * 0.72);
+    const room = () => g.things.length < cap;
     place('well', (rng.next() - 0.5) * 6, 2.5, 0);
+    const outX = (step: () => number, put: (x: number, side: number) => void) => {
+      for (let d = 0; d < R && room(); d += step()) {
+        const xs = d === 0 ? [0] : [d, -d];
+        for (const x of xs) {
+          for (const side of [-1, 1]) {
+            if (!room()) return;
+            put(x, side);
+          }
+        }
+      }
+    };
+    outX(
+      () => b.w + 2 + rng.next() * 3,
+      (x, side) => {
+        const y = side * (5 + b.d / 2);
+        if (rng.next() < 0.85) place('house', x + (rng.next() - 0.5) * 1.5, y + (rng.next() - 0.5), 0);
+      },
+    );
+    outX(
+      () => RT_THINGS.wall.w + 4,
+      (x, side) => {
+        if (rng.next() < 0.5) place('wall', x, side * (5 + b.d + 5), 0);
+      },
+    );
+    // a second row behind, looser
+    outX(
+      () => b.w + 5 + rng.next() * 6,
+      (x, side) => {
+        if (rng.next() < 0.6)
+          place('house', x + (rng.next() - 0.5) * 2, side * (5 + b.d * 2.4 + rng.next() * 4), 0);
+      },
+    );
   }
   const areaAll = Math.PI * R * R;
   for (const [k, per] of STANDS[g.kind as Exclude<RtGroundKind, 'none'>]) {
