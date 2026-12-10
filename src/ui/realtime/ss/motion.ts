@@ -43,7 +43,11 @@ const glow = new SpriteAPI('glow');
  *  look draws, null for the rest, which draw on the 2D layer as they always have. */
 export interface LookSink {
   blob(x: number, y: number, w: number, h: number, f: number, col: Color, a: number): void;
-  ring(x: number, y: number, f: number, r: number, w: number, col: Color, a: number): void;
+  ring(x: number, y: number, f: number, r: number, asp: number, w: number, col: Color, a: number): void;
+  /** M.line's soft line (a wide faint band, the line, a white-hot core when `core`); pts may be reused after. */
+  line(pts: readonly Pt[], w: number, col: Color, a: number, core: boolean): void;
+  /** M.ribbon's soft ribbon. */
+  ribbon(pts: readonly AlongPt[], w: (u: number) => number, col: (u: number) => Color, a: (u: number) => number): void;
 }
 export const SINK: { to: LookSink | null } = { to: null };
 
@@ -136,7 +140,7 @@ export const M = {
   /** An upright ring across direction f, as the top-down camera sees it. */
   ring(x: number, y: number, f: number, r: number, asp: number, w: number, col: Color, a: number) {
     if (a <= 0 || r <= 0) return;
-    if (SINK.to) return SINK.to.ring(x, y, f, r, w, col, a);
+    if (SINK.to) return SINK.to.ring(x, y, f, r, asp, w, col, a);
     GL11.glDisable(GL11.GL_TEXTURE_2D);
     GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
     const c = fcos(f);
@@ -205,6 +209,7 @@ export const M = {
   /** A soft line: a wide faint band of the colour and a thin white-hot core. */
   line(pts: readonly Pt[], w: number, col: Color, a: number, core = true) {
     if (pts.length < 2 || a <= 0) return;
+    if (SINK.to) return SINK.to.line(pts, w, col, a, core && DETAIL.k >= 0.6);
     GL11.glDisable(GL11.GL_TEXTURE_2D);
     GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
     if (DETAIL.k < 0.6)
@@ -244,6 +249,7 @@ export const M = {
   ribbon(pts: readonly AlongPt[], w: (u: number) => number, col: (u: number) => Color, a: (u: number) => number) {
     const n = pts.length;
     if (n < 2) return;
+    if (SINK.to) return SINK.to.ribbon(pts, w, col, a);
     GL11.glDisable(GL11.GL_TEXTURE_2D);
     GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
     for (const side of [1, -1]) {

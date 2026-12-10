@@ -12,6 +12,7 @@
 // bolt it is the tail of, the chest it gathers at), else the ground's. The scene answers that (`place`).
 import * as THREE from 'three';
 import type { Color as SsColor, Particles, Vec } from '../ss/engine.ts';
+import type { AlongPt, Pt } from '../ss/motion.ts';
 import { U } from '../ss/engine.ts';
 
 /** The scene's answer: the 3D point (metres: x across, h up, y down the map) a look's drawn point (u) stands for. */
@@ -29,10 +30,18 @@ void main() {
   mat3 m = mat3(modelMatrix) * mat3(instanceMatrix);
   vN = normalize(transpose(inverse(m)) * normal);
   vV = normalize(cameraPosition - wp.xyz);
-  gl_Position = projectionMatrix * viewMatrix * wp;
+  // (drawn a little toward the eye, by its own height: the camera is orthographic, so on the same pixels, and a glow
+  // at the ground's height, as Kindling Ring's runes skim, is not cut in half by the ground; Niagara's camera offset)
+  vec4 vp = viewMatrix * wp;
+  vp.z += 1.5 * length(instanceMatrix[1].xyz);
+  gl_Position = projectionMatrix * vp;
 }`;
 
-/** The 2D glow sprite's soft round falloff, worked out from how squarely the ellipsoid faces the eye: as sharp at any
+/** (Every added light here is raised to 2.2: the 2D layer added its light to the screen's sRGB values and the scene
+ *  adds in linear light, where a faint tail is many times brighter once shown, so a rune's glow came out a broad orange
+ *  ball; this is the 2D one's light over a dark ground, the same as it was.)
+ *
+ *  The 2D glow sprite's soft round falloff, worked out from how squarely the ellipsoid faces the eye: as sharp at any
  *  size as the screen is. `ADD` adds its light (the looks' blobs and hit particles); else it is laid over (smoke). */
 const BLOB_FRAG = /* glsl */ `
 varying vec4 vCol;
@@ -41,9 +50,9 @@ varying vec3 vV;
 void main() {
   float f = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
   // (ρ², the drawn point's distance from the middle, squared: 1 − f²; a bell, 1 at the heart and 0 at the rim)
-  float g = (exp(-3.0 * (1.0 - f * f)) - 0.0498) / 0.9502;
+  float g = max(0.0, (exp(-3.0 * (1.0 - f * f)) - 0.0498) / 0.9502);
   #ifdef ADD
-  gl_FragColor = vec4(vCol.rgb * vCol.a * g, 1.0);
+  gl_FragColor = vec4(vCol.rgb * pow(max(vCol.a * g, 0.0), 2.2), 1.0);
   #else
   gl_FragColor = vec4(vCol.rgb, vCol.a * g);
   #endif
@@ -72,8 +81,169 @@ void main() {
   float r = vRing.x;
   float w = max(vRing.y, 1e-3);
   float a = d < r ? smoothstep(r - w, r, d) : 1.0 - smoothstep(r, r + w * 0.25, d);
-  gl_FragColor = vec4(vCol.rgb * vCol.a * a * a, 1.0);
+  gl_FragColor = vec4(vCol.rgb * pow(max(vCol.a * a * a, 0.0), 2.2), 1.0);
 }`;
+
+/** A line or a ribbon (M.line, M.seg, M.ribbon): a strip down the path, turned to face the eye and widened in the
+ *  view (the camera is orthographic, so a metre is a metre: the way shipped engines draw trails and beams), its light
+ *  worked out across it per pixel, so it is sharp at any size, and drawn toward the eye by its half-width, so one
+ *  skimming the ground is not cut by it. */
+const STRIP_VERT = /* glsl */ `
+attribute vec3 aTan;
+attribute vec4 aCol;
+attribute vec4 aStrip;
+varying vec4 vCol;
+varying vec3 vStrip;
+void main() {
+  vCol = aCol;
+  // (aStrip: the side, -1 or 1; the half-width in metres; the profile, 0 a ribbon, 1 a line; the core's share)
+  vStrip = vec3(aStrip.x, aStrip.z, aStrip.w);
+  vec4 vp = viewMatrix * modelMatrix * vec4(position, 1.0);
+  vec2 t = (mat3(viewMatrix) * mat3(modelMatrix) * aTan).xy;
+  float l = length(t);
+  vec2 n = l > 1e-6 ? vec2(-t.y, t.x) / l : vec2(0.0, 1.0);
+  vp.xy += n * aStrip.x * aStrip.y;
+  vp.z += 1.5 * aStrip.y;
+  gl_Position = projectionMatrix * vp;
+}`;
+/** A ribbon is bright along its middle and fades to nothing at its edges (the 2D one's alpha, a to 0); a line is the
+ *  2D one's three bands, a faint one three times its width, the line, and a white-hot core, each edge a pixel soft. */
+const STRIP_FRAG = /* glsl */ `
+varying vec4 vCol;
+varying vec3 vStrip;
+void main() {
+  float d = abs(vStrip.x);
+  vec3 c;
+  if (vStrip.y < 0.5) c = vCol.rgb * pow(max(vCol.a * (1.0 - d), 0.0), 2.2);
+  else {
+    float e = max(fwidth(vStrip.x), 1e-4);
+    float band = 1.0 - smoothstep(1.0 - e, 1.0, d);
+    float line = 1.0 - smoothstep(1.0 / 3.0 - e, 1.0 / 3.0 + e, d);
+    float core = vStrip.z > 0.0 ? 1.0 - smoothstep(vStrip.z - e, vStrip.z + e, d) : 0.0;
+    c = pow((pow(max(vCol.rgb, 0.0), vec3(1.0 / 2.2)) * (0.28 * band + 0.85 * line) + vec3(0.9 * core)) * vCol.a, vec3(2.2));
+  }
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
+/** The frame's lines and ribbons: one indexed draw, filled again each frame. */
+class Strips {
+  readonly mesh: THREE.Mesh;
+  private readonly pos: THREE.BufferAttribute;
+  private readonly tan: THREE.BufferAttribute;
+  private readonly col: THREE.BufferAttribute;
+  private readonly strip: THREE.BufferAttribute;
+  private readonly index: THREE.BufferAttribute;
+  private nv = 0;
+  private ni = 0;
+
+  constructor(
+    private readonly cap: number,
+    order: number,
+  ) {
+    const geo = new THREE.BufferGeometry();
+    const dyn = (n: number) => {
+      const b = new THREE.BufferAttribute(new Float32Array(cap * n), n);
+      b.setUsage(THREE.DynamicDrawUsage);
+      return b;
+    };
+    this.pos = dyn(3);
+    this.tan = dyn(3);
+    this.col = dyn(4);
+    this.strip = dyn(4);
+    this.index = new THREE.BufferAttribute(new Uint32Array(cap * 3), 1);
+    this.index.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', this.pos);
+    geo.setAttribute('aTan', this.tan);
+    geo.setAttribute('aCol', this.col);
+    geo.setAttribute('aStrip', this.strip);
+    geo.setIndex(this.index);
+    geo.setDrawRange(0, 0);
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: STRIP_VERT,
+      fragmentShader: STRIP_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+    });
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 30 + order;
+  }
+
+  begin() {
+    this.nv = 0;
+    this.ni = 0;
+  }
+
+  /** Room for a path of n points this frame? */
+  room(n: number) {
+    return this.nv + n * 2 <= this.cap && this.ni + (n - 1) * 6 <= this.cap * 3;
+  }
+
+  /** A path's point i, at (x, h, y) m, its way along the path (tx, th, ty), half-width w m, its colour and alpha, the
+   *  profile (0 a ribbon, 1 a line) and the core's share of the half-width (0 none). */
+  point(i: number, x: number, h: number, y: number, tx: number, th: number, ty: number, w: number, c: SsColor, a: number, prof: number, core: number) {
+    LIN.setRGB(c.r / 255, c.g / 255, c.b / 255, THREE.SRGBColorSpace);
+    const P = this.pos.array as Float32Array;
+    const T = this.tan.array as Float32Array;
+    const C = this.col.array as Float32Array;
+    const S = this.strip.array as Float32Array;
+    const al = Math.min(1, a) * (c.a / 255);
+    for (let side = -1; side <= 1; side += 2) {
+      const v = this.nv++;
+      P[v * 3] = x;
+      P[v * 3 + 1] = h;
+      P[v * 3 + 2] = y;
+      T[v * 3] = tx;
+      T[v * 3 + 1] = th;
+      T[v * 3 + 2] = ty;
+      C[v * 4] = LIN.r;
+      C[v * 4 + 1] = LIN.g;
+      C[v * 4 + 2] = LIN.b;
+      C[v * 4 + 3] = al;
+      S[v * 4] = side;
+      S[v * 4 + 1] = w;
+      S[v * 4 + 2] = prof;
+      S[v * 4 + 3] = core;
+    }
+    if (i > 0) {
+      const I = this.index.array as Uint32Array;
+      const b = this.nv - 4;
+      I[this.ni++] = b;
+      I[this.ni++] = b + 1;
+      I[this.ni++] = b + 2;
+      I[this.ni++] = b + 1;
+      I[this.ni++] = b + 3;
+      I[this.ni++] = b + 2;
+    }
+  }
+
+  end() {
+    this.mesh.geometry.setDrawRange(0, this.ni);
+    if (!this.ni) return;
+    for (const [b, n] of [
+      [this.pos, 3],
+      [this.tan, 3],
+      [this.col, 4],
+      [this.strip, 4],
+    ] as const) {
+      b.needsUpdate = true;
+      b.clearUpdateRanges();
+      b.addUpdateRange(0, this.nv * n);
+    }
+    this.index.needsUpdate = true;
+    this.index.clearUpdateRanges();
+    this.index.addUpdateRange(0, this.ni);
+  }
+
+  dispose() {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+}
 
 /** One kind of drawn piece this frame: an instanced draw filled again each frame. */
 class Draw {
@@ -152,6 +322,7 @@ class Draw {
 }
 
 const LIN = new THREE.Color();
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 
 /** A particle the looks threw (the engine's hit, smooth, smoke and dust kinds), in the scene's metres. */
 interface P3 {
@@ -189,6 +360,8 @@ export class Looks3d {
   private readonly glow: Draw;
   private readonly smoke: Draw;
   private readonly rings: Draw;
+  private readonly strips = new Strips(24000, 3);
+  private readonly pathPts: { x: number; h: number; y: number }[] = [];
   private readonly parts: P3[] = [];
   private readonly at = { x: 0, h: 0, y: 0 };
   private readonly m = new THREE.Matrix4();
@@ -204,7 +377,7 @@ export class Looks3d {
     this.smoke = new Draw(sphere(), BLOB_VERT, BLOB_FRAG, false, 1500, false, 0);
     this.glow = new Draw(sphere(), BLOB_VERT, BLOB_FRAG, true, 6000, false, 1);
     this.rings = new Draw(new THREE.CircleGeometry(1, 64), RING_VERT, RING_FRAG, true, 200, true, 2);
-    this.group.add(this.smoke.mesh, this.glow.mesh, this.rings.mesh);
+    this.group.add(this.smoke.mesh, this.glow.mesh, this.rings.mesh, this.strips.mesh);
     const spawn = (loc: Vec, vel: Vec | null, size: number, end: number, bright: number, ramp: number, hold: number, dur: number, col: SsColor, add: boolean, drag: number, hot: boolean) => {
       this.place(loc.x, loc.y, this.at);
       this.parts.push({
@@ -246,6 +419,44 @@ export class Looks3d {
     this.glow.begin();
     this.smoke.begin();
     this.rings.begin();
+    this.strips.begin();
+  }
+
+  /** A look's soft line (M.line, in u: the line's width w; the faint band round it three times as wide). */
+  line(pts: readonly Pt[], w: number, col: SsColor, a: number, core: boolean) {
+    const n = pts.length;
+    if (n < 2 || a <= 0.003 || !this.strips.room(n)) return;
+    const half = (w * 1.5) / U;
+    const share = core ? Math.max(0.6, w * 0.35) / 2 / (w * 1.5) : 0;
+    this.path(n, (i) => pts[i]![0], (i) => pts[i]![1], () => half, () => col, () => a, 1, share);
+  }
+
+  /** A look's soft ribbon (M.ribbon: its half-width, colour and alpha along it, u 0 at the head). */
+  ribbon(pts: readonly AlongPt[], w: (u: number) => number, col: (u: number) => SsColor, a: (u: number) => number) {
+    const n = pts.length;
+    if (n < 2 || !this.strips.room(n)) return;
+    this.path(n, (i) => pts[i]!.x, (i) => pts[i]!.y, (i) => w(pts[i]!.u) / U, (i) => col(pts[i]!.u), (i) => a(pts[i]!.u), 0, 0);
+  }
+
+  private path(
+    n: number,
+    px: (i: number) => number,
+    py: (i: number) => number,
+    w: (i: number) => number,
+    col: (i: number) => SsColor,
+    a: (i: number) => number,
+    prof: number,
+    core: number,
+  ) {
+    const P = this.pathPts;
+    while (P.length < n) P.push({ x: 0, h: 0, y: 0 });
+    for (let i = 0; i < n; i++) this.place(px(i), py(i), P[i]!);
+    for (let i = 0; i < n; i++) {
+      const p = P[i]!;
+      const q = P[Math.min(n - 1, i + 1)]!;
+      const o = P[Math.max(0, i - 1)]!;
+      this.strips.point(i, p.x, p.h, p.y, q.x - o.x, q.h - o.h, q.y - o.y, w(i), col(i), a(i), prof, core);
+    }
   }
 
   /** A look's soft blob (M.blob, in u: its place, its length along f, its width, f in degrees): a glowing ellipsoid
@@ -255,15 +466,17 @@ export class Looks3d {
     this.ellipsoid(this.glow, this.at, w / 2 / U, h / 2 / U, f, col, a);
   }
 
-  /** A look's upright ring across f (M.ring, in u: radius r, the band's width w; `asp`, the 2D squash of an upright
-   *  hoop seen from above, is what a real one standing there shows). */
-  ring(x: number, y: number, f: number, r: number, w: number, col: SsColor, a: number) {
+  /** A look's ring across f (M.ring, in u: radius r, the band's width w). `asp` is the 2D squash of an upright hoop
+   *  seen from above, which a real one standing there shows; a ring drawn round (asp 1, Kindling Ring's rolling out)
+   *  lies on the ground, as the 2D one did. */
+  ring(x: number, y: number, f: number, r: number, asp: number, w: number, col: SsColor, a: number) {
     if (a <= 0 || r <= 0) return;
     this.place(x, y, this.at);
     const R = (r + w * 0.3) / U;
     const fr = (f * Math.PI) / 180;
+    if (asp >= 0.999) this.q.setFromAxisAngle(X_AXIS, -Math.PI / 2);
     // (the disc's face turned along f: its own +z to the way it faces, standing)
-    this.q.setFromAxisAngle(this.Y, Math.PI / 2 - fr);
+    else this.q.setFromAxisAngle(this.Y, Math.PI / 2 - fr);
     this.p.set(this.at.x, this.at.h, this.at.y);
     this.s.set(R, R, R);
     this.m.compose(this.p, this.q, this.s);
@@ -315,6 +528,7 @@ export class Looks3d {
     this.glow.end();
     this.smoke.end();
     this.rings.end();
+    this.strips.end();
   }
 
   clear() {
@@ -325,6 +539,7 @@ export class Looks3d {
     this.glow.dispose();
     this.smoke.dispose();
     this.rings.dispose();
+    this.strips.dispose();
   }
 }
 

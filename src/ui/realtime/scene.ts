@@ -698,7 +698,7 @@ export class RtScene implements LookWorld {
       // (R5.6: the blade floats by the 3D figure, floatSword.ts, not in the hand)
       iron.floating = true;
       const shard = new IceShardLook(this, f.index);
-      const ring = new KindlingLook(this, f.index);
+      const ring = new KindlingLook(lw('kindling-ring'), f.index);
       const water = new WaterEscapeLook(this, f.index);
       const ember = new EmberBoltLook(lw('ember-bolt'), f.index);
       const blood = new BloodNeedleLook(this, f.index);
