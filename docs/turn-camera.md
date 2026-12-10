@@ -85,6 +85,9 @@ keep the camera fixed and solve hiding in the level and the renderer. So the nex
   3° to spare, no lower than 15°. Past that, the ghost shows the rest.
 - Once the rock is passed, it waits 0.7 s and eases back slowly, the delayed recovery Tears of the Kingdom's camera
   uses, so a wall clearing for a moment doesn't bounce the view.
+- Moving down the screen, toward the eye, the way back is slower (Jan, on first try: "this might just be it", then
+  "if the player is moving downwards still then it should ease off a little slower since they might still be
+  climbing"): at 3 m/s or more the wait is 0.8 s longer and the ease back 65% slower, less for less.
 - It only tilts, never turns, so WASD keeps its ways. It works with `&turn` too, looking down the turned way.
 - The rule is `src/ui/realtime/autoTilt.ts` (`clearTilt`, `AutoTilt`, the numbers in `AUTO_TILT`), with tests. It
   reads the rules' heights (`groundAt`), so trees and houses don't count. It costs about 0.03 ms a frame.

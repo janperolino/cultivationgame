@@ -12,7 +12,14 @@
  *  figure that must show (m, at a fighter's own size), the seconds it waits once clear, how fast it eases steeper
  *  and back (per second), the degrees of margin it takes over the rock's edge, and the metres along it looks (the
  *  peaks past the arena's edge are far taller than anything that stands in front of a fighter). */
-export const AUTO_TILT = { floor: 15, body: 1.0, hold: 0.7, down: 3, up: 1.2, margin: 3, reach: 50 };
+export const AUTO_TILT = { floor: 15, body: 1.0, hold: 0.7, down: 3, up: 1.2, margin: 3, reach: 50, toward: { speed: 3, hold: 0.8, slow: 0.65 } };
+/**
+ * `toward`: while you move down the screen, toward the eye, the way back is slower (Jan: "if the player is moving
+ * downwards still then it should ease off a little slower since they might still be climbing"): moving that way at
+ * `speed` m/s or more, the wait is `hold` seconds longer and the ease back `slow` slower, less for less; walking up the
+ * screen or across it, as before. Over the rock that hid you, the next ledge is often just ahead, and the view would
+ * rise only to drop again.
+ */
 
 /**
  * The steepest tilt from which a point (x, y) at height z is seen over the ground (`heightAt`), no more than `base`
@@ -50,8 +57,13 @@ export class AutoTilt {
   now = 90;
   private clearFor = 0;
 
-  /** One frame: `need` the tilt that sees everyone it watches, `base` the tilt set by hand. Returns the tilt shown. */
-  step(need: number, base: number, dt: number): number {
+  /**
+   * One frame: `need` the tilt that sees everyone it watches, `base` the tilt set by hand, and `toward` the metres a
+   * second you move down the screen (AUTO_TILT.toward). Returns the tilt shown.
+   */
+  step(need: number, base: number, dt: number, toward = 0): number {
+    const t = AUTO_TILT.toward;
+    const k = Math.min(1, Math.max(0, toward / t.speed));
     if (this.now > base) this.now = base;
     if (need < this.now - 0.01) {
       this.clearFor = 0;
@@ -61,7 +73,8 @@ export class AutoTilt {
       this.clearFor = 0;
     } else {
       this.clearFor += dt;
-      if (this.clearFor >= AUTO_TILT.hold) this.now += (Math.min(need, base) - this.now) * (1 - Math.exp(-dt * AUTO_TILT.up));
+      if (this.clearFor >= AUTO_TILT.hold + t.hold * k)
+        this.now += (Math.min(need, base) - this.now) * (1 - Math.exp(-dt * AUTO_TILT.up * (1 - t.slow * k)));
     }
     if (Math.abs(this.now - base) < 0.01) this.now = base;
     return this.now;

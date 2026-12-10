@@ -1733,7 +1733,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           scene.tiltDeg = v.now;
         }
         // (the tilt set by hand is the most it shows; the rock between you and the eye takes it steeper)
-        if (autoTilt) scene.tiltDeg = autoTilt.step(scene.clearTilt(v.now), v.now, frameDt);
+        if (autoTilt)
+          scene.tiltDeg = autoTilt.step(scene.clearTilt(v.now), v.now, frameDt, scene.movingToward());
         const t = turn.current;
         if (t.now !== t.goal) {
           t.now += (t.goal - t.now) * (1 - Math.exp(-frameDt * TILT_EASE));

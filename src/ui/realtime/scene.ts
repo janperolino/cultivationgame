@@ -408,6 +408,12 @@ export class RtScene implements LookWorld {
       need = Math.min(need, clearTilt(at, f.x, f.y, this.zDrawn(f.index) + AUTO_TILT.body, base, opts));
     return need;
   }
+  /** `&autotilt`: the metres a second you move down the screen, toward the eye (0 moving up it or standing). */
+  movingToward(): number {
+    const me = this.fight?.fighters[this.focus];
+    if (!me) return 0;
+    return Math.max(0, me.vx * Math.sin(this.yaw) + me.vy * Math.cos(this.yaw));
+  }
   /** R5.10: how the world lies on the screen, for the 3D scene's camera (world3d/world.ts WorldView). */
   worldView() {
     return {

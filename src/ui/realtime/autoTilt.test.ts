@@ -45,4 +45,17 @@ describe('AutoTilt', () => {
     for (let i = 0; i < 600; i++) a.step(45, 45, 1 / 60);
     expect(a.now).toBe(45);
   });
+
+  it('comes back slower while you move down the screen', () => {
+    const across = new AutoTilt();
+    const toward = new AutoTilt();
+    for (const a of [across, toward]) for (let i = 0; i < 400; i++) a.step(20, 45, 1 / 60);
+    // clear for two seconds: one walking across the screen, one walking toward the eye at full speed
+    for (let i = 0; i < 120; i++) {
+      across.step(45, 45, 1 / 60, 0);
+      toward.step(45, 45, 1 / 60, 5);
+    }
+    expect(across.now).toBeGreaterThan(30);
+    expect(toward.now).toBeLessThan(across.now - 8);
+  });
 });
