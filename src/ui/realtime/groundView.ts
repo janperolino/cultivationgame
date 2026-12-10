@@ -78,6 +78,8 @@ export class GroundView {
   private depthPending = false;
   /** Whether the rock changed since the depth was last read. */
   private stale = true;
+  /** The 3D ground's growth the depth picture was drawn for (World3d.groundRev). */
+  private groundRev = 0;
 
   constructor(private readonly g: RtGround) {
     this.fill(0, FN - 1, 0, FN - 1);
@@ -197,6 +199,11 @@ export class GroundView {
     if (!live) return;
     if (changed) {
       live.syncGround();
+      this.stale = true;
+    }
+    // (the 3D ground grew where the view came: world3d/hybrid.ts show)
+    if (live.groundRev !== this.groundRev) {
+      this.groundRev = live.groundRev;
       this.stale = true;
     }
     const now = performance.now();
