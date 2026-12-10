@@ -21,7 +21,7 @@ import {
   type RtLeapTo,
 } from '../../core/realtime/fight.ts';
 import { hashSeed, mulberry32 } from '../../core/rng.ts';
-import { Batch, Color, DEPTH, DETAIL, Particles, STAND, Shakes, U, drawInto, type Vec } from './ss/engine.ts';
+import { Batch, Color, DEPTH, DETAIL, Particles, RAW, STAND, Shakes, U, drawInto, type Vec } from './ss/engine.ts';
 import { M } from './ss/motion.ts';
 import { ART_LOOKS, FighterTarget, type Look, type LookWorld, type Target } from './ss/look.ts';
 import { IceShardLook } from './ss/iceShard.ts';
@@ -392,12 +392,38 @@ export class RtScene implements LookWorld {
   /** A look drawn through the converter: its drawing calls to the 3D scene while it draws. */
   private drawLook(l: Look, below: boolean) {
     if (!this.in3d.has(l)) return l.draw(1, below);
-    SINK.to = this.looks3d;
+    this.into3d(() => l.draw(1, below));
+  }
+  /** Draws with every drawing call (M's, GL11's, the sprites') going to the converter, and puts the sinks back. */
+  private into3d(draw: () => void) {
+    const [was, wasRaw] = [SINK.to, RAW.to];
+    SINK.to = RAW.to = this.looks3d;
     try {
-      l.draw(1, below);
+      draw();
     } finally {
-      SINK.to = null;
+      SINK.to = was;
+      RAW.to = wasRaw;
     }
+  }
+  /** Draws on the 2D layer whatever the sinks are set to, and puts them back. */
+  private in2d(draw: () => void) {
+    const [was, wasRaw] = [SINK.to, RAW.to];
+    SINK.to = RAW.to = null;
+    try {
+      draw();
+    } finally {
+      SINK.to = was;
+      RAW.to = wasRaw;
+    }
+  }
+  /** `&look3d=all`: the whole 2D layer, the scene's own effects too (its particles, the charges, the windups, the
+   *  tells), is drawn in the 3D scene; only the far view's symbols stay on the screen. */
+  private get all3d() {
+    return !!this.looks3d && LOOK3D.has('all');
+  }
+  /** Where the scene's own particles go: the converter's when the whole 2D layer is drawn in 3D. */
+  private get fx(): Particles {
+    return this.all3d ? this.looks3d!.particles : this.particles;
   }
   /** R5.10: the ground is drawn in the 3D scene, so the fight's own drawing of it is hidden. */
   set groundIn3d(on: boolean) {
@@ -694,17 +720,17 @@ export class RtScene implements LookWorld {
       : this;
     const lw = (id: string) => (this.converted(id) ? world3dLooks : this);
     this.kits = fight.fighters.map((f) => {
-      const iron = new IronEdgeLook(this, f.index);
+      const iron = new IronEdgeLook(lw('iron-edge'), f.index);
       // (R5.6: the blade floats by the 3D figure, floatSword.ts, not in the hand)
       iron.floating = true;
-      const shard = new IceShardLook(this, f.index);
+      const shard = new IceShardLook(lw('ice-shard'), f.index);
       const ring = new KindlingLook(lw('kindling-ring'), f.index);
-      const water = new WaterEscapeLook(this, f.index);
+      const water = new WaterEscapeLook(lw('water-escape'), f.index);
       const ember = new EmberBoltLook(lw('ember-bolt'), f.index);
-      const blood = new BloodNeedleLook(this, f.index);
-      const fist = new IronFistLook(this, f.index);
-      const moon = new WaxingMoonLook(this, f.index);
-      const ram = new MountainRamLook(this, f.index);
+      const blood = new BloodNeedleLook(lw('blood-drop-needle'), f.index);
+      const fist = new IronFistLook(lw('iron-fist'), f.index);
+      const moon = new WaxingMoonLook(lw('waxing-moon'), f.index);
+      const ram = new MountainRamLook(lw('mountain-ram'), f.index);
       return {
         iron,
         shard,
@@ -866,7 +892,7 @@ export class RtScene implements LookWorld {
         for (let i = 0; i < 16; i++) {
           const a = this.rand() * tau;
           const sp = 90 + this.rand() * 120;
-          this.particles.addHitParticle(
+          this.fx.addHitParticle(
             at,
             { x: Math.cos(a) * sp, y: Math.sin(a) * sp },
             2 + this.rand() * 3,
@@ -880,11 +906,11 @@ export class RtScene implements LookWorld {
         // A finisher linked off the string (R2b): a gold flash round the fighter.
         const f = this.fight.fighters[e.fighter]!;
         const at = { x: f.x * U, y: f.y * U };
-        this.particles.addHitParticle(at, null, 70 * Math.sqrt(f.reach), 1, 0.18, LINK);
+        this.fx.addHitParticle(at, null, 70 * Math.sqrt(f.reach), 1, 0.18, LINK);
         for (let i = 0; i < 12; i++) {
           const a = this.rand() * tau;
           const sp = 80 + this.rand() * 80;
-          this.particles.addHitParticle(
+          this.fx.addHitParticle(
             at,
             { x: Math.cos(a) * sp, y: Math.sin(a) * sp },
             3 + this.rand() * 3,
@@ -900,7 +926,7 @@ export class RtScene implements LookWorld {
         for (let i = 0; i < (e.both ? 14 : 9); i++) {
           const a = this.rand() * tau;
           const sp = 60 + this.rand() * 140;
-          this.particles.addHitParticle(
+          this.fx.addHitParticle(
             at,
             { x: Math.cos(a) * sp, y: Math.sin(a) * sp },
             3 + this.rand() * 4,
@@ -909,14 +935,14 @@ export class RtScene implements LookWorld {
             CLASH,
           );
         }
-        this.particles.addHitParticle(at, null, 30, 1, 0.12, CLASH);
+        this.fx.addHitParticle(at, null, 30, 1, 0.12, CLASH);
       }
       if (e.kind === 'fall') {
         const f = this.fight.fighters[e.fighter]!;
         const at = { x: f.x * U, y: f.y * U };
         for (let i = 0; i < 18; i++) {
           const a = this.rand() * tau;
-          this.particles.addSmokeParticle(
+          this.fx.addSmokeParticle(
             at,
             { x: Math.cos(a) * 30, y: Math.sin(a) * 30 },
             20 + this.rand() * 30,
@@ -930,7 +956,7 @@ export class RtScene implements LookWorld {
       // an art drawn plain: a flash where it lands
       if (e.kind === 'hit' && !LOOKED.has(e.art)) {
         const f = this.fight.fighters[e.by];
-        this.particles.addHitParticle(
+        this.fx.addHitParticle(
           { x: e.x * U, y: e.y * U },
           null,
           40 * Math.sqrt(f?.reach ?? 1),
@@ -1044,23 +1070,30 @@ export class RtScene implements LookWorld {
     // feather their edges over a pixel and a half: motion.ts)
     LOOK_PX.u = (Math.abs(this.world.scale.x) * (this.app.renderer.resolution || 1)) / U;
     // the looks, under the figures and over them
-    drawInto(this.under);
-    this.under.begin();
-    this.drawAuras(fight);
-    this.drawMark(fight);
-    for (const k of this.kits) for (const l of k.all) this.drawLook(l, true);
-    this.under.end();
-    drawInto(this.over);
-    this.over.begin();
-    // (Jan: the Water Escape "looks better from above": it stays on the ground, under the rest)
-    for (const k of this.kits) this.drawLook(k.water, false);
-    this.liftToChest(fight, 1);
-    for (const k of this.kits) for (const l of k.all) if (l !== k.water) this.drawLook(l, false);
-    this.drawPlain(fight);
-    this.drawCharges(fight);
-    this.drawBasics(fight);
-    this.particles.render(1);
-    this.drawTells(fight);
+    const layer = () => {
+      drawInto(this.under);
+      this.under.begin();
+      // (the side's aura and the aimed-at foe's ring are markers on the ground, not effects: they stay on the 2D layer)
+      this.in2d(() => {
+        this.drawAuras(fight);
+        this.drawMark(fight);
+      });
+      for (const k of this.kits) for (const l of k.all) this.drawLook(l, true);
+      this.under.end();
+      drawInto(this.over);
+      this.over.begin();
+      // (Jan: the Water Escape "looks better from above": it stays on the ground, under the rest)
+      for (const k of this.kits) this.drawLook(k.water, false);
+      this.liftToChest(fight, 1);
+      for (const k of this.kits) for (const l of k.all) if (l !== k.water) this.drawLook(l, false);
+      this.drawPlain(fight);
+      this.drawCharges(fight);
+      this.drawBasics(fight);
+      this.particles.render(1);
+      this.drawTells(fight);
+    };
+    if (this.all3d) this.into3d(layer);
+    else layer();
     this.drawSymbols(fight);
     this.over.end();
     drawInto(null);
@@ -1398,7 +1431,7 @@ export class RtScene implements LookWorld {
     for (let i = 0, n = hard > 0.75 ? 3 : 2; i < n; i++) {
       const back = (30 + this.rand() * 70) * (0.5 + hard);
       const wide = (this.rand() - 0.5) * 50;
-      this.particles.addSmokeParticle(
+      this.fx.addSmokeParticle(
         at,
         { x: -ux * back - uy * wide, y: -uy * back + ux * wide - 25 * this.lean },
         (4 + 5 * hard) * (0.6 + this.rand() * 0.8),
@@ -1463,7 +1496,7 @@ export class RtScene implements LookWorld {
     for (let i = 0; i < count; i++) {
       const a = this.rand() * tau;
       const sp = 40 + this.rand() * 60;
-      this.particles.addSmokeParticle(
+      this.fx.addSmokeParticle(
         at,
         { x: Math.cos(a) * sp, y: Math.sin(a) * sp * 0.6 },
         size * (0.6 + this.rand() * 0.8),
@@ -1484,7 +1517,7 @@ export class RtScene implements LookWorld {
   private blast(x: number, y: number, metres: number) {
     const m = Math.max(0.6, metres) * U;
     const at = { x: x * U, y: y * U };
-    const p = this.particles;
+    const p = this.fx;
     const ring = Math.max(8, Math.min(14, Math.round(6 + metres * 2)));
     const turn = this.rand() * tau;
     for (let i = 0; i < ring; i++) {
@@ -1573,7 +1606,7 @@ export class RtScene implements LookWorld {
       for (let i = 0; i < 2; i++) {
         const at = this.rand() < 0.5 ? fire.smokeAt(this.rand()) : null;
         if (!at) continue;
-        this.particles.addSmokeParticle(
+        this.fx.addSmokeParticle(
           { x: at.x * U, y: this.gy(at.x, at.y) * U },
           { x: 14 + this.rand() * 10, y: -30 - this.rand() * 30 },
           14 + this.rand() * 16,
@@ -1719,7 +1752,9 @@ export class RtScene implements LookWorld {
       case 'scar': {
         const view = this.groundView;
         const k = this.lean;
-        if (view && this.scars < 160 && !view.hides(e.x, e.y, view.height(e.x, e.y), e.r * 0.5))
+        // (R5.11b: a decal draped on the 3D ground when the whole 2D layer is drawn in 3D)
+        if (this.all3d) this.looks3d!.scars.add(e.x, e.y, e.r, this.scars++, (x, y) => groundAt(g, x, y));
+        else if (view && this.scars < 160 && !view.hides(e.x, e.y, view.height(e.x, e.y), e.r * 0.5))
           scarMark(this.decals, e.x, e.y, e.r, (x, y) => y - view.height(x, y) * k, this.scars++);
         this.dust(e.x, this.gy(e.x, e.y), 5, 10 + e.r * 3);
         break;

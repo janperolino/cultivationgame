@@ -210,6 +210,10 @@ export function FightScreen() {
       // (R5.10.7: the fight begins at the open life's moment of the world day, or &hour=17 a clock hour; with neither,
       // the dev screen's morning, world3d/light.ts DEV_DAY)
       day: q.has('hour') ? dayAtClock(Number(q.get('hour'))) : useGame.getState().game?.calendar.day,
+      // (&realm=core-formation everyone's realm, at stage 5, for checking a realm's cost: the arena, the arts' size)
+      ...(REALMS.some((r) => r.id === q.get('realm'))
+        ? { youRealm: q.get('realm') as RealmId, foeRealm: q.get('realm') as RealmId, allyRealm: q.get('realm') as RealmId }
+        : {}),
       // (&foes=4&allies=2 a skirmish; &kit=random the kits of everyone but you)
       foes: Math.max(1, Number(q.get('foes')) || START.foes),
       // the foes stand still, a dummy, unless &fight (Jan: "its annoying getting shot at")

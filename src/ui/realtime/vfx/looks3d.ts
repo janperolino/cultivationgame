@@ -11,9 +11,10 @@
 // same pixel, so the converter only picks how deep along that ray: at the height of the nearest body or fighter (the
 // bolt it is the tail of, the chest it gathers at), else the ground's. The scene answers that (`place`).
 import * as THREE from 'three';
-import type { Color as SsColor, Particles, Vec } from '../ss/engine.ts';
+import type { Color as SsColor, Particles, RawSink, Region, Vec } from '../ss/engine.ts';
 import type { AlongPt, Pt } from '../ss/motion.ts';
-import { U } from '../ss/engine.ts';
+import { U, atlas, regionUV } from '../ss/engine.ts';
+import { Scars3d } from './scars3d.ts';
 
 /** The scene's answer: the 3D point (metres: x across, h up, y down the map) a look's drawn point (u) stands for. */
 export type LookPlace = (xu: number, yu: number, out: { x: number; h: number; y: number }) => void;
@@ -246,6 +247,123 @@ class Strips {
   }
 }
 
+/** The sprites and GL11 shapes the looks and the scene draw (engine.ts RawSink): the 2D batch's own shader, in the
+ *  scene. Straight colour and the atlas' straight texture; added light raised to 2.2 as the glows' is, laid-over colour
+ *  as it was; drawn a little toward the eye so a shape lying at the ground's height isn't buried in it. */
+const TRI_VERT = /* glsl */ `
+attribute vec2 aUv;
+attribute vec4 aCol;
+varying vec2 vUv;
+varying vec4 vCol;
+void main() {
+  vUv = aUv;
+  vCol = aCol;
+  vec4 vp = viewMatrix * modelMatrix * vec4(position, 1.0);
+  vp.z += 0.3;
+  gl_Position = projectionMatrix * vp;
+}`;
+const TRI_FRAG = /* glsl */ `
+uniform sampler2D uMap;
+varying vec2 vUv;
+varying vec4 vCol;
+void main() {
+  vec4 t = texture2D(uMap, vUv);
+  vec3 c = pow(max(t.rgb * vCol.rgb, 0.0), vec3(2.2));
+  float a = max(t.a * vCol.a, 0.0);
+  #ifdef ADD
+  gl_FragColor = vec4(c * pow(a, 2.2), 1.0);
+  #else
+  gl_FragColor = vec4(c, a);
+  #endif
+}`;
+
+/** The frame's sprite quads and GL11 shapes of one blend: plain triangles, filled again each frame. */
+class Tris {
+  readonly mesh: THREE.Mesh;
+  private readonly pos: THREE.BufferAttribute;
+  private readonly uv: THREE.BufferAttribute;
+  private readonly col: THREE.BufferAttribute;
+  private n = 0;
+
+  constructor(
+    private readonly cap: number,
+    add: boolean,
+    map: { value: THREE.Texture | null },
+    order: number,
+  ) {
+    const geo = new THREE.BufferGeometry();
+    const dyn = (k: number) => {
+      const b = new THREE.BufferAttribute(new Float32Array(cap * k), k);
+      b.setUsage(THREE.DynamicDrawUsage);
+      return b;
+    };
+    this.pos = dyn(3);
+    this.uv = dyn(2);
+    this.col = dyn(4);
+    geo.setAttribute('position', this.pos);
+    geo.setAttribute('aUv', this.uv);
+    geo.setAttribute('aCol', this.col);
+    geo.setDrawRange(0, 0);
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: TRI_VERT,
+      fragmentShader: TRI_FRAG,
+      uniforms: { uMap: map },
+      defines: add ? { ADD: 1 } : {},
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      ...(add ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor } : {}),
+    });
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 30 + order;
+  }
+
+  begin() {
+    this.n = 0;
+  }
+
+  room(k: number) {
+    return this.n + k <= this.cap;
+  }
+
+  /** A vertex at (x, h, y) m, its UV, straight colour 0..1 and alpha. */
+  vert(x: number, h: number, y: number, u: number, v: number, r: number, g: number, b: number, a: number) {
+    const i = this.n++;
+    const P = this.pos.array as Float32Array;
+    const T = this.uv.array as Float32Array;
+    const C = this.col.array as Float32Array;
+    P[i * 3] = x;
+    P[i * 3 + 1] = h;
+    P[i * 3 + 2] = y;
+    T[i * 2] = u;
+    T[i * 2 + 1] = v;
+    C[i * 4] = r;
+    C[i * 4 + 1] = g;
+    C[i * 4 + 2] = b;
+    C[i * 4 + 3] = Math.max(0, Math.min(1, a));
+  }
+
+  end() {
+    this.mesh.geometry.setDrawRange(0, this.n);
+    if (!this.n) return;
+    for (const [b, k] of [
+      [this.pos, 3],
+      [this.uv, 2],
+      [this.col, 4],
+    ] as const) {
+      b.needsUpdate = true;
+      b.clearUpdateRanges();
+      b.addUpdateRange(0, this.n * k);
+    }
+  }
+
+  dispose() {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+}
+
 /** One kind of drawn piece this frame: an instanced draw filled again each frame. */
 class Draw {
   readonly mesh: THREE.InstancedMesh;
@@ -350,7 +468,7 @@ interface P3 {
  * The looks drawn in 3D: what their drawing calls and their particles make this frame, in four instanced draws (the
  * added blobs, the laid-over smoke, the rings, and the white hearts of hot particles over the rest).
  */
-export class Looks3d {
+export class Looks3d implements RawSink {
   readonly group = new THREE.Group();
   /** Where a look's drawn point is in the scene (set by the scene: it knows what is lifted and how high). */
   place: LookPlace = (xu, yu, out) => {
@@ -362,6 +480,12 @@ export class Looks3d {
   private readonly smoke: Draw;
   private readonly rings: Draw;
   private readonly strips = new Strips(24000, 3);
+  /** The atlas the sprites are cut from (engine.ts), once it is drawn. */
+  private readonly map: { value: THREE.Texture | null } = { value: null };
+  private readonly laid = new Tris(30000, false, this.map, -1);
+  private readonly lit = new Tris(30000, true, this.map, 2);
+  /** The scars a fight leaves on the ground (the scene adds them as the rules say). */
+  readonly scars = new Scars3d();
   private readonly pathPts: { x: number; h: number; y: number }[] = [];
   private readonly parts: P3[] = [];
   private readonly at = { x: 0, h: 0, y: 0 };
@@ -378,7 +502,18 @@ export class Looks3d {
     this.smoke = new Draw(sphere(), BLOB_VERT, BLOB_FRAG, false, 1500, false, 0);
     this.glow = new Draw(sphere(), BLOB_VERT, BLOB_FRAG, true, 6000, false, 1);
     this.rings = new Draw(new THREE.CircleGeometry(1, 64), RING_VERT, RING_FRAG, true, 200, true, 2);
-    this.group.add(this.smoke.mesh, this.glow.mesh, this.rings.mesh, this.strips.mesh);
+    this.group.add(this.smoke.mesh, this.glow.mesh, this.rings.mesh, this.strips.mesh, this.laid.mesh, this.lit.mesh, this.scars.mesh);
+    this.laid.mesh.visible = this.lit.mesh.visible = false;
+    void atlas().then((c) => {
+      const t = new THREE.CanvasTexture(c);
+      // (the 2D batch's UVs count down from the top, as Pixi's do; the colours are converted in the shader)
+      t.flipY = false;
+      t.colorSpace = THREE.NoColorSpace;
+      t.minFilter = t.magFilter = THREE.LinearFilter;
+      t.generateMipmaps = false;
+      this.map.value = t;
+      this.laid.mesh.visible = this.lit.mesh.visible = true;
+    });
     const spawn = (loc: Vec, vel: Vec | null, size: number, end: number, bright: number, ramp: number, hold: number, dur: number, col: SsColor, add: boolean, drag: number, hot: boolean) => {
       this.place(loc.x, loc.y, this.at);
       this.parts.push({
@@ -421,6 +556,72 @@ export class Looks3d {
     this.smoke.begin();
     this.rings.begin();
     this.strips.begin();
+    this.laid.begin();
+    this.lit.begin();
+  }
+
+  /** A sprite of the atlas (Batch.quad, in u: centre, size, turn in degrees): lying level at the depth it stands for,
+   *  as the 2D one lay on the map. */
+  quad(reg: Region, x: number, y: number, w: number, h: number, deg: number, r: number, g: number, b: number, a: number, add: boolean) {
+    const t = add ? this.lit : this.laid;
+    if (a <= 0.002 || !t.room(6)) return;
+    this.place(x, y, this.at);
+    const [u0, v0, u1, v1] = regionUV(reg);
+    const rad = (deg * Math.PI) / 180;
+    const cs = Math.cos(rad) / U;
+    const sn = Math.sin(rad) / U;
+    const hx = w / 2;
+    const hy = h / 2;
+    const { x: X, h: H, y: Y } = this.at;
+    // corners A (−hx, −hy), B (hx, −hy), C (hx, hy), D (−hx, hy): the width along (cos, sin), the height across it
+    const c = (sx: number, sy: number, u: number, v: number) =>
+      t.vert(X + sx * hx * cs - sy * hy * sn, H, Y + sx * hx * sn + sy * hy * cs, u, v, r, g, b, a);
+    c(-1, -1, u0, v0);
+    c(1, -1, u1, v0);
+    c(1, 1, u1, v1);
+    c(-1, -1, u0, v0);
+    c(1, 1, u1, v1);
+    c(-1, 1, u0, v1);
+  }
+
+  /** A GL11 shape just ended (n vertices of x, y, r, g, b, a in u; the mode as GL's): untextured, placed by its middle
+   *  and lying level there, as the 2D one lay on the map. */
+  prim(p: Float32Array, n: number, mode: number, add: boolean) {
+    if (n < 3) return;
+    const t = add ? this.lit : this.laid;
+    const tris = mode === 4 ? Math.floor(n / 3) : mode === 7 ? Math.floor(n / 4) * 2 : n - 2;
+    if (!t.room(tris * 3)) return;
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < n; i++) {
+      cx += p[i * 6]!;
+      cy += p[i * 6 + 1]!;
+    }
+    cx /= n;
+    cy /= n;
+    this.place(cx, cy, this.at);
+    const { x: X, h: H, y: Y } = this.at;
+    const [wu0, wv0, wu1, wv1] = regionUV('white');
+    const u = (wu0 + wu1) / 2;
+    const v = (wv0 + wv1) / 2;
+    const vt = (i: number) => {
+      const o = i * 6;
+      t.vert(X + (p[o]! - cx) / U, H, Y + (p[o + 1]! - cy) / U, u, v, p[o + 2]!, p[o + 3]!, p[o + 4]!, p[o + 5]!);
+    };
+    const tri = (a: number, b: number, c: number) => {
+      vt(a);
+      vt(b);
+      vt(c);
+    };
+    // (GL_TRIANGLES 4, GL_QUADS 7, GL_TRIANGLE_FAN 6 and GL_POLYGON 9 round the first, strips 5 and quad strips 8 along)
+    if (mode === 4) for (let i = 0; i + 2 < n; i += 3) tri(i, i + 1, i + 2);
+    else if (mode === 7)
+      for (let i = 0; i + 3 < n; i += 4) {
+        tri(i, i + 1, i + 2);
+        tri(i, i + 2, i + 3);
+      }
+    else if (mode === 6 || mode === 9) for (let i = 1; i + 1 < n; i++) tri(0, i, i + 1);
+    else for (let i = 0; i + 2 < n; i++) tri(i, i + 1, i + 2);
   }
 
   /** A look's soft line (M.line, in u: the line's width w; the faint band round it three times as wide). */
@@ -530,6 +731,8 @@ export class Looks3d {
     this.smoke.end();
     this.rings.end();
     this.strips.end();
+    this.laid.end();
+    this.lit.end();
   }
 
   clear() {
@@ -541,6 +744,10 @@ export class Looks3d {
     this.smoke.dispose();
     this.rings.dispose();
     this.strips.dispose();
+    this.laid.dispose();
+    this.lit.dispose();
+    this.scars.dispose();
+    this.map.value?.dispose();
   }
 }
 
