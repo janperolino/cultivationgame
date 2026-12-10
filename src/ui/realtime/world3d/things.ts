@@ -12,6 +12,7 @@ import { markEdges } from './edges.ts';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RtGround, RtThing } from '../../../core/realtime/ground.ts';
 import { fallSeconds, leanSeconds } from '../../../core/realtime/ground.ts';
+import type { NaturePack, NatureTreeProto } from './nature.ts';
 
 type Shape = 'rock' | 'pillar' | 'tree' | 'rubble' | 'length' | 'block';
 
@@ -259,7 +260,10 @@ export class Things3d {
   private rev = -1;
   private moving = false;
 
-  constructor(private readonly material: THREE.Material) {
+  constructor(
+    private readonly material: THREE.Material,
+    private readonly nature: NaturePack | null = null,
+  ) {
     this.group.name = 'things';
   }
 
@@ -322,6 +326,25 @@ export class Things3d {
         add(s.pillar[v]!, t.w, t.h, t.d, 0, turn);
         break;
       case 'tree': {
+        const protos: NatureTreeProto[] =
+          !t.charred && this.nature
+            ? [...this.nature.twisted, ...this.nature.pines]
+            : [];
+        if (protos.length) {
+          const proto = protos[Math.floor(hash(t.id, 13) * protos.length)]!;
+          // Scale real stylized Quaternius tree to the rule's height and crown breadth
+          const sy = t.h / proto.height;
+          const sx = sy * (0.88 + hash(t.id, 19) * 0.24);
+          for (const part of proto.parts) {
+            const m = new THREE.Mesh(part.geometry, part.material);
+            m.scale.set(sx, sy, sx);
+            m.position.y = -proto.minY * sy - 0.08;
+            m.rotation.y = turn;
+            m.castShadow = m.receiveShadow = true;
+            lean.add(m);
+          }
+          break;
+        }
         const crown = Math.max(t.w * 2, t.crown || t.h * 0.4);
         add(s.trunk, t.w, t.h * 0.75, t.d, 0, turn);
         if (!t.charred) add(s.crown[v]!, crown, crown * 0.9, crown, t.h * 0.75 - crown * 0.3, turn);

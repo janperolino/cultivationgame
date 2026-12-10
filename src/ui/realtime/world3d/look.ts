@@ -128,15 +128,62 @@ const FX_LIGHT_GLSL = /* glsl */ `
         #endif`;
 
 /**
- * R5.10.7's two styles on the clay (style.ts): the stand-in sandstone by slope (tops, faces, the floor), the grit and
- * the drip stains, laid on the surface's colour; then, after the light, a line a few pixels wide along each sharp edge
- * (edges.ts): bright on a ridge, dark in a crease. vBary is the corner's place in its triangle, so vBary / fwidth is
- * how many pixels a point is from each of its triangle's edges.
+ * Lazy-loaded seamless painted textures for the unified painterly style (`public/style/`):
+ * watercolor washes for broad smooth brush planes, and painted sedimentary strata for cliff walls.
+ * Starts with 1x1 neutral grey textures so rendering & Node unit tests never block.
+ */
+function neutralTex(v = 128): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array([v, v, v, 255]), 1, 1);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.needsUpdate = true;
+  return t;
+}
+
+export const PAINT_TEX = {
+  tWashStone: { value: neutralTex(140) as THREE.Texture },
+  tWashDirt: { value: neutralTex(120) as THREE.Texture },
+  tPaintStrata: { value: neutralTex(140) as THREE.Texture },
+};
+
+let paintTexLoaded = false;
+export function loadPaintTextures() {
+  if (paintTexLoaded || typeof window === 'undefined' || typeof document === 'undefined') return;
+  paintTexLoaded = true;
+  const loader = new THREE.TextureLoader();
+  const base = `${import.meta.env.BASE_URL}style/`;
+  const load = (file: string, slot: { value: THREE.Texture }) => {
+    loader.load(
+      `${base}${file}`,
+      (tex) => {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        tex.needsUpdate = true;
+        slot.value = tex;
+      },
+      undefined,
+      () => {},
+    );
+  };
+  load('wash-stone.webp', PAINT_TEX.tWashStone);
+  load('wash-dirt.webp', PAINT_TEX.tWashDirt);
+  load('strata.webp', PAINT_TEX.tPaintStrata);
+}
+
+/**
+ * R5.10.7's painting styles on the clay (style.ts):
+ * - In legacy dramatic/soft: stand-in sandstone by slope + sharp edge highlights.
+ * - In unified painted/sacred: broad watercolor washes (zero noisy grit), horizontal warm ochre & cool slate-blue
+ *   sedimentary strata bands on vertical faces, rock-to-floor base contact AO (vCue.y), sunlit top lip warmth,
+ *   optional upward-facing snow/frost (uSnow), and low-lying valley recess mist.
  */
 const STYLE_GLSL = /* glsl */ `
         uniform float uStyleOn, uRidge, uRidgeSun, uValley, uEdgePx, uGrit, uFine, uStains, uFloorTop;
+        uniform float uPaint, uSnow, uFootAO, uStrata, uMistBand, uStyleTime;
+        uniform sampler2D tWashStone, tWashDirt, tPaintStrata;
         varying vec3 vBary;
         varying vec3 vEdge;
+        varying vec4 vCue;
         uniform vec3 uTopTint, uFaceTint, uFloorTint;
         float sh1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float sn(vec2 p) {
@@ -147,7 +194,66 @@ const STYLE_GLSL = /* glsl */ `
         void styleSurface(inout vec3 c) {
           if (uStyleOn < 0.5) return;
           vec3 wn = normalize(vWN);
-          float up = smoothstep(0.5, 0.8, abs(wn.y));
+          float up = smoothstep(0.48, 0.82, abs(wn.y));
+          // (the green of what grows keeps its own colour)
+          float green = smoothstep(0.0, 0.06, c.g - max(c.r, c.b));
+          if (uPaint > 0.5) {
+            // Broad smooth watercolor washes in world space (amplified around mid-grey so painterly strokes clearly read)
+            vec2 wpXZ = vWP.xz;
+            float wStoneA = dot(texture2D(tWashStone, wpXZ * 0.075).rgb, vec3(0.3, 0.55, 0.15));
+            float wStoneB = dot(texture2D(tWashStone, wpXZ * 0.18 + vec2(0.41, 0.27)).rgb, vec3(0.3, 0.55, 0.15));
+            float wDirt = dot(texture2D(tWashDirt, wpXZ * 0.055 + vec2(0.23, 0.61)).rgb, vec3(0.3, 0.55, 0.15));
+            float wash = clamp(((wStoneA - 0.5) * 2.4 + (wDirt - 0.15) * 1.4 + (wStoneB - 0.5) * 1.2), -0.5, 0.5);
+            float macro = sn(wpXZ * 0.085) - 0.5;
+            // Tighten horizontal mask so 45-degree cliff faces still show rich horizontal sedimentary strata
+            float topMask = smoothstep(0.62, 0.88, wn.y);
+            // Floor vs raised rock top: calm dusty taupe clearing (dramatic sunlit pool), warm ochre raised ledges
+            float floorMix = smoothstep(uFloorTop - 0.3, uFloorTop + 1.4, vWP.y);
+            vec3 floorCol = vec3(0.35, 0.28, 0.24) * (1.0 + wash * 0.46 + macro * 0.24);
+            // Subtle warm ochre & cool slate floor wash patches like Shadowed ochre - Canyon
+            floorCol = mix(floorCol, vec3(0.44, 0.34, 0.24) * (1.0 + wash * 0.35), smoothstep(-0.1, 0.35, macro) * 0.55);
+            vec3 topCol = vec3(0.64, 0.44, 0.22) * (1.0 + wash * 0.42 + macro * 0.18);
+            vec3 horiz = mix(floorCol, topCol, floorMix);
+
+            // Vertical cliff faces: bold horizontal sedimentary strata (warm ochre, deep umber & cool slate-blue shale)
+            vec2 along = normalize(vec2(-wn.z, wn.x) + 1e-5);
+            float u = dot(wpXZ, along);
+            float drift = (sn(vec2(u * 0.055, vWP.y * 0.04)) - 0.5) * 1.8;
+            float sy = vWP.y + drift;
+            // Painted strata texture projected cleanly along cliff walls
+            vec3 stTex = texture2D(tPaintStrata, vec2(u * 0.065, sy * 0.11)).rgb;
+            vec3 stSoft = mix(vec3(0.56, 0.35, 0.19), stTex * vec3(1.24, 1.04, 0.86), 0.62);
+            // Geological color bands: golden ochre, burnt umber, and signature cool slate-blue shale stripes
+            float b1 = sn(vec2(sy * 0.55, 1.7));
+            float b2 = sn(vec2(sy * 1.15 + 4.3, 6.1));
+            float groove = smoothstep(0.84, 0.96, abs(fract(sy * 0.62) - 0.5) * 2.0);
+            vec3 ochre = vec3(0.70, 0.46, 0.22);
+            vec3 umber = vec3(0.36, 0.21, 0.13);
+            vec3 slate = vec3(0.28, 0.34, 0.46);
+            vec3 band = mix(umber, ochre, smoothstep(0.24, 0.74, b1));
+            float shale = smoothstep(0.64, 0.80, b2);
+            band = mix(band, slate, shale * 0.82);
+            // Subtle vertical fracture joints + horizontal bedding-plane shadow grooves
+            float joint = smoothstep(0.74, 0.92, sn(vec2(u * 0.38 + floor(sy * 0.35) * 1.7, sy * 0.09)));
+            vec3 faceCol = mix(stSoft, band, 0.58 * uStrata) * (1.0 + wash * 0.26) * (1.0 - 0.26 * groove * uStrata - 0.20 * joint * uStrata);
+
+            vec3 rock = mix(faceCol, horiz, topMask);
+            // Base contact AO (vCue.y = foot baked on rock bases) & sunlit top lip catch-light
+            float foot = vCue.y;
+            float lip = max(vCue.x, vCue.z);
+            rock = mix(rock, rock * vec3(0.46, 0.48, 0.60), foot * uFootAO);
+            rock *= 1.0 + 0.20 * lip * (0.35 + 0.65 * topMask);
+
+            // Sacred wilderness snow/frost: crisp cool snow on upward-facing planes, warm ochre cliff walls exposed
+            if (uSnow > 0.5) {
+              float snowMask = smoothstep(0.56, 0.80, wn.y + wash * 0.28 + macro * 0.1);
+              vec3 snowCol = vec3(0.54, 0.60, 0.72) * (1.0 + wash * 0.22);
+              snowCol = mix(snowCol, vec3(0.48, 0.55, 0.69), (1.0 - floorMix) * 0.25);
+              rock = mix(rock, snowCol, snowMask * 0.94);
+            }
+            c = mix(rock, c * (1.0 + wash * 0.28), green);
+            return;
+          }
           vec3 tint = mix(uFaceTint, vWP.y < uFloorTop ? uFloorTint : uTopTint, up);
           // (a face's own plane: along it and up it; a top's: the ground's)
           vec2 along = normalize(vec2(-wn.z, wn.x) + 1e-5);
@@ -159,8 +265,6 @@ const STYLE_GLSL = /* glsl */ `
           // (drip stains: long dark streaks down the faces, starting under ledges)
           float drip = smoothstep(0.6, 0.92, sn(vec2(p.x * 1.9, p.y * 0.07 + 3.0))) * (0.6 + 0.4 * sn(vec2(p.x * 1.9, p.y * 0.4)));
           tint *= 1.0 - uStains * 0.55 * drip * (1.0 - up);
-          // (the green of what grows keeps its own colour, gritted as the rock is)
-          float green = smoothstep(0.0, 0.06, c.g - max(c.r, c.b));
           c = mix(tint, c * (1.0 + uGrit * (blot - 0.5) * 0.8 + uFine * (fine - 0.5) * 0.7), green);
         }
         void styleEdges(inout vec3 col, float lit) {
@@ -171,7 +275,9 @@ const STYLE_GLSL = /* glsl */ `
           vec3 creases = near * max(-vEdge, 0.0);
           float ridge = max(ridges.x, max(ridges.y, ridges.z));
           float crease = max(creases.x, max(creases.y, creases.z));
-          col *= 1.0 + uRidge * 1.2 * ridge * mix(1.0, lit, uRidgeSun);
+          // In painted mode, soften ridge catch-light to sunlit top edges so low-poly rock faces never look wireframed
+          float ridgeKeep = uPaint > 0.5 ? smoothstep(0.25, 0.75, normalize(vWN).y) * smoothstep(0.35, 0.85, lit) : 1.0;
+          col *= 1.0 + uRidge * 1.2 * ridge * mix(1.0, lit, uRidgeSun) * ridgeKeep;
           col *= 1.0 - uValley * 0.7 * crease;
         }`;
 
@@ -213,30 +319,33 @@ const SHAFTS_GLSL = /* glsl */ `
  * the same clouds and god rays. Plain Lambert left a low sun's flat ground in the sky's blue and noon near white.
  */
 export function clayMaterial(): THREE.MeshLambertMaterial {
+  loadPaintTextures();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  mat.customProgramCacheKey = () => 'clay-lit-styled';
+  mat.customProgramCacheKey = () => 'clay-lit-styled-v2';
   // (the builders mark each geometry's sharp edges for it before it is first drawn: edges.ts markEdges)
   mat.userData.edges = true;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, SKY, STYLE_U, MARKS);
+    Object.assign(sh.uniforms, SKY, STYLE_U, PAINT_TEX, MARKS);
     sh.uniforms.uLitGain = LIGHT_K.gain;
+    sh.uniforms.uMistK = LIGHT_K.mist;
     sh.uniforms.uDeep = { value: RAMP.deep };
     sh.uniforms.uShade = { value: RAMP.shade };
     sh.uniforms.uHalf = { value: RAMP.half };
     sh.uniforms.uSun = { value: RAMP.sun };
+    sh.uniforms.uMist = { value: RAMP.mist };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nattribute vec3 aEdge;\nvarying vec3 vBary;\nvarying vec3 vEdge;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nattribute vec3 aEdge;\nattribute vec4 cue;\nvarying vec3 vBary;\nvarying vec3 vEdge;\nvarying vec4 vCue;')
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nint cIx = gl_VertexID % 3;\nvBary = vec3(cIx == 0, cIx == 1, cIx == 2);\nvEdge = aEdge;',
+        '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nint cIx = gl_VertexID % 3;\nvBary = vec3(cIx == 0, cIx == 1, cIx == 2);\nvEdge = aEdge;\nvCue = cue;',
       )
       .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvWN = mat3(modelMatrix) * objectNormal;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
-        uniform vec3 uDeep, uShade, uHalf, uSun;
-        uniform float uLitGain;
+        uniform vec3 uDeep, uShade, uHalf, uSun, uMist;
+        uniform float uLitGain, uMistK;
         varying vec3 vWP;
         varying vec3 vWN;
         ${CLOUD_GLSL}
@@ -257,7 +366,9 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
           vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3)) - fxLit;
           float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
           l = mix(l, min(l, 0.3), cloudAt(vWP));
-          vec3 rl = rampOf(max(l, 0.0));
+          // In painted mode, softly brush the light terminator so shadow transitions feel painterly rather than CG
+          float brush = uPaint > 0.5 ? (sn(vWP.xz * 0.45 + vWP.y * 0.25) - 0.5) * 0.12 : 0.0;
+          vec3 rl = rampOf(max(l + brush, 0.0));
           outgoingLight = diffuseColor.rgb * rl;
           // (R5.11: what the fight left on the ground, marks.ts)
           outgoingLight = groundMarks(outgoingLight, rl, vWP, dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
@@ -266,6 +377,148 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
           lit01 = clamp(l, 0.0, 1.0);
         }
         styleEdges(outgoingLight, lit01);
+        // Low-lying valley recess mist (pools gently in cliff bases & hollows in painted/sacred styles)
+        if (uMistBand > 0.01) {
+          float mh = 1.0 - smoothstep(-1.0, 5.5, vWP.y);
+          float wisp = sn(vWP.xz * 0.045 + vec2(uStyleTime * 0.03, -uStyleTime * 0.02)) * 0.65 + sn(vWP.xz * 0.11 - vec2(uStyleTime * 0.02, 0.0)) * 0.35;
+          float mistA = mh * smoothstep(0.28, 0.85, wisp) * (0.28 + 0.72 * (1.0 - lit01)) * uMistBand * uMistK * 0.52;
+          outgoingLight = mix(outgoingLight, uMist * 0.92, clamp(mistA, 0.0, 0.65));
+        }
+        ${SHAFTS_GLSL}
+        #include <opaque_fragment>`,
+      );
+  };
+  return mat;
+}
+
+/**
+ * Wraps a nature asset's material (Quaternius trees, foliage, pebbles, grass tufts) in the exact same painterly
+ * lighting ramp, cloud shadows, spell lights, snow dusting (uSnow), root contact AO, and optional wind sway so
+ * every prop sits inside the same painting as the terrain and figures.
+ */
+export function painterlyNatureMaterial(opts: {
+  map?: THREE.Texture | null;
+  color?: THREE.ColorRepresentation;
+  alphaTest?: number;
+  foliage?: boolean;
+  /** Recolors textured leaves toward a unified painted olive/spruce hue (keeps leaf texture luminance detail). */
+  recolor?: THREE.ColorRepresentation;
+  sway?: number;
+  rootAO?: number;
+  snowable?: boolean;
+  side?: THREE.Side;
+}): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial({
+    map: opts.map ?? null,
+    color: opts.color ?? 0xffffff,
+    alphaTest: opts.alphaTest ?? 0,
+    side: opts.side ?? THREE.FrontSide,
+  });
+  const sway = opts.sway ?? 0;
+  const rootAO = opts.rootAO ?? 0.32;
+  const foliage = opts.foliage ? 1 : 0;
+  const snowable = opts.snowable ?? true ? 1 : 0;
+  const hasRecolor = opts.recolor !== undefined ? 1 : 0;
+  const recolorCol = new THREE.Color(opts.recolor ?? 0xffffff);
+  mat.customProgramCacheKey = () => `painterly-nature-${foliage}-${sway > 0 ? 1 : 0}-${hasRecolor}`;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, SKY, STYLE_U);
+    sh.uniforms.uLitGain = LIGHT_K.gain;
+    sh.uniforms.uDeep = { value: RAMP.deep };
+    sh.uniforms.uShade = { value: RAMP.shade };
+    sh.uniforms.uHalf = { value: RAMP.half };
+    sh.uniforms.uSun = { value: RAMP.sun };
+    sh.uniforms.uSway = { value: sway };
+    sh.uniforms.uRootAO = { value: rootAO };
+    sh.uniforms.uFoliage = { value: foliage };
+    sh.uniforms.uSnowable = { value: snowable };
+    sh.uniforms.uRecolorOn = { value: hasRecolor };
+    sh.uniforms.uRecolor = { value: recolorCol };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uSway, uStyleTime;\nvarying vec3 vWP;\nvarying vec3 vWN;\nvarying float vLocalY;')
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `#include <begin_vertex>
+        vLocalY = transformed.y;
+        vec4 wp0 = modelMatrix * vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          wp0 = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+        #endif
+        if (uSway > 0.001) {
+          float bend = clamp(transformed.y, 0.0, 2.0);
+          float ph = wp0.x * 0.7 + wp0.z * 0.5 + uStyleTime * 1.8;
+          transformed.x += sin(ph) * uSway * bend * bend;
+          transformed.z += cos(ph * 0.83) * uSway * 0.7 * bend * bend;
+        }
+        vec4 wp1 = modelMatrix * vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          wp1 = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+        #endif
+        vWP = wp1.xyz;`,
+      )
+      .replace(
+        '#include <defaultnormal_vertex>',
+        /* glsl */ `#include <defaultnormal_vertex>
+        vec3 wn0 = objectNormal;
+        #ifdef USE_INSTANCING
+          wn0 = mat3(instanceMatrix) * wn0;
+        #endif
+        vWN = normalize(mat3(modelMatrix) * wn0);`,
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        uniform vec3 uDeep, uShade, uHalf, uSun, uRecolor;
+        uniform float uLitGain, uPaint, uSnow, uRootAO, uFoliage, uSnowable, uRecolorOn;
+        varying vec3 vWP;
+        varying vec3 vWN;
+        varying float vLocalY;
+        ${CLOUD_GLSL}
+        uniform float uShaftK, uShaftTop;
+        uniform vec3 uShaftCol;
+        uniform mat4 uSunShadowMat;
+        ${RAMP_GLSL}`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        /* glsl */ `${FX_LIGHT_GLSL}
+        {
+          vec3 base = diffuseColor.rgb;
+          vec3 wn = normalize(vWN);
+          // Optional painterly hue harmonization (turns crimson autumn leaves into warm sage-olive canyon canopies)
+          if (uRecolorOn > 0.5) {
+            float lum = dot(base, vec3(0.299, 0.587, 0.114));
+            base = uRecolor * (0.45 + 1.15 * lum);
+          }
+          // Warm sunlit crown lift & deep spruce/olive underside grounding for painterly tree canopies
+          if (uFoliage > 0.5) {
+            float crown = smoothstep(-0.15, 0.85, wn.y);
+            vec3 underTint = uSnow > 0.5 ? vec3(0.36, 0.52, 0.58) : vec3(0.48, 0.56, 0.52);
+            vec3 topTint = uSnow > 0.5 ? vec3(0.75, 0.86, 0.88) : vec3(1.18, 1.14, 0.78);
+            base = mix(base * underTint, base * topTint, crown);
+          }
+          // Ground contact AO near base (roots, grass stems; subtle on pebbles)
+          float root = 1.0 - smoothstep(0.0, 0.5, vLocalY);
+          base *= 1.0 - root * uRootAO;
+          // Sacred wilderness snow: sits crisply on upward-facing pine bough tops over dark spruce needles,
+          // and softly blankets stones without dark border artifacts
+          if (uSnow > 0.5 && uSnowable > 0.5) {
+            float dust = uFoliage > 0.5
+              ? smoothstep(0.56, 0.88, wn.y)
+              : smoothstep(0.18, 0.66, wn.y);
+            vec3 snowTint = vec3(0.58, 0.64, 0.76);
+            if (uFoliage < 0.5) base = mix(base, vec3(0.36, 0.38, 0.46), 0.35);
+            base = mix(base, snowTint, dust * (uFoliage > 0.5 ? 0.76 : 0.72));
+          }
+          vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3)) - fxLit;
+          float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
+          l = mix(l, min(l, 0.3), cloudAt(vWP));
+          // Slightly wrap lighting on foliage so canopies read as lush painted volumes
+          if (uFoliage > 0.5) l = l * 0.82 + 0.18;
+          vec3 rl = rampOf(max(l, 0.0));
+          outgoingLight = base * rl + base * fxLit;
+        }
         ${SHAFTS_GLSL}
         #include <opaque_fragment>`,
       );
