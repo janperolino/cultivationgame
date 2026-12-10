@@ -280,7 +280,7 @@ export class Things3d {
         let p = this.pieces.get(t.id);
         if (!p || p.key !== key) {
           if (p) this.group.remove(p.obj);
-          p = this.make(t, key);
+          p = this.make(t, key, g.kind);
           this.pieces.set(t.id, p);
           this.group.add(p.obj);
         }
@@ -300,7 +300,7 @@ export class Things3d {
       }
   }
 
-  private make(t: RtThing, key: string): Piece {
+  private make(t: RtThing, key: string, groundKind = 'canyon'): Piece {
     const s = this.shapes;
     const v = Math.floor(hash(t.id, 7) * 5);
     const mat = t.charred ? this.charMaterial() : this.material;
@@ -326,19 +326,24 @@ export class Things3d {
         add(s.pillar[v]!, t.w, t.h, t.d, 0, turn);
         break;
       case 'tree': {
+        // Dry canyons/passes/highlands favor gnarled xianxia twisted trees (Shadowed ochre reference);
+        // forests, fields and villages mix twisted trees and pines
+        const dry = groundKind === 'canyon' || groundKind === 'pass' || groundKind === 'highlands';
         const protos: NatureTreeProto[] =
           !t.charred && this.nature
-            ? [...this.nature.twisted, ...this.nature.pines]
+            ? dry && this.nature.twisted.length
+              ? this.nature.twisted
+              : [...this.nature.twisted, ...this.nature.pines]
             : [];
         if (protos.length) {
           const proto = protos[Math.floor(hash(t.id, 13) * protos.length)]!;
           // Scale real stylized Quaternius tree to the rule's height and crown breadth
-          const sy = t.h / proto.height;
-          const sx = sy * (0.88 + hash(t.id, 19) * 0.24);
+          const sy = (t.h * (dry ? 0.82 : 1)) / proto.height;
+          const sx = sy * (0.95 + hash(t.id, 19) * 0.25);
           for (const part of proto.parts) {
             const m = new THREE.Mesh(part.geometry, part.material);
             m.scale.set(sx, sy, sx);
-            m.position.y = -proto.minY * sy - 0.08;
+            m.position.y = -proto.minY * sy - 0.1;
             m.rotation.y = turn;
             m.castShadow = m.receiveShadow = true;
             lean.add(m);

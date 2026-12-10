@@ -235,7 +235,7 @@ export class NatureScatter {
     const maxProps = 90;
     const props = g.props.filter((p) => !p.scenery && Math.hypot(p.x, p.y) < R * 0.95);
     const stride = Math.max(1, Math.floor(props.length / maxProps));
-    const grassDensity = g.kind === 'forest' || g.kind === 'field' ? 4 : g.kind === 'village' ? 2 : 3;
+    const grassDensity = g.kind === 'forest' || g.kind === 'field' ? 5 : g.kind === 'village' ? 2 : 4;
 
     for (let idx = 0; idx < props.length; idx += stride) {
       const p = props[idx]!;

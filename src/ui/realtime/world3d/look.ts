@@ -143,6 +143,7 @@ export const PAINT_TEX = {
   tWashStone: { value: neutralTex(140) as THREE.Texture },
   tWashDirt: { value: neutralTex(120) as THREE.Texture },
   tPaintStrata: { value: neutralTex(140) as THREE.Texture },
+  tRockTop: { value: neutralTex(140) as THREE.Texture },
 };
 
 let paintTexLoaded = false;
@@ -168,6 +169,7 @@ export function loadPaintTextures() {
   load('wash-stone.webp', PAINT_TEX.tWashStone);
   load('wash-dirt.webp', PAINT_TEX.tWashDirt);
   load('strata.webp', PAINT_TEX.tPaintStrata);
+  load('rock-top.webp', PAINT_TEX.tRockTop);
 }
 
 /**
@@ -180,7 +182,7 @@ export function loadPaintTextures() {
 const STYLE_GLSL = /* glsl */ `
         uniform float uStyleOn, uRidge, uRidgeSun, uValley, uEdgePx, uGrit, uFine, uStains, uFloorTop;
         uniform float uPaint, uSnow, uFootAO, uStrata, uMistBand, uStyleTime;
-        uniform sampler2D tWashStone, tWashDirt, tPaintStrata;
+        uniform sampler2D tWashStone, tWashDirt, tPaintStrata, tRockTop;
         varying vec3 vBary;
         varying vec3 vEdge;
         varying vec4 vCue;
@@ -207,42 +209,45 @@ const STYLE_GLSL = /* glsl */ `
             float macro = sn(wpXZ * 0.085) - 0.5;
             // Tighten horizontal mask so 45-degree cliff faces still show rich horizontal sedimentary strata
             float topMask = smoothstep(0.62, 0.88, wn.y);
-            // Floor vs raised rock top: calm dusty taupe clearing (dramatic sunlit pool), warm ochre raised ledges
-            float floorMix = smoothstep(uFloorTop - 0.3, uFloorTop + 1.4, vWP.y);
-            vec3 floorCol = vec3(0.35, 0.28, 0.24) * (1.0 + wash * 0.46 + macro * 0.24);
-            // Subtle warm ochre & cool slate floor wash patches like Shadowed ochre - Canyon
-            floorCol = mix(floorCol, vec3(0.44, 0.34, 0.24) * (1.0 + wash * 0.35), smoothstep(-0.1, 0.35, macro) * 0.55);
-            vec3 topCol = vec3(0.64, 0.44, 0.22) * (1.0 + wash * 0.42 + macro * 0.18);
+            // Floor stays calm smooth painted dust/taupe washes (zero busy noise in the fighting clearing);
+            // raised rock tops & boulder caps take painted fractured sandstone slabs (tRockTop)
+            float floorMix = smoothstep(uFloorTop - 0.3, uFloorTop + 1.1, vWP.y);
+            vec3 floorCol = vec3(0.32, 0.25, 0.21) * (1.0 + wash * 0.48 + macro * 0.26);
+            floorCol = mix(floorCol, vec3(0.45, 0.34, 0.23) * (1.0 + wash * 0.38), smoothstep(-0.12, 0.38, macro) * 0.58);
+            vec3 topTexA = texture2D(tRockTop, wpXZ * 0.085).rgb;
+            vec3 topTexB = texture2D(tRockTop, wpXZ * 0.042 + vec2(0.31, 0.57)).rgb;
+            vec3 topTex = mix(topTexA, topTexB, 0.45) * vec3(1.16, 0.96, 0.72);
+            vec3 topBase = vec3(0.60, 0.41, 0.20) * (1.0 + wash * 0.38 + macro * 0.16);
+            vec3 topCol = mix(topBase, topTex, 0.68);
             vec3 horiz = mix(floorCol, topCol, floorMix);
 
-            // Vertical cliff faces: bold horizontal sedimentary strata (warm ochre, deep umber & cool slate-blue shale)
+            // Vertical cliff faces: bold horizontal sedimentary strata (golden ochre, deep burnt umber & cool slate-blue shale)
             vec2 along = normalize(vec2(-wn.z, wn.x) + 1e-5);
             float u = dot(wpXZ, along);
-            float drift = (sn(vec2(u * 0.055, vWP.y * 0.04)) - 0.5) * 1.8;
+            float drift = (sn(vec2(u * 0.055, vWP.y * 0.04)) - 0.5) * 1.6;
             float sy = vWP.y + drift;
-            // Painted strata texture projected cleanly along cliff walls
-            vec3 stTex = texture2D(tPaintStrata, vec2(u * 0.065, sy * 0.11)).rgb;
-            vec3 stSoft = mix(vec3(0.56, 0.35, 0.19), stTex * vec3(1.24, 1.04, 0.86), 0.62);
+            vec3 stTex = texture2D(tPaintStrata, vec2(u * 0.072, sy * 0.12)).rgb;
+            vec3 stSoft = mix(vec3(0.54, 0.33, 0.18), stTex * vec3(1.22, 1.0, 0.8), 0.74);
             // Geological color bands: golden ochre, burnt umber, and signature cool slate-blue shale stripes
-            float b1 = sn(vec2(sy * 0.55, 1.7));
-            float b2 = sn(vec2(sy * 1.15 + 4.3, 6.1));
-            float groove = smoothstep(0.84, 0.96, abs(fract(sy * 0.62) - 0.5) * 2.0);
-            vec3 ochre = vec3(0.70, 0.46, 0.22);
-            vec3 umber = vec3(0.36, 0.21, 0.13);
-            vec3 slate = vec3(0.28, 0.34, 0.46);
-            vec3 band = mix(umber, ochre, smoothstep(0.24, 0.74, b1));
-            float shale = smoothstep(0.64, 0.80, b2);
-            band = mix(band, slate, shale * 0.82);
-            // Subtle vertical fracture joints + horizontal bedding-plane shadow grooves
-            float joint = smoothstep(0.74, 0.92, sn(vec2(u * 0.38 + floor(sy * 0.35) * 1.7, sy * 0.09)));
-            vec3 faceCol = mix(stSoft, band, 0.58 * uStrata) * (1.0 + wash * 0.26) * (1.0 - 0.26 * groove * uStrata - 0.20 * joint * uStrata);
+            float b1 = sn(vec2(sy * 0.58, 1.7));
+            float b2 = sn(vec2(sy * 1.25 + 4.3, 6.1));
+            float groove = smoothstep(0.82, 0.96, abs(fract(sy * 0.68) - 0.5) * 2.0);
+            vec3 ochre = vec3(0.72, 0.46, 0.21);
+            vec3 umber = vec3(0.32, 0.18, 0.11);
+            vec3 slate = vec3(0.24, 0.32, 0.46);
+            vec3 band = mix(umber, ochre, smoothstep(0.22, 0.72, b1));
+            float shale = smoothstep(0.60, 0.76, b2);
+            band = mix(band, slate, shale * 0.88);
+            // Vertical fracture joints + horizontal bedding-plane shadow grooves
+            float joint = smoothstep(0.72, 0.90, sn(vec2(u * 0.42 + floor(sy * 0.35) * 1.7, sy * 0.10)));
+            vec3 faceCol = mix(stSoft, band, 0.54 * uStrata) * (1.0 + wash * 0.26) * (1.0 - 0.30 * groove * uStrata - 0.24 * joint * uStrata);
 
             vec3 rock = mix(faceCol, horiz, topMask);
-            // Base contact AO (vCue.y = foot baked on rock bases) & sunlit top lip catch-light
+            // Deep grounded contact AO at rock bases (vCue.y) & sunlit warm lip catch-light
             float foot = vCue.y;
             float lip = max(vCue.x, vCue.z);
-            rock = mix(rock, rock * vec3(0.46, 0.48, 0.60), foot * uFootAO);
-            rock *= 1.0 + 0.20 * lip * (0.35 + 0.65 * topMask);
+            rock = mix(rock, rock * vec3(0.38, 0.39, 0.50), foot * uFootAO);
+            rock *= 1.0 + 0.22 * lip * (0.35 + 0.65 * topMask);
 
             // Sacred wilderness snow/frost: crisp cool snow on upward-facing planes, warm ochre cliff walls exposed
             if (uSnow > 0.5) {
@@ -491,11 +496,11 @@ export function painterlyNatureMaterial(opts: {
             float lum = dot(base, vec3(0.299, 0.587, 0.114));
             base = uRecolor * (0.45 + 1.15 * lum);
           }
-          // Warm sunlit crown lift & deep spruce/olive underside grounding for painterly tree canopies
+          // Warm golden-olive sunlit crown lift & deep warm-olive underside grounding matching Shadowed ochre - Canyon
           if (uFoliage > 0.5) {
             float crown = smoothstep(-0.15, 0.85, wn.y);
-            vec3 underTint = uSnow > 0.5 ? vec3(0.36, 0.52, 0.58) : vec3(0.48, 0.56, 0.52);
-            vec3 topTint = uSnow > 0.5 ? vec3(0.75, 0.86, 0.88) : vec3(1.18, 1.14, 0.78);
+            vec3 underTint = uSnow > 0.5 ? vec3(0.36, 0.52, 0.58) : vec3(0.44, 0.46, 0.34);
+            vec3 topTint = uSnow > 0.5 ? vec3(0.75, 0.86, 0.88) : vec3(1.32, 1.20, 0.72);
             base = mix(base * underTint, base * topTint, crown);
           }
           // Ground contact AO near base (roots, grass stems; subtle on pebbles)
