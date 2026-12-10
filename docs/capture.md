@@ -24,7 +24,9 @@ A cast, in 6 frames 0.2 s apart in the page's own time, and a value read out of 
 
 Files go to `output/capture/` (ignored by git), named from the URL or `--name`; a run first clears the last run's files of the same name. Quote the URL in PowerShell and Git Bash alike, for its `&`.
 
-**Ready.** It waits for `window.rtReady` in a fight (set as the loading screen lifts), `window.fig3dReady` on `&fig3d`, else the page's load; `--ready "<js>"` for anything else, `--settle` seconds after (default 1). The first run after a change waits a minute or so on Vite's first build of the page.
+**Ready.** It waits for `window.rtReady` in a fight (set as the loading screen lifts), `window.fig3dReady` on `&fig3d`, else the page's load; `--ready "<js>"` for anything else, `--settle` seconds after (default 1). It doesn't wait for the browser's load event: it follows the page's requests and, every 15 s while it waits, prints how many are done and open and the oldest still open, so a slow load shows where it is. It gives up after `--timeout` seconds (default 600) with the same line, and says so at once if the page crashes (Chromium's renderer dying, often the GPU process: run it again, or `--gl swiftshader`). If Windows aborts the page's requests with `ERR_NETWORK_CHANGED` (it tells Chromium the network changed when a VPN or a Hyper-V, WSL or Docker adapter comes and goes, which aborts localhost's requests too), it loads the page again, up to 3 times. A failure ends in one `[capture] FAILED: …` line and exit code 1.
+
+**Slow first loads.** A dev server's first load of the page builds ~1000 modules, and after a change to `vite.config.ts` or the lockfile Vite also bundles the dependencies again: a minute in a quiet worktree, several minutes in Jan's main folder on a busy machine (measured 2026-12-09: the dependency bundle ~2½ minutes once, then ~1000 modules in 1 to 3 minutes). After that, a page load on the same server takes seconds. So keep one dev server running (`npm run dev`) in the checkout you capture from: the tool finds and reuses it, instead of starting a cold one each run.
 
 **Doing things.** `--before` steps run once the page is ready; `--do` steps run in order while watching. Steps: `key:Space`, `key:1`, `hold:KeyW:800` (held 800 ms), `click:960,540`, `click:text=Qi explosion` (any Playwright selector), `move:960,540` (the cursor, which aims), `wait:500`, `eval:<js>` (its result printed). Several in one flag split by `;`.
 
@@ -36,7 +38,7 @@ Files go to `output/capture/` (ignored by git), named from the URL or `--name`; 
 
 `npm run capture -- --help` lists every option (`--size`, `--out`, `--gl`, `--base` too).
 
-**The dev server.** It reuses this checkout's dev server if one is running (it asks each on :5173 to :5199 for `/__root`, so it never looks at another worktree's code), else starts one for the run.
+**The dev server.** It reuses this checkout's dev server if one is running (it asks each on :5173 to :5199 for `/__root`, so it never looks at another worktree's code), else starts one for the run. `--base <url>` uses a given one. In the main folder, Vite leaves the other sessions' checkouts under `.claude/` and `.worktrees/` unwatched (`vite.config.ts`): it used to watch their 46k files and reload the page whenever one of their HTML files changed, a capture's page with it.
 
 **WebGL.** It prints which ran: the GPU through ANGLE (D3D11 on Windows: the GTX 1650 on Jan's laptop) first, SwiftShader on the CPU if the GPU gives none (`--gl swiftshader` forces it). It uses Playwright's headless shell: Playwright's full Chromium won't start on Jan's laptop (Windows' side-by-side check fails on its version manifest).
 
