@@ -1552,6 +1552,8 @@ function FightCanvas(props: {
             return 'Readying the fight';
           }
           loaded = true;
+          // (the capture tool waits on this, tools/capture.mjs)
+          (window as unknown as { rtReady?: boolean }).rtReady = true;
           return null;
         }
         return !ground ? 'Building the arena' : of < 0 ? 'Loading the figures' : `Dressing the figures ${fig3d!.figuresIn} of ${of}`;
