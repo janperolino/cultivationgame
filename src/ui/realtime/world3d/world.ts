@@ -116,6 +116,8 @@ export class World3d {
   private half = 100;
   /** Timings (ms) of the last frame's draw on the page's thread. */
   lastMs = 0;
+  /** Counts the times the ground drawn grew (a sector built as the view came near): its depth picture is redrawn. */
+  groundRev = 0;
 
   constructor(background = 0x07080b) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, stencil: true, alpha: false, powerPreference: 'high-performance' });
@@ -348,6 +350,10 @@ export class World3d {
     sc.left = sc.bottom = -reach * 1.3;
     sc.right = sc.top = reach * 1.3;
     sc.updateProjectionMatrix();
+    // the ground's sectors round all that (the shadow's box turned any way, and what stands just past it): only those
+    // are in the scene (hybrid.ts show); one built now changes the rock's depth picture
+    const round = reach * 1.3 * Math.SQRT2 + SUN.tall;
+    if (this.ground?.show(c.x - round, c.z - round, c.x + round, c.z + round)) this.groundRev++;
     this.sun.position.copy(c).addScaledVector(this.sunFrom, 500);
     this.sun.target.position.copy(c);
     this.sun.target.updateMatrixWorld();

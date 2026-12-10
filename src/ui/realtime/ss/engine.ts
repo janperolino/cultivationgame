@@ -98,6 +98,17 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+/** Each region's UVs on the atlas (u0, v0 its bottom row, u1, v1 its top row): for the converter (vfx/looks3d.ts). */
+export function regionUV(reg: Region): readonly [number, number, number, number] {
+  return UV[reg];
+}
+
+let atlasOnce: Promise<HTMLCanvasElement> | null = null;
+/** The atlas, drawn once and shared (the 2D batches and the converter). */
+export function atlas(): Promise<HTMLCanvasElement> {
+  return (atlasOnce ??= drawAtlas());
+}
+
 /** The Studio's engine textures (makeEngineTextures) and the mod's three sprites, drawn on one canvas. */
 async function drawAtlas(): Promise<HTMLCanvasElement> {
   const c = document.createElement('canvas');
@@ -227,6 +238,18 @@ void main() {
   gl_FragColor = vec4(t.rgb * vColor.rgb * vColor.a, t.a * vColor.a * (1.0 - vAdd)) * shown;
 }`;
 
+/**
+ * Where the batch's own drawing goes instead, while it is set (R5.11b's converter, vfx/looks3d.ts): every sprite
+ * quad and GL11 primitive, so whatever a look or the scene draws on the 2D layer is drawn in the 3D scene.
+ */
+export interface RawSink {
+  /** Batch.quad's quad: region, centre, size, turn (degrees), straight colour 0..1, alpha, additive. */
+  quad(reg: Region, x: number, y: number, w: number, h: number, deg: number, r: number, g: number, b: number, a: number, add: boolean): void;
+  /** A GL11 primitive just ended: n vertices of (x, y, r, g, b, a) in p, its mode, additive. */
+  prim(p: Float32Array, n: number, mode: number, add: boolean): void;
+}
+export const RAW: { to: RawSink | null } = { to: null };
+
 /** GL state the looks set, as the Studio's GL object keeps it. */
 const GL = {
   texOn: true,
@@ -316,7 +339,7 @@ export class Batch {
   }
 
   async load() {
-    const canvas = await drawAtlas();
+    const canvas = await atlas();
     this.source = Texture.from(canvas).source;
     this.source.scaleMode = 'linear';
     this.make(16384);
@@ -450,6 +473,7 @@ export class Batch {
     add: boolean,
   ) {
     if (a <= 0.002) return;
+    if (RAW.to) return RAW.to.quad(reg, x, y, w, h, deg, r, g, b, a, add);
     this.room(6);
     const A = add ? 1 : 0;
     const [u0, v0, u1, v1] = UV[reg];
@@ -616,7 +640,8 @@ export const GL11 = {
     GL.primN++;
   },
   glEnd() {
-    if (active) active.flushPrim(GL.begun);
+    if (RAW.to) RAW.to.prim(GL.prim, GL.primN, GL.begun, GL.add);
+    else if (active) active.flushPrim(GL.begun);
     GL.begun = -1;
   },
 };
@@ -661,9 +686,10 @@ export class SpriteAPI {
     this.add = false;
   }
   renderAtCenter(x: number, y: number) {
-    if (!active) return;
+    const to = RAW.to ?? active;
+    if (!to) return;
     const c = this.col;
-    active.quad(
+    to.quad(
       this.reg,
       x,
       y,

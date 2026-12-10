@@ -217,6 +217,10 @@ export function FightScreen() {
       day: q.has('hour')
         ? dayAtClock(Number(q.get('hour')))
         : useGame.getState().game?.calendar.day,
+      // (&realm=core-formation everyone's realm, at stage 5, for checking a realm's cost: the arena, the arts' size)
+      ...(REALMS.some((r) => r.id === q.get('realm'))
+        ? { youRealm: q.get('realm') as RealmId, foeRealm: q.get('realm') as RealmId, allyRealm: q.get('realm') as RealmId }
+        : {}),
       // (&foes=4&allies=2 a skirmish; &kit=random the kits of everyone but you)
       foes: Math.max(1, Number(q.get('foes')) || START.foes),
       // the foes stand still, a dummy, unless &fight (Jan: "its annoying getting shot at")

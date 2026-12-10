@@ -3,6 +3,11 @@
 // rock a body stops at is the rock drawn. All of it through the clay (look.ts), merged a sector a mesh. When the rules break a model's rock (Jan: "make the asset split and crumble when they run out
 // of hp"), it is taken out of its sector, split into fragments that tumble out and sink away, and a few stones are
 // left where it stood.
+//
+// Only the sectors near the view are built and in the scene (`show`): a high realm's arena is thousands of sectors,
+// and three.js walks and culls every object in the scene for each of a frame's passes (the shadow, the view, the two
+// ghosts), so a Core Formation arena spent most of its frame on rock it never drew, and building all of it took most
+// of a minute at the start. A sector is built the first time the view comes near it, and kept.
 import * as THREE from 'three';
 import type { RtGround } from '../../../core/realtime/ground.ts';
 import { mulberry32 } from '../../../core/rng.ts';
@@ -33,10 +38,17 @@ interface Fragment {
 export class Hybrid3d {
   readonly group = new THREE.Group();
   placed = 0;
+  /** The triangles of the sectors built so far. */
   tris = 0;
-  /** Each sector's models, its mesh of them, and which sectors want building again. */
+  /** Each sector's models, and its mesh of them once built. */
   private readonly bySector = new Map<string, RtProp[]>();
   private readonly meshes = new Map<string, THREE.Mesh>();
+  /** Each sector's floor quads (their first cells, i and j in pairs), and its floor's mesh once built. */
+  private readonly floorQuads = new Map<string, number[]>();
+  private readonly floors = new Map<string, THREE.Mesh | null>();
+  /** The sectors in the scene now (`show`), and the range of sectors they were shown for. */
+  private readonly shown = new Set<string>();
+  private range = '';
   private readonly byChunk = new Map<number, RtProp>();
   /** How many of the rules' changed chunks the view is up to. */
   private seen = 0;
@@ -49,26 +61,73 @@ export class Hybrid3d {
     private readonly pieces: Map<string, Piece>,
   ) {
     this.group.add(this.fragmentGroup);
-    this.buildFloor();
+    const S = FLOOR_STEP;
+    for (let j = 0; j < g.n; j += S)
+      for (let i = 0; i < g.n; i += S) {
+        const id = sectorOf(-g.half + (i + S / 2) * g.cell, -g.half + (j + S / 2) * g.cell);
+        const q = this.floorQuads.get(id);
+        if (q) q.push(i, j);
+        else this.floorQuads.set(id, [i, j]);
+      }
     for (const p of g.props ?? []) {
       if (!this.pieces.has(p.name)) continue;
       const id = sectorOf(p.x, p.y);
-      this.bySector.set(id, [...(this.bySector.get(id) ?? []), p]);
+      const list = this.bySector.get(id);
+      if (list) list.push(p);
+      else this.bySector.set(id, [p]);
       if (p.chunk !== undefined) this.byChunk.set(p.chunk, p);
       this.placed++;
     }
-    for (const id of this.bySector.keys()) this.buildSector(id);
     this.seen = g.changed.length;
   }
 
-  /** The floor: quads over the ground under the models, each corner's normal from its neighbours. Never changes. */
-  private buildFloor() {
+  /**
+   * The sectors over the map's rectangle x0..x1, y0..y1 (metres) in the scene, each built if it wasn't, and the rest
+   * taken out. Returns whether any was built now (what the scene can show grew).
+   */
+  show(x0: number, y0: number, x1: number, y1: number): boolean {
+    const [a0, b0] = sectorIx(x0, y0);
+    const [a1, b1] = sectorIx(x1, y1);
+    const range = `${a0},${b0},${a1},${b1}`;
+    if (range === this.range) return false;
+    this.range = range;
+    let built = false;
+    const want = new Set<string>();
+    for (let b = b0; b <= b1; b++)
+      for (let a = a0; a <= a1; a++) {
+        const id = `${a},${b}`;
+        if (!this.floorQuads.has(id) && !this.bySector.has(id)) continue;
+        want.add(id);
+        if (!this.floors.has(id)) {
+          this.buildFloor(id);
+          this.buildSector(id, true);
+          built = true;
+        }
+      }
+    for (const id of [...this.shown]) if (!want.has(id)) this.attach(id, false);
+    for (const id of want) if (!this.shown.has(id)) this.attach(id, true);
+    return built;
+  }
+
+  /** Puts a built sector's floor and models in the scene, or takes them out. */
+  private attach(id: string, on: boolean) {
+    for (const m of [this.floors.get(id), this.meshes.get(id)]) {
+      if (!m) continue;
+      if (on) this.group.add(m);
+      else this.group.remove(m);
+    }
+    if (on) this.shown.add(id);
+    else this.shown.delete(id);
+  }
+
+  /** A sector's floor: quads over the ground under the models, each corner's normal from its neighbours. Never changes. */
+  private buildFloor(id: string) {
     const g = this.g;
     const roll = g.roll!;
     const n = g.n;
     const at = (i: number, j: number) => roll[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))]!;
-    const bufs = new Map<string, Buf>();
-    const corner = (b: Buf, i: number, j: number) => {
+    const b = new Buf();
+    const corner = (i: number, j: number) => {
       const x = -g.half + i * g.cell;
       const y = -g.half + j * g.cell;
       const h = at(i, j);
@@ -81,31 +140,30 @@ export class Hybrid3d {
       b.q.push(0, 0, 0, 0);
     };
     const S = FLOOR_STEP;
-    for (let j = 0; j < n; j += S)
-      for (let i = 0; i < n; i += S) {
-        const id = sectorOf(-g.half + (i + S / 2) * g.cell, -g.half + (j + S / 2) * g.cell);
-        let b = bufs.get(id);
-        if (!b) bufs.set(id, (b = new Buf()));
-        const i1 = Math.min(n, i + S);
-        const j1 = Math.min(n, j + S);
-        corner(b, i, j);
-        corner(b, i, j1);
-        corner(b, i1, j);
-        corner(b, i1, j);
-        corner(b, i, j1);
-        corner(b, i1, j1);
-      }
-    for (const b of bufs.values()) {
-      const m = b.mesh(this.material);
-      if (m) {
-        this.group.add(m);
-        this.tris += b.p.length / 9;
-      }
+    const quads = this.floorQuads.get(id) ?? [];
+    for (let q = 0; q < quads.length; q += 2) {
+      const i = quads[q]!;
+      const j = quads[q + 1]!;
+      const i1 = Math.min(n, i + S);
+      const j1 = Math.min(n, j + S);
+      corner(i, j);
+      corner(i, j1);
+      corner(i1, j);
+      corner(i1, j);
+      corner(i, j1);
+      corner(i1, j1);
     }
+    const m = b.mesh(this.material);
+    this.floors.set(id, m);
+    if (m) this.tris += b.p.length / 9;
   }
 
-  /** A sector's models, as they stand (a broken one left out), merged into one mesh in place of its last. */
-  private buildSector(id: string) {
+  /**
+   * A sector's models, as they stand (a broken one left out), merged into one mesh in place of its last. One not yet
+   * built waits till the view comes near it (`first`: that build).
+   */
+  private buildSector(id: string, first = false) {
+    if (!first && !this.floors.has(id)) return;
     const old = this.meshes.get(id);
     if (old) {
       this.tris -= (old.geometry.getAttribute('position').count ?? 0) / 3;
@@ -120,11 +178,12 @@ export class Hybrid3d {
     }
     const m = b.mesh(this.material);
     if (m) {
-      this.group.add(m);
+      if (this.shown.has(id)) this.group.add(m);
       this.meshes.set(id, m);
       this.tris += b.p.length / 9;
     }
   }
+
 
   /** Brings the models up to the rules: each one broken since the last call crumbles, and its sector is built again.
    *  Returns the models that crumbled now (for their dust: world.ts). */
@@ -284,6 +343,9 @@ export class Hybrid3d {
   }
 
   dispose() {
+    // (the built sectors out of the scene too)
+    for (const id of [...this.shown]) this.attach(id, false);
+    for (const m of [...this.floors.values(), ...this.meshes.values()]) m?.geometry.dispose();
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) m.geometry.dispose();
@@ -292,4 +354,5 @@ export class Hybrid3d {
   }
 }
 
+const sectorIx = (x: number, y: number) => [Math.floor(x / SECTOR), Math.floor(y / SECTOR)] as const;
 const sectorOf = (x: number, y: number) => `${Math.floor(x / SECTOR)},${Math.floor(y / SECTOR)}`;

@@ -36,7 +36,14 @@ import {
 /** One layer of rock: its height at a point (NaN where it isn't), and the chunk each grid cell of it belongs to. */
 export interface RtLayer {
   at: (x: number, y: number) => number;
-  /** n × n: a chunk's id, or −1 where the layer isn't. */
+  /**
+   * The cells it can stand on (its first cell's i and j, and how many across and down), and in each a chunk's id, or
+   * −1 where the layer isn't. Only its own span: a model's layer the size of the whole grid was 256 KB, a gigabyte
+   * at Core Formation's thousands.
+   */
+  i0: number;
+  j0: number;
+  w: number;
   chunk: Int32Array;
   /** A ramp: one chunk that never breaks (so a way up stays a way up). */
   solid: boolean;
@@ -143,6 +150,8 @@ export interface RtGround {
   /** 1 where a chunk has come down: rubble, slow to cross. */
   rubble: Uint8Array;
   layers: RtLayer[];
+  /** Each cell's layers that stand there (their indices, in the order laid), or undefined where none does. */
+  over: (number[] | undefined)[];
   chunks: RtChunk[];
   /** The highest the ground stands. */
   peak: number;
@@ -400,11 +409,14 @@ function under(g: RtGround, c: RtChunk, k: number): [number, number] {
   const y = -g.half + (Math.floor(k / g.n) + 0.5) * g.cell;
   let h = 0;
   let id = -1;
-  for (let l = 0; l < g.layers.length; l++) {
+  const i = k % g.n;
+  const j = Math.floor(k / g.n);
+  for (const l of g.over[k] ?? []) {
     if (l === c.layer) continue;
-    const o = g.layers[l]!.chunk[k]!;
+    const L = g.layers[l]!;
+    const o = L.chunk[(j - L.j0) * L.w + (i - L.i0)]!;
     if (o < 0 || g.chunks[o]!.broken) continue;
-    const lh = g.layers[l]!.at(x, y);
+    const lh = L.at(x, y);
     if (lh < c.top - 1e-6 && lh > h) {
       h = lh;
       id = o;
@@ -667,6 +679,7 @@ export function makeGround(
     top: new Int32Array(N * N).fill(-1),
     rubble: new Uint8Array(N * N),
     layers: [],
+    over: new Array<number[] | undefined>(N * N),
     chunks: [],
     peak: 0,
     rock: RT_GROUND.rock * size(0) * cut.tough,
@@ -919,17 +932,24 @@ function lay(
   /** The cells it can stand on, if fewer than all: i0, j0, i1, j1 (inclusive). */
   span: readonly [number, number, number, number] = [0, 0, g.n - 1, g.n - 1],
 ) {
-  const layer: RtLayer = { at, chunk: new Int32Array(g.n * g.n).fill(-1), solid };
+  const i0 = Math.max(0, span[0]);
+  const j0 = Math.max(0, span[1]);
+  const i1 = Math.min(g.n - 1, span[2]);
+  const j1 = Math.min(g.n - 1, span[3]);
+  const w = Math.max(0, i1 - i0 + 1);
+  const layer: RtLayer = { at, i0, j0, w, chunk: new Int32Array(w * Math.max(0, j1 - j0 + 1)).fill(-1), solid };
+  const l = g.layers.length;
   g.layers.push(layer);
-  for (let j = Math.max(0, span[1]); j <= Math.min(g.n - 1, span[3]); j++) {
+  for (let j = j0; j <= j1; j++) {
     const y = -g.half + (j + 0.5) * g.cell;
-    for (let i = Math.max(0, span[0]); i <= Math.min(g.n - 1, span[2]); i++) {
+    for (let i = i0; i <= i1; i++) {
       const x = -g.half + (i + 0.5) * g.cell;
       const h = at(x, y);
       if (!(h > 0)) continue;
       const k = j * g.n + i;
       const id = chunkOf(x, y);
-      layer.chunk[k] = id;
+      layer.chunk[(j - j0) * w + (i - i0)] = id;
+      (g.over[k] ??= []).push(l);
       const c = g.chunks[id]!;
       c.cells.push(k);
       c.x += x;
