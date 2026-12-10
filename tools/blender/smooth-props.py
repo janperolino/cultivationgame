@@ -16,7 +16,7 @@ NAMES = ['terrace_l', 'butte_step', 'butte_peak']
 VOXEL = 1 / 90     # the remesh's voxel, of the piece's largest side
 RELAX = 14         # smoothing passes: the crumples go, the forms stay
 # (fewer for a piece whose bedding is its look: the L terrace's layers melt at 14; Jan: "the L rock is kinda too smooth")
-RELAX_OF = {'terrace_l': 5}
+RELAX_OF = {'terrace_l': 5, 'terrace_short': 5, 'terrace_long': 5}
 DISSOLVE = 9.0     # degrees: faces flatter than this together become one plane
 HARD = 42.0        # degrees: edges sharper than this stay sharp
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
