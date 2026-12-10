@@ -182,82 +182,126 @@ export interface RegionPalette {
   strataK: number;
   moss: number;
   meadowMix: number;
+  meadowTint: RGB;
+  /** Half-width (0..1 of arena center corridor) of the organic worn dirt path/clearing winding through grassy biomes. */
+  pathWidth: number;
+  /** Per-region sunlit and shadow light-ramp color balance (neutralizes orange sun on cool alpine/field/highland biomes). */
+  sunTint: RGB;
+  shadeTint: RGB;
+  /** Per-region valley mist multiplier (boosted in Broken Highlands gorges). */
+  mistK: number;
   stoneTint: RGB;
 }
 
-/** Per-region painterly rock & floor palettes (linear light), unified under the warm-sun / cool-slate gouache look. */
+/** Per-region painterly rock, ground, and light palettes (linear light) mapped to the 6-biome xianxia concept look. */
 export const REGION_PALETTES: Record<Exclude<RtGroundKind, 'none'>, RegionPalette> = {
+  // 03 Ochre Canyon: deep cool slate-violet shadow floor, golden-amber sun pool, bold burnt-ochre + slate-blue strata
   canyon: {
-    floorA: [0.32, 0.25, 0.21],
-    floorB: [0.47, 0.35, 0.23],
-    top: [0.61, 0.42, 0.21],
-    faceWarm: [0.73, 0.47, 0.21],
-    faceDark: [0.33, 0.18, 0.11],
-    faceAccent: [0.24, 0.33, 0.48],
+    floorA: [0.24, 0.21, 0.23],
+    floorB: [0.42, 0.32, 0.22],
+    top: [0.64, 0.44, 0.21],
+    faceWarm: [0.76, 0.47, 0.20],
+    faceDark: [0.28, 0.16, 0.11],
+    faceAccent: [0.22, 0.31, 0.48],
     strataK: 1.0,
     moss: 0.0,
     meadowMix: 0.0,
+    meadowTint: [0.78, 0.90, 0.60],
+    pathWidth: 0.0,
+    sunTint: [1.04, 0.98, 0.90],
+    shadeTint: [0.90, 0.89, 1.14],
+    mistK: 1.0,
     stoneTint: [1.0, 1.0, 1.0],
   },
+  // 02 Mountain Pass: crisp cool silver-lavender alpine granite cliffs, pale sunlit rims, cool slate-grey scree floor
   pass: {
-    floorA: [0.28, 0.26, 0.25],
-    floorB: [0.40, 0.35, 0.29],
-    top: [0.46, 0.43, 0.40],
-    faceWarm: [0.49, 0.45, 0.42],
-    faceDark: [0.22, 0.23, 0.29],
-    faceAccent: [0.27, 0.34, 0.46],
-    strataK: 0.58,
-    moss: 0.1,
-    meadowMix: 0.06,
-    stoneTint: [0.56, 0.82, 1.55],
+    floorA: [0.27, 0.28, 0.34],
+    floorB: [0.38, 0.38, 0.43],
+    top: [0.50, 0.52, 0.58],
+    faceWarm: [0.46, 0.48, 0.55],
+    faceDark: [0.18, 0.21, 0.30],
+    faceAccent: [0.33, 0.38, 0.50],
+    strataK: 0.48,
+    moss: 0.04,
+    meadowMix: 0.0,
+    meadowTint: [0.70, 0.82, 0.62],
+    pathWidth: 0.35,
+    sunTint: [0.78, 0.88, 1.15],
+    shadeTint: [0.76, 0.85, 1.26],
+    mistK: 1.25,
+    stoneTint: [0.46, 0.78, 1.85],
   },
+  // 06 Broken Highlands: cool fractured slate-grey gorge cliffs, patchy dusty-olive highland grass + dirt trail, deep gorge mist
   highlands: {
-    floorA: [0.29, 0.26, 0.22],
-    floorB: [0.42, 0.35, 0.26],
-    top: [0.38, 0.41, 0.48],
-    faceWarm: [0.46, 0.39, 0.34],
-    faceDark: [0.20, 0.22, 0.28],
-    faceAccent: [0.26, 0.35, 0.49],
-    strataK: 0.78,
-    moss: 0.22,
-    meadowMix: 0.34,
-    stoneTint: [0.50, 0.80, 1.75],
-  },
-  forest: {
-    floorA: [0.23, 0.26, 0.17],
-    floorB: [0.35, 0.34, 0.21],
-    top: [0.44, 0.43, 0.39],
-    faceWarm: [0.47, 0.44, 0.39],
-    faceDark: [0.25, 0.25, 0.26],
-    faceAccent: [0.31, 0.35, 0.38],
-    strataK: 0.26,
-    moss: 0.82,
-    meadowMix: 0.88,
-    stoneTint: [0.66, 0.86, 1.32],
-  },
-  field: {
-    floorA: [0.30, 0.30, 0.19],
-    floorB: [0.44, 0.38, 0.22],
-    top: [0.50, 0.46, 0.38],
-    faceWarm: [0.52, 0.46, 0.38],
-    faceDark: [0.28, 0.26, 0.25],
-    faceAccent: [0.34, 0.36, 0.39],
-    strataK: 0.24,
-    moss: 0.56,
+    floorA: [0.34, 0.29, 0.23],
+    floorB: [0.46, 0.39, 0.30],
+    top: [0.45, 0.48, 0.54],
+    faceWarm: [0.43, 0.46, 0.52],
+    faceDark: [0.18, 0.21, 0.29],
+    faceAccent: [0.27, 0.34, 0.47],
+    strataK: 0.64,
+    moss: 0.38,
     meadowMix: 0.78,
-    stoneTint: [0.76, 0.90, 1.24],
+    meadowTint: [0.84, 0.98, 0.66],
+    pathWidth: 0.28,
+    sunTint: [0.84, 0.92, 1.10],
+    shadeTint: [0.78, 0.86, 1.22],
+    mistK: 2.2,
+    stoneTint: [0.48, 0.80, 1.80],
   },
+  // 04 Ancient Forest: warm sunlit packed-earth clearing/path, deep mossy olive undergrowth, cool mossy grey granite
+  forest: {
+    floorA: [0.34, 0.25, 0.17],
+    floorB: [0.48, 0.36, 0.23],
+    top: [0.43, 0.46, 0.50],
+    faceWarm: [0.41, 0.44, 0.48],
+    faceDark: [0.19, 0.22, 0.27],
+    faceAccent: [0.28, 0.33, 0.40],
+    strataK: 0.22,
+    moss: 0.56,
+    meadowMix: 0.94,
+    meadowTint: [0.64, 0.88, 0.54],
+    pathWidth: 0.42,
+    sunTint: [0.92, 0.97, 1.02],
+    shadeTint: [0.84, 0.89, 1.12],
+    mistK: 0.9,
+    stoneTint: [0.56, 0.82, 1.48],
+  },
+  // 01 Open Field: fresh golden-sage olive meadow, warm winding footpath, cool pale blue-grey weathered granite boulders
+  field: {
+    floorA: [0.37, 0.30, 0.21],
+    floorB: [0.49, 0.40, 0.28],
+    top: [0.47, 0.49, 0.55],
+    faceWarm: [0.45, 0.47, 0.53],
+    faceDark: [0.21, 0.24, 0.31],
+    faceAccent: [0.33, 0.37, 0.46],
+    strataK: 0.20,
+    moss: 0.30,
+    meadowMix: 0.90,
+    meadowTint: [0.84, 1.06, 0.68],
+    pathWidth: 0.30,
+    sunTint: [0.88, 0.96, 1.08],
+    shadeTint: [0.82, 0.89, 1.16],
+    mistK: 0.75,
+    stoneTint: [0.58, 0.84, 1.52],
+  },
+  // 05 Village Street: warm swept golden-ochre courtyard earth, pale dressed stone edging, mossy wall borders
   village: {
-    floorA: [0.33, 0.28, 0.23],
-    floorB: [0.45, 0.38, 0.29],
-    top: [0.50, 0.45, 0.38],
-    faceWarm: [0.52, 0.44, 0.35],
-    faceDark: [0.28, 0.25, 0.24],
-    faceAccent: [0.32, 0.35, 0.40],
-    strataK: 0.32,
-    moss: 0.24,
-    meadowMix: 0.14,
-    stoneTint: [0.92, 0.90, 0.86],
+    floorA: [0.39, 0.31, 0.24],
+    floorB: [0.52, 0.42, 0.31],
+    top: [0.49, 0.48, 0.47],
+    faceWarm: [0.50, 0.46, 0.42],
+    faceDark: [0.26, 0.25, 0.27],
+    faceAccent: [0.33, 0.36, 0.42],
+    strataK: 0.28,
+    moss: 0.22,
+    meadowMix: 0.32,
+    meadowTint: [0.76, 0.92, 0.58],
+    pathWidth: 0.58,
+    sunTint: [0.94, 0.96, 1.00],
+    shadeTint: [0.88, 0.89, 1.08],
+    mistK: 0.5,
+    stoneTint: [0.78, 0.86, 1.05],
   },
 };
 
@@ -313,6 +357,11 @@ export const STYLE_U = {
   uRegStrataK: { value: C0.strataK },
   uRegMoss: { value: C0.moss },
   uRegMeadow: { value: C0.meadowMix },
+  uRegMeadowTint: { value: new THREE.Color(...C0.meadowTint) },
+  uRegPathWidth: { value: C0.pathWidth },
+  uRegSunTint: { value: new THREE.Color(...C0.sunTint) },
+  uRegShadeTint: { value: new THREE.Color(...C0.shadeTint) },
+  uRegMistK: { value: C0.mistK },
   uRegStoneTint: { value: new THREE.Color(...C0.stoneTint) },
   uStyleTime: { value: 0 },
 };
@@ -329,6 +378,11 @@ export function setWorldRegion(kind: RtGroundKind) {
   STYLE_U.uRegStrataK.value = p.strataK;
   STYLE_U.uRegMoss.value = p.moss;
   STYLE_U.uRegMeadow.value = p.meadowMix;
+  STYLE_U.uRegMeadowTint.value.setRGB(...p.meadowTint);
+  STYLE_U.uRegPathWidth.value = p.pathWidth;
+  STYLE_U.uRegSunTint.value.setRGB(...p.sunTint);
+  STYLE_U.uRegShadeTint.value.setRGB(...p.shadeTint);
+  STYLE_U.uRegMistK.value = p.mistK;
   STYLE_U.uRegStoneTint.value.setRGB(...p.stoneTint);
 }
 

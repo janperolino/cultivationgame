@@ -144,6 +144,7 @@ export const PAINT_TEX = {
   tWashDirt: { value: neutralTex(120) as THREE.Texture },
   tPaintStrata: { value: neutralTex(140) as THREE.Texture },
   tRockTop: { value: neutralTex(140) as THREE.Texture },
+  tRockChisel: { value: neutralTex(136) as THREE.Texture },
   tGroundEarth: { value: neutralTex(140) as THREE.Texture },
   tGroundMeadow: { value: neutralTex(132) as THREE.Texture },
 };
@@ -172,6 +173,7 @@ export function loadPaintTextures() {
   load('wash-dirt.webp', PAINT_TEX.tWashDirt);
   load('strata.webp', PAINT_TEX.tPaintStrata);
   load('rock-top.webp', PAINT_TEX.tRockTop);
+  load('rock-chisel.webp', PAINT_TEX.tRockChisel);
   load('ground-earth.webp', PAINT_TEX.tGroundEarth);
   load('ground-meadow.webp', PAINT_TEX.tGroundMeadow);
 }
@@ -186,9 +188,10 @@ export function loadPaintTextures() {
 const STYLE_GLSL = /* glsl */ `
         uniform float uStyleOn, uRidge, uRidgeSun, uValley, uEdgePx, uGrit, uFine, uStains, uFloorTop;
         uniform float uPaint, uSnow, uFootAO, uStrata, uMistBand, uDetailFocus, uOpenDetail, uBrushStep, uStyleTime;
-        uniform float uRegStrataK, uRegMoss, uRegMeadow;
+        uniform float uRegStrataK, uRegMoss, uRegMeadow, uRegPathWidth, uRegMistK;
         uniform vec3 uRegFloorA, uRegFloorB, uRegTop, uRegFaceWarm, uRegFaceDark, uRegFaceAccent;
-        uniform sampler2D tWashStone, tWashDirt, tPaintStrata, tRockTop, tGroundEarth, tGroundMeadow;
+        uniform vec3 uRegMeadowTint, uRegSunTint, uRegShadeTint;
+        uniform sampler2D tWashStone, tWashDirt, tPaintStrata, tRockTop, tRockChisel, tGroundEarth, tGroundMeadow;
         varying vec3 vBary;
         varying vec3 vEdge;
         varying vec4 vCue;
@@ -243,29 +246,40 @@ const STYLE_GLSL = /* glsl */ `
             vec3 planeTemp = mix(vec3(0.93, 0.94, 1.05), vec3(1.07, 1.01, 0.92), smoothstep(-0.6, 0.6, sunCheck));
 
             // Horizontal surfaces: rolling ground mesh (vCue.w < -0.5) always uses hand-painted gouache ground textures
-            // regardless of hill elevation; 3D rock props always use rock tops (even low floor boulders).
+            // regardless of hill elevation; 3D rock props always use chiseled gouache rock tops (even low floor boulders).
             float isFloorMesh = step(vCue.w, -0.5);
             float floorMix = 1.0 - isFloorMesh;
-            vec3 topTexA = texture2D(tRockTop, wpXZ * 0.082).rgb;
-            vec3 topTexB = texture2D(tRockTop, wpXZ * 0.042 + vec2(0.31, 0.57)).rgb;
-            vec3 topRaw = mix(topTexA, topTexB, 0.45);
-            // Re-tint tRockTop luminances into the region's own rock top palette so slate/granite/sandstone stay true
-            float topLum = dot(topRaw, vec3(0.3, 0.55, 0.15));
-            vec3 topTex = mix(topRaw * vec3(1.16, 0.96, 0.72), uRegTop * (0.62 + 0.96 * topLum), 0.72);
+            float tileBlend = smoothstep(0.28, 0.72, sn(wpXZ * 0.042 + vec2(2.1, 6.3)));
+
+            // Crisp hand-painted chiseled gouache stone texture (tRockChisel, neutral mid-grey ~0.27 linear)
+            vec2 rUvA = wpXZ * 0.115;
+            vec2 rUvB = vec2(wpXZ.x * 0.82 - wpXZ.y * 0.57, wpXZ.x * 0.57 + wpXZ.y * 0.82) * 0.072 + vec2(0.29, 0.63);
+            vec3 chiselTopRaw = mix(texture2D(tRockChisel, rUvA).rgb, texture2D(tRockChisel, rUvB).rgb, tileBlend);
+            float chiselTopLum = dot(chiselTopRaw, vec3(0.3, 0.55, 0.15));
+            // Preserve dark inked fracture cracks & pale dry-brush mineral scratches cleanly into each region's rock top hue
+            float chiselTopDev = clamp((chiselTopLum - 0.27) * 2.55, -0.52, 0.44);
+            vec3 topTex = uRegTop * (1.0 + chiselTopDev);
 
             // Hand-painted gouache earth ground (patch-masked dual-scale rotation keeps brushstrokes crisp with zero grid tiling)
-            float tileBlend = smoothstep(0.28, 0.72, sn(wpXZ * 0.042 + vec2(2.1, 6.3)));
             vec2 gUvA = wpXZ * 0.095;
             vec2 gUvB = vec2(wpXZ.x * 0.76 - wpXZ.y * 0.65, wpXZ.x * 0.65 + wpXZ.y * 0.76) * 0.068 + vec2(0.37, 0.71);
             vec3 earthRaw = mix(texture2D(tGroundEarth, gUvA).rgb, texture2D(tGroundEarth, gUvB).rgb, tileBlend);
             float earthLum = dot(earthRaw, vec3(0.3, 0.55, 0.15));
             vec3 floorBase = mix(uRegFloorA, uRegFloorB, smoothstep(-0.18, 0.38, macro + wash * 0.30));
-            // SRGBColorSpace decodes mid-tone gouache earth around ~0.25 linear; expand stroke contrast cleanly around it
             float earthStroke = clamp((earthLum - 0.25) * 2.4, -0.34, 0.36);
-            vec3 earthChroma = mix(vec3(1.0), earthRaw / max(earthLum, 0.08), 0.62);
+            vec3 earthChroma = mix(vec3(1.0), earthRaw / max(earthLum, 0.08), 0.58);
             vec3 earthCol = floorBase * (1.0 + earthStroke) * earthChroma;
 
-            // Hand-painted mossy meadow / woodland loam ground blended organically for Forest, Field & Highlands
+            // Organic winding worn dirt clearing / footpath along the duel corridor (matches 01 Field, 04 Forest, 06 Highlands)
+            float pathMask = 0.0;
+            if (uRegPathWidth > 0.01) {
+              float meander = sin(wpXZ.x * 0.048) * 6.5 + (sn(wpXZ * 0.032 + vec2(4.2, 1.7)) - 0.5) * 14.0;
+              float distToPath = abs(wpXZ.y - meander);
+              float halfW = uRegPathWidth * 32.0 + (sn(wpXZ * 0.065 + vec2(9.1, 2.4)) - 0.5) * 9.0 + wash * 6.0;
+              pathMask = 1.0 - smoothstep(halfW * 0.38, halfW * 1.15, distToPath);
+            }
+
+            // Hand-painted mossy meadow / woodland loam ground blended organically around the central worn earth path
             vec3 meadowTex = vec3(0.28, 0.34, 0.17);
             vec3 floorCol = earthCol;
             if (uRegMeadow > 0.01 || uRegMoss > 0.01) {
@@ -273,55 +287,60 @@ const STYLE_GLSL = /* glsl */ `
               vec2 mUvB = vec2(wpXZ.x * 0.94 - wpXZ.y * 0.34, wpXZ.x * 0.34 + wpXZ.y * 0.94) * 0.092 + vec2(0.53, 0.29);
               vec3 meadowRaw = mix(texture2D(tGroundMeadow, mUvA).rgb, texture2D(tGroundMeadow, mUvB).rgb, tileBlend);
               float meadowLum = dot(meadowRaw, vec3(0.3, 0.55, 0.15));
-              float meadowStroke = clamp((meadowLum - 0.21) * 2.5, -0.38, 0.42);
-              vec3 meadowChroma = mix(vec3(1.0), meadowRaw / max(meadowLum, 0.08), 0.78);
-              meadowTex = mix(meadowRaw * 1.48, floorBase * (1.0 + meadowStroke) * meadowChroma, 0.45);
+              float meadowStroke = clamp((meadowLum - 0.21) * 2.35, -0.36, 0.40);
+              vec3 meadowChroma = mix(vec3(1.0), meadowRaw / max(meadowLum, 0.08), 0.72);
+              meadowTex = mix(meadowRaw * 1.38 * uRegMeadowTint, floorBase * uRegMeadowTint * (1.0 + meadowStroke) * meadowChroma, 0.36);
               if (uRegMeadow > 0.01) {
-                float turfPatch = smoothstep(0.16, 0.78, uRegMeadow + macro * 0.44 + wash * 0.24);
+                float turfPatch = smoothstep(0.14, 0.76, uRegMeadow + macro * 0.42 + wash * 0.24) * (1.0 - pathMask * 0.86);
                 floorCol = mix(earthCol, meadowTex, turfPatch);
               }
             }
+            // In non-meadow passes, gently lighten the worn center scree path vs darker rocky border edges
+            if (uRegMeadow < 0.05 && uRegPathWidth > 0.01) {
+              floorCol = mix(floorCol * 0.84, floorCol * 1.10, pathMask);
+            }
             floorCol *= 1.0 + wash * 0.18;
-            // Subtle stony/gravel transition patches near rock feet & clearing edges (calm so fighters & VFX pop)
+            // Subtle stony/gravel transition patches near rock feet & clearing edges
             float stonePatch = smoothstep(0.22, 0.52, sn(wpXZ * 0.13 + vec2(3.1, 7.4)) - 0.5 + wash * 0.28);
-            floorCol = mix(floorCol, topTex * 0.68, stonePatch * mix(0.24, openK * 0.55 + 0.22 * focal, uDetailFocus) * (1.0 - 0.65 * uRegMeadow));
-            // Broad sunlit gouache top planes in open areas; crisp fractured grain concentrated near lips & cracks
-            vec3 topBase = uRegTop * (1.0 + wash * 0.44 + macro * 0.18) * planeTemp;
-            float topTexMix = mix(0.68, openK + (0.80 - openK) * focal, uDetailFocus);
-            vec3 topCol = mix(topBase, topTex, topTexMix);
-            // Subtle sunlit dry-brush rim lift along plateau edges
-            topCol *= 1.0 + 0.12 * nearRidge * smoothstep(0.32, 0.78, brushBreak) * uDetailFocus;
+            floorCol = mix(floorCol, topTex * 0.74, stonePatch * mix(0.22, openK * 0.50 + 0.22 * focal, uDetailFocus) * (1.0 - 0.65 * uRegMeadow));
+            // Broad sunlit gouache rock top planes in open areas; crisp chiseled stone cracks blooming in focal zones
+            vec3 topBase = uRegTop * (1.0 + wash * 0.36 + macro * 0.14) * planeTemp;
+            float topTexMix = mix(0.76, (openK + 0.18) + (0.88 - (openK + 0.18)) * focal, uDetailFocus);
+            vec3 topCol = mix(topBase, topTex * planeTemp, clamp(topTexMix, 0.0, 0.94));
+            // Crisp sunlit pale dry-brush rim lift along plateau & boulder edges
+            topCol *= 1.0 + 0.16 * nearRidge * smoothstep(0.26, 0.76, brushBreak) * uDetailFocus;
             vec3 horiz = mix(floorCol, topCol, floorMix);
 
-            // Vertical cliff faces: region-tuned sedimentary strata / slate / alpine granite with selective focal cracks
+            // Vertical cliff faces: crisp chiseled gouache planes + bold region-tuned sedimentary/slate bands
             float strataAmt = uStrata * uRegStrataK;
             vec2 along = normalize(vec2(-wn.z, wn.x) + 1e-5);
             float u = dot(wpXZ, along);
             float drift = (sn(vec2(u * 0.055, vWP.y * 0.04)) - 0.5) * 1.6;
             float sy = vWP.y + drift;
-            // Directional horizontal cliff wash stroke so calm mid-cliff faces feel hand-brushed, never flat plastic
             float wallStrokeRaw = dot(texture2D(tWashStone, vec2(u * 0.042, sy * 0.14)).rgb, vec3(0.3, 0.55, 0.15)) - 0.5;
             float wallStroke = mix(wallStrokeRaw, floor(wallStrokeRaw * 4.5 + 0.5) / 4.5, uBrushStep);
-            vec3 stRaw = texture2D(tPaintStrata, vec2(u * 0.072, sy * 0.12)).rgb;
-            float stLum = dot(stRaw, vec3(0.3, 0.55, 0.15));
-            vec3 stTinted = mix(stRaw * vec3(1.22, 1.0, 0.8), mix(uRegFaceDark, uRegFaceWarm, clamp(stLum * 1.45, 0.0, 1.0)) * 1.15, 0.72);
-            vec3 calmFace = mix(uRegFaceDark, uRegFaceWarm, 0.62) * (1.0 + wallStroke * 0.54);
-            float faceTexMix = mix(0.74, openK + (0.82 - openK) * focal, uDetailFocus);
-            vec3 stSoft = mix(calmFace, stTinted, faceTexMix);
-            // Geological color bands: region warm rock, dark cleft umber/charcoal, and cool slate-blue veins
+            // Sample crisp hand-painted chiseled stone crevices along cliff walls (breaks flat CG facets cleanly!)
+            vec3 chiselWallRaw = texture2D(tRockChisel, vec2(u * 0.095, sy * 0.105)).rgb;
+            float chiselWallLum = dot(chiselWallRaw, vec3(0.3, 0.55, 0.15));
+            float chiselWallDev = clamp((chiselWallLum - 0.27) * 2.6, -0.54, 0.42);
+            vec3 calmFace = mix(uRegFaceDark, uRegFaceWarm, 0.64) * (1.0 + wallStroke * 0.48);
+            vec3 carvedFace = mix(uRegFaceDark, uRegFaceWarm, 0.68) * (1.0 + chiselWallDev);
+            float faceTexMix = mix(0.78, (openK + 0.22) + (0.90 - (openK + 0.22)) * focal, uDetailFocus);
+            vec3 stSoft = mix(calmFace, carvedFace, clamp(faceTexMix, 0.0, 0.94));
+            // Geological color bands: region warm rock, deep cleft shadow, and signature slate-blue strata stripes
             float b1 = sn(vec2(sy * 0.58, 1.7));
             float b2 = sn(vec2(sy * 1.25 + 4.3, 6.1));
             float groove = smoothstep(0.82, 0.96, abs(fract(sy * 0.68) - 0.5) * 2.0);
             vec3 band = mix(uRegFaceDark, uRegFaceWarm, smoothstep(0.22, 0.72, b1));
             float shale = smoothstep(0.58, 0.76, b2);
             band = mix(band, uRegFaceAccent, shale * 0.88);
-            // Vertical fracture joints & bedding-plane shadow grooves concentrated in focal zones (calm in open planes)
+            // Vertical fracture joints & bedding-plane shadow grooves concentrated in focal zones
             float joint = smoothstep(0.72, 0.90, sn(vec2(u * 0.42 + floor(sy * 0.35) * 1.7, sy * 0.10)));
-            float crackK = mix(1.0, 0.25 + 0.88 * focal, uDetailFocus);
-            vec3 faceCol = mix(stSoft, band * (1.0 + wallStroke * 0.36), mix(0.54, 0.68 - 0.18 * focal, uDetailFocus) * strataAmt)
+            float crackK = mix(1.0, 0.28 + 0.88 * focal, uDetailFocus);
+            vec3 faceCol = mix(stSoft, band * (1.0 + wallStroke * 0.32 + chiselWallDev * 0.52), mix(0.54, 0.68 - 0.16 * focal, uDetailFocus) * strataAmt)
               * planeTemp
-              * (1.0 + wash * 0.24)
-              * (1.0 - 0.30 * groove * strataAmt * crackK - 0.24 * joint * (0.35 + 0.65 * strataAmt) * crackK);
+              * (1.0 + wash * 0.20)
+              * (1.0 - 0.30 * groove * strataAmt * crackK - 0.24 * joint * (0.45 + 0.55 * strataAmt) * crackK);
 
             vec3 rock = mix(faceCol, horiz, topMask);
 
@@ -376,10 +395,10 @@ const STYLE_GLSL = /* glsl */ `
             float ridge = max(ridges.x, max(ridges.y, ridges.z));
             float crease = max(creases.x, max(creases.y, creases.z));
             float strokeMask = smoothstep(0.20, 0.74, eb);
-            // Sunlit dry-brush warm ochre highlight on top/bevel ridges & cliff brows
-            float ridgeKeep = smoothstep(0.18, 0.72, normalize(vWN).y) * smoothstep(0.32, 0.85, lit);
-            vec3 dryBrush = vec3(1.18, 1.03, 0.82);
-            col = mix(col, col * dryBrush * (1.0 + uRidge * 1.05), clamp(ridge * mix(1.0, lit, uRidgeSun) * ridgeKeep * (0.45 + 0.75 * strokeMask), 0.0, 1.0));
+            // Sunlit dry-brush pale highlight on top/bevel ridges & cliff brows (warm ochre in canyon, pale silver on granite)
+            float ridgeKeep = smoothstep(0.14, 0.68, normalize(vWN).y) * smoothstep(0.28, 0.85, lit);
+            vec3 dryBrush = mix(vec3(1.16, 1.04, 0.88), vec3(1.18, 1.18, 1.22), 1.0 - uRegStrataK * 0.75);
+            col = mix(col, col * dryBrush * (1.0 + uRidge * 1.25), clamp(ridge * mix(1.0, lit, uRidgeSun) * ridgeKeep * (0.50 + 0.70 * strokeMask), 0.0, 1.0));
             // Cool slate-violet crevice ink-wash occlusion inside concave folds & rock seams
             vec3 creaseTint = vec3(0.46, 0.44, 0.62);
             col = mix(col, col * creaseTint, clamp(crease * uValley * (0.62 + 0.55 * strokeMask), 0.0, 0.82));
@@ -434,7 +453,7 @@ const SHAFTS_GLSL = /* glsl */ `
 export function clayMaterial(): THREE.MeshLambertMaterial {
   loadPaintTextures();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  mat.customProgramCacheKey = () => 'clay-lit-styled-v6';
+  mat.customProgramCacheKey = () => 'clay-lit-styled-v7';
   // (the builders mark each geometry's sharp edges for it before it is first drawn: edges.ts markEdges)
   mat.userData.edges = true;
   mat.onBeforeCompile = (sh) => {
@@ -479,13 +498,14 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
           vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3)) - fxLit;
           float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
           l = mix(l, min(l, 0.3), cloudAt(vWP));
-          // In painted mode, brush the light terminator and warm its chroma slightly (signature gouache shadow-edge warmth)
+          // In painted mode, brush the light terminator, apply per-region sun/shadow temperature balance, and warm the terminator subtly
           float brush = uPaint > 0.5 ? ((sn(vWP.xz * 0.36 + vec2(vWP.y * 0.24, 1.3)) - 0.5) * 0.14 + (sn(vWP.xz * 0.92 - vec2(vWP.y * 0.65, 3.7)) - 0.5) * 0.06) : 0.0;
           float lBrushed = max(l + brush, 0.0);
           vec3 rl = rampOf(lBrushed);
           if (uPaint > 0.5) {
+            rl *= mix(uRegShadeTint, uRegSunTint, smoothstep(0.15, 0.88, lBrushed));
             float term = smoothstep(0.16, 0.44, lBrushed) * (1.0 - smoothstep(0.44, 0.80, lBrushed));
-            rl *= mix(vec3(1.0), vec3(1.11, 0.99, 0.86), term * 0.72 * uDetailFocus);
+            rl *= mix(vec3(1.0), vec3(1.09, 0.99, 0.89), term * 0.58 * uDetailFocus * (0.45 + 0.55 * uRegStrataK));
           }
           outgoingLight = diffuseColor.rgb * rl;
           // (R5.11: what the fight left on the ground, marks.ts)
@@ -495,12 +515,14 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
           lit01 = clamp(l, 0.0, 1.0);
         }
         styleEdges(outgoingLight, lit01);
-        // Low-lying valley recess mist (pools gently in cliff bases & hollows in painted/sacred styles)
+        // Low-lying valley recess mist (pools gently in cliff bases & dramatically in Broken Highlands gorges)
         if (uMistBand > 0.01) {
-          float mh = 1.0 - smoothstep(-1.0, 5.5, vWP.y);
+          float mistTopY = mix(5.5, 11.5, clamp((uRegMistK - 1.0) * 0.85, 0.0, 1.0));
+          float mh = 1.0 - smoothstep(-1.0, mistTopY, vWP.y);
           float wisp = sn(vWP.xz * 0.045 + vec2(uStyleTime * 0.03, -uStyleTime * 0.02)) * 0.65 + sn(vWP.xz * 0.11 - vec2(uStyleTime * 0.02, 0.0)) * 0.35;
-          float mistA = mh * smoothstep(0.28, 0.85, wisp) * (0.28 + 0.72 * (1.0 - lit01)) * uMistBand * uMistK * 0.52;
-          outgoingLight = mix(outgoingLight, uMist * 0.92, clamp(mistA, 0.0, 0.65));
+          float mistA = mh * smoothstep(0.24, 0.84, wisp) * (0.30 + 0.70 * (1.0 - lit01)) * uMistBand * uRegMistK * uMistK * 0.52;
+          vec3 mistCol = mix(uMist * 0.92, vec3(0.68, 0.76, 0.88), clamp((uRegMistK - 1.0) * 0.55, 0.0, 0.7));
+          outgoingLight = mix(outgoingLight, mistCol, clamp(mistA, 0.0, 0.72));
         }
         ${SHAFTS_GLSL}
         #include <opaque_fragment>`,
@@ -538,7 +560,7 @@ export function painterlyNatureMaterial(opts: {
   const snowable = opts.snowable ?? true ? 1 : 0;
   const hasRecolor = opts.recolor !== undefined ? 1 : 0;
   const recolorCol = new THREE.Color(opts.recolor ?? 0xffffff);
-  mat.customProgramCacheKey = () => `painterly-nature-${foliage}-${sway > 0 ? 1 : 0}-${hasRecolor}`;
+  mat.customProgramCacheKey = () => `painterly-nature-v2-${foliage}-${sway > 0 ? 1 : 0}-${hasRecolor}`;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, SKY, STYLE_U);
     sh.uniforms.uLitGain = LIGHT_K.gain;
@@ -587,7 +609,7 @@ export function painterlyNatureMaterial(opts: {
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
-        uniform vec3 uDeep, uShade, uHalf, uSun, uRecolor, uRegStoneTint;
+        uniform vec3 uDeep, uShade, uHalf, uSun, uRecolor, uRegStoneTint, uRegSunTint, uRegShadeTint;
         uniform float uLitGain, uPaint, uSnow, uRootAO, uFoliage, uSnowable, uRecolorOn;
         varying vec3 vWP;
         varying vec3 vWN;
@@ -611,13 +633,15 @@ export function painterlyNatureMaterial(opts: {
             vec3 rc = uFoliage > 0.5 ? uRecolor : uRecolor * uRegStoneTint;
             base = rc * (0.45 + 1.15 * lum);
           }
-          // Sun-baked dusty golden-olive crown & smoky dark olive-umber underside (no saturated cartoon green)
+          // Luminous sunlit golden-olive crown pads over muted cool-sage undersides (eliminates dark near-black pine silhouettes)
           if (uFoliage > 0.5) {
             float lumF = dot(base, vec3(0.299, 0.587, 0.114));
-            base = mix(vec3(lumF), base, 0.62);
-            float crown = smoothstep(-0.15, 0.85, wn.y);
-            vec3 underTint = uSnow > 0.5 ? vec3(0.36, 0.52, 0.58) : vec3(0.46, 0.42, 0.28);
-            vec3 topTint = uSnow > 0.5 ? vec3(0.75, 0.86, 0.88) : vec3(1.24, 1.08, 0.62);
+            base = mix(vec3(lumF), base, 0.68);
+            // Lift dark evergreen textures so sunlit boughs read airy & painterly like the xianxia concept sheet
+            base = pow(max(base, vec3(0.01)), vec3(0.76)) * 1.18;
+            float crown = smoothstep(-0.20, 0.78, wn.y);
+            vec3 underTint = uSnow > 0.5 ? vec3(0.42, 0.56, 0.62) : vec3(0.54, 0.58, 0.44);
+            vec3 topTint = uSnow > 0.5 ? vec3(0.80, 0.90, 0.92) : vec3(1.36, 1.24, 0.72);
             base = mix(base * underTint, base * topTint, crown);
           }
           // Ground contact AO near base (roots, grass stems; subtle on pebbles)
@@ -637,8 +661,9 @@ export function painterlyNatureMaterial(opts: {
           float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
           l = mix(l, min(l, 0.3), cloudAt(vWP));
           // Slightly wrap lighting on foliage so canopies read as lush painted volumes
-          if (uFoliage > 0.5) l = l * 0.82 + 0.18;
+          if (uFoliage > 0.5) l = l * 0.80 + 0.22;
           vec3 rl = rampOf(max(l, 0.0));
+          if (uPaint > 0.5) rl *= mix(uRegShadeTint, uRegSunTint, smoothstep(0.15, 0.88, max(l, 0.0)));
           outgoingLight = base * rl + base * fxLit;
         }
         ${SHAFTS_GLSL}
