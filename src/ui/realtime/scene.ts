@@ -1608,7 +1608,11 @@ export class RtScene implements LookWorld {
       if (!b.active) continue;
       const r = Math.max(0.15, b.radius);
       const ty = this.trueBodyY[i] ?? b.y;
-      DEPTH.add(b.x * U, b.y * U, Math.max(1.5, r * 6) * U, ty + r + 0.3, drawnHeight(b) - r, flying(b));
+      // (its floor never under the ground it is over, plus the figures' 0.3 m: a shot drawn at the ground's height,
+      // as Kindling Ring's runes are, had its floor a radius below the ground it skims, so that ground hid its glow
+      // south of it, cut along a straight line)
+      const floor = Math.max(drawnHeight(b) - r, groundAt(fight.ground, b.x, b.y) + 0.3);
+      DEPTH.add(b.x * U, b.y * U, Math.max(1.5, r * 6) * U, ty + r + 0.3, floor, flying(b));
       // its shadow on the ground under it, toward the sun's far side: what says it is in the air
       const up = shotRise(b);
       if (up > 0.05) {
