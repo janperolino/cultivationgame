@@ -197,8 +197,8 @@ export interface RegionPalette {
 export const REGION_PALETTES: Record<Exclude<RtGroundKind, 'none'>, RegionPalette> = {
   // 03 Ochre Canyon: deep cool slate-violet shadow floor, golden-amber sun pool, bold burnt-ochre + slate-blue strata
   canyon: {
-    floorA: [0.24, 0.21, 0.23],
-    floorB: [0.42, 0.32, 0.22],
+    floorA: [0.19, 0.18, 0.25],
+    floorB: [0.43, 0.32, 0.21],
     top: [0.64, 0.44, 0.21],
     faceWarm: [0.76, 0.47, 0.20],
     faceDark: [0.28, 0.16, 0.11],
@@ -215,8 +215,8 @@ export const REGION_PALETTES: Record<Exclude<RtGroundKind, 'none'>, RegionPalett
   },
   // 02 Mountain Pass: crisp cool silver-lavender alpine granite cliffs, pale sunlit rims, cool slate-grey scree floor
   pass: {
-    floorA: [0.27, 0.28, 0.34],
-    floorB: [0.38, 0.38, 0.43],
+    floorA: [0.21, 0.24, 0.33],
+    floorB: [0.33, 0.36, 0.44],
     top: [0.50, 0.52, 0.58],
     faceWarm: [0.46, 0.48, 0.55],
     faceDark: [0.18, 0.21, 0.30],

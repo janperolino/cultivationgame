@@ -216,7 +216,10 @@ export class NatureScatter {
     this.group.name = 'nature-scatter';
     const rnd = mulberry32(hashSeed(`scatter-v2/${g.kind}/${g.radius.toFixed(0)}/${g.props.length}`));
     const R = Math.min(g.radius * 0.92, 130);
+    const innerR = Math.min(R * 0.78, 68);
     const lush = g.kind === 'forest' || g.kind === 'field';
+    const rocky = g.kind === 'pass' || g.kind === 'canyon' || g.kind === 'highlands';
+    const pass = g.kind === 'pass';
     const village = g.kind === 'village';
 
     const slopeAt = (x: number, y: number) => {
@@ -285,17 +288,19 @@ export class NatureScatter {
       const h = isFloor(x, y, 0.4);
       if (h === null) return;
       const s = scaleMin + rnd() * (scaleMax - scaleMin);
-      const warm = 0.8 + rnd() * 0.34;
-      const greenShift = lush ? 1.06 : 0.95;
+      const warm = 0.82 + rnd() * 0.34;
+      const rShift = lush ? 0.92 : pass ? 0.84 : 1.04;
+      const gShift = lush ? 1.10 : g.kind === 'highlands' ? 1.02 : pass ? 0.94 : 0.95;
+      const bShift = lush ? 0.76 : pass ? 0.88 : 0.70;
       pushTo(tall ? grassTallBuckets : grassShortBuckets, {
         x,
         y: h - 0.04,
         z: y,
         yaw: rnd() * Math.PI * 2,
-        sx: s * (0.85 + rnd() * 0.4),
-        sy: s * (0.72 + rnd() * 0.48),
-        sz: s * (0.85 + rnd() * 0.4),
-        tint: new THREE.Color(warm, warm * greenShift, warm * (lush ? 0.82 : 0.72)),
+        sx: s * (0.88 + rnd() * 0.42),
+        sy: s * (0.76 + rnd() * 0.50),
+        sz: s * (0.88 + rnd() * 0.42),
+        tint: new THREE.Color(warm * rShift, warm * gShift, warm * bShift),
       });
     };
 
@@ -333,56 +338,74 @@ export class NatureScatter {
       });
     };
 
-    // 1. Flat embedded sandstone slabs & stepping-stone patches across the open floor
-    const slabClusters = Math.min(52, Math.max(20, Math.round(R * 0.65)));
+    // 1. Flat embedded sandstone/slate slabs & stepping-stone patches across the open floor (richer near duel zone)
+    const slabClusters = Math.min(96, Math.max(38, Math.round(R * (rocky ? 1.25 : 0.95))));
     for (let i = 0; i < slabClusters && slabBuckets.length; i++) {
       const a = rnd() * Math.PI * 2;
-      const dist = (0.1 + Math.sqrt(rnd()) * 0.78) * R;
+      // Bias half the clusters into the inner 68m combat view so wide 2x zoom never looks bare
+      const maxD = i < slabClusters * 0.55 ? innerR : R * 0.88;
+      const dist = (0.06 + Math.sqrt(rnd()) * 0.92) * maxD;
       const cx = Math.cos(a) * dist;
       const cy = Math.sin(a) * dist;
-      const pieces = 2 + Math.floor(rnd() * 3);
+      if (village && dist < 14) continue;
+      const pieces = (rocky ? 3 : 2) + Math.floor(rnd() * 4);
       for (let k = 0; k < pieces; k++) {
         const oa = rnd() * Math.PI * 2;
-        const od = k === 0 ? 0 : 0.7 + rnd() * 2.2;
-        addSlab(cx + Math.cos(oa) * od, cy + Math.sin(oa) * od, 0.65, 1.35);
+        const od = k === 0 ? 0 : 0.7 + rnd() * 2.6;
+        addSlab(cx + Math.cos(oa) * od, cy + Math.sin(oa) * od, 0.75, rocky ? 1.75 : 1.45);
       }
-      // Tuck 1-2 dry grass wisps & tiny pebbles right along the slab edges
-      if (!village && rnd() < 0.75) {
-        for (let k = 0; k < 2; k++) {
+      // Tuck dry grass wisps & scree pebbles right along the slab edges
+      if (!village && rnd() < (pass ? 0.45 : 0.82)) {
+        const tuftN = lush ? 4 : 2;
+        for (let k = 0; k < tuftN; k++) {
           const oa = rnd() * Math.PI * 2;
-          addGrass(cx + Math.cos(oa) * (0.8 + rnd() * 1.1), cy + Math.sin(oa) * (0.8 + rnd() * 1.1), false, 0.45, 0.85);
+          addGrass(cx + Math.cos(oa) * (0.8 + rnd() * 1.4), cy + Math.sin(oa) * (0.8 + rnd() * 1.4), false, 0.52, 0.98);
+        }
+      }
+      if (rocky) {
+        for (let k = 0; k < 3; k++) {
+          const oa = rnd() * Math.PI * 2;
+          addPebble(cx + Math.cos(oa) * (0.6 + rnd() * 2.2), cy + Math.sin(oa) * (0.6 + rnd() * 2.2), 0.65, 1.55, k === 0);
         }
       }
     }
 
-    // 2. Natural floor micro-vignettes: stone + satellite pebbles + dry grass tufts + occasional canyon plant
-    const vignettes = Math.min(115, Math.max(48, Math.round(R * 1.35)));
+    // 2. Natural floor micro-vignettes: anchor stone + satellite scree + layered grass tufts + low shrubs/ferns
+    const vignettes = Math.min(230, Math.max(96, Math.round(R * 2.55)));
     for (let i = 0; i < vignettes; i++) {
       const a = rnd() * Math.PI * 2;
-      const dist = Math.sqrt(rnd()) * R * 0.88;
+      const maxD = i < vignettes * 0.58 ? innerR : R * 0.90;
+      const dist = Math.sqrt(rnd()) * maxD;
       const cx = Math.cos(a) * dist;
       const cy = Math.sin(a) * dist;
       if (isFloor(cx, cy) === null) continue;
-      // Main anchor pebble(s)
-      addPebble(cx, cy, 1.15, 2.25);
-      // 2-5 smaller satellite scree pebbles tightly clustered nearby (no shadow-map cost)
-      const sat = 2 + Math.floor(rnd() * 4);
+      if (village && dist < 13) continue;
+      // Main anchor pebble(s) casting grounded crisp micro-shadows across the floor
+      if (!lush || rnd() < 0.68) {
+        addPebble(cx, cy, rocky ? 1.25 : 1.05, rocky ? 2.55 : 2.15, true);
+      }
+      // 2-6 smaller satellite scree pebbles tightly clustered nearby (no shadow-map cost)
+      const sat = (rocky ? 4 : 2) + Math.floor(rnd() * (rocky ? 4 : 3));
       for (let k = 0; k < sat; k++) {
         const oa = rnd() * Math.PI * 2;
-        const od = 0.45 + rnd() * 1.75;
-        addPebble(cx + Math.cos(oa) * od, cy + Math.sin(oa) * od, 0.55, 1.25, false);
+        const od = 0.45 + rnd() * 2.1;
+        addPebble(cx + Math.cos(oa) * od, cy + Math.sin(oa) * od, 0.55, rocky ? 1.45 : 1.20, false);
       }
-      // Grass clump tucked beside the stones (short in the inner clearing, taller further out)
-      const grassN = village ? (rnd() < 0.4 ? 1 : 0) : (lush ? 4 : 2) + Math.floor(rnd() * 3);
+      // Grass clump tucked beside stones or forming lush meadow patches (keeps mountain pass mostly rocky scree)
+      const grassN = village ? (rnd() < 0.35 ? 1 : 0) : pass ? (rnd() < 0.35 ? 2 : 0) : (lush ? 6 : 3) + Math.floor(rnd() * 4);
       for (let k = 0; k < grassN; k++) {
         const oa = rnd() * Math.PI * 2;
-        const od = 0.35 + rnd() * 1.5;
-        const tall = dist > R * 0.28 && rnd() < (lush ? 0.5 : 0.32);
-        addGrass(cx + Math.cos(oa) * od, cy + Math.sin(oa) * od, tall, 0.48, tall ? 0.92 : 0.88);
+        const od = 0.35 + rnd() * 2.0;
+        const tall = dist > R * 0.16 && rnd() < (lush ? 0.58 : 0.36);
+        addGrass(cx + Math.cos(oa) * od, cy + Math.sin(oa) * od, tall, 0.56, tall ? 1.15 : 1.02);
       }
-      if (!village && rnd() < (lush ? 0.5 : 0.28)) {
+      if (!village && !pass && rnd() < (lush ? 0.62 : 0.32)) {
         const oa = rnd() * Math.PI * 2;
-        addPlant(cx + Math.cos(oa) * (0.4 + rnd() * 0.9), cy + Math.sin(oa) * (0.4 + rnd() * 0.9), 0.45, 0.88);
+        addPlant(cx + Math.cos(oa) * (0.4 + rnd() * 1.1), cy + Math.sin(oa) * (0.4 + rnd() * 1.1), 0.52, 1.04);
+      }
+      if (lush && dist > 12 && rnd() < 0.20) {
+        const oa = rnd() * Math.PI * 2;
+        addBush(cx + Math.cos(oa) * (0.6 + rnd() * 1.0), cy + Math.sin(oa) * (0.6 + rnd() * 1.0), 0.48, 0.88);
       }
     }
 
