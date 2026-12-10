@@ -86,8 +86,16 @@ const saveShots: Plugin = {
     }),
 };
 
+// The capture tool (tools/capture.mjs, docs/capture.md) asks a running dev server which checkout it serves, so it
+// reuses only one of this worktree's, never another session's.
+const sayRoot: Plugin = {
+  name: 'say-root',
+  configureServer: (server) =>
+    void server.middlewares.use('/__root', (_req, res) => void res.end(server.config.root)),
+};
+
 export default defineConfig({
-  plugins: [react(), isolateMapSpike, saveLooks, saveShots],
+  plugins: [react(), isolateMapSpike, saveLooks, saveShots, sayRoot],
   // (a Save from the look viewer would otherwise reload the page under it)
   server: { watch: { ignored: ['**/src/ui/realtime/ss/saved/**'] } },
   // Module workers, so the map spike's workers can import PixiJS and split chunks.

@@ -43,6 +43,11 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
+    // node tools; capture.mjs also hands functions to the page it drives
+    files: ['tools/**/*.mjs'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
     files: ['src/core/**', 'src/content/**'],
     rules: { 'no-restricted-imports': ['error', layerImports] },
   },

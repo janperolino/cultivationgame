@@ -60,3 +60,6 @@ __pycache__/
 
 # The effects' frame grabs (vite.config.ts saveShots), looked at, not kept.
 .shots/
+
+# The capture tool's clips and stills (tools/capture.mjs), sent to Jan, not kept.
+output/
