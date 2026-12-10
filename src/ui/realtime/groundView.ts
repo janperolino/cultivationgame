@@ -884,7 +884,7 @@ function cracks(gr: Graphics, t: RtThing, cx: number, cy: number) {
   gr.fill({ color: 0x14100c, alpha: 0.8 });
 }
 
-/** A scar on the ground (a blast's, a hard landing's): a dark burn and a few broad cracks running out, kept in a decal layer. */
+/** A scar on the ground (a blast's, a hard landing's): a soft irregular scorch and fine branching cracks. */
 export function scarMark(
   gr: Graphics,
   x: number,
@@ -894,31 +894,61 @@ export function scarMark(
   seed: number,
 ) {
   const rnd = mulberry32(hashSeed(`scar/${seed}`));
-  const cy = lift(x, y);
-  for (const [k, a] of [
-    [1, 0.1],
-    [0.7, 0.12],
-    [0.4, 0.14],
-  ] as const)
-    gr.circle(x, cy, r * k).fill({ color: 0x0c0906, alpha: a });
-  const arms = 3 + Math.floor(rnd() * 2);
+  const ring = (rad: number, jitter: number, sides: number) => {
+    const pts: number[] = [];
+    for (let i = 0; i < sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      const d = rad * (1 + (rnd() - 0.5) * jitter);
+      const px = x + Math.cos(a) * d;
+      const py = y + Math.sin(a) * d;
+      pts.push(px, lift(px, py));
+    }
+    return pts;
+  };
+  // Soft feathered scorch with organic edges (no hard concentric bullseye steps)
+  for (const [k, a, jit] of [
+    [1.02, 0.04, 0.22],
+    [0.82, 0.055, 0.18],
+    [0.62, 0.07, 0.16],
+    [0.42, 0.085, 0.14],
+    [0.24, 0.1, 0.12],
+  ] as const) {
+    gr.poly(ring(r * k, jit, 18)).fill({ color: 0x0c0906, alpha: a });
+  }
+  // Fine jagged fissures capped sub-linearly so higher-realm scars stay sharp cracks instead of broad wedges
+  const wide = Math.min(0.55, Math.max(0.08, Math.sqrt(r) * 0.085));
+  const arms = 5 + Math.floor(rnd() * 3);
   const turn = rnd() * Math.PI * 2;
   for (let i = 0; i < arms; i++) {
-    let a = turn + (i / arms) * Math.PI * 2 + (rnd() - 0.5) * 0.7;
-    let px = x + Math.cos(a) * r * 0.3;
-    let py = y + Math.sin(a) * r * 0.3;
+    let a = turn + (i / arms) * Math.PI * 2 + (rnd() - 0.5) * 0.55;
+    let px = x + Math.cos(a) * r * 0.1;
+    let py = y + Math.sin(a) * r * 0.1;
     const pts = [px, lift(px, py)];
-    const segs = 3;
-    const long = r * (0.7 + rnd() * 0.6);
+    const segs = 6;
+    const long = r * (0.52 + rnd() * 0.48);
+    let forkAt: [number, number, number] | null = null;
     for (let q = 0; q < segs; q++) {
-      a += (rnd() - 0.5) * 0.8;
+      a += (rnd() - 0.5) * 0.65;
       px += (Math.cos(a) * long) / segs;
       py += (Math.sin(a) * long) / segs;
       pts.push(px, lift(px, py));
+      if (q === 2 && rnd() < 0.55) forkAt = [px, py, a + (rnd() < 0.5 ? 1 : -1) * (0.45 + rnd() * 0.4)];
     }
-    brush(gr, pts, Math.max(0.1, r * 0.13));
+    brush(gr, pts, wide * (0.75 + rnd() * 0.4));
+    if (forkAt) {
+      let [fx, fy, fa] = forkAt;
+      const fpts = [fx, lift(fx, fy)];
+      const flong = long * (0.28 + rnd() * 0.22);
+      for (let q = 0; q < 3; q++) {
+        fa += (rnd() - 0.5) * 0.55;
+        fx += (Math.cos(fa) * flong) / 3;
+        fy += (Math.sin(fa) * flong) / 3;
+        fpts.push(fx, lift(fx, fy));
+      }
+      brush(gr, fpts, wide * 0.52);
+    }
   }
-  gr.fill({ color: 0x120e0a, alpha: 0.5 });
+  gr.fill({ color: 0x120e0a, alpha: 0.44 });
 }
 
 // ── R5: fire, ash and water ──────────────────────────────────────────────────────────────────────────────────────

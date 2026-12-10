@@ -63,6 +63,7 @@ import { cue } from './cues.ts';
 import { momentsOf } from './sound/moments.ts';
 import { cueGains, deltas, lowStonesRearms, lowStonesWords, type Delta } from './feel.ts';
 import { useNav } from './nav.ts';
+import { useRtOpen } from './realtime/open.ts';
 import { clearSquare } from './square.ts';
 import {
   clearToasts,
@@ -340,8 +341,8 @@ export const useGame = create<GameStore>()((set, get) => {
     const gap = now - lastTick;
     lastTick = now;
     // A fight holds the clock, and the seat with it, until it ends (Fights you play), and so does a
-    // scene you went into (P3.9).
-    if (game.fight || game.goin) return;
+    // scene you went into (P3.9) or the real-time prototype (?rt).
+    if (game.fight || game.goin || useRtOpen.getState().open) return;
     // A veil holds the clock while it waits (core/guides.ts); the first orb's runs at half, the
     // breath with it, since orbs need motion.
     const hold = guideHold(game);

@@ -9,19 +9,57 @@
 }
 
 .rt-launcher {
-  width: 860px;
+  width: 900px;
   max-height: 1020px;
-  overflow-y: auto;
-  padding: 28px 32px;
-  display: grid;
-  gap: 14px;
-}
-
-/* R2c: the launcher's tabs, the body scrolling under them and the Fight and Close buttons always in view. */
-.rt-launcher {
-  grid-template-rows: auto auto 1fr auto;
   height: 1020px;
   overflow: hidden;
+  padding: 26px 32px;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 14px;
+  border-color: color-mix(in srgb, var(--gilt, #d9b46a) 32%, transparent);
+  background: rgb(9 11 15 / 0.96);
+}
+
+.rt-launcher h2 {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.rt-launcher h3 {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--gilt, #d9b46a);
+  margin-top: 4px;
+}
+
+.rt-launcher select {
+  padding: 6px 10px;
+  border: 1px solid rgba(217, 180, 106, 0.28);
+  border-radius: 5px;
+  background: #10131a;
+  color: var(--text, #e9e5da);
+  cursor: pointer;
+}
+
+.rt-launcher select:hover {
+  border-color: rgba(217, 180, 106, 0.55);
+}
+
+.rt-launcher input[type='range'] {
+  accent-color: var(--accent, #d6ab4c);
+  cursor: pointer;
+}
+
+.rt-launcher input[type='checkbox'] {
+  accent-color: var(--accent, #d6ab4c);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
 }
 
 .rt-tabs {
@@ -73,16 +111,28 @@
   gap: 10px;
 }
 
+.rt-lo-row.is-hotbar {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rt-lo-row.is-hotbar .rt-lo-slot {
+  width: auto;
+  min-width: 0;
+}
+
 .rt-lo-slot {
   position: relative;
   width: 150px;
-  min-height: 70px;
+  min-height: 76px;
   padding: 8px 10px;
   border: 1px solid rgba(233, 225, 204, 0.3);
   border-radius: 6px;
   background: rgba(10, 10, 14, 0.5);
   display: grid;
-  align-content: start;
+  grid-template-rows: auto 1fr auto;
+  align-content: stretch;
   gap: 4px;
   cursor: pointer;
 }
@@ -193,13 +243,66 @@
 
 .rt-field {
   display: grid;
-  grid-template-columns: 110px 240px 1fr auto;
+  grid-template-columns: 112px 240px 1fr auto;
   align-items: center;
   gap: 14px;
 }
 
+.rt-field > :first-child {
+  color: var(--text, #e9e5da);
+  font-weight: 500;
+}
+
 .rt-field select {
   grid-column: 2;
+  min-width: 0;
+}
+
+.rt-field select.rt-wide {
+  grid-column: 2 / -1;
+  width: 100%;
+}
+
+.rt-field.is-kit {
+  grid-template-columns: 112px 1fr 124px 210px;
+}
+
+.rt-field.is-kit select.rt-kit {
+  grid-column: 4;
+  width: 100%;
+}
+
+.rt-field.is-toggle {
+  grid-template-columns: 112px 140px 1fr;
+}
+
+.rt-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text, #e9e5da);
+  white-space: nowrap;
+}
+
+.rt-checks {
+  grid-column: 3 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.rt-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted, #a9a08c);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rt-check:hover {
+  color: var(--text, #e9e5da);
 }
 
 .rt-field input[type='range'] {
@@ -209,7 +312,7 @@
 .rt-num {
   font-variant-numeric: tabular-nums;
   color: var(--text-muted, #a9a08c);
-  min-width: 90px;
+  min-width: 72px;
 }
 
 .rt-actions {
@@ -232,35 +335,85 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+  user-select: none;
   color: #e9e1cc;
-  font-size: 18px;
+  font-size: 16px;
 }
 
 .rt-title {
   position: absolute;
-  left: 28px;
-  top: 22px;
-  opacity: 0.85;
+  left: 22px;
+  top: 16px;
+  max-width: 560px;
+  display: grid;
+  gap: 2px;
+  padding: 7px 13px;
+  border: 1px solid rgba(217, 180, 106, 0.22);
+  border-radius: 7px;
+  background: rgba(7, 8, 11, 0.68);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.rt-title strong {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #f3ecda;
+}
+
+.rt-title span {
+  font-size: 13px;
+  line-height: 1.25;
+  color: rgba(233, 225, 204, 0.78);
 }
 
 .rt-perf {
   position: absolute;
-  right: 28px;
-  top: 18px;
+  right: 22px;
+  top: 16px;
+  max-width: 520px;
   margin: 0;
+  padding: 6px 12px;
+  border: 1px solid rgba(191, 227, 200, 0.16);
+  border-radius: 7px;
+  background: rgba(7, 8, 11, 0.64);
   font:
-    15px/1.5 ui-monospace,
+    12.5px/1.45 ui-monospace,
     Consolas,
     monospace;
   text-align: right;
-  color: #bfe3c8;
+  color: #c5e8ce;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
   white-space: pre;
+}
+
+.rt-devbar {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 44px);
+  padding: 3px 12px;
+  border: 1px solid rgba(233, 225, 204, 0.12);
+  border-radius: 999px;
+  background: rgba(7, 8, 11, 0.62);
+  font:
+    12px/1.35 ui-monospace,
+    Consolas,
+    monospace;
+  color: rgba(226, 220, 204, 0.82);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .rt-bar {
   height: 10px;
-  background: rgba(0, 0, 0, 0.55);
-  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
   overflow: hidden;
 }
 
@@ -268,109 +421,227 @@
   display: block;
   height: 100%;
   transform-origin: left;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
 .rt-hp i {
-  background: #6fe0b0;
+  background: linear-gradient(90deg, #48bd8d, #79e8b8);
 }
 
 .rt-hp.is-foe i {
-  background: #ff6a5a;
+  background: linear-gradient(90deg, #d8473b, #ff7868);
 }
 
 .rt-shield i {
-  background: #8fd3ff;
+  background: linear-gradient(90deg, #5baee6, #9ddbff);
 }
 
 .rt-qi i {
-  background: #c9a6ff;
+  background: linear-gradient(90deg, #9c74e6, #d1b3ff);
 }
 
 /* Focus used (R2 playtest): fills as you cast and while slowed; full, you can't cast. */
 .rt-focus i {
-  background: #e8d7a0;
+  background: linear-gradient(90deg, #c9ad68, #f0e0ac);
 }
 
 .rt-focus.is-slowing {
-  box-shadow: 0 0 8px #e8d7a0;
+  border-color: rgba(240, 224, 172, 0.8);
+  box-shadow: 0 0 10px rgba(232, 215, 160, 0.7);
 }
 
 .rt-foe {
   position: absolute;
   left: 50%;
-  top: 64px;
-  width: 420px;
+  top: 16px;
+  width: 390px;
   transform: translateX(-50%);
   display: grid;
-  gap: 4px;
+  gap: 5px;
+  padding: 8px 14px 10px;
+  border: 1px solid rgba(217, 180, 106, 0.24);
+  border-radius: 8px;
+  background: rgba(7, 8, 11, 0.72);
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.9);
+}
+
+.rt-foe-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.rt-foe-name {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 16px;
+  font-weight: 600;
+  color: #f3ecda;
+}
+
+.rt-foe-val {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: rgba(233, 225, 204, 0.75);
 }
 
 .rt-me {
   position: absolute;
-  left: 28px;
-  right: 28px;
-  bottom: 26px;
+  left: 22px;
+  right: 22px;
+  bottom: 36px;
   display: flex;
   align-items: flex-end;
-  gap: 40px;
+  gap: 24px;
 }
 
 .rt-bars {
-  width: 360px;
+  width: 344px;
   display: grid;
-  gap: 5px;
+  gap: 6px;
+  padding: 10px 13px;
+  border: 1px solid rgba(217, 180, 106, 0.24);
+  border-radius: 8px;
+  background: rgba(7, 8, 11, 0.74);
+  box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.95);
+}
+
+.rt-bar-row {
+  display: grid;
+  grid-template-columns: 44px 1fr 56px;
+  align-items: center;
+  gap: 8px;
+}
+
+.rt-bar-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(233, 225, 204, 0.75);
+}
+
+.rt-bar-val {
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  text-align: right;
+  color: rgba(233, 225, 204, 0.85);
+  white-space: nowrap;
 }
 
 .rt-slots {
   display: flex;
-  gap: 10px;
+  gap: 8px;
 }
 
 .rt-slot {
   position: relative;
-  width: 112px;
-  height: 64px;
-  border: 1px solid rgba(233, 225, 204, 0.35);
-  border-radius: 6px;
-  background: rgba(10, 10, 14, 0.6);
+  width: 108px;
+  height: 66px;
+  padding: 6px 6px 8px;
+  border: 1px solid rgba(217, 180, 106, 0.34);
+  border-radius: 7px;
+  background: rgba(8, 10, 14, 0.78);
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.9);
   overflow: hidden;
   display: grid;
-  place-items: center;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
   text-align: center;
 }
 
 .rt-slot i {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(3, 4, 7, 0.78);
+  border-top: 2px solid rgba(217, 180, 106, 0.7);
   transform-origin: bottom;
   transform: scaleY(0);
+  pointer-events: none;
+}
+
+.rt-slot:not(.is-cooling) i {
+  border-top-color: transparent;
 }
 
 .rt-slot b {
   position: relative;
-  font-size: 16px;
+  font-size: 14px;
+  line-height: 1.1;
+  color: #f4ebd4;
+}
+
+.rt-slot span {
+  position: relative;
+  font-size: 11.5px;
+  line-height: 1.15;
+  color: rgba(233, 225, 204, 0.82);
+}
+
+.rt-slot .rt-cd {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff3cf;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rt-slot.is-cooling .rt-cd {
+  opacity: 1;
+}
+
+.rt-slot.is-cooling b,
+.rt-slot.is-cooling span {
+  opacity: 0.38;
+}
+
+.rt-slot.is-no-qi {
+  border-color: rgba(201, 166, 255, 0.25);
+  filter: saturate(0.45);
+  opacity: 0.65;
+}
+
+.rt-moves-wrap {
+  display: grid;
+  gap: 6px;
+}
+
+.rt-moves-hint {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: rgba(233, 225, 204, 0.68);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  padding-left: 2px;
 }
 
 /* The movement arts (R2 playtest): Shift uses the picked one (Space was, before qinggong); the wheel or Q and E pick. */
 .rt-moves .rt-slot {
   width: 96px;
-  opacity: 0.55;
+  opacity: 0.58;
+  border-color: rgba(233, 225, 204, 0.24);
 }
 
 .rt-moves .rt-slot.is-picked {
   opacity: 1;
   border-color: #9fd8ff;
+  box-shadow:
+    0 8px 20px -10px rgba(0, 0, 0, 0.9),
+    inset 0 0 0 1px rgba(159, 216, 255, 0.35);
 }
 
 .rt-moves .rt-slot.is-picked b::before {
   content: 'Shift';
-}
-
-.rt-slot span {
-  position: relative;
-  font-size: 12px;
-  opacity: 0.75;
+  color: #bfe6ff;
 }
 
 .rt-end {
@@ -399,6 +670,7 @@
   background: #07080b;
   color: #e9e1cc;
   pointer-events: all;
+  user-select: none;
 }
 
 .rt-loading p {
@@ -527,7 +799,10 @@
 /* The technique whose basic the left button plays (R2b). */
 .rt-slot.is-stance {
   border-color: #f2c46d;
-  box-shadow: inset 0 -3px 0 #f2c46d;
+  box-shadow:
+    0 8px 20px -10px rgba(0, 0, 0, 0.9),
+    inset 0 -3px 0 #f2c46d,
+    0 0 12px -4px rgba(242, 196, 109, 0.45);
 }
 
 /* The VFX library's lab (&vfx; vfx/VfxLab.tsx): a panel at the left over the fight. */
