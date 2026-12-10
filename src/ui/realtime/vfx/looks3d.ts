@@ -120,7 +120,7 @@ void main() {
     float band = 1.0 - smoothstep(1.0 - e, 1.0, d);
     float line = 1.0 - smoothstep(1.0 / 3.0 - e, 1.0 / 3.0 + e, d);
     float core = vStrip.z > 0.0 ? 1.0 - smoothstep(vStrip.z - e, vStrip.z + e, d) : 0.0;
-    c = pow((pow(max(vCol.rgb, 0.0), vec3(1.0 / 2.2)) * (0.28 * band + 0.85 * line) + vec3(0.9 * core)) * vCol.a, vec3(2.2));
+    c = pow(max((pow(max(vCol.rgb, 0.0), vec3(1.0 / 2.2)) * (0.28 * band + 0.85 * line) + vec3(0.9 * core)) * vCol.a, 0.0), vec3(2.2));
   }
   gl_FragColor = vec4(c, 1.0);
 }`;
@@ -191,7 +191,8 @@ class Strips {
     const T = this.tan.array as Float32Array;
     const C = this.col.array as Float32Array;
     const S = this.strip.array as Float32Array;
-    const al = Math.min(1, a) * (c.a / 255);
+    // (never below 0: a spark faded past its end gave a negative alpha, and the line's pow of it drew black spikes)
+    const al = Math.max(0, Math.min(1, a) * (c.a / 255));
     for (let side = -1; side <= 1; side += 2) {
       const v = this.nv++;
       P[v * 3] = x;
