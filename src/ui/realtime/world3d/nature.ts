@@ -26,6 +26,10 @@ export interface NatureTreeProto {
 export interface NaturePack {
   pines: NatureTreeProto[];
   twisted: NatureTreeProto[];
+  fieldTrees: NatureTreeProto[];
+  ancientTrees: NatureTreeProto[];
+  xianxiaPines: NatureTreeProto[];
+  blossomTrees: NatureTreeProto[];
   pebbles: NatureMesh[];
   slabs: NatureMesh[];
   grassShort: NatureMesh[];
@@ -36,6 +40,10 @@ export interface NaturePack {
 
 const PINE_FILES = ['Pine_1', 'Pine_2', 'Pine_3'] as const;
 const TWISTED_FILES = ['TwistedTree_1', 'TwistedTree_2', 'TwistedTree_3'] as const;
+const X_FIELD_FILES = ['X_field_1', 'X_field_2', 'X_field_3'] as const;
+const X_ANCIENT_FILES = ['X_ancient_1', 'X_ancient_2'] as const;
+const X_PINE_FILES = ['X_pine_1', 'X_pine_2', 'X_pine_3'] as const;
+const X_BLOSSOM_FILES = ['X_blossom_1'] as const;
 const PEBBLE_FILES = ['Pebble_Round_1', 'Pebble_Round_3', 'Pebble_Square_1', 'Pebble_Square_2', 'Pebble_Square_3'] as const;
 // Natural irregular flat stones (avoid square cobblestone grids in wild canyons)
 const SLAB_FILES = ['RockPath_Round_Small_1', 'Pebble_Square_2', 'Pebble_Square_3'] as const;
@@ -48,18 +56,19 @@ let cachedPack: Promise<NaturePack | null> | null = null;
 
 function isLeafMaterial(name: string): boolean {
   const n = name.toLowerCase();
-  return n.includes('leaf') || n.includes('leaves') || n.includes('pine') || n.includes('foliage') || n.includes('bush');
+  return n.includes('leaf') || n.includes('leaves') || n.includes('pine') || n.includes('foliage') || n.includes('bush') || n.includes('blossom');
 }
 
 type PropKind = 'tree' | 'pebble' | 'slab' | 'grass' | 'plant' | 'bush';
 
-function wrapMaterial(src: THREE.Material, kind: PropKind): THREE.MeshLambertMaterial {
+function wrapMaterial(src: THREE.Material, kind: PropKind, hasVertexColors = false): THREE.MeshLambertMaterial {
   const std = src as THREE.MeshStandardMaterial;
   const map = std.map ?? null;
   if (map) {
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
   }
+  const n = src.name.toLowerCase();
   const leaf = kind === 'bush' || kind === 'plant' || (kind === 'tree' && isLeafMaterial(src.name));
   if (kind === 'pebble' || kind === 'slab') {
     return painterlyNatureMaterial({
@@ -98,8 +107,37 @@ function wrapMaterial(src: THREE.Material, kind: PropKind): THREE.MeshLambertMat
       side: THREE.DoubleSide,
     });
   }
+  // Custom sculpted Blender xianxia trees with lacy alpha-cutout gouache leaf/pine sprig cards
+  if (kind === 'tree' && n.startsWith('x_')) {
+    if (leaf) {
+      const isBlossom = n.includes('blossom');
+      const isPine = n.includes('pine');
+      const isAncient = n.includes('ancient');
+      return painterlyNatureMaterial({
+        map,
+        color: isBlossom ? 0xf2cad4 : isPine ? 0x54663f : isAncient ? 0x5b6e37 : 0x6f7f3c,
+        alphaTest: 0.34,
+        foliage: true,
+        vertexColors: hasVertexColors,
+        neutralLeaf: true,
+        blossom: isBlossom,
+        sway: isPine ? 0.012 : 0.016,
+        rootAO: 0.08,
+        snowable: !isBlossom,
+        side: THREE.DoubleSide,
+      });
+    }
+    return painterlyNatureMaterial({
+      map,
+      color: 0x9c826d,
+      vertexColors: hasVertexColors,
+      rootAO: 0.44,
+      snowable: false,
+      side: THREE.FrontSide,
+    });
+  }
   if (leaf) {
-    const isTwisted = src.name.toLowerCase().includes('twisted');
+    const isTwisted = n.includes('twisted');
     return painterlyNatureMaterial({
       map,
       // Sun-baked dusty golden-olive for twisted canyon trees & smoky muted spruce for pines
@@ -142,33 +180,42 @@ async function loadModel(
       geo.computeBoundingBox();
       if (geo.boundingBox) box.union(geo.boundingBox);
       const srcMat = Array.isArray(m.material) ? m.material[0]! : m.material;
-      parts.push({ geometry: geo, material: wrapMaterial(srcMat, kind) });
+      const hasVC = Boolean(geo.attributes.color);
+      parts.push({ geometry: geo, material: wrapMaterial(srcMat, kind, hasVC) });
     });
     if (!parts.length || box.isEmpty()) return null;
-    const height = Math.max(0.1, box.max.y - box.min.y);
-    return { parts, height, minY: box.min.y };
+    // Custom X_* xianxia trees anchor their root collar at y = 0 with buried root tips below y = 0 so slopes never float
+    const customTree = name.startsWith('X_');
+    const minY = customTree ? 0 : box.min.y;
+    const height = Math.max(0.1, box.max.y - minY);
+    return { parts, height, minY };
   } catch {
     return null;
   }
 }
 
-/** Loads and caches the CC0 Quaternius stylized nature assets once in the browser. */
+/** Loads and caches the stylized xianxia tree & nature assets once in the browser. */
 export function loadNaturePack(): Promise<NaturePack | null> {
   if (typeof window === 'undefined' || typeof document === 'undefined') return Promise.resolve(null);
   if (cachedPack) return cachedPack;
   const loader = new GLTFLoader();
   const base = `${import.meta.env.BASE_URL}nature/`;
   cachedPack = (async () => {
-    const [pines, twisted, pebbles, slabs, grassShort, grassTall, plants, bushes] = await Promise.all([
-      Promise.all(PINE_FILES.map((n) => loadModel(loader, base, n, 'tree'))),
-      Promise.all(TWISTED_FILES.map((n) => loadModel(loader, base, n, 'tree'))),
-      Promise.all(PEBBLE_FILES.map((n) => loadModel(loader, base, n, 'pebble'))),
-      Promise.all(SLAB_FILES.map((n) => loadModel(loader, base, n, 'slab'))),
-      Promise.all(GRASS_SHORT_FILES.map((n) => loadModel(loader, base, n, 'grass'))),
-      Promise.all(GRASS_TALL_FILES.map((n) => loadModel(loader, base, n, 'grass'))),
-      Promise.all(PLANT_FILES.map((n) => loadModel(loader, base, n, 'plant'))),
-      Promise.all(BUSH_FILES.map((n) => loadModel(loader, base, n, 'bush'))),
-    ]);
+    const [pines, twisted, fieldTrees, ancientTrees, xianxiaPines, blossomTrees, pebbles, slabs, grassShort, grassTall, plants, bushes] =
+      await Promise.all([
+        Promise.all(PINE_FILES.map((n) => loadModel(loader, base, n, 'tree'))),
+        Promise.all(TWISTED_FILES.map((n) => loadModel(loader, base, n, 'tree'))),
+        Promise.all(X_FIELD_FILES.map((n) => loadModel(loader, base, n, 'tree'))),
+        Promise.all(X_ANCIENT_FILES.map((n) => loadModel(loader, base, n, 'tree'))),
+        Promise.all(X_PINE_FILES.map((n) => loadModel(loader, base, n, 'tree'))),
+        Promise.all(X_BLOSSOM_FILES.map((n) => loadModel(loader, base, n, 'tree'))),
+        Promise.all(PEBBLE_FILES.map((n) => loadModel(loader, base, n, 'pebble'))),
+        Promise.all(SLAB_FILES.map((n) => loadModel(loader, base, n, 'slab'))),
+        Promise.all(GRASS_SHORT_FILES.map((n) => loadModel(loader, base, n, 'grass'))),
+        Promise.all(GRASS_TALL_FILES.map((n) => loadModel(loader, base, n, 'grass'))),
+        Promise.all(PLANT_FILES.map((n) => loadModel(loader, base, n, 'plant'))),
+        Promise.all(BUSH_FILES.map((n) => loadModel(loader, base, n, 'bush'))),
+      ]);
     const clean = (list: (NatureTreeProto | null)[]) =>
       list.filter((x): x is NatureTreeProto => x !== null);
     const firstPart = (list: (NatureTreeProto | null)[]) =>
@@ -178,6 +225,10 @@ export function loadNaturePack(): Promise<NaturePack | null> {
     const pack: NaturePack = {
       pines: clean(pines),
       twisted: clean(twisted),
+      fieldTrees: clean(fieldTrees),
+      ancientTrees: clean(ancientTrees),
+      xianxiaPines: clean(xianxiaPines),
+      blossomTrees: clean(blossomTrees),
       pebbles: firstPart(pebbles),
       slabs: firstPart(slabs),
       grassShort: firstPart(grassShort),
@@ -185,7 +236,7 @@ export function loadNaturePack(): Promise<NaturePack | null> {
       plants: firstPart(plants),
       bushes: firstPart(bushes),
     };
-    return pack.pines.length || pack.twisted.length || pack.pebbles.length ? pack : null;
+    return pack.fieldTrees.length || pack.xianxiaPines.length || pack.pines.length || pack.pebbles.length ? pack : null;
   })();
   return cachedPack;
 }
@@ -530,6 +581,59 @@ export class NatureScatter {
     build(pack.grassTall, grassTallBuckets, false);
     build(pack.plants, plantBuckets, false);
     build(pack.bushes, bushBuckets, true);
+
+    // 5. Wind-bent Huangshan cliffside pines perched on Mountain Pass, Canyon & Broken Highlands rock ledges
+    if (rocky && pack.xianxiaPines.length) {
+      const cliffPineBuckets: Placement[][] = pack.xianxiaPines.map(() => []);
+      const ledgeProps = props.filter((p) => p.r > 2.2 && p.top - p.z > 2.4).slice(0, 32);
+      let placedPines = 0;
+      const maxPines = pass ? 14 : 10;
+      for (const p of ledgeProps) {
+        if (placedPines >= maxPines) break;
+        if (rnd() > (pass ? 0.55 : 0.38)) continue;
+        const a = rnd() * Math.PI * 2;
+        const d = p.r * (0.12 + rnd() * 0.34);
+        const lx = p.x + Math.cos(a) * d;
+        const ly = p.y + Math.sin(a) * d;
+        const lh = isFloor(lx, ly, 0.34);
+        if (lh === null || lh < p.z + 1.4) continue;
+        const s = 0.56 + rnd() * 0.40;
+        const shade = 0.88 + rnd() * 0.22;
+        pushTo(cliffPineBuckets, {
+          x: lx,
+          y: lh - 0.14,
+          z: ly,
+          yaw: rnd() * Math.PI * 2,
+          sx: s,
+          sy: s * (0.88 + rnd() * 0.22),
+          sz: s,
+          tint: new THREE.Color(shade, shade, shade),
+        });
+        placedPines++;
+      }
+      pack.xianxiaPines.forEach((proto, idx) => {
+        const list = cliffPineBuckets[idx];
+        if (!list?.length) return;
+        for (const part of proto.parts) {
+          const im = new THREE.InstancedMesh(part.geometry, part.material, list.length);
+          im.castShadow = true;
+          im.receiveShadow = true;
+          im.frustumCulled = false;
+          list.forEach((it, k) => {
+            dummy.position.set(it.x, it.y, it.z);
+            dummy.rotation.set(0, it.yaw, 0);
+            dummy.scale.set(it.sx, it.sy, it.sz);
+            dummy.updateMatrix();
+            im.setMatrixAt(k, dummy.matrix);
+            im.setColorAt(k, it.tint);
+          });
+          im.instanceMatrix.needsUpdate = true;
+          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+          this.group.add(im);
+          this.meshes.push(im);
+        }
+      });
+    }
   }
 
   dispose() {

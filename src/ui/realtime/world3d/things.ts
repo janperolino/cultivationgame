@@ -326,20 +326,35 @@ export class Things3d {
         add(s.pillar[v]!, t.w, t.h, t.d, 0, turn);
         break;
       case 'tree': {
-        // Dry canyons/passes/highlands favor gnarled xianxia twisted trees (Shadowed ochre reference);
-        // forests, fields and villages mix twisted trees and pines
+        // Biome-authentic sculpted xianxia trees with lacy alpha-cutout gouache leaf cards (make-xianxia-trees.py):
+        // - ancient trees: monumental fluted-root forest giants (X_ancient_*)
+        // - canyon / pass / highlands: wind-bent Huangshan cliffside pines (X_pine_*)
+        // - field: wide sunlit gnarled xianxia broad-canopy trees (X_field_*)
+        // - forest: ancient giants + lush gnarled broad-canopy trees
+        // - village: gnarled courtyard blossom trees + broad courtyard shade trees
         const dry = groundKind === 'canyon' || groundKind === 'pass' || groundKind === 'highlands';
-        const protos: NatureTreeProto[] =
-          !t.charred && this.nature
-            ? dry && this.nature.twisted.length
-              ? this.nature.twisted
-              : [...this.nature.twisted, ...this.nature.pines]
-            : [];
+        let protos: NatureTreeProto[] = [];
+        if (!t.charred && this.nature) {
+          const n = this.nature;
+          const roll = hash(t.id, 29);
+          if (t.kind === 'ancient' && n.ancientTrees.length) {
+            protos = n.ancientTrees;
+          } else if (dry && n.xianxiaPines.length) {
+            protos = roll < 0.78 || !n.fieldTrees.length ? n.xianxiaPines : n.fieldTrees;
+          } else if (groundKind === 'village' && (n.blossomTrees.length || n.fieldTrees.length)) {
+            protos = roll < 0.44 && n.blossomTrees.length ? n.blossomTrees : n.fieldTrees.length ? n.fieldTrees : n.blossomTrees;
+          } else if (groundKind === 'forest' && (n.ancientTrees.length || n.fieldTrees.length)) {
+            protos = t.h >= 9.5 && roll < 0.55 && n.ancientTrees.length ? n.ancientTrees : n.fieldTrees.length ? n.fieldTrees : n.ancientTrees;
+          } else if (n.fieldTrees.length) {
+            protos = roll < 0.85 || !n.xianxiaPines.length ? n.fieldTrees : n.xianxiaPines;
+          } else {
+            protos = dry && n.twisted.length ? n.twisted : [...n.twisted, ...n.pines];
+          }
+        }
         if (protos.length) {
           const proto = protos[Math.floor(hash(t.id, 13) * protos.length)]!;
-          // Scale real stylized Quaternius tree to the rule's height and crown breadth
-          const sy = (t.h * (dry ? 0.82 : 1)) / proto.height;
-          const sx = sy * (0.95 + hash(t.id, 19) * 0.25);
+          const sy = (t.h * (dry ? 0.72 : 0.68)) / proto.height;
+          const sx = sy * (0.84 + hash(t.id, 19) * 0.22);
           for (const part of proto.parts) {
             const m = new THREE.Mesh(part.geometry, part.material);
             m.scale.set(sx, sy, sx);

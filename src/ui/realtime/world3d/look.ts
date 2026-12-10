@@ -720,6 +720,12 @@ export function painterlyNatureMaterial(opts: {
   foliage?: boolean;
   /** Recolors textured leaves toward a unified painted olive/spruce hue (keeps leaf texture luminance detail). */
   recolor?: THREE.ColorRepresentation;
+  /** Enables baked Blender vertex-color canopy AO / root grounding. */
+  vertexColors?: boolean;
+  /** True for bright neutral-luminance leaf cards (skips dark-evergreen gamma lift). */
+  neutralLeaf?: boolean;
+  /** Preserves soft ivory-pink courtyard blossom hues instead of olive leaf tinting. */
+  blossom?: boolean;
   sway?: number;
   rootAO?: number;
   snowable?: boolean;
@@ -729,6 +735,7 @@ export function painterlyNatureMaterial(opts: {
     map: opts.map ?? null,
     color: opts.color ?? 0xffffff,
     alphaTest: opts.alphaTest ?? 0,
+    vertexColors: opts.vertexColors ?? false,
     side: opts.side ?? THREE.FrontSide,
   });
   const sway = opts.sway ?? 0;
@@ -736,8 +743,11 @@ export function painterlyNatureMaterial(opts: {
   const foliage = opts.foliage ? 1 : 0;
   const snowable = opts.snowable ?? true ? 1 : 0;
   const hasRecolor = opts.recolor !== undefined ? 1 : 0;
+  const neutralLeaf = opts.neutralLeaf ? 1 : 0;
+  const blossom = opts.blossom ? 1 : 0;
   const recolorCol = new THREE.Color(opts.recolor ?? 0xffffff);
-  mat.customProgramCacheKey = () => `painterly-nature-v3-${foliage}-${sway > 0 ? 1 : 0}-${hasRecolor}`;
+  mat.customProgramCacheKey = () =>
+    `painterly-nature-v6-${foliage}-${sway > 0 ? 1 : 0}-${hasRecolor}-${neutralLeaf}-${blossom}-${opts.vertexColors ? 1 : 0}`;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, SKY, STYLE_U);
     sh.uniforms.uLitGain = LIGHT_K.gain;
@@ -751,6 +761,8 @@ export function painterlyNatureMaterial(opts: {
     sh.uniforms.uSnowable = { value: snowable };
     sh.uniforms.uRecolorOn = { value: hasRecolor };
     sh.uniforms.uRecolor = { value: recolorCol };
+    sh.uniforms.uNeutralLeaf = { value: neutralLeaf };
+    sh.uniforms.uBlossom = { value: blossom };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uSway, uStyleTime;\nvarying vec3 vWP;\nvarying vec3 vWN;\nvarying float vLocalY;')
       .replace(
@@ -787,7 +799,7 @@ export function painterlyNatureMaterial(opts: {
         '#include <common>',
         /* glsl */ `#include <common>
         uniform vec3 uDeep, uShade, uHalf, uSun, uRecolor, uRegStoneTint, uRegSunTint, uRegShadeTint;
-        uniform float uLitGain, uPaint, uSnow, uRootAO, uFoliage, uSnowable, uRecolorOn;
+        uniform float uLitGain, uPaint, uSnow, uRootAO, uFoliage, uSnowable, uRecolorOn, uNeutralLeaf, uBlossom;
         varying vec3 vWP;
         varying vec3 vWN;
         varying float vLocalY;
@@ -816,19 +828,24 @@ export function painterlyNatureMaterial(opts: {
             vec3 rc = uFoliage > 0.5 ? uRecolor : uRecolor * uRegStoneTint;
             base = rc * (0.45 + 1.15 * lum);
           }
-          // Luminous sunlit golden-olive crown pads over deep cool-sage shadowed undersides (3D volume, never flat cones)
+          // Luminous sunlit golden-olive crown pads (or soft ivory-pink blossoms) over deep cool-sage shadowed undersides
           if (uFoliage > 0.5) {
-            float lumF = dot(base, vec3(0.299, 0.587, 0.114));
-            base = mix(vec3(lumF), base, 0.68);
-            // Lift dark evergreen textures so sunlit boughs read airy & painterly like the xianxia concept sheet
-            base = pow(max(base, vec3(0.01)), vec3(0.76)) * 1.16;
-            // World-space painterly leaf-clump dappling breaks smooth cone faces into sunlit 3D foliage pads
             float clump = fn2(vWP.xz * 0.72 + vec2(vWP.y * 0.55, 1.9)) * 0.64 + fn2(vWP.xz * 1.65 - vec2(vWP.y * 1.15, 4.3)) * 0.36;
-            float crown = smoothstep(-0.28, 0.74, wn.y + (clump - 0.5) * 0.45);
-            vec3 underTint = uSnow > 0.5 ? vec3(0.38, 0.52, 0.60) : vec3(0.42, 0.49, 0.42);
-            vec3 topTint = uSnow > 0.5 ? vec3(0.84, 0.92, 0.95) : vec3(1.42, 1.28, 0.70);
-            base = mix(base * underTint, base * topTint, crown);
-            base *= 0.84 + 0.34 * clump;
+            float crown = smoothstep(-0.28, 0.74, wn.y + (clump - 0.5) * 0.42);
+            if (uBlossom > 0.5) {
+              vec3 underB = vec3(0.68, 0.56, 0.66);
+              vec3 topB = vec3(1.20, 1.06, 1.10);
+              base = mix(base * underB, base * topB, crown);
+              base *= 0.88 + 0.24 * clump;
+            } else {
+              float lumF = dot(base, vec3(0.299, 0.587, 0.114));
+              base = mix(vec3(lumF), base, uNeutralLeaf > 0.5 ? 0.80 : 0.68);
+              if (uNeutralLeaf < 0.5) base = pow(max(base, vec3(0.01)), vec3(0.76)) * 1.16;
+              vec3 underTint = uSnow > 0.5 ? vec3(0.38, 0.52, 0.60) : vec3(0.42, 0.49, 0.44);
+              vec3 topTint = uSnow > 0.5 ? vec3(0.84, 0.92, 0.95) : (uNeutralLeaf > 0.5 ? vec3(1.30, 1.18, 0.74) : vec3(1.42, 1.28, 0.70));
+              base = mix(base * underTint, base * topTint, crown);
+              base *= 0.84 + 0.34 * clump;
+            }
           }
           // Ground contact AO near base (roots, grass stems; subtle on pebbles)
           float root = 1.0 - smoothstep(0.0, 0.5, vLocalY);
