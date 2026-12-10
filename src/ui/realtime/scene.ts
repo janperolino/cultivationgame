@@ -6,7 +6,7 @@
 // run), with Jan's saved sliders: Iron Edge Sword's steel cut for the held crescent (ss/ironEdge.ts), Ice Shard
 // (ss/iceShard.ts), the Kindling Ring with its homing runes (ss/kindling.ts) and Water Escape (ss/water.ts). They
 // draw in the mod's units, 22.2 u to a metre, inside the world's metres.
-import { Container, Graphics, Sprite, Texture, type Application } from 'pixi.js';
+import { Container, Graphics, Matrix, Sprite, Texture, type Application } from 'pixi.js';
 import { Streaks } from './streaks.ts';
 import { RT_ARTS, RT_BODY, type RtArtId, type RtElement } from '../../content/realtime.ts';
 import {
@@ -211,7 +211,44 @@ const EDGE = { inset: 44, size: 20, bottom: 120 };
 const STEP_EASE = 0.09;
 
 export class RtScene implements LookWorld {
+  /** The view's frame: placed and squashed for the tilt (camera). Everything drawn is in `turned`, inside it. */
   readonly world = new Container();
+  /**
+   * The camera's turn (`&turn`, a trial; Jan: "a camera that turns"): the world in metres, turned by `yaw` about the
+   * point the view follows, inside the squashed frame, so the ground and what lies on it turn as the 3D camera does.
+   * What is drawn up the screen by a height still goes up the world's north here (lift, the looks): docs/turn-camera.md.
+   */
+  private readonly turned = new Container();
+  /** Radians the camera is turned from looking north, clockwise on the screen (0: the old fixed view). */
+  yaw = 0;
+  /** The world's way that shows up the screen (north, turned by yaw). */
+  private get upX() {
+    return -Math.sin(this.yaw);
+  }
+  private get upY() {
+    return -Math.cos(this.yaw);
+  }
+  /** Whether the camera is turned off north (the 2D depth test, which takes south as nearer the eye, is off). */
+  private get isTurned() {
+    return Math.abs(Math.sin(this.yaw)) > 1e-3 || Math.cos(this.yaw) < 0;
+  }
+  /** The matrix from the world's metres to the canvas's px: turned about its pivot, then squashed and placed. */
+  private screenMatrix(out = new Matrix()) {
+    const s = this.world.scale;
+    const p = this.world.position;
+    const c = Math.cos(this.yaw);
+    const n = Math.sin(this.yaw);
+    const px = this.turned.pivot.x;
+    const py = this.turned.pivot.y;
+    out.a = s.x * c;
+    out.c = -s.x * n;
+    out.b = s.y * n;
+    out.d = s.y * c;
+    // (the pivot stays where it is: it is the turn's centre)
+    out.tx = p.x + s.x * px - (out.a * px + out.c * py);
+    out.ty = p.y + s.y * py - (out.b * px + out.d * py);
+    return out;
+  }
   private readonly floor = new Graphics();
   /** Fog over the arena's edge and all past it (Jan: "use fog to signify the borders"): built once a fight, still. */
   private readonly fog = new Container();
@@ -249,6 +286,14 @@ export class RtScene implements LookWorld {
    * back. The looks draw where the fight says things are, so this is what carries them up a ledge with their caster.
    */
   private readonly trueY: number[] = [];
+  /** Their true x, kept the same way: the camera's turn (`&turn`) lifts along the world's way up the screen, which
+   *  is not north once it turns, so x moves too (upX; 0 looking north). */
+  private readonly trueX: number[] = [];
+  /** A fighter's true x: its x, or while lifted the one kept. */
+  private xOf(i: number) {
+    const f = this.fight?.fighters[i];
+    return this.lifted ? (this.trueX[i] ?? f?.x ?? 0) : (f?.x ?? 0);
+  }
   /**
    * R5.10.13: each fighter's height as drawn (Jan: "Its so jumpy and not seamless at all"): the rules' feet snap from
    * cell to cell; what rises or falls faster than a walkable slope is taken into `zLag` and eased out over STEP_EASE
@@ -262,6 +307,8 @@ export class RtScene implements LookWorld {
   private readonly zWas: [number, number, number][] = [];
   private readonly trueBodyY: number[] = [];
   private readonly trueBodyVy: number[] = [];
+  private readonly trueBodyX: number[] = [];
+  private readonly trueBodyVx: number[] = [];
   private lifted = false;
   private readonly warn = new Graphics();
   private readonly shadowLayer = new Container();
@@ -330,7 +377,7 @@ export class RtScene implements LookWorld {
     const fighters = this.fight?.fighters ?? [];
     for (const f of fighters) {
       const fig = this.figures[f.index];
-      if (fig && f.alive && Math.hypot(f.x - x, (this.trueY[f.index] ?? f.y) - y) <= reach) fig.flash = Math.max(fig.flash, k);
+      if (fig && f.alive && Math.hypot(this.xOf(f.index) - x, (this.trueY[f.index] ?? f.y) - y) <= reach) fig.flash = Math.max(fig.flash, k);
     }
   }
   /** R5.10: how the world lies on the screen, for the 3D scene's camera (world3d/world.ts WorldView). */
@@ -342,6 +389,9 @@ export class RtScene implements LookWorld {
       lean: this.lean,
       width: this.app.screen.width,
       height: this.app.screen.height,
+      yaw: this.yaw,
+      turnX: this.turned.pivot.x,
+      turnY: this.turned.pivot.y,
     };
   }
   /** R5.10: the fight's 3D scene (world3d/world.ts), when the fight is drawn in 3D: set before load(). */
@@ -378,6 +428,7 @@ export class RtScene implements LookWorld {
       if (d >= best) return;
       best = d;
       out.h = this.zDrawn(i) + RT_GROUND.chest * FIGS.scale;
+      out.x = (this.trueX[i] ?? f.x) + (X - f.x);
       out.y = (this.trueY[i] ?? f.y) + (Y - f.y);
     });
     fight.bodies.forEach((b, i) => {
@@ -386,6 +437,7 @@ export class RtScene implements LookWorld {
       if (d >= best) return;
       best = d;
       out.h = b.z - RT_GROUND.chest + shotRise(b) / FIGS.up;
+      out.x = (this.trueBodyX[i] ?? b.x) + (X - b.x);
       out.y = (this.trueBodyY[i] ?? b.y) + (Y - b.y);
     });
   };
@@ -459,15 +511,12 @@ export class RtScene implements LookWorld {
       for (const b of bodies) pieces.push(b);
     }
     // (its pieces are in the screen's px: the world's own place and scale undone)
-    const w = this.world;
-    this.figurePicture.container.scale.set(1 / (w.scale.x || 1), 1 / (w.scale.y || 1));
-    this.figurePicture.container.position.set(-w.position.x / (w.scale.x || 1), -w.position.y / (w.scale.y || 1));
+    // (and the camera's turn: the inverse of the whole world's matrix)
+    const px = this.screenMatrix().invert();
+    this.figurePicture.container.setFromMatrix(px);
     this.figurePicture.show(canvas, !!tiles?.changed, pieces, !!tiles?.smooth);
     // the melee swords floating by their wielders (floatSword.ts), in the same px, under and over the figures
-    for (const layer of [this.swords.under, this.swords.over]) {
-      layer.scale.copyFrom(this.figurePicture.container.scale);
-      layer.position.copyFrom(this.figurePicture.container.position);
-    }
+    for (const layer of [this.swords.under, this.swords.over]) layer.setFromMatrix(px);
     const dt = Math.min(0.1, Math.max(0, this.realNow - this.swordsAt));
     this.swordsAt = this.realNow;
     this.swords.frame(
@@ -548,8 +597,13 @@ export class RtScene implements LookWorld {
   /** Moves a view that follows no one by this many px of the screen. */
   pan(dx: number, dy: number) {
     const s = this.world.scale;
-    this.freeX += dx / (s.x || 1);
-    this.freeY += dy / (s.y || 1);
+    const fx = dx / (s.x || 1);
+    const fy = dy / (s.y || 1);
+    // (the screen's way, turned back into the world's)
+    const c = Math.cos(this.yaw);
+    const n = Math.sin(this.yaw);
+    this.freeX += c * fx + n * fy;
+    this.freeY += -n * fx + c * fy;
   }
   private camY = 0;
   focus = -1;
@@ -569,7 +623,8 @@ export class RtScene implements LookWorld {
       layer.addChild(batch.container);
     }
     this.shadowLayer.addChild(this.thingShadows, this.chunkShadows, this.shotShadows);
-    this.world.addChild(
+    this.world.addChild(this.turned);
+    this.turned.addChild(
       this.floor,
       this.groundLayer,
       this.fireLayer,
@@ -805,13 +860,17 @@ export class RtScene implements LookWorld {
     if (ge && this.withTerrain) this.groundEvents.push(...ge);
     const k = this.lean;
     if (k > 0 && this.fight.ground) {
-      // where each thing happened, up the screen by its height
+      // where each thing happened, up the screen by its height (the screen's up turned with the camera)
       const zf = (i: number) => this.fight.fighters[i]?.z ?? 0;
+      const up = (e: { x: number; y: number }, h: number) => {
+        e.x += this.upX * h * k;
+        e.y += this.upY * h * k;
+      };
       for (const e of events) {
-        if (e.kind === 'hit') (e as { y: number }).y -= zf(e.fighter) * k;
-        else if (e.kind === 'release') (e as { y: number }).y -= zf(e.fighter) * k;
+        if (e.kind === 'hit') up(e as { x: number; y: number }, zf(e.fighter));
+        else if (e.kind === 'release') up(e as { x: number; y: number }, zf(e.fighter));
         else if (e.kind === 'pop')
-          (e as { y: number }).y -= ((this.fight.bodies[e.body]?.z ?? RT_GROUND.chest) - RT_GROUND.chest) * k;
+          up(e as { x: number; y: number }, (this.fight.bodies[e.body]?.z ?? RT_GROUND.chest) - RT_GROUND.chest);
       }
     }
     this.lift();
@@ -1013,7 +1072,7 @@ export class RtScene implements LookWorld {
         const look = ART_LOOKS[b.art];
         if (!b.active || !flying(b) || !look || !this.converted(look)) return;
         const h = b.z - RT_GROUND.chest + shotRise(b) / FIGS.up;
-        this.world3d!.holdLight(i, b.x, h + 0.3, this.trueBodyY[i] ?? b.y, plainColour(b.art), b.basic ? 3 : 7, 6);
+        this.world3d!.holdLight(i, this.trueBodyX[i] ?? b.x, h + 0.3, this.trueBodyY[i] ?? b.y, plainColour(b.art), b.basic ? 3 : 7, 6);
       });
     }
     // Each fighter's looks play on its own clock (R2), as its rules do.
@@ -1032,7 +1091,8 @@ export class RtScene implements LookWorld {
     this.drawSteps(dt);
     this.camera(fight, realDt);
     const ground = this.withTerrain ? this.groundView : null;
-    syncRock(ground?.sprite ?? null, fight.ground?.half ?? 1, this.lean);
+    // (the 2D depth test takes south as nearer the eye: off while the camera is turned)
+    syncRock(ground?.sprite ?? null, fight.ground?.half ?? 1, this.isTurned ? 0 : this.lean);
     FIGS.scale = this.figureScale();
     // a metre up a standing figure against a metre of the ground's height: it stands upright in the world (R5.10.34
     // took its lean away) and is its own size, so what leaves its chest leaves the chest as drawn (Jan: "make it
@@ -1336,20 +1396,34 @@ export class RtScene implements LookWorld {
     const k = this.lean;
     if (!fight?.ground || this.lifted) return;
     this.lifted = true;
+    // (up the screen: north looking north, the world's way up the screen once the camera turns)
+    const ux = this.upX;
+    const uy = this.upY;
     const fs = fight.fighters;
     for (let i = 0; i < fs.length; i++) {
+      this.trueX[i] = fs[i]!.x;
       this.trueY[i] = fs[i]!.y;
-      fs[i]!.y -= this.zDrawn(i) * k;
+      const h = this.zDrawn(i) * k;
+      fs[i]!.x += ux * h;
+      fs[i]!.y += uy * h;
     }
     const bs = fight.bodies;
     for (let i = 0; i < bs.length; i++) {
       const b = bs[i]!;
+      this.trueBodyX[i] = b.x;
       this.trueBodyY[i] = b.y;
-      b.y -= drawnHeight(b) * k;
+      const h = drawnHeight(b) * k;
+      b.x += ux * h;
+      b.y += uy * h;
       // (Jan: a shot fired down off a ledge "doesn't tilt towards the enemy": a bolt climbing or diving moves up or
       // down the screen as it flies, so the looks, which point a shot along its velocity, are handed that too)
+      this.trueBodyVx[i] = b.vx;
       this.trueBodyVy[i] = b.vy;
-      if (b.slope !== 0 && !b.hunts) b.vy -= b.slope * Math.hypot(b.vx, b.vy) * k;
+      if (b.slope !== 0 && !b.hunts) {
+        const climb = b.slope * Math.hypot(b.vx, b.vy) * k;
+        b.vx += ux * climb;
+        b.vy += uy * climb;
+      }
     }
   }
   /**
@@ -1360,17 +1434,27 @@ export class RtScene implements LookWorld {
   private liftToChest(fight: RtFight, way: 1 | -1) {
     if (!this.lifted || !STAND.on) return;
     const up = RT_GROUND.chest * FIGS.scale * FIGS.up * this.lean * way;
-    for (const f of fight.fighters) f.y -= up;
+    const ux = this.upX;
+    const uy = this.upY;
+    for (const f of fight.fighters) {
+      f.x += ux * up;
+      f.y += uy * up;
+    }
   }
   private unlift() {
     const fight = this.fight;
     if (!fight || !this.lifted) return;
     this.lifted = false;
     const fs = fight.fighters;
-    for (let i = 0; i < fs.length; i++) fs[i]!.y = this.trueY[i]!;
+    for (let i = 0; i < fs.length; i++) {
+      fs[i]!.x = this.trueX[i]!;
+      fs[i]!.y = this.trueY[i]!;
+    }
     const bs = fight.bodies;
     for (let i = 0; i < bs.length && i < this.trueBodyY.length; i++) {
+      bs[i]!.x = this.trueBodyX[i]!;
       bs[i]!.y = this.trueBodyY[i]!;
+      bs[i]!.vx = this.trueBodyVx[i]!;
       bs[i]!.vy = this.trueBodyVy[i]!;
     }
   }
@@ -1547,7 +1631,7 @@ export class RtScene implements LookWorld {
     this.debris.draw(this.chunkLayer, this.chunkShadows, k, (x, y) => groundAt(g, x, y), hidden);
     const ty = this.trueY;
     const near = (x: number, y: number, r: number) =>
-      fight.fighters.some((f) => f.alive && !f.fled && Math.hypot(f.x - x, (ty[f.index] ?? f.y) - y) < r);
+      fight.fighters.some((f) => f.alive && !f.fled && Math.hypot(this.xOf(f.index) - x, (ty[f.index] ?? f.y) - y) < r);
     // R5.10: drawn in 3D, the things are the scene's (world3d/things.ts); only their landing strips stay drawn here
     // (and only they are drawn: the hidden 2D bodies were rebuilt every frame one leaned or fell)
     const in3d = !!this.world3d && view.drawnLive;
@@ -1811,12 +1895,13 @@ export class RtScene implements LookWorld {
       // R3: placed at its height, up the screen by it
       const z = f.z;
       const fy = this.lifted ? (this.trueY[f.index] ?? f.y) : f.y;
-      const ground = fight.ground ? groundAt(fight.ground, f.x, fy) : 0;
+      const fx = this.xOf(f.index);
+      const ground = fight.ground ? groundAt(fight.ground, fx, fy) : 0;
       const air = Math.max(0, z - ground);
       this.airOf[f.index] = air;
       const alpha = fig.fade * this.kits[f.index]!.water.bodyAlpha();
       const rc = body.recoil;
-      const x = f.x + rc.x;
+      const x = fx + rc.x;
       const y = fy - z * k + rc.y;
       // (the figures' layer undoes the lean's squash)
       // the stride's push: the figure drives forward off each step and settles as the next lands (STEPS.surge)
@@ -1845,10 +1930,11 @@ export class RtScene implements LookWorld {
       // (not over your own: Jan, "lose the health bar and mana bar on the character... They already see it on the
       // bottom left")
       fig.bars.visible = f.alive && !f.fled && f.index !== this.focus;
-      fig.bars.position.set(
-        f.x - w / 2,
-        fy - z * k - (this.far ? 1.1 * least : 1.3),
-      );
+      // (up the screen from the feet, the screen's up turned with the camera, and the bars turned back upright)
+      const over = z * k + (this.far ? 1.1 * least : 1.3);
+      fig.bars.pivot.x = w / 2;
+      fig.bars.position.set(fx + this.upX * over, fy + this.upY * over);
+      fig.bars.rotation = -this.yaw;
       fig.bars.scale.set(1, 1 / Math.cos(Math.atan(k)));
       fig.barBack.width = w;
       fig.barBack.height = 0.22 * least;
@@ -1876,6 +1962,7 @@ export class RtScene implements LookWorld {
         W / 2 - (v.x + this.kick.x / U) * scale,
         H / 2 - (v.y + this.kick.y / U) * scale,
       );
+      this.turned.rotation = 0;
       return;
     }
     const fit = Math.min(W, H) / (2 * (fight.radius + 2));
@@ -1929,6 +2016,10 @@ export class RtScene implements LookWorld {
       W / 2 - (this.camX + this.kick.x / U) * scale,
       H / 2 - (this.camY + this.kick.y / U) * scale * squash,
     );
+    // (the camera's turn about the point followed, which stays in the screen's middle)
+    this.turned.pivot.set(this.camX, this.camY);
+    this.turned.position.set(this.camX, this.camY);
+    this.turned.rotation = this.yaw;
     this.drawEdges(fight, W, H);
   }
 
@@ -1942,10 +2033,8 @@ export class RtScene implements LookWorld {
     g.clear();
     const me = fight.fighters[this.focus];
     if (!me || this.fixedView) return;
-    const wx = this.world.position.x;
-    const wy = this.world.position.y;
-    const sx = this.world.scale.x;
-    const sy = this.world.scale.y;
+    const m = this.screenMatrix();
+    const up = this.lean * this.world.scale.y;
     const x0 = EDGE.inset;
     const y0 = EDGE.inset;
     const x1 = W - EDGE.inset;
@@ -1954,8 +2043,9 @@ export class RtScene implements LookWorld {
     const cy = H / 2;
     for (const f of fight.fighters) {
       if (f === me || !f.alive || f.fled) continue;
-      const px = wx + f.x * sx;
-      const py = wy + (f.y - this.zOf(f.index) * this.lean) * sy;
+      // (where they are drawn: turned with the camera, their height straight up the screen)
+      const px = m.a * f.x + m.c * f.y + m.tx;
+      const py = m.b * f.x + m.d * f.y + m.ty - this.zOf(f.index) * up;
       if (px >= x0 && px <= x1 && py >= y0 && py <= y1) continue;
       // where the line from the middle to them leaves the inset box
       const dx = px - cx;
@@ -2001,21 +2091,24 @@ export class RtScene implements LookWorld {
     const at = this.toWorld(p.x, p.y);
     const gr = fight.ground;
     const h = gr ? groundAt(gr, at.x, at.y) : 0;
-    const y = at.y - h * this.lean;
+    // (up the screen by its height, the screen's up turned with the camera)
+    const ax = at.x + this.upX * h * this.lean;
+    const y = at.y + this.upY * h * this.lean;
     const r = 0.5 * this.figureScale();
     const me = fight.fighters[this.focus];
     // R5.10.13: where Space's qinggong lands from here (a jade mark where it isn't the cursor), the ring dimmed when
     // there is nowhere (qinggongTarget, found again only as you or the cursor move a little)
     const to = me && gr ? this.jumpMark(fight, me, at.x, at.y) : null;
     const dim = me && gr && !to ? 0.4 : 1;
-    g.circle(at.x, y, r * 2.6).fill({ color: 0xfff1c8, alpha: 0.07 * dim });
-    g.circle(at.x, y, r * 1.5).fill({ color: 0xfff1c8, alpha: 0.09 * dim });
-    g.circle(at.x, y, r).stroke({ color: 0xfff1c8, width: r * 0.14, alpha: 0.85 * dim });
-    g.circle(at.x, y, r * 0.14).fill({ color: 0xfff1c8, alpha: 0.9 * dim });
+    g.circle(ax, y, r * 2.6).fill({ color: 0xfff1c8, alpha: 0.07 * dim });
+    g.circle(ax, y, r * 1.5).fill({ color: 0xfff1c8, alpha: 0.09 * dim });
+    g.circle(ax, y, r).stroke({ color: 0xfff1c8, width: r * 0.14, alpha: 0.85 * dim });
+    g.circle(ax, y, r * 0.14).fill({ color: 0xfff1c8, alpha: 0.9 * dim });
     if (to && Math.hypot(to.x - at.x, to.y - at.y) > 0.3) {
-      const ty = to.y - to.z * this.lean;
+      const tx = to.x + this.upX * to.z * this.lean;
+      const ty = to.y + this.upY * to.z * this.lean;
       const d = r * 0.55;
-      g.poly([to.x, ty - d, to.x + d, ty, to.x, ty + d, to.x - d, ty])
+      g.poly([tx, ty - d, tx + d, ty, tx, ty + d, tx - d, ty])
         .fill({ color: 0x9fe8c8, alpha: 0.35 })
         .stroke({ color: 0x9fe8c8, width: r * 0.1, alpha: 0.9 });
     }
@@ -2024,25 +2117,37 @@ export class RtScene implements LookWorld {
     if (Math.abs(dz) > RT_GROUND.step) {
       const s = dz > 0 ? -1 : 1;
       const col = dz > 0 ? 0x9fe0ff : 0xffc27a;
-      g.moveTo(at.x - r * 0.5, y + s * r * 1.35)
-        .lineTo(at.x, y + s * r * 1.9)
-        .lineTo(at.x + r * 0.5, y + s * r * 1.35)
+      g.moveTo(ax - r * 0.5, y + s * r * 1.35)
+        .lineTo(ax, y + s * r * 1.9)
+        .lineTo(ax + r * 0.5, y + s * r * 1.35)
         .stroke({ color: col, width: r * 0.16, alpha: 0.9 });
     }
   }
 
   /** A point on the canvas, in the arena's metres. */
   toWorld(sx: number, sy: number): { x: number; y: number } {
+    // (in the view's frame: the world as the camera sees it, before its turn, so up the screen is -y)
     const x = (sx - this.world.position.x) / this.world.scale.x;
     const y = (sy - this.world.position.y) / this.world.scale.y;
+    // (and a frame point back into the world: the camera's turn undone about its pivot)
+    const c = Math.cos(this.yaw);
+    const n = Math.sin(this.yaw);
+    const px = this.turned.pivot.x;
+    const py = this.turned.pivot.y;
+    const wx = (fx: number, fy: number) => px + c * (fx - px) + n * (fy - py);
+    const wy = (fx: number, fy: number) => py - n * (fx - px) + c * (fy - py);
     // R5a: with the view leaning, ground at height h shows h × k up the screen: the point meant is the nearest
-    // ground (walking in from the near side) that shows at the cursor
+    // ground (walking in from the near side, down the screen) that shows at the cursor
     const g = this.fight?.ground;
     const k = this.lean;
-    if (!g || k <= 0) return { x, y };
+    if (!g || k <= 0) return { x: wx(x, y), y: wy(x, y) };
     const step = g.cell * 0.5;
-    for (let wy = y + g.peak * k; wy > y; wy -= step) if (wy - groundAt(g, x, wy) * k <= y) return standable(g, x, wy);
-    return { x, y };
+    for (let fy = y + g.peak * k; fy > y; fy -= step) {
+      const gx = wx(x, fy);
+      const gy = wy(x, fy);
+      if (fy - groundAt(g, gx, gy) * k <= y) return standable(g, gx, gy);
+    }
+    return { x: wx(x, y), y: wy(x, y) };
   }
 
   get liveParticles(): number {

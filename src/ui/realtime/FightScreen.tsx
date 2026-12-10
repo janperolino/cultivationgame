@@ -123,6 +123,13 @@ const isMove = (id: string) => rtMoves(artOf(id).forms[0]!);
 /** Degrees of tilt a pixel of middle-button drag gives, and how fast the view eases to its tilt (per second). */
 const TILT_DRAG = 0.25;
 const TILT_EASE = 14;
+/**
+ * The camera's turn (`&turn`, a trial; Jan: "a camera that turns", free while held and snapped to the nearest
+ * `step` degrees when let go): degrees a pixel of sideways middle-button drag turns it, the step, the pixels a drag
+ * goes before it is a turn or a tilt (whichever way it went most, for the rest of that drag), and the pixels under
+ * which a middle click turns it back to north. It eases at TILT_EASE.
+ */
+const TURN = { drag: 0.35, step: 45, lock: 8, click: 4 };
 
 const START: Setup = {
   youRealm: 'qi-condensation',
@@ -1186,6 +1193,10 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
   // R3: the view's tilt, changed mid-fight by V, [ and ] and a drag with the middle button (the scene reads it; the
   // fight never does). `goal` is where they put it, and the view eases there each frame (Jan: "make it smooth").
   const tilt = useRef({ now: setup.tilt, goal: setup.tilt, last: setup.tilt || VIEW.preset });
+  // the camera's turn (`&turn`), degrees clockwise off north, eased to its goal as the tilt is; never wrapped, so it
+  // eases the short way back from 315 to 360
+  const [turnOn] = useState(() => new URLSearchParams(location.search).has('turn'));
+  const turn = useRef({ now: 0, goal: 0 });
   // the loadout as the fight began (it can't change mid-fight)
   const [{ hotbar, moves }] = useState(() => ({ hotbar: setup.hotbar, moves: setup.moves }));
   const [fight] = useState(() => makeFight(setup, mode));
@@ -1429,7 +1440,16 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     // The left button plays the basic of the technique you hold (R2b); the middle button held and dragged tilts the
     // view (Jan, 2026-12-09: "make it so the camera angle is draggable with middle mouse"): up tilts it back toward
     // the horizon, down toward straight down, `TILT_DRAG` degrees a pixel.
+    // With `&turn`, sideways turns it (TURN): a drag is a turn or a tilt by the way it first went, the turn snaps to
+    // the nearest step as the button is let go, and a click with no drag turns it back to north.
     let tiltDrag = false;
+    const drag = { x: 0, y: 0, axis: '' as '' | 'turn' | 'tilt' };
+    const endTurn = () => {
+      const t = turn.current;
+      if (drag.axis === 'turn') t.goal = Math.round(t.goal / TURN.step) * TURN.step;
+      else if (!drag.axis && Math.hypot(drag.x, drag.y) < TURN.click)
+        t.goal = Math.round(t.goal / 360) * 360;
+    };
     const onDown = (e: MouseEvent) => {
       toCanvas(e);
       if (e.button === 0) pressed.basic = true;
@@ -1437,20 +1457,32 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         // (no browser autoscroll)
         e.preventDefault();
         tiltDrag = true;
+        drag.x = drag.y = 0;
+        drag.axis = turnOn ? '' : 'tilt';
       }
     };
     const onDrag = (e: MouseEvent) => {
       if (!tiltDrag) return;
       if (!(e.buttons & 4)) {
         tiltDrag = false;
+        if (turnOn) endTurn();
         return;
       }
+      drag.x += e.movementX;
+      drag.y += e.movementY;
+      if (!drag.axis && Math.hypot(drag.x, drag.y) >= TURN.lock)
+        drag.axis = Math.abs(drag.x) > Math.abs(drag.y) ? 'turn' : 'tilt';
+      // (dragged right, the view swings right round you: the world turns the other way under it)
+      if (drag.axis === 'turn') turn.current.goal -= e.movementX * TURN.drag;
+      if (drag.axis !== 'tilt') return;
       const v = tilt.current;
       v.goal = Math.min(VIEW.max, Math.max(0, v.goal - e.movementY * TILT_DRAG));
       if (v.goal > 0) v.last = v.goal;
     };
     const onUp = (e: MouseEvent) => {
-      if (e.button === 1) tiltDrag = false;
+      if (e.button !== 1 || !tiltDrag) return;
+      tiltDrag = false;
+      if (turnOn) endTurn();
     };
     // The wheel cycles the movement arts (R2 playtest); Ctrl and the wheel zoom.
     const onWheel = (e: WheelEvent) => {
@@ -1645,6 +1677,17 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             const c = controls[me]!;
             c.moveX = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
             c.moveY = (keys.has('s') ? 1 : 0) - (keys.has('w') ? 1 : 0);
+            // (`&turn`: the keys are the screen's ways, turned into the world's; rounded, so a still camera
+            // writes nothing new to the record)
+            const yaw = scene.yaw;
+            if (yaw) {
+              const yc = Math.cos(yaw);
+              const ys = Math.sin(yaw);
+              const mx = c.moveX;
+              const my = c.moveY;
+              c.moveX = Math.round((yc * mx + ys * my) * 1000) / 1000;
+              c.moveY = Math.round((-ys * mx + yc * my) * 1000) / 1000;
+            }
             const aim = scene.toWorld(mouseX, mouseY);
             c.aimX = aim.x;
             c.aimY = aim.y;
@@ -1684,6 +1727,14 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (Math.abs(v.goal - v.now) < 0.01) v.now = v.goal;
           scene.tiltDeg = v.now;
         }
+        const t = turn.current;
+        if (t.now !== t.goal) {
+          t.now += (t.goal - t.now) * (1 - Math.exp(-frameDt * TILT_EASE));
+          if (Math.abs(t.goal - t.now) < 0.01) t.now = t.goal;
+          // (a whole turn round is north again: both kept small, the same view)
+          if (t.now === t.goal && Math.abs(t.goal) >= 360) t.now = t.goal = t.goal % 360;
+          scene.yaw = (t.now * Math.PI) / 180;
+        }
         scene.mark = me >= 0 ? controls[me]! : null;
         scene.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), frameDt);
         // R5.6: the figures in 3D are drawn on their own canvas first, then shown in the scene from it
@@ -1708,7 +1759,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${fig3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.groundStats ? `   ground ${world3d.groundStats.placed} models ${Math.round(world3d.groundStats.tris / 1000)}k tris` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${Math.round(scene.tiltDeg)}°`} · V flips · [ ] or middle-drag tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}${world3d ? ` · K hour: ${world3d.light.name} · I style: ${world3d.styleName}` : ''}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${Math.round(scene.tiltDeg)}°`}${turnOn ? ` · turn ${Math.round((((turn.current.now % 360) + 540) % 360) - 180)}° (middle-drag sideways, click: north)` : ''} · V flips · [ ] or middle-drag tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}${world3d ? ` · K hour: ${world3d.light.name} · I style: ${world3d.styleName}` : ''}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {
@@ -1794,6 +1845,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     atStart,
     hotbar,
     moves,
+    turnOn,
   ]);
 
   return (
