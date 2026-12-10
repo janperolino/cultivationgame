@@ -23,7 +23,7 @@ import {
 import { hashSeed, mulberry32 } from '../../core/rng.ts';
 import { Batch, Color, DEPTH, DETAIL, Particles, STAND, Shakes, U, drawInto, type Vec } from './ss/engine.ts';
 import { M } from './ss/motion.ts';
-import { FighterTarget, type Look, type LookWorld, type Target } from './ss/look.ts';
+import { ART_LOOKS, FighterTarget, type Look, type LookWorld, type Target } from './ss/look.ts';
 import { IceShardLook } from './ss/iceShard.ts';
 import { EmberBoltLook } from './ss/emberBolt.ts';
 import { BloodNeedleLook } from './ss/bloodNeedle.ts';
@@ -57,6 +57,8 @@ import { FigurePicture, type FigurePiece } from './figurePicture.ts';
 import type { FigureTiles } from './fig3d/layer.ts';
 import type { World3d } from './world3d/world.ts';
 import { IN_3D } from './world3d/arts.ts';
+import type { Looks3d } from './vfx/looks3d.ts';
+import { LOOK_PX, SINK } from './ss/motion.ts';
 import { FloatSwords } from './floatSword.ts';
 
 /**
@@ -108,6 +110,8 @@ const drawnHeight = (b: RtBody) => b.z - RT_GROUND.chest + shotRise(b);
  * its shadow shows over its first RISE seconds. A cut, a thrust or a wave stays with the hand or the ground.
  */
 const RISE = 0.12;
+/** How many nested ellipses a shot's shadow is drawn in, so its edge fades. */
+const SHADOW_STEPS = 6;
 /**
  * A step that lands: the speed (m/s) a step kicks dust up from and the speed streaks fly from, seconds a streak
  * lasts, metres the stride pushes the figure forward and back, and the camera's touch (u) at a run.
@@ -138,6 +142,11 @@ const shotRise = (b: RtBody) => {
   if (dive) return chest + over * Math.exp(-b.t * 3.5);
   return chest;
 };
+/** R5.11b's pilot switch: the looks drawn through the converter, in the 3D scene (`&look3d=ember-bolt`, a list, or
+ *  `all`); the rest draw on the 2D layer as before. */
+const LOOK3D: ReadonlySet<string> = new Set(
+  typeof location === 'undefined' ? [] : (new URLSearchParams(location.search).get('look3d') ?? '').split(',').filter(Boolean),
+);
 /** The arts with looks of their own (ss/); any other is drawn plain, by its element (plainLook). */
 const LOOKED = new Set<string>([
   'crescent',
@@ -296,7 +305,7 @@ export class RtScene implements LookWorld {
     return { x: p.x, y: p.y, ppm: Math.hypot(wt.a, wt.b), alpha: root.alpha, drop };
   }
   /** R5.10: where fighter i's figure stands in the 3D scene (fig3d/layer.ts SpotSource.figurePlace). */
-  figurePlace(i: number): { x: number; y: number; z: number; scale: number; alpha: number } | null {
+  figurePlace(i: number): { x: number; y: number; z: number; scale: number; alpha: number; flash: number } | null {
     const fig = this.figures[i];
     const f = this.fight?.fighters[i];
     if (!fig || !f) return null;
@@ -312,7 +321,17 @@ export class RtScene implements LookWorld {
       // is drawn as height; Jan: "does the jumping/mountain leap/dashes have that weird size increase still")
       scale: Math.hypot(wt.a, wt.b) / (root.scale.x || 1) / (this.world.scale.x || 1),
       alpha: root.alpha,
+      // (struck: the figure flashes white, fading in a sixth of a second)
+      flash: fig.flash,
     };
+  }
+  /** A beat's flash (the VFX library's, vfx3d.ts): every figure within `reach` metres of (x, y) flashes by `k`. */
+  flashNear(x: number, y: number, reach: number, k: number) {
+    const fighters = this.fight?.fighters ?? [];
+    for (const f of fighters) {
+      const fig = this.figures[f.index];
+      if (fig && f.alive && Math.hypot(f.x - x, (this.trueY[f.index] ?? f.y) - y) <= reach) fig.flash = Math.max(fig.flash, k);
+    }
   }
   /** R5.10: how the world lies on the screen, for the 3D scene's camera (world3d/world.ts WorldView). */
   worldView() {
@@ -331,6 +350,54 @@ export class RtScene implements LookWorld {
   /** R5.11: whether an art's look is drawn in the 3D scene (world3d/arts.ts) rather than here. */
   private drawn3d(art: string) {
     return !!this.world3d && this.withTerrain && IN_3D.has(art);
+  }
+
+  /** R5.11b's converter (vfx/looks3d.ts): the looks whose drawing calls go to the 3D scene, and where they draw. */
+  private looks3d: Looks3d | null = null;
+  private readonly in3d = new Set<Look>();
+  /** Whether a look is drawn through the converter: `&look3d=ember-bolt` (a list, or `all`), the pilot's switch. */
+  private converted(id: string) {
+    return !!this.world3d && this.withTerrain && (LOOK3D.has(id) || LOOK3D.has('all'));
+  }
+  /**
+   * Where a look's drawn point (u, lifted: scene.ts lift) is in the 3D scene: it keeps its offset from the nearest
+   * body or fighter as drawn, and that one stands where it truly is (a bolt at the height it flies, a fighter at its
+   * chest), so a bolt's tail trails the bolt and a gather sits at the hands. Nothing near: the ground there.
+   */
+  private readonly place3d = (xu: number, yu: number, out: { x: number; h: number; y: number }) => {
+    const fight = this.fight;
+    const X = xu / U;
+    const Y = yu / U;
+    out.x = X;
+    out.y = Y;
+    out.h = fight?.ground ? groundAt(fight.ground, X, Y) : 0;
+    if (!fight || !this.lifted) return;
+    let best = 36;
+    fight.fighters.forEach((f, i) => {
+      const d = (f.x - X) ** 2 + (f.y - Y) ** 2;
+      if (d >= best) return;
+      best = d;
+      out.h = this.zDrawn(i) + RT_GROUND.chest * FIGS.scale;
+      out.y = (this.trueY[i] ?? f.y) + (Y - f.y);
+    });
+    fight.bodies.forEach((b, i) => {
+      if (!b.active) return;
+      const d = (b.x - X) ** 2 + (b.y - Y) ** 2;
+      if (d >= best) return;
+      best = d;
+      out.h = b.z - RT_GROUND.chest + shotRise(b) / FIGS.up;
+      out.y = (this.trueBodyY[i] ?? b.y) + (Y - b.y);
+    });
+  };
+  /** A look drawn through the converter: its drawing calls to the 3D scene while it draws. */
+  private drawLook(l: Look, below: boolean) {
+    if (!this.in3d.has(l)) return l.draw(1, below);
+    SINK.to = this.looks3d;
+    try {
+      l.draw(1, below);
+    } finally {
+      SINK.to = null;
+    }
   }
   /** R5.10: the ground is drawn in the 3D scene, so the fight's own drawing of it is hidden. */
   set groundIn3d(on: boolean) {
@@ -607,6 +674,25 @@ export class RtScene implements LookWorld {
       this.fireLayer.addChild(this.debris.resting);
     }
     this.targets = fight.fighters.map((f) => new FighterTarget(f));
+    // R5.11b: the looks drawn through the converter throw their particles into the 3D scene too
+    this.in3d.clear();
+    if (this.looks3d) {
+      this.looks3d.group.removeFromParent();
+      this.looks3d.dispose();
+      this.looks3d = null;
+    }
+    if (this.world3d && this.withTerrain && LOOK3D.size) {
+      // (made by the world, which has three.js loaded; their bolts' lights made now too, as the fight loads, so the lit
+      // materials' one recompile is not mid-fight)
+      this.looks3d = this.world3d.makeLooks3d();
+      this.looks3d.place = this.place3d;
+      this.world3d.vfx.readyLights();
+    }
+    const parts = this.looks3d?.particles;
+    const world3dLooks: LookWorld = parts
+      ? new Proxy(this as LookWorld, { get: (t, p) => (p === 'particles' ? parts : Reflect.get(t, p, t)) })
+      : this;
+    const lw = (id: string) => (this.converted(id) ? world3dLooks : this);
     this.kits = fight.fighters.map((f) => {
       const iron = new IronEdgeLook(this, f.index);
       // (R5.6: the blade floats by the 3D figure, floatSword.ts, not in the hand)
@@ -614,7 +700,7 @@ export class RtScene implements LookWorld {
       const shard = new IceShardLook(this, f.index);
       const ring = new KindlingLook(this, f.index);
       const water = new WaterEscapeLook(this, f.index);
-      const ember = new EmberBoltLook(this, f.index);
+      const ember = new EmberBoltLook(lw('ember-bolt'), f.index);
       const blood = new BloodNeedleLook(this, f.index);
       const fist = new IronFistLook(this, f.index);
       const moon = new WaxingMoonLook(this, f.index);
@@ -633,6 +719,7 @@ export class RtScene implements LookWorld {
         all: [water, ram, ring, iron, moon, fist, shard, ember, blood].filter((l) => !this.drawn3d(l.id)),
       };
     });
+    for (const k of this.kits) for (const l of k.all) if (this.converted(l.id)) this.in3d.add(l);
     for (const f of fight.fighters) this.figures.push(this.makeFigure(f));
   }
 
@@ -888,6 +975,7 @@ export class RtScene implements LookWorld {
     } finally {
       this.unlift();
     }
+    this.looks3d?.end();
     this.drawPointer(fight);
     driftEdgeFog(this.fog, this.realNow);
     this.drawAtmosphere();
@@ -916,6 +1004,18 @@ export class RtScene implements LookWorld {
   }
 
   private frameLifted(fight: RtFight, dt: number, realDt: number) {
+    // (R5.11b: the converter's draws are filled again this frame, and its particles move on; and a bolt of a look it
+    // draws lights what is round it as it flies, in its element's colour: the VFX library's held lights)
+    if (this.looks3d) {
+      this.looks3d.begin();
+      this.looks3d.step(dt);
+      fight.bodies.forEach((b, i) => {
+        const look = ART_LOOKS[b.art];
+        if (!b.active || !flying(b) || !look || !this.converted(look)) return;
+        const h = b.z - RT_GROUND.chest + shotRise(b) / FIGS.up;
+        this.world3d!.holdLight(i, b.x, h + 0.3, this.trueBodyY[i] ?? b.y, plainColour(b.art), b.basic ? 3 : 7, 6);
+      });
+    }
     // Each fighter's looks play on its own clock (R2), as its rules do.
     // (what a look throws off as it steps, the burst as a shot leaves, is at the chest too, where the figures
     // stand; the water's is the ground's)
@@ -940,19 +1040,22 @@ export class RtScene implements LookWorld {
     FIGS.up = this.lean > 0.05 ? this.figure3d.size : 1;
     this.markDepths(fight);
     if (!this.over.ready) return;
+    // (how many screen pixels a unit of the looks is, the world being in metres and the looks in u, so their lines
+    // feather their edges over a pixel and a half: motion.ts)
+    LOOK_PX.u = (Math.abs(this.world.scale.x) * (this.app.renderer.resolution || 1)) / U;
     // the looks, under the figures and over them
     drawInto(this.under);
     this.under.begin();
     this.drawAuras(fight);
     this.drawMark(fight);
-    for (const k of this.kits) for (const l of k.all) l.draw(1, true);
+    for (const k of this.kits) for (const l of k.all) this.drawLook(l, true);
     this.under.end();
     drawInto(this.over);
     this.over.begin();
     // (Jan: the Water Escape "looks better from above": it stays on the ground, under the rest)
-    for (const k of this.kits) k.water.draw(1, false);
+    for (const k of this.kits) this.drawLook(k.water, false);
     this.liftToChest(fight, 1);
-    for (const k of this.kits) for (const l of k.all) if (l !== k.water) l.draw(1, false);
+    for (const k of this.kits) for (const l of k.all) if (l !== k.water) this.drawLook(l, false);
     this.drawPlain(fight);
     this.drawCharges(fight);
     this.drawBasics(fight);
@@ -1445,9 +1548,10 @@ export class RtScene implements LookWorld {
     const ty = this.trueY;
     const near = (x: number, y: number, r: number) =>
       fight.fighters.some((f) => f.alive && !f.fled && Math.hypot(f.x - x, (ty[f.index] ?? f.y) - y) < r);
-    drawThings(g, this.thingShadows, this.things, this.crowns, this.warn, near, this.now, k, hidden, view.version);
     // R5.10: drawn in 3D, the things are the scene's (world3d/things.ts); only their landing strips stay drawn here
+    // (and only they are drawn: the hidden 2D bodies were rebuilt every frame one leaned or fell)
     const in3d = !!this.world3d && view.drawnLive;
+    drawThings(g, this.thingShadows, this.things, this.crowns, this.warn, near, this.now, k, hidden, view.version, in3d);
     this.things.visible = this.thingShadows.visible = this.crowns.visible = !in3d;
     if (in3d) this.world3d!.syncThings(g);
     const fire = this.fireView;
@@ -1509,9 +1613,16 @@ export class RtScene implements LookWorld {
       const up = shotRise(b);
       if (up > 0.05) {
         const s = sunOffset(up, this.topDown);
-        shadows
-          .ellipse(b.x + s.x, this.gy(b.x, ty) + s.y, r * 1.15, r * 0.8)
-          .fill({ color: 0x000000, alpha: 0.26 * Math.min(1, b.t / RISE) });
+        // (six nested ellipses, so its edge fades: one hard-edged ellipse stepped on the 2D layer, which has no
+        // antialiasing; the same darkness at its middle)
+        const k = 0.26 * Math.min(1, b.t / RISE);
+        const each = 1 - Math.pow(1 - k, 1 / SHADOW_STEPS);
+        for (let j = 0; j < SHADOW_STEPS; j++) {
+          const grow = 1.4 - (0.7 * j) / (SHADOW_STEPS - 1);
+          shadows
+            .ellipse(b.x + s.x, this.gy(b.x, ty) + s.y, r * 1.15 * grow, r * 0.8 * grow)
+            .fill({ color: 0x000000, alpha: each });
+        }
       }
     }
   }

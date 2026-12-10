@@ -17,13 +17,21 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BEFORE, BEFORE_ON, DEV_DAY, lightAt, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
 import { clayMaterial, GRADE_SHADER, LIGHT_K, RAMP } from './look.ts';
 import { setWorldStyle, styleRig, WORLD_STYLE } from './style.ts';
 import { Things3d } from './things.ts';
 import { MARKS, Marks3d } from './marks.ts';
 import { Flames3d } from './flames.ts';
-import { Arts3d } from './arts.ts';
+import { Arts3d, IN_3D } from './arts.ts';
+import { Vfx3d, type VfxBeat } from '../vfx/vfx3d.ts';
+import { VFX_U } from '../vfx/blocks.ts';
+import { VFX_EFFECTS } from '../../../content/vfx.ts';
+import { Looks3d } from '../vfx/looks3d.ts';
+
+const HELD = new THREE.Color();
+import { groundAt } from '../../../core/realtime/ground.ts';
 import type { RtEvent, RtFight } from '../../../core/realtime/fight.ts';
 import type { Hybrid3d } from './hybrid.ts';
 import { loadPieces, type Piece } from './pieces.ts';
@@ -48,6 +56,18 @@ const SUN = {
 /** Layers: yours and your allies' figures seen through rock, and the foes' (R5.10.34: every fighter). */
 export const GHOST = 2;
 export const GHOST_FOE = 3;
+
+/**
+ * The inventory's gap, no bloom and no tone mapping, as switches (they change the whole picture, which is the light
+ * and style's call): `&bloom` (or `&bloom=0.8`, its strength) lets what is brighter than white glow past its edges,
+ * as the effects' hearts, fire and flashes are; `&tonemap=agx` or `aces` rolls the brights off instead of clipping.
+ */
+const POST = (() => {
+  const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
+  const bloom = q?.has('bloom') ? Number(q.get('bloom')) || 0.6 : 0;
+  const tm = q?.get('tonemap');
+  return { bloom, tone: tm === 'agx' ? THREE.AgXToneMapping : tm === 'aces' ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping };
+})();
 
 /** How the Pixi world lies on the screen this frame (CSS px): its place, its x scale, and the view's lean (tan tilt). */
 export interface WorldView {
@@ -82,6 +102,9 @@ export class World3d {
   private marks: { ground: RtGround; marks: Marks3d; flames: Flames3d; arts: Arts3d } | null = null;
   /** The ground: its rolling floor and its models (hybrid.ts). */
   private ground: Hybrid3d | null = null;
+  /** The VFX library's effects (vfx/vfx3d.ts), made the first time something plays one: its lights cost every lit
+   *  material a little, so a fight that plays none never has them. */
+  private vfxLib: Vfx3d | null = null;
   private composer: EffectComposer | null = null;
   private grade: ShaderPass | null = null;
   private readonly depthMaterial: THREE.ShaderMaterial;
@@ -99,7 +122,7 @@ export class World3d {
     this.renderer.setClearColor(background, 1);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.toneMapping = POST.tone;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.canvas = this.renderer.domElement;
     this.scene.add(this.rocks, this.figures);
@@ -209,7 +232,13 @@ export class World3d {
       const marks = new Marks3d(g);
       const flames = new Flames3d(g);
       this.scene.add(flames.group);
-      this.marks = { ground: g, marks, flames, arts: new Arts3d(flames) };
+      const arts = new Arts3d(flames);
+      this.marks = { ground: g, marks, flames, arts };
+      if (this.vfxLib) this.vfxLib.flames = flames;
+      // (the arts drawn in 3D light what is round their fire: the library's real lights, made now, as the fight
+      // loads, if anyone's bar has such an art, so the lit materials' one recompile is not mid-fight)
+      arts.onLight = (x, h, y, size) => this.vfx.play(VFX_EFFECTS['fire-light'], { x, h, y, facing: 0, scale: size });
+      if (fight.fighters.some((f) => f.bar.some((s) => s && IN_3D.has(s.art)))) this.vfx.readyLights();
     }
     this.marks.marks.sync(dt);
     this.marks.arts.step(fight, dt);
@@ -221,9 +250,48 @@ export class World3d {
     this.marks?.arts.event(e, fight);
   }
 
-  /** The ground's broken models brought up to the rules' (they crumble). */
+  /** A beat in an effect (the VFX library's beat block): set by the fight, which kicks the camera, holds a few
+   *  frames and flashes the figures near it. */
+  onBeat: VfxBeat | null = null;
+
+  /** The VFX library's effects in this scene (made on first use). */
+  get vfx(): Vfx3d {
+    if (!this.vfxLib) {
+      const lib = (this.vfxLib = new Vfx3d());
+      lib.flames = this.marks?.flames ?? null;
+      // (a mark lies on the fight's ground; a beat goes to the fight)
+      lib.groundAt = (x, y) => (this.marks ? groundAt(this.marks.ground, x, y) : 0);
+      lib.onBeat = (w, at, reach) => this.onBeat?.(w, at, reach);
+      lib.eye.copy(this.eye);
+      this.scene.add(lib.group);
+    }
+    return this.vfxLib;
+  }
+
+  /** R5.11b's converter: the looks drawn in this scene (vfx/looks3d.ts), added to it. */
+  makeLooks3d(): Looks3d {
+    const l = new Looks3d();
+    this.scene.add(l.group);
+    return l;
+  }
+
+  /** A light held on a bolt in flight, in a look's colour (0 to 255, the screen's): Vfx3d.hold. */
+  holdLight(key: number, x: number, h: number, y: number, c: { r: number; g: number; b: number }, strength: number, reach: number) {
+    HELD.setRGB(c.r / 255, c.g / 255, c.b / 255, THREE.SRGBColorSpace);
+    this.vfx.hold(key, x, h, y, HELD, strength, reach);
+  }
+
+  /** The way to the eye (the camera's), for what is drawn far to near. */
+  private readonly eye = new THREE.Vector3(0, 1, 0);
+
+  /** The ground's broken models brought up to the rules' (they crumble, in a cloud of their dust: the VFX library's
+   *  rock dust at the model's size; the inventory's gap, "no dust when rock breaks"). */
   syncGround() {
-    this.ground?.sync();
+    const fell = this.ground?.sync();
+    if (!fell?.length) return;
+    // (a high realm's blow brings dozens down in a step: the dust of the first few)
+    for (const p of fell.slice(0, 6))
+      this.vfx.play(VFX_EFFECTS['rock-dust'], { x: p.x, h: p.z, y: p.y, facing: 0, scale: Math.max(0.6, Math.min(3, p.r / 1.5)) });
   }
 
   /** The ground's counts, for the readout (models placed, triangles), or null before it is set. */
@@ -252,6 +320,8 @@ export class World3d {
     // the ground point (height 0) under the screen's middle
     const x0 = (v.width / 2 - v.x) / s;
     const y0 = (v.height / 2 - v.y) / (s * cos);
+    this.eye.set(0, cos, sin);
+    this.vfxLib?.eye.copy(this.eye);
     for (const cam of [this.cam, this.ghostCam, this.ghostFoeCam]) {
       cam.left = -v.width / 2 / s;
       cam.right = v.width / 2 / s;
@@ -319,6 +389,9 @@ export class World3d {
       };
       composer.addPass(ghost);
     }
+    // (only what is past white glows: the scene's lit clay stays under it, the effects' hearts and fire go over)
+    if (POST.bloom > 0)
+      composer.addPass(new UnrealBloomPass(new THREE.Vector2(this.w * this.res, this.h * this.res), POST.bloom, 0.45, 0.95));
     composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GRADE_SHADER);
     this.grade.uniforms.uAspect!.value = this.w / Math.max(1, this.h);
@@ -397,6 +470,10 @@ export class World3d {
     SKY.uCloudT.value += dt;
     // (R5.10.13: a broken model's fragments fly and sink)
     this.ground?.tick(dt);
+    if (this.vfxLib) {
+      VFX_U.uSun.value.copy(this.sunFrom);
+      this.vfxLib.step(dt);
+    }
     if (!this.composer) this.makeComposer();
     this.composer!.render(dt);
     this.lastMs = performance.now() - t;
@@ -433,6 +510,7 @@ export class World3d {
     const figs = this.figures.visible;
     const fire = this.marks?.flames.group.visible ?? false;
     if (this.marks) this.marks.flames.group.visible = false;
+    if (this.vfxLib) this.vfxLib.group.visible = false;
     this.figures.visible = false;
     this.scene.overrideMaterial = this.depthMaterial;
     r.setRenderTarget(this.depthTarget);
@@ -446,6 +524,7 @@ export class World3d {
     this.scene.overrideMaterial = null;
     this.figures.visible = figs;
     if (this.marks) this.marks.flames.group.visible = fire;
+    if (this.vfxLib) this.vfxLib.group.visible = true;
     r.shadowMap.enabled = shadows;
     const raw = new Uint8Array(px * px * 4);
     await r.readRenderTargetPixelsAsync(this.depthTarget, 0, 0, px, px, raw);
@@ -467,6 +546,7 @@ export class World3d {
     this.things?.dispose();
     this.marks?.marks.dispose();
     this.marks?.flames.dispose();
+    this.vfxLib?.dispose();
     this.renderer.dispose();
   }
 }
