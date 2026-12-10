@@ -128,5 +128,9 @@ named by its layout (seeds 3 fork, 4 bay, 9 narrows, 14 bend).
   slots; pillars go up the terraces; buttes are set into the walls; stacks, fallen pillars and boulder fields line
   the walls' feet; talus lies on the ramps; and only stones go out into the floor's middle.
 
-Left for Jan's walk: whether the layouts read from the fight camera, the near side (the view rule is ready to
-write as one field), and the L terrace, whose split's straight blocks go into `rows` and `styles` by name.
+The rows use the L terrace split at its bend (a6e8e9d, the hub): `T_terrace_short` and `T_terrace_long`, through the
+terraces' `rows`, `styles` and `cover`, so the walls run as straight bedded bands along each step's line and turn
+with the line, not at a baked corner (about 700 models a layout, up from 600).
+
+Left for Jan's walk: whether the layouts read from the fight camera, and the near side (the view rule is ready to
+write as one field).

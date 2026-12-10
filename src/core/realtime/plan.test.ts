@@ -85,10 +85,11 @@ describe('the planned gorge', () => {
   it('places the rock by where it stands: pillars up the terraces, the floor’s middle open', () => {
     const g = makeGround('canyon', 11, R, 0, () => 10, starts, undefined, { variant: 'gorge' })!;
     const P = planOf(plan, 11, g.half, starts);
-    // (only stones stand far out on the floor)
+    // (only stones stand far out on the floor: the deepest zone is the fallen pillars' at 16 m in, its heap a few metres
+    // past that)
     for (const p of g.props) {
       if (p.scenery || p.layer === 'stones') continue;
-      expect(P.wall(p.x, p.y).d + p.r, `${p.layer} ${p.name}`).toBeGreaterThan(-20);
+      expect(P.wall(p.x, p.y).d + p.r, `${p.layer} ${p.name}`).toBeGreaterThan(-24);
     }
   });
 });
