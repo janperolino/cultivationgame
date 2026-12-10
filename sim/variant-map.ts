@@ -1,25 +1,46 @@
 // R5.10.17: a terrain kind's variants and modifiers seen from straight above, side by side, as the rules lay them:
 // the heights shaded, standing water blue, ash grey, rubble brown, the arena's edge a ring.
-// `npx tsx sim/variant-map.ts [kind] [seed] [out.png] [look ...]`, each look `variant` or `variant+mod+mod`
+// `npx tsx sim/variant-map.ts [kind] [seed] [out.png] [look ...]`, each look `variant` or `variant+mod+mod`, and
+// `@seed` after it for a seed of its own (`gorge@1 gorge@2 ...`: a planned variant's layouts, each panel named by its own)
 // (by default the canyon's terraces and basin, bare, flooded, burnt and after a beast tide).
 import sharp from 'sharp';
 import { makeGround } from '../src/core/realtime/ground.ts';
 import type { RtGroundKind } from '../src/content/realtimeGround.ts';
-import type { RtModId } from '../src/content/realtimeHybrid.ts';
+import { RT_TERRAIN, type RtModId } from '../src/content/realtimeHybrid.ts';
+import { planOf } from '../src/core/realtime/plan.ts';
 
 const [kind = 'canyon', seedArg = '1', out = 'variant-map.png', ...asked] = process.argv.slice(2);
 const looks = asked.length
   ? asked
-  : ['terraces', 'basin', 'terraces+flooded', 'basin+burnt', 'basin+after-tide', 'terraces+after-tide'];
+  : [
+      'terraces',
+      'basin',
+      'terraces+flooded',
+      'basin+burnt',
+      'basin+after-tide',
+      'terraces+after-tide',
+    ];
 const R = 95;
 const S = 360;
 
 const panels = looks.map((spec) => {
-  const [variant, ...mods] = spec.split('+');
-  const g = makeGround(kind as Exclude<RtGroundKind, 'none'>, Number(seedArg), R, 0, () => 10, undefined, undefined, {
-    variant: variant!,
-    mods: mods as RtModId[],
-  })!;
+  const [look, seedOwn] = spec.split('@');
+  const [variant, ...mods] = look!.split('+');
+  const seed = Number(seedOwn ?? seedArg);
+  const t0 = performance.now();
+  const g = makeGround(
+    kind as Exclude<RtGroundKind, 'none'>,
+    seed,
+    R,
+    0,
+    () => 10,
+    undefined,
+    undefined,
+    {
+      variant: variant!,
+      mods: mods as RtModId[],
+    },
+  )!;
   const px = Buffer.alloc(S * S * 3);
   const at = (x: number, y: number) => {
     const i = Math.max(0, Math.min(g.n - 1, Math.floor((x + g.half) / g.cell)));
@@ -53,7 +74,19 @@ const panels = looks.map((spec) => {
     `${spec.padEnd(22)} ${g.look.variant} [${g.look.mods.join(',')}]  models ${g.props.length}, broken ${broken}, ` +
       `water ${g.water.reduce((a, b) => a + b, 0)}, ash ${g.ash.reduce((a, b) => a + b, 0)} cells`,
   );
-  return { spec, px };
+  const v = RT_TERRAIN[kind as Exclude<RtGroundKind, 'none'>].variants.find(
+    (v) => v.id === g.look.variant,
+  );
+  const P = v?.plan
+    ? planOf(v.plan, seed, g.half, [
+        [-0.35 * R, 0],
+        [0.35 * R, 0],
+      ])
+    : null;
+  console.log(
+    `  ${Math.round(performance.now() - t0)} ms${P ? `, layout ${P.layout}${P.mirror ? ' (mirrored)' : ''}` : ''}`,
+  );
+  return { spec: P ? `${spec}  ${P.layout}${P.mirror ? ' mirrored' : ''}` : spec, px };
 });
 
 const pad = 8;

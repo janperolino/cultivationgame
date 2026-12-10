@@ -7,6 +7,7 @@
 // its integrity its volume × its kind's toughness). No React, no network.
 import { Rng, hashSeed } from '../rng.ts';
 import { RT_FOOT, RT_FOOTPRINTS } from '../../content/realtimeFootprints.ts';
+import { noise, planOf, type RtFloorPlan } from './plan.ts';
 import {
   RT_PROP_TOUGH,
   type RtHybrid,
@@ -113,23 +114,6 @@ export const propBox = (p: RtProp): [number, number, number, number] => [
   p.y + p.r,
 ];
 
-/** A smooth value noise in about 0 to 1, from a salt, at (x, y) in its own units. */
-function noise(salt: number, x: number, y: number): number {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const fx = x - ix;
-  const fy = y - iy;
-  const sx = fx * fx * (3 - 2 * fx);
-  const sy = fy * fy * (3 - 2 * fy);
-  const v = (a: number, b: number) => {
-    let h = Math.imul((ix + a) ^ salt, 0x27d4eb2d) ^ Math.imul(iy + b, 0x165667b1);
-    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  };
-  return (v(0, 0) * (1 - sx) + v(1, 0) * sx) * (1 - sy) + (v(0, 1) * (1 - sx) + v(1, 1) * sx) * sy;
-}
-
 /** The rolling ground's height at a point (metres, 0 at its lowest), held near level round the starts. */
 export function rollOf(roll: RtRoll, seed: number, starts: readonly (readonly [number, number])[]) {
   const salt = hashSeed(`realtime/hybrid/roll/${seed >>> 0}`) | 0;
@@ -227,6 +211,12 @@ export function groundOf(
   starts: readonly (readonly [number, number])[],
 ) {
   const rolling = rollOf(h.roll, seed, starts);
+  // (a planned ground: the steps by distance from the floor its layout lays, RtPlan)
+  if (h.plan) {
+    const plan = planOf(h.plan, seed, half, starts);
+    const carved = (x: number, y: number) => rolling(x, y) + plan.rise(x, y);
+    return { at: levelStarts(carved, starts, h.roll.flatStarts), steps: [] as RtStep[], plan };
+  }
   const w = h.walls;
   const steps = w ? stepsOf(w, seed, half) : [];
   // (steps going down: the whole ground stands their heights higher, so their bottom is at zero, never under it)
@@ -249,7 +239,11 @@ export function groundOf(
   };
   // (R5.10.16: the starts held level on the steps too, as the rolling ground holds them: on a small arena's narrow
   // floor a step's climb or a ramp's run reaches them; where the steps stand clear of them this changes nothing)
-  return { at: levelStarts(stepped, starts, h.roll.flatStarts), steps };
+  return {
+    at: levelStarts(stepped, starts, h.roll.flatStarts),
+    steps,
+    plan: undefined as RtFloorPlan | undefined,
+  };
 }
 
 /** Where every model of a ground's hybrid stands: the terraces' rows first, then its layers (biggest first). */
@@ -390,37 +384,192 @@ export function layoutHybrid(
     }
   }
 
+  // a planned ground's walls (RtPlan): along each step's line, where a point's distance from the floor is the step's
+  // face, rocks stacked in rows to the step's height there as the terraces' are, each facing the floor, walked along
+  // the line a share of their width apart, never the same piece beside itself (Bad North's rule); a ramp's stretch
+  // left open
+  const P = ground.plan;
+  const plan = h.plan;
+  if (P && plan) {
+    const R = plan.rows;
+    const lim = half * 1.05;
+    const pts: [number, number, number][] = [];
+    const last = P.faces[P.faces.length - 1]!;
+    for (let y = -lim; y < lim; y += 1)
+      for (let x = -lim; x < lim; x += 1) {
+        const d = P.wall(x, y).d;
+        if (d > -1 && d < last + 1) pts.push([x, y, d]);
+      }
+    P.faces.forEach((face, k) => {
+      const rng = new Rng(hashSeed(`realtime/hybrid/${seed >>> 0}/plan/rows/${k}`));
+      const pick = (list: readonly string[]) =>
+        list[Math.min(list.length - 1, Math.floor(rng.next() * list.length))]!;
+      const own = plan.styles.length
+        ? plan.styles[Math.floor(rng.next() * plan.styles.length)]!
+        : null;
+      const line = pts.filter(([, , d]) => Math.abs(d - face) < 0.5);
+      // (its points chained into runs along the line, each walked from a seeded start: the next rock a share of this
+      // one's width on, as the terraces' rows walk theirs)
+      const used = new Uint8Array(line.length);
+      const walk: { x: number; y: number; along: number }[] = [];
+      const order = line.map((_, i) => i);
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(rng.next() * (i + 1));
+        [order[i], order[j]] = [order[j]!, order[i]!];
+      }
+      for (const s of order) {
+        if (used[s]) continue;
+        let c = s;
+        let along = 0;
+        used[c] = 1;
+        walk.push({ x: line[c]![0], y: line[c]![1], along: 0 });
+        for (;;) {
+          let best = -1;
+          let bd = 2.5;
+          for (let i = 0; i < line.length; i++) {
+            if (used[i]) continue;
+            const dd = Math.hypot(line[i]![0] - line[c]![0], line[i]![1] - line[c]![1]);
+            if (dd < bd) {
+              bd = dd;
+              best = i;
+            }
+          }
+          if (best < 0) break;
+          used[best] = 1;
+          along += bd;
+          c = best;
+          walk.push({ x: line[c]![0], y: line[c]![1], along });
+        }
+      }
+      const front: { x: number; y: number; w: number; names: string[] }[] = [];
+      let next = 0;
+      for (const { x, y, along } of walk) {
+        // (a new run starts at 0)
+        if (along === 0) next = 0;
+        if (along < next) continue;
+        next = along + 3;
+        const at = P.wall(x, y);
+        if (at.ramp > 0.5) continue;
+        const high = P.highAt(k, x, y);
+        // (the way the face looks: down the floor's distance, toward it)
+        const e = 0.5;
+        const gx = (P.wall(x + e, y).d - P.wall(x - e, y).d) / (2 * e);
+        const gy = (P.wall(x, y + e).d - P.wall(x, y - e).d) / (2 * e);
+        const gl = Math.hypot(gx, gy) || 1;
+        const nx = -gx / gl;
+        const ny = -gy / gl;
+        const style = plan.styles.find((s) => s.name === at.kind.style) ?? own;
+        const rows = Math.max(1, Math.ceil(high / R.high));
+        const rowH = high / rows;
+        const lower = ground.at(x + nx * 1.5, y + ny * 1.5);
+        const names: string[] = [];
+        const beside = front.filter((q) => Math.hypot(q.x - x, q.y - y) < 14);
+        let w0 = 0;
+        for (let r = 0; r < rows; r++) {
+          const top = r === rows - 1;
+          const list = top ? (style?.top ?? R.top) : (style?.pieces ?? R.pieces);
+          let name = pick(list);
+          for (let t = 0; t < 3 && beside.some((q) => q.names[r] === name); t++) name = pick(list);
+          const spire =
+            top && style?.spire && rng.next() < style.spire.odds ? roll(rng, style.spire.rise) : 0;
+          const tall = rowH * (r === 0 ? 1.35 : 1.25) + (top ? roll(rng, R.rise) : 0) + spire;
+          const yaw = Math.atan2(nx, ny) + (rng.next() * 2 - 1) * R.turn;
+          const jog = (rng.next() - 0.5) * 0.4;
+          const [wide, deep, mirror] = variant(rng, spire ? style!.spire!.wide : R.stretch);
+          const probe = makeAt('walls', name, 0, 0, 0, tall, yaw, false, wide, deep, mirror);
+          if (!probe) continue;
+          if (r === 0) {
+            w0 = 2 * probe.r * 0.75;
+            const apart = roll(rng, R.spacing);
+            // (where two runs meet, not one on another)
+            if (front.some((q) => Math.hypot(q.x - x, q.y - y) < Math.min(q.w, w0) * apart * 0.6))
+              break;
+            next = along + Math.max(1.5, w0 * apart);
+          }
+          const into = probe.r * R.back - R.ahead + r * R.setback;
+          const px = x - nx * into + ny * jog * probe.r;
+          const py = y - ny * into - nx * jog * probe.r;
+          if (!clearOfStarts(px, py, probe.r, 4)) {
+            if (r === 0) break;
+            continue;
+          }
+          const p = makeAt(
+            'walls',
+            name,
+            px,
+            py,
+            lower + r * rowH - R.sink * tall,
+            tall,
+            yaw,
+            false,
+            wide,
+            deep,
+            mirror,
+          );
+          if (!p) continue;
+          out.push(p);
+          names[r] = name;
+        }
+        if (names.length) front.push({ x, y, w: w0, names });
+      }
+    });
+  }
+
   for (const L of h.layers) {
     if (!L.pieces.length) continue;
     const rng = new Rng(hashSeed(`realtime/hybrid/${seed >>> 0}/${L.id}`));
     const pick = (list: readonly string[]) =>
       list[Math.min(list.length - 1, Math.floor(rng.next() * list.length))]!;
-    // its band: the square ring between `from` and `to` of the half width (or its box), as many as its area holds
-    const outer = L.to * half;
-    const inner = L.from * half;
+    // its band: the square ring between `from` and `to` of the half width (or its box), as many as its area holds; on a
+    // planned ground, where it stands against the floor (`near`, `sections`) in its box or the map
+    const zone =
+      P && L.near
+        ? (x: number, y: number) => {
+            const at = P.wall(x, y);
+            return (
+              at.d >= L.near![0] &&
+              at.d <= L.near![1] &&
+              (!L.sections || L.sections.includes(at.kind.name))
+            );
+          }
+        : null;
+    const outer = zone ? half : L.to * half;
+    const inner = zone ? 0 : L.from * half;
     const box = L.area?.map((v) => v * half);
-    const spread = box
+    let spread = box
       ? (box[1]! - box[0]!) * (box[3]! - box[2]!)
       : 4 * (outer * outer - inner * inner);
+    if (zone) {
+      // (its zone's area, counted on a 2 m grid)
+      const [x0, x1, y0, y1] = box ?? [-half, half, -half, half];
+      let n = 0;
+      for (let y = y0! + 1; y < y1!; y += 2)
+        for (let x = x0! + 1; x < x1!; x += 2) if (zone(x, y)) n++;
+      spread = n * 4;
+    }
     const want = L.count ? Math.round(roll(rng, L.count)) : Math.round(spread / L.per);
     const spot = (): [number, number] | null => {
-      if (box)
-        return [
-          box[0]! + rng.next() * (box[1]! - box[0]!),
-          box[2]! + rng.next() * (box[3]! - box[2]!),
-        ];
+      if (box) {
+        const x = box[0]! + rng.next() * (box[1]! - box[0]!);
+        const y = box[2]! + rng.next() * (box[3]! - box[2]!);
+        return !zone || zone(x, y) ? [x, y] : null;
+      }
       const x = (rng.next() * 2 - 1) * outer;
       const y = (rng.next() * 2 - 1) * outer;
+      if (zone) return zone(x, y) ? [x, y] : null;
       return Math.max(Math.abs(x), Math.abs(y)) < inner ? null : [x, y];
     };
+    // (a zone is a thin place: a spot is looked for that many times more)
+    const tries = zone ? 40 : 1;
     const own: RtProp[] = [];
     /** One of the layer's models at (x, y), `high` tall, if it fits; its heap round its foot. */
     const place = (x: number, y: number, high: number): RtProp | null => {
       const yaw = rng.next() * Math.PI * 2;
       const name = pick(L.pieces);
       const v = variant(rng, L.stretch);
-      const p = make(L.id, name, x, y, high, L.sink, yaw, !!L.solid, v);
-      if (!p) return null;
+      const made = make(L.id, name, x, y, high, L.sink, yaw, !!L.solid, v);
+      if (!made) return null;
+      let p: RtProp = made;
       if (L.scenery) {
         // (wholly past the map's edge: drawn rock a body could walk into but not meet would be a lie)
         if (Math.abs(x) - p.r < half && Math.abs(y) - p.r < half) return null;
@@ -440,11 +589,21 @@ export function layoutHybrid(
       )
         return null;
       // (off a step's edge: what stands on a ledge stands on one ledge, not over the drop; the rim stands where it will)
-      if (!L.solid) {
+      if (!L.solid && !L.over) {
         const under = [0, 1, 2, 3].map((a) =>
           ground.at(x + Math.cos(a * 1.571) * p.r * 0.6, y + Math.sin(a * 1.571) * p.r * 0.6),
         );
         if (Math.max(...under) - Math.min(...under) > 1.5) return null;
+      } else if (!L.solid && P) {
+        // (on a planned ground, one standing over the rows stands from the lowest ground under it, against the cliff it
+        // stands at, never hung over the drop)
+        const low = Math.min(
+          ground.at(x, y),
+          ...[0, 1, 2, 3].map((a) =>
+            ground.at(x + Math.cos(a * 1.571) * p.r * 0.6, y + Math.sin(a * 1.571) * p.r * 0.6),
+          ),
+        );
+        p = makeAt(L.id, name, x, y, low - L.sink * high, high, yaw, false, v[0], v[1], v[2]) ?? p;
       }
       own.push(p);
       out.push(p);
@@ -472,18 +631,30 @@ export function layoutHybrid(
       }
       return p;
     };
+    // (on a planned ground, its landmarks where the layout puts them, as many as it rolls)
+    if (L.marks && P) {
+      const spots = [...P.marks];
+      for (let i = spots.length - 1; i > 0; i--) {
+        const j = Math.floor(rng.next() * (i + 1));
+        [spots[i], spots[j]] = [spots[j]!, spots[i]!];
+      }
+      for (const [x, y] of spots.slice(0, want)) place(x, y, roll(rng, L.high));
+      continue;
+    }
     const C = L.cluster;
     if (!C) {
-      for (let n = 0; n < want; n++) {
+      for (let n = 0, got = 0; n < want * tries && got < want; n++) {
         const at = spot();
-        if (at) place(at[0], at[1], roll(rng, L.high));
+        if (!at) continue;
+        got++;
+        place(at[0], at[1], roll(rng, L.high));
       }
       continue;
     }
     // grouped: each group's middle clear of the others', its tallest standing there (a group whose peak can't stand
     // isn't one), its lesser round it
     const middles: [number, number][] = [];
-    for (let n = 0; n < want * 8 && middles.length < want; n++) {
+    for (let n = 0; n < want * 8 * tries && middles.length < want; n++) {
       const at = spot();
       if (!at || middles.some(([mx, my]) => Math.hypot(mx - at[0], my - at[1]) < C.apart)) continue;
       const peak = L.high[0] + (L.high[1] - L.high[0]) * (0.75 + 0.25 * rng.next());
@@ -505,7 +676,8 @@ export function layoutHybrid(
 
   // rock on ground too steep to walk that nothing covers (a ramp's sides, a gap in a row): so what can't be walked
   // up reads as rock
-  if (w) coverSteep(w, seed, half, ground, out, makeAt, clearOfStarts);
+  const cover = w?.cover ?? plan?.cover;
+  if (cover) coverSteep(cover, seed, half, ground, out, makeAt, clearOfStarts);
   return dropBuried(h.rake ? rake(out, h.rake, ground, half) : out);
 }
 
@@ -644,7 +816,7 @@ export function dropBuried(props: RtProp[]): RtProp[] {
 
 /** The rock laid over the ground's steep places nothing covers, each from the cover's stream. */
 function coverSteep(
-  w: RtWalls,
+  cover: RtWalls['cover'],
   seed: number,
   half: number,
   ground: ReturnType<typeof groundOf>,
@@ -692,31 +864,24 @@ function coverSteep(
       const slope = Math.hypot(gx, gy);
       if (slope <= steep) continue;
       if (covered(x, y, h)) continue;
-      if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < w.cover.gap)) continue;
+      if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < cover.gap)) continue;
       // as tall as the drop it stands on, over a few metres down its slope, and a little more
       const ux = -gx / slope;
       const uy = -gy / slope;
       const low = ground.at(x + ux * 3, y + uy * 3);
       const high = ground.at(x - ux * 3, y - uy * 3);
-      const tall = Math.max(2, high - low + w.cover.rise);
+      const tall = Math.max(2, high - low + cover.rise);
       const name =
-        w.cover.pieces[
-          Math.min(w.cover.pieces.length - 1, Math.floor(rng.next() * w.cover.pieces.length))
+        cover.pieces[
+          Math.min(cover.pieces.length - 1, Math.floor(rng.next() * cover.pieces.length))
         ]!;
       const yaw = Math.atan2(ux, uy) + (rng.next() - 0.5) * 0.8;
-      const p = makeAt(
-        'cover',
-        name,
-        x,
-        y,
-        low - 0.1 * tall,
-        tall,
-        yaw,
-        false,
-        0.8 + rng.next() * 0.6,
-        0.8 + rng.next() * 0.6,
-        rng.next() < 0.5,
-      );
+      const wide = 0.8 + rng.next() * 0.6;
+      const deep = 0.8 + rng.next() * 0.6;
+      const mirror = rng.next() < 0.5;
+      const at = (bx: number, by: number) =>
+        makeAt('cover', name, bx, by, low - 0.1 * tall, tall, yaw, false, wide, deep, mirror);
+      const p = at(x, y);
       if (!p || !clearOfStarts(x, y, p.r, 3)) continue;
       placed.push(p);
       out.push(p);

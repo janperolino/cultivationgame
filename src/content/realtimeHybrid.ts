@@ -68,6 +68,14 @@ export interface RtPropLayer {
    * with a mirror half the time, so the same model reads as many (Jan: "its looking repetitive").
    */
   stretch?: RtRange;
+  /**
+   * On a planned ground (RtPlan), where it stands instead of the band: metres from the floor's edge, low to high
+   * (negative on the floor, so [-8, 0] is a wall's foot and [10, 60] the ledges), and only in these wall sections.
+   */
+  near?: RtRange;
+  sections?: readonly string[];
+  /** On a planned ground, one at each of the layout's landmark spots (RtLayout.marks), as many as `count` rolls. */
+  marks?: boolean;
 }
 
 /** A step's character: its own pieces, and now and then a crown rock rising well past the lip as a spire. */
@@ -154,8 +162,70 @@ export interface RtRake {
   least: number;
 }
 
+/**
+ * The terrain study (docs/mockups/terrain-gen-study.md, 2026-12-09): the big shape first, from a few authored layouts
+ * (Spelunky's room templates, Dead Cells' concept graphs, Path of Exile's nodes and edges). A layout is the floor the
+ * fight is fought on, as a few round open places (nodes) and the channels joining them, in shares of the arena's
+ * radius, −y north. The seed picks one, mirrors it east to west and jitters it; the fighters' starts are always joined
+ * to it. Nodes past the map's edge (over 1.15) run the floor off it, so the gorge goes on and no layout is a bowl.
+ */
+export interface RtLayout {
+  name: string;
+  /** How often the seed picks it against the plan's others. */
+  weight: number;
+  /** Each node: x, y and its radius. */
+  nodes: readonly (readonly [number, number, number])[];
+  /** Each channel: the two nodes it joins (their places in `nodes`) and its half width. */
+  links: readonly (readonly [number, number, number])[];
+  /** Where its landmarks stand (x, y): on the far side and the flanks, where they are seen and hide nothing. */
+  marks: readonly (readonly [number, number])[];
+}
+
+/**
+ * A wall's character over a stretch of it (Frozenbyte's rule: vary the rhythm, don't let a pattern run long): the
+ * walls are cut into sections some `size` metres across (round seeds, the nearest one's kind), each rolled from these.
+ */
+export interface RtSection {
+  name: string;
+  weight: number;
+  /** Metres its wall's line stands out into the floor (a buttress); negative, pulled back (a recess). */
+  push: number;
+  /** A way up: the steps ease over this many metres instead of `climb`, and the rows leave it open. */
+  ramp?: number;
+  /** The step style its rows take (RtStepStyle.name); else the step's own. */
+  style?: string;
+}
+
+/**
+ * The plan: the floor's layouts, then the ground carved from them, climbing in steps by distance from the floor (a
+ * curve over the shape, Minecraft's way, never bands along the map), each step's face a row of stacked rock as the
+ * terraces' (RtWalls.rows), in sections.
+ */
+export interface RtPlan {
+  layouts: readonly RtLayout[];
+  /** How far each node may move each way, and its radius stretch (shares). */
+  jitter: number;
+  grow: RtRange;
+  /** The floor's edge wobbled by a slow warp: metres, and the swells' size (metres). */
+  warp: readonly [number, number];
+  /** The steps up from the floor: how many, each ledge's depth and each step's height (metres). */
+  steps: { count: number; depth: RtRange; high: RtRange };
+  /** How much a step's height swells and sinks along its wall (a share either way), over swells this many metres. */
+  swell: readonly [number, number];
+  /** Metres a step climbs over behind its line, inside the rock in front of it (RtWalls.climb). */
+  climb: number;
+  /** The walls' sections: about how many metres across, and their kinds. */
+  sections: { size: number; kinds: readonly RtSection[] };
+  /** The rows of rock on each step's face, the step styles, and the rock over steep ground nothing covers. */
+  rows: RtWalls['rows'];
+  styles: readonly RtStepStyle[];
+  cover: RtWalls['cover'];
+}
+
 export interface RtHybrid {
   roll: RtRoll;
+  /** The floor laid out first and the ground carved from it (RtPlan), in place of the terraces' bands. */
+  plan?: RtPlan;
   /** The near side kept low (RtRake), if the variant asks. */
   rake?: RtRake;
   /** Terraces of stacked rock, if the kind has them. */
@@ -617,6 +687,182 @@ export const CANYON_BASIN: RtHybrid = {
   without: ['boulder', 'stone', 'rock', 'spire', 'ancient'],
 };
 
+/**
+ * The canyon rebuilt on the terrain study (docs/mockups/terrain-gen-study.md, Jan's pick, 2026-12-09: "plan, carve,
+ * dress"): a gorge laid out first from one of four layouts (it bends, forks, narrows or opens into a bay), running off
+ * the map both ways; the ground climbing in four steps by distance from its floor, so the terraces follow the gorge's
+ * line, the walls in sections (bedded runs, buttresses pushed out, recesses, ramps of fallen rock); the rock placed by
+ * where it is against the floor, not in rings; its landmarks where the layout puts them. The near side climbs as the
+ * far (Jan: "Same as north for now cuz im testing out camera fixes").
+ */
+export const CANYON_GORGE: RtHybrid = {
+  roll: { high: 1.6, size: 30, fine: 0.3, fineSize: 9, flatStarts: 6 },
+  plan: {
+    layouts: [
+      {
+        // the gorge swings north round a spur of the south wall
+        name: 'bend',
+        weight: 1,
+        nodes: [
+          [-2.4, 0.2, 0.3],
+          [-0.45, 0.12, 0.32],
+          [0.1, -0.42, 0.38],
+          [0.62, -0.05, 0.32],
+          [2.4, 0.3, 0.3],
+        ],
+        links: [
+          [0, 1, 0.29],
+          [1, 2, 0.3],
+          [2, 3, 0.31],
+          [3, 4, 0.29],
+        ],
+        marks: [
+          [0.15, -0.98],
+          [-1.0, -0.72],
+        ],
+      },
+      {
+        // a side gorge branches off north, a landmark on the tongue between them
+        name: 'fork',
+        weight: 1,
+        nodes: [
+          [-2.4, 0.1, 0.3],
+          [-0.42, 0.02, 0.33],
+          [0.12, -0.05, 0.4],
+          [0.58, 0.06, 0.33],
+          [2.4, 0.18, 0.3],
+          [0.55, -2.4, 0.27],
+        ],
+        links: [
+          [0, 1, 0.29],
+          [1, 2, 0.31],
+          [2, 3, 0.31],
+          [3, 4, 0.29],
+          [2, 5, 0.27],
+        ],
+        marks: [
+          [-0.3, -0.72],
+          [1.05, -0.75],
+        ],
+      },
+      {
+        // two buttresses pinch the middle, the floor opening wide either side
+        name: 'narrows',
+        weight: 1,
+        nodes: [
+          [-2.4, 0.02, 0.36],
+          [-0.55, 0, 0.47],
+          [0, 0.03, 0.19],
+          [0.55, -0.02, 0.47],
+          [2.4, 0.06, 0.36],
+        ],
+        links: [
+          [0, 1, 0.35],
+          [1, 2, 0.19],
+          [2, 3, 0.19],
+          [3, 4, 0.35],
+        ],
+        marks: [
+          [0.02, -0.82],
+          [-1.05, -0.8],
+        ],
+      },
+      {
+        // the north wall pulled back into a wide bay
+        name: 'bay',
+        weight: 1,
+        nodes: [
+          [-2.4, 0.12, 0.29],
+          [-0.48, 0.06, 0.33],
+          [0.18, -0.36, 0.55],
+          [0.72, 0.06, 0.31],
+          [2.4, 0.14, 0.29],
+        ],
+        links: [
+          [0, 1, 0.28],
+          [1, 2, 0.3],
+          [2, 3, 0.3],
+          [3, 4, 0.28],
+        ],
+        marks: [
+          [0.25, -1.08],
+          [-0.95, -0.62],
+        ],
+      },
+    ],
+    jitter: 0.06,
+    grow: [0.9, 1.1],
+    warp: [7, 45],
+    steps: { count: 4, depth: [16, 26], high: [10, 18] },
+    swell: [0.3, 70],
+    climb: 3.5,
+    sections: {
+      size: 38,
+      kinds: [
+        { name: 'run', weight: 3, push: 0, style: 'bedded' },
+        { name: 'buttress', weight: 1.5, push: 7, style: 'spired' },
+        { name: 'recess', weight: 1, push: -6, style: 'buttressed' },
+        { name: 'ramp', weight: 1, push: 0, ramp: 30 },
+      ],
+    },
+    rows: CANYON_HYBRID.walls!.rows,
+    styles: CANYON_HYBRID.walls!.styles,
+    cover: CANYON_HYBRID.walls!.cover,
+  },
+  layers: [
+    // (the landmarks where the layout puts them, on the far side and the flanks)
+    { ...canyon('giants'), marks: true, count: [1, 2] },
+    // (the peaks past the edge off the gorge's line, so it reads as going on between them)
+    { ...canyon('backdrop'), near: [20, 1e4] },
+    { ...canyon('flank-w'), near: [15, 1e4] },
+    { ...canyon('flank-e'), near: [15, 1e4] },
+    {
+      // a buttress's own tower, out at its point, burying the rows it stands over
+      id: 'buttress',
+      pieces: BUTTES,
+      from: 0,
+      to: 0,
+      near: [-8, 2],
+      sections: ['buttress'],
+      per: 1400,
+      high: [18, 30],
+      gap: 14,
+      clear: 14,
+      sink: 0.06,
+      over: true,
+      stretch: [0.8, 1.2],
+      heap: { count: [3, 6], spread: 4, scale: [0.08, 0.18], pieces: [...BOULDERS, ...CHUNKS] },
+    },
+    // (pillar forests up the terraces, never on the floor; buttes set into the walls, a big mass breaking a long run;
+    // stacks at the walls' feet: each over the rows it meets, standing from the lowest ground under it)
+    { ...canyon('pillars'), near: [18, 1e4], over: true },
+    { ...canyon('buttes'), near: [2, 60], per: 3000, over: true },
+    { ...canyon('stacks'), near: [-12, -3], per: 2200, over: true },
+    // (fallen pillars on the floor along the walls, its middle left open)
+    { ...canyon('fallen'), near: [-16, -4], per: 700 },
+    {
+      // a ramp's fallen rock, up its slope and spilling onto the floor
+      id: 'talus',
+      pieces: [...BOULDERS, ...CHUNKS],
+      from: 0,
+      to: 0,
+      near: [-6, 45],
+      sections: ['ramp'],
+      per: 500,
+      cluster: { size: [3, 6], radius: 6, apart: 14, under: 0.7 },
+      high: [1.5, 4.5],
+      gap: 1,
+      clear: 6,
+      sink: 0.15,
+      stretch: [0.7, 1.4],
+    },
+    // (boulder fields at the walls' feet)
+    { ...canyon('boulders'), near: [-10, 3], per: 900 },
+    canyon('stones'),
+  ],
+  without: ['boulder', 'stone', 'rock', 'spire', 'ancient'],
+};
+
 // ── R5.10.17: variants and modifiers ─────────────────────────────────────────────────────────────────────────────
 
 /** One look a terrain kind takes (docs/mockups/r5-10-14-arenas.md): its own ground, layers and backdrop. */
@@ -689,6 +935,8 @@ export const RT_TERRAIN: Record<Exclude<RtGroundKind, 'none'>, RtTerrain> = {
         walls: { ...CANYON_HYBRID.walls!, south: 2, southDown: true },
         rake: { tilt: 45, hide: 5, least: 0.2 },
       },
+      // (the terrain study's rebuild, by id only till Jan has walked it: `&variant=gorge`)
+      { id: 'gorge', weight: 0, ...CANYON_GORGE },
     ],
   },
   forest: { variants: [{ id: 'wood', weight: 1, ...FOREST_HYBRID }] },
