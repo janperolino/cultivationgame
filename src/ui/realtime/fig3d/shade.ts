@@ -61,27 +61,27 @@ export interface FigLook {
   lineTone: number;
 }
 
-/** Off the canyon's ramp (world3d/look.ts RAMP): its deep mauve, its rose-grey shade, its warm sand and gold. */
+/** Off the canyon's ramp (world3d/look.ts RAMP): deep cool slate-violet shade, dusty rose half-light, warm amber sun. */
 const BASE: Omit<FigLook, 'name'> = {
   on: true,
-  deep: [0.4, 0.33, 0.44],
-  shade: [0.66, 0.57, 0.62],
-  lit: [1.08, 0.99, 0.86],
-  cool: [0.012, 0.016, 0.034],
-  lift: 0.6,
-  sat: 0.9,
+  deep: [0.34, 0.32, 0.46],
+  shade: [0.62, 0.56, 0.65],
+  lit: [1.14, 1.01, 0.85],
+  cool: [0.016, 0.02, 0.04],
+  lift: 0.55,
+  sat: 0.92,
   bands: 0,
-  soft: 0.3,
-  shift: 0.12,
-  brush: 0.5,
+  soft: 0.32,
+  shift: 0.1,
+  brush: 0.48,
   streak: 2.5,
   grain: 9,
-  ambient: 0.5,
-  rim: 0.3,
-  rimPower: 3,
+  ambient: 0.48,
+  rim: 0.36,
+  rimPower: 3.2,
   rimTight: 0,
-  line: 1.25,
-  lineTone: 0.42,
+  line: 0.95,
+  lineTone: 0.38,
 };
 
 export const FIG_LOOKS: readonly FigLook[] = [

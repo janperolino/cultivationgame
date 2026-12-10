@@ -47,6 +47,16 @@ export interface WorldStyle {
   stains: number;
   /** The edge fog's brightness under the hour's mist colour (world.ts atmosphere). */
   fog: number;
+  /** Unified painterly mode (real brush washes, warm/slate strata bands, base contact AO, recess mist). */
+  paint?: number;
+  /** Upward-facing snow/frost accumulation ("Sacred wilderness" art direction). */
+  snow?: number;
+  /** Base contact AO where rock meets floor (0 to 1). */
+  footAO?: number;
+  /** Horizontal sedimentary strata strength (warm ochre + cool slate shale bands). */
+  strata?: number;
+  /** Low-lying recess mist strength in the ground shader. */
+  mistBand?: number;
 }
 
 /** The stand-in sandstone, shared by both styles (linear light). */
@@ -82,6 +92,31 @@ const OFF: WorldStyle = {
 export const WORLD_STYLES: readonly WorldStyle[] = [
   OFF,
   {
+    name: 'painted',
+    on: true,
+    deepK: 0.5,
+    shadeK: 0.7,
+    shadeSat: 1.12,
+    shadeTint: [0.89, 0.88, 1.08],
+    contrast: 1.16,
+    sat: 1.06,
+    vignette: 0.42,
+    exposure: 0.96,
+    ridge: 0.28,
+    ridgeSun: 0.95,
+    valley: 0.48,
+    edgePx: 1.4,
+    grit: 0.08,
+    fine: 0,
+    stains: 0,
+    fog: 0.82,
+    paint: 1,
+    snow: 0,
+    footAO: 0.62,
+    strata: 0.92,
+    mistBand: 0.26,
+  },
+  {
     name: 'dramatic',
     on: true,
     deepK: 0.6,
@@ -100,6 +135,11 @@ export const WORLD_STYLES: readonly WorldStyle[] = [
     fine: 0,
     stains: 0,
     fog: 0.82,
+    paint: 0,
+    snow: 0,
+    footAO: 0,
+    strata: 0,
+    mistBand: 0,
   },
   {
     name: 'soft',
@@ -120,18 +160,23 @@ export const WORLD_STYLES: readonly WorldStyle[] = [
     fine: 0,
     stains: 0,
     fog: 1,
+    paint: 0,
+    snow: 0,
+    footAO: 0,
+    strata: 0,
+    mistBand: 0,
   },
 ];
 
 const Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
-// (dramatic unless &style= names another: Jan, 2026-12-09, "for style dramatic should be default as well for now")
+// (painted default on agy/painterly-style; &style= opens on any style, I cycles through them)
 const ASKED = WORLD_STYLES.findIndex((s) => s.name === Q?.get('style'));
-const START = ASKED >= 0 ? ASKED : WORLD_STYLES.findIndex((s) => s.name === 'dramatic');
+const START = ASKED >= 0 ? ASKED : WORLD_STYLES.findIndex((s) => s.name === 'painted');
 
 /** The style the world has now. */
 export const WORLD_STYLE = { at: START, style: WORLD_STYLES[START]! };
 
-/** The clay's share of the style (look.ts clayMaterial reads these). */
+/** The clay's share of the style (look.ts clayMaterial & painterlyNatureMaterial read these). */
 export const STYLE_U = {
   uStyleOn: { value: 0 },
   uRidge: { value: 0 },
@@ -145,6 +190,12 @@ export const STYLE_U = {
   uFaceTint: { value: SANDSTONE.face },
   uFloorTint: { value: SANDSTONE.floor },
   uFloorTop: { value: SANDSTONE.floorTop },
+  uPaint: { value: 0 },
+  uSnow: { value: 0 },
+  uFootAO: { value: 0 },
+  uStrata: { value: 0 },
+  uMistBand: { value: 0 },
+  uStyleTime: { value: 0 },
 };
 
 /** Puts the world in style `at` (an index into WORLD_STYLES); the caller lights it again (world.ts setDay). */
@@ -160,6 +211,11 @@ export function setWorldStyle(at: number) {
   STYLE_U.uGrit.value = s.grit;
   STYLE_U.uFine.value = s.fine;
   STYLE_U.uStains.value = s.stains;
+  STYLE_U.uPaint.value = s.paint ?? 0;
+  STYLE_U.uSnow.value = s.snow ?? 0;
+  STYLE_U.uFootAO.value = s.footAO ?? 0;
+  STYLE_U.uStrata.value = s.strata ?? 0;
+  STYLE_U.uMistBand.value = s.mistBand ?? 0;
 }
 setWorldStyle(START);
 

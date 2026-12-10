@@ -72,7 +72,9 @@ describe('variants', () => {
     expect(b.props.some((p) => p.layer === 'walls')).toBe(false);
     const ring = b.props.filter((p) => p.layer === 'ring');
     expect(ring.length).toBeGreaterThan(10);
-    for (const p of ring) expect(Math.hypot(p.x, p.y)).toBeGreaterThan(0.7 * b.half);
+    // (its band starts at 0.8 of the half width, and a cluster's members stand up to 16 m round its middle: the
+    // monolith spires of agy/painterly-style put one at 0.68)
+    for (const p of ring) expect(Math.hypot(p.x, p.y)).toBeGreaterThan(0.8 * b.half - 16);
     expect(b.props.filter((p) => p.layer === 'giants').length).toBeGreaterThanOrEqual(4);
   });
 

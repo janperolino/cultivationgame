@@ -12,6 +12,7 @@ import { markEdges } from './edges.ts';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RtGround, RtThing } from '../../../core/realtime/ground.ts';
 import { fallSeconds, leanSeconds } from '../../../core/realtime/ground.ts';
+import type { NaturePack, NatureTreeProto } from './nature.ts';
 
 type Shape = 'rock' | 'pillar' | 'tree' | 'rubble' | 'length' | 'block';
 
@@ -259,7 +260,10 @@ export class Things3d {
   private rev = -1;
   private moving = false;
 
-  constructor(private readonly material: THREE.Material) {
+  constructor(
+    private readonly material: THREE.Material,
+    private readonly nature: NaturePack | null = null,
+  ) {
     this.group.name = 'things';
   }
 
@@ -276,7 +280,7 @@ export class Things3d {
         let p = this.pieces.get(t.id);
         if (!p || p.key !== key) {
           if (p) this.group.remove(p.obj);
-          p = this.make(t, key);
+          p = this.make(t, key, g.kind);
           this.pieces.set(t.id, p);
           this.group.add(p.obj);
         }
@@ -296,7 +300,7 @@ export class Things3d {
       }
   }
 
-  private make(t: RtThing, key: string): Piece {
+  private make(t: RtThing, key: string, groundKind = 'canyon'): Piece {
     const s = this.shapes;
     const v = Math.floor(hash(t.id, 7) * 5);
     const mat = t.charred ? this.charMaterial() : this.material;
@@ -322,6 +326,30 @@ export class Things3d {
         add(s.pillar[v]!, t.w, t.h, t.d, 0, turn);
         break;
       case 'tree': {
+        // Dry canyons/passes/highlands favor gnarled xianxia twisted trees (Shadowed ochre reference);
+        // forests, fields and villages mix twisted trees and pines
+        const dry = groundKind === 'canyon' || groundKind === 'pass' || groundKind === 'highlands';
+        const protos: NatureTreeProto[] =
+          !t.charred && this.nature
+            ? dry && this.nature.twisted.length
+              ? this.nature.twisted
+              : [...this.nature.twisted, ...this.nature.pines]
+            : [];
+        if (protos.length) {
+          const proto = protos[Math.floor(hash(t.id, 13) * protos.length)]!;
+          // Scale real stylized Quaternius tree to the rule's height and crown breadth
+          const sy = (t.h * (dry ? 0.82 : 1)) / proto.height;
+          const sx = sy * (0.95 + hash(t.id, 19) * 0.25);
+          for (const part of proto.parts) {
+            const m = new THREE.Mesh(part.geometry, part.material);
+            m.scale.set(sx, sy, sx);
+            m.position.y = -proto.minY * sy - 0.1;
+            m.rotation.y = turn;
+            m.castShadow = m.receiveShadow = true;
+            lean.add(m);
+          }
+          break;
+        }
         const crown = Math.max(t.w * 2, t.crown || t.h * 0.4);
         add(s.trunk, t.w, t.h * 0.75, t.d, 0, turn);
         if (!t.charred) add(s.crown[v]!, crown, crown * 0.9, crown, t.h * 0.75 - crown * 0.3, turn);
