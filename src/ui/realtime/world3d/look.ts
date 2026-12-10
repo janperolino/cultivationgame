@@ -144,6 +144,7 @@ export const PAINT_TEX = {
   tWashDirt: { value: neutralTex(120) as THREE.Texture },
   tPaintStrata: { value: neutralTex(140) as THREE.Texture },
   tRockTop: { value: neutralTex(140) as THREE.Texture },
+  tStrataHeight: { value: neutralTex(128) as THREE.Texture },
 };
 
 let paintTexLoaded = false;
@@ -152,12 +153,12 @@ export function loadPaintTextures() {
   paintTexLoaded = true;
   const loader = new THREE.TextureLoader();
   const base = `${import.meta.env.BASE_URL}style/`;
-  const load = (file: string, slot: { value: THREE.Texture }) => {
+  const load = (file: string, slot: { value: THREE.Texture }, linear = false) => {
     loader.load(
       `${base}${file}`,
       (tex) => {
         tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
         tex.anisotropy = 4;
         tex.needsUpdate = true;
         slot.value = tex;
@@ -170,6 +171,7 @@ export function loadPaintTextures() {
   load('wash-dirt.webp', PAINT_TEX.tWashDirt);
   load('strata.webp', PAINT_TEX.tPaintStrata);
   load('rock-top.webp', PAINT_TEX.tRockTop);
+  load('strata-height.webp', PAINT_TEX.tStrataHeight, true);
 }
 
 /**
@@ -182,11 +184,12 @@ export function loadPaintTextures() {
 const STYLE_GLSL = /* glsl */ `
         uniform float uStyleOn, uRidge, uRidgeSun, uValley, uEdgePx, uGrit, uFine, uStains, uFloorTop;
         uniform float uPaint, uSnow, uFootAO, uStrata, uMistBand, uStyleTime;
-        uniform sampler2D tWashStone, tWashDirt, tPaintStrata, tRockTop;
+        uniform sampler2D tWashStone, tWashDirt, tPaintStrata, tRockTop, tStrataHeight;
         varying vec3 vBary;
         varying vec3 vEdge;
         varying vec4 vCue;
         uniform vec3 uTopTint, uFaceTint, uFloorTint;
+        float gPaintRelief = 0.0;
         float sh1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float sn(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -225,13 +228,25 @@ const STYLE_GLSL = /* glsl */ `
             vec3 topCol = mix(topBase, topTex, 0.68);
             vec3 horiz = mix(floorCol, topCol, floorMix);
 
+            // Raised rock-top fractured-slab relief (finite-difference stone bevels so big rock tops never read flat)
+            float tL0 = dot(topTexA, vec3(0.3, 0.55, 0.15));
+            float tLx = dot(texture2D(tRockTop, wpXZ * 0.085 + vec2(0.012, 0.0)).rgb, vec3(0.3, 0.55, 0.15));
+            float tLz = dot(texture2D(tRockTop, wpXZ * 0.085 + vec2(0.0, 0.012)).rgb, vec3(0.3, 0.55, 0.15));
+            float topRelief = ((tL0 - tLx) * 1.4 + (tL0 - tLz) * 1.1) * floorMix;
+
             // Vertical cliff faces: bold horizontal sedimentary strata (golden ochre, deep burnt umber & cool slate-blue shale)
             vec2 along = normalize(vec2(-wn.z, wn.x) + 1e-5);
             float u = dot(wpXZ, along);
             float drift = (sn(vec2(u * 0.055, vWP.y * 0.04)) - 0.5) * 1.6;
             float sy = vWP.y + drift;
-            vec3 stTex = texture2D(tPaintStrata, vec2(u * 0.072, sy * 0.12)).rgb;
-            vec3 stSoft = mix(vec3(0.54, 0.33, 0.18), stTex * vec3(1.22, 1.0, 0.8), 0.74);
+            vec2 stUV = vec2(u * 0.072, sy * 0.12);
+            vec3 stTex = texture2D(tPaintStrata, stUV).rgb;
+            vec3 stSoft = mix(vec3(0.54, 0.33, 0.18), stTex * vec3(1.22, 1.0, 0.8), 0.78);
+            // Real height-map ledge relief on vertical cliff faces: sunlit shelf tops & shadowed undercuts
+            float h0 = texture2D(tStrataHeight, stUV).r;
+            float hu = texture2D(tStrataHeight, stUV + vec2(0.012, 0.0)).r;
+            float hv = texture2D(tStrataHeight, stUV + vec2(0.0, 0.016)).r;
+            float shelfStep = (h0 - hv) * 1.9 + (h0 - hu) * 0.85;
             // Geological color bands: golden ochre, burnt umber, and signature cool slate-blue shale stripes
             float b1 = sn(vec2(sy * 0.58, 1.7));
             float b2 = sn(vec2(sy * 1.25 + 4.3, 6.1));
@@ -244,7 +259,10 @@ const STYLE_GLSL = /* glsl */ `
             band = mix(band, slate, shale * 0.88);
             // Vertical fracture joints + horizontal bedding-plane shadow grooves
             float joint = smoothstep(0.72, 0.90, sn(vec2(u * 0.42 + floor(sy * 0.35) * 1.7, sy * 0.10)));
-            vec3 faceCol = mix(stSoft, band, 0.54 * uStrata) * (1.0 + wash * 0.26) * (1.0 - 0.30 * groove * uStrata - 0.24 * joint * uStrata);
+            vec3 faceCol = mix(stSoft, band, 0.52 * uStrata) * (1.0 + wash * 0.26) * (1.0 - 0.32 * groove * uStrata - 0.26 * joint * uStrata);
+
+            // Combine vertical cliff shelf relief + horizontal fractured-slab top relief for lighting modulation
+            gPaintRelief = clamp(mix(shelfStep * uStrata, topRelief, topMask), -0.35, 0.38);
 
             vec3 rock = mix(faceCol, horiz, topMask);
             // Deep grounded contact AO at rock bases (vCue.y) & sunlit warm lip catch-light
@@ -375,9 +393,10 @@ export function clayMaterial(): THREE.MeshLambertMaterial {
           vec3 lit = outgoingLight / max(diffuseColor.rgb, vec3(1e-3)) - fxLit;
           float l = dot(lit, vec3(0.3, 0.55, 0.15)) * uLitGain;
           l = mix(l, min(l, 0.3), cloudAt(vWP));
-          // In painted mode, softly brush the light terminator so shadow transitions feel painterly rather than CG
+          // In painted mode, softly brush the light terminator and apply chiseled strata / rock-top relief
           float brush = uPaint > 0.5 ? (sn(vWP.xz * 0.45 + vWP.y * 0.25) - 0.5) * 0.12 : 0.0;
-          vec3 rl = rampOf(max(l + brush, 0.0));
+          float reliefKick = uPaint > 0.5 ? gPaintRelief * (0.45 + 0.55 * clamp(l, 0.0, 1.2)) : 0.0;
+          vec3 rl = rampOf(max(l + brush + reliefKick, 0.0));
           outgoingLight = diffuseColor.rgb * rl;
           // (R5.11: what the fight left on the ground, marks.ts)
           outgoingLight = groundMarks(outgoingLight, rl, vWP, dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
@@ -500,11 +519,13 @@ export function painterlyNatureMaterial(opts: {
             float lum = dot(base, vec3(0.299, 0.587, 0.114));
             base = uRecolor * (0.45 + 1.15 * lum);
           }
-          // Warm golden-olive sunlit crown lift & deep warm-olive underside grounding matching Shadowed ochre - Canyon
+          // Sun-baked dusty golden-olive crown & smoky dark olive-umber underside (no saturated cartoon green)
           if (uFoliage > 0.5) {
+            float lumF = dot(base, vec3(0.299, 0.587, 0.114));
+            base = mix(vec3(lumF), base, 0.62);
             float crown = smoothstep(-0.15, 0.85, wn.y);
-            vec3 underTint = uSnow > 0.5 ? vec3(0.36, 0.52, 0.58) : vec3(0.44, 0.46, 0.34);
-            vec3 topTint = uSnow > 0.5 ? vec3(0.75, 0.86, 0.88) : vec3(1.32, 1.20, 0.72);
+            vec3 underTint = uSnow > 0.5 ? vec3(0.36, 0.52, 0.58) : vec3(0.46, 0.42, 0.28);
+            vec3 topTint = uSnow > 0.5 ? vec3(0.75, 0.86, 0.88) : vec3(1.24, 1.08, 0.62);
             base = mix(base * underTint, base * topTint, crown);
           }
           // Ground contact AO near base (roots, grass stems; subtle on pebbles)

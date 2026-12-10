@@ -86,7 +86,8 @@ function wrapMaterial(src: THREE.Material, kind: PropKind): THREE.MeshLambertMat
   if (kind === 'plant') {
     return painterlyNatureMaterial({
       map,
-      color: 0x9aa464,
+      // Dusty ochre-olive canyon shrubs (low saturation, blends into warm sandstone)
+      color: 0xa69a60,
       alphaTest: 0.38,
       foliage: true,
       sway: 0.032,
@@ -99,9 +100,9 @@ function wrapMaterial(src: THREE.Material, kind: PropKind): THREE.MeshLambertMat
     const isTwisted = src.name.toLowerCase().includes('twisted');
     return painterlyNatureMaterial({
       map,
-      // Harmonize Quaternius twisted autumn-red canopies to painterly xianxia sage-olive; keep pines deep spruce
-      color: kind === 'bush' ? 0x96a062 : isTwisted ? 0xffffff : 0x9ab38a,
-      ...(isTwisted ? { recolor: 0x5c6e38 } : {}),
+      // Sun-baked dusty golden-olive for twisted canyon trees & smoky muted spruce for pines
+      color: kind === 'bush' ? 0x9b925a : isTwisted ? 0xffffff : 0x8e9670,
+      ...(isTwisted ? { recolor: 0x6f6c3a } : {}),
       alphaTest: 0.42,
       foliage: true,
       sway: kind === 'bush' ? 0.024 : 0.014,
@@ -426,6 +427,20 @@ export class NatureScatter {
         const a = rnd() * Math.PI * 2;
         const d = p.r * (0.88 + rnd() * 0.28) + 0.3;
         addBush(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, 0.5, 0.98);
+      }
+      // Ledge-top dressing: break up bare flat tops of big rocks & cliff shelves with small stones and dry grass
+      if (p.r > 2.2 && p.top - p.z > 1.8) {
+        for (let k = 0; k < 2; k++) {
+          const a = rnd() * Math.PI * 2;
+          const d = p.r * (0.15 + rnd() * 0.42);
+          const lx = p.x + Math.cos(a) * d;
+          const ly = p.y + Math.sin(a) * d;
+          const lh = isFloor(lx, ly, 0.24);
+          if (lh !== null && lh > p.z + 1.2) {
+            addPebble(lx, ly, 0.85, 1.75, false);
+            if (rnd() < 0.75) addGrass(lx + (rnd() - 0.5) * 0.6, ly + (rnd() - 0.5) * 0.6, false, 0.45, 0.82);
+          }
+        }
       }
     }
 
