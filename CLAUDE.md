@@ -23,7 +23,7 @@ A xianxia cultivation idle game with an AI-narrated "go in" mode (GLM 5.2 throug
 - Place and sect names are English first (Clear Heaven Sword Sect), with pinyin and hanzi underneath as flavor. People keep pinyin names (Elder Mo).
 - Jan works on Windows, so npm scripts must also run in PowerShell.
 - Keep `npm test`, `npm run lint` and `npm run build` passing at the end of every phase.
-- To show Jan how something looks or moves, record it with `npm run capture` and send him the clip and stills, not the preview pane, which goes stale when its window is hidden (`docs/capture.md`). Frame rates are measured only in Jan's own visible window.
+- To see your own work in the browser (how a page looks, whether it moves, its errors, a value read out of it), run `npm run capture` and read its frames, never the app's preview pane, which runs throttled and goes stale whenever it isn't on Jan's screen (`docs/capture.md`). To show Jan something moving, add `--video` and send him the clip. Only frame rates need Jan's own visible window.
 - Before building a look or a system, look up online how shipped games do it and recommend one. If two tries don't land, stop tuning: search again for how others solved it, and say so to Jan. A long exploration gets a fresh session of its own with a clear brief, not the tail of a long one.
 
 ## Each session

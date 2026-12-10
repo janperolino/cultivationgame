@@ -105,6 +105,9 @@ export default defineConfig({
   // nothing, whose edits reloaded the main folder's page under it, a capture's too. Relative to this root, since a
   // worktree's own files lie under .claude/ too.)
   server: { watch: { ignored: ['**/src/ui/realtime/ss/saved/**', otherCheckouts] } },
+  // The dependency scan starts from the app's one page only. By default it crawls the whole checkout for HTML, which
+  // in Jan's main folder (untracked art folders of thousands of files) held the first page load for two minutes.
+  optimizeDeps: { entries: ['index.html'] },
   // Module workers, so the map spike's workers can import PixiJS and split chunks.
   worker: { format: 'es' },
   // Relative asset paths, so the build also works under a GitHub Pages subpath.
