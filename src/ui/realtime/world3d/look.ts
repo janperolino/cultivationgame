@@ -209,14 +209,18 @@ const STYLE_GLSL = /* glsl */ `
             float macro = sn(wpXZ * 0.085) - 0.5;
             // Tighten horizontal mask so 45-degree cliff faces still show rich horizontal sedimentary strata
             float topMask = smoothstep(0.62, 0.88, wn.y);
-            // Floor stays calm smooth painted dust/taupe washes (zero busy noise in the fighting clearing);
-            // raised rock tops & boulder caps take painted fractured sandstone slabs (tRockTop)
+            // Floor carries calm painterly earth washes with subtle weathered flagstone/gravel patches peeking through
+            // so open ground feels hand-painted and lived-in while keeping combat super readable;
+            // raised rock tops & boulder caps take fuller painted fractured sandstone slabs (tRockTop)
             float floorMix = smoothstep(uFloorTop - 0.3, uFloorTop + 1.1, vWP.y);
-            vec3 floorCol = vec3(0.32, 0.25, 0.21) * (1.0 + wash * 0.48 + macro * 0.26);
-            floorCol = mix(floorCol, vec3(0.45, 0.34, 0.23) * (1.0 + wash * 0.38), smoothstep(-0.12, 0.38, macro) * 0.58);
             vec3 topTexA = texture2D(tRockTop, wpXZ * 0.085).rgb;
             vec3 topTexB = texture2D(tRockTop, wpXZ * 0.042 + vec2(0.31, 0.57)).rgb;
             vec3 topTex = mix(topTexA, topTexB, 0.45) * vec3(1.16, 0.96, 0.72);
+            vec3 floorCol = vec3(0.32, 0.25, 0.21) * (1.0 + wash * 0.52 + macro * 0.3);
+            floorCol = mix(floorCol, vec3(0.46, 0.35, 0.23) * (1.0 + wash * 0.42), smoothstep(-0.15, 0.36, macro) * 0.62);
+            // Soft painted stony patches & dry dusty trails across the clearing floor
+            float stonePatch = smoothstep(0.14, 0.42, sn(wpXZ * 0.14 + vec2(3.1, 7.4)) - 0.5 + wash * 0.35);
+            floorCol = mix(floorCol, topTex * vec3(0.68, 0.60, 0.54), stonePatch * 0.36);
             vec3 topBase = vec3(0.60, 0.41, 0.20) * (1.0 + wash * 0.38 + macro * 0.16);
             vec3 topCol = mix(topBase, topTex, 0.68);
             vec3 horiz = mix(floorCol, topCol, floorMix);

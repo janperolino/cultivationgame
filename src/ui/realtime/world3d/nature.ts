@@ -1,7 +1,8 @@
 // Stylized nature assets (Quaternius CC0 Stylized Nature MegaKit, staged in public/nature/)
-// and GPU-instanced floor scatter (scale-anchor pebbles, crevice dry-grass tufts, low rock-base scrub).
-// Every mesh uses painterlyNatureMaterial (look.ts) so trees, pebbles and foliage share the exact same
-// warm-gold / cool-slate light ramp, cloud shadows, spell lights and sacred-snow dusting as the terrain.
+// and GPU-instanced layered ground dressing: flat embedded sandstone slabs, clustered pebble+grass
+// micro-vignettes, cliff-base talus & scrub collars, and tree-root undergrowth.
+// Every mesh runs through painterlyNatureMaterial (look.ts) so all props share the exact same
+// warm-gold / cool-slate light ramp, cloud shadows, spell lights and wind sway as the terrain.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { RtGround } from '../../../core/realtime/ground.ts';
@@ -26,14 +27,20 @@ export interface NaturePack {
   pines: NatureTreeProto[];
   twisted: NatureTreeProto[];
   pebbles: NatureMesh[];
-  grass: NatureMesh[];
+  slabs: NatureMesh[];
+  grassShort: NatureMesh[];
+  grassTall: NatureMesh[];
+  plants: NatureMesh[];
   bushes: NatureMesh[];
 }
 
 const PINE_FILES = ['Pine_1', 'Pine_2', 'Pine_3'] as const;
 const TWISTED_FILES = ['TwistedTree_1', 'TwistedTree_2', 'TwistedTree_3'] as const;
-const PEBBLE_FILES = ['Pebble_Round_1', 'Pebble_Square_1', 'Pebble_Square_2'] as const;
-const GRASS_FILES = ['Grass_Common_Short', 'Grass_Wispy_Short'] as const;
+const PEBBLE_FILES = ['Pebble_Round_1', 'Pebble_Round_3', 'Pebble_Square_1', 'Pebble_Square_2', 'Pebble_Square_3'] as const;
+const SLAB_FILES = ['RockPath_Square_Small_1', 'RockPath_Square_Small_2', 'RockPath_Square_Wide', 'RockPath_Round_Small_1'] as const;
+const GRASS_SHORT_FILES = ['Grass_Common_Short', 'Grass_Wispy_Short'] as const;
+const GRASS_TALL_FILES = ['Grass_Common_Tall', 'Grass_Wispy_Tall'] as const;
+const PLANT_FILES = ['Fern_1', 'Plant_1', 'Plant_7'] as const;
 const BUSH_FILES = ['Bush_Common'] as const;
 
 let cachedPack: Promise<NaturePack | null> | null = null;
@@ -43,23 +50,22 @@ function isLeafMaterial(name: string): boolean {
   return n.includes('leaf') || n.includes('leaves') || n.includes('pine') || n.includes('foliage') || n.includes('bush');
 }
 
-function wrapMaterial(
-  src: THREE.Material,
-  kind: 'tree' | 'pebble' | 'grass' | 'bush',
-): THREE.MeshLambertMaterial {
+type PropKind = 'tree' | 'pebble' | 'slab' | 'grass' | 'plant' | 'bush';
+
+function wrapMaterial(src: THREE.Material, kind: PropKind): THREE.MeshLambertMaterial {
   const std = src as THREE.MeshStandardMaterial;
   const map = std.map ?? null;
   if (map) {
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
   }
-  const leaf = kind === 'bush' || (kind === 'tree' && isLeafMaterial(src.name));
-  if (kind === 'pebble') {
+  const leaf = kind === 'bush' || kind === 'plant' || (kind === 'tree' && isLeafMaterial(src.name));
+  if (kind === 'pebble' || kind === 'slab') {
     return painterlyNatureMaterial({
       map,
-      // Warm sandstone ochre matching the canyon rocks, gentle base AO so flat pebbles never get black rims
-      color: 0xd9b58e,
-      rootAO: 0.1,
+      // Warm sandstone ochre matching the painted canyon rock palette, gentle base AO
+      color: kind === 'slab' ? 0xd2aa80 : 0xdbb68e,
+      rootAO: kind === 'slab' ? 0.08 : 0.12,
       snowable: true,
       side: THREE.FrontSide,
     });
@@ -67,11 +73,23 @@ function wrapMaterial(
   if (kind === 'grass') {
     return painterlyNatureMaterial({
       map,
-      // Warm dry canyon ochre-olive so crevice tufts blend naturally into painted sandstone
-      color: 0xbda76c,
-      alphaTest: 0.35,
+      // Warm dry golden-olive canyon grass so tufts sit naturally in ochre rock crevices & floor clusters
+      color: 0xc8af6b,
+      alphaTest: 0.34,
       foliage: true,
-      sway: 0.06,
+      sway: 0.055,
+      rootAO: 0.44,
+      snowable: true,
+      side: THREE.DoubleSide,
+    });
+  }
+  if (kind === 'plant') {
+    return painterlyNatureMaterial({
+      map,
+      color: 0x9aa464,
+      alphaTest: 0.38,
+      foliage: true,
+      sway: 0.032,
       rootAO: 0.42,
       snowable: true,
       side: THREE.DoubleSide,
@@ -82,12 +100,12 @@ function wrapMaterial(
     return painterlyNatureMaterial({
       map,
       // Harmonize Quaternius twisted autumn-red canopies to painterly xianxia sage-olive; keep pines deep spruce
-      color: kind === 'bush' ? 0x9aa46a : isTwisted ? 0xffffff : 0x9ab38a,
+      color: kind === 'bush' ? 0x96a062 : isTwisted ? 0xffffff : 0x9ab38a,
       ...(isTwisted ? { recolor: 0x5c6e38 } : {}),
       alphaTest: 0.42,
       foliage: true,
-      sway: kind === 'bush' ? 0.025 : 0.014,
-      rootAO: kind === 'bush' ? 0.42 : 0.14,
+      sway: kind === 'bush' ? 0.024 : 0.014,
+      rootAO: kind === 'bush' ? 0.44 : 0.14,
       snowable: true,
       side: THREE.DoubleSide,
     });
@@ -95,8 +113,8 @@ function wrapMaterial(
   // Tree bark: rich dark umber trunk grounded with root AO
   return painterlyNatureMaterial({
     map,
-    color: 0x9e8470,
-    rootAO: 0.45,
+    color: 0x9c826d,
+    rootAO: 0.46,
     snowable: false,
     side: THREE.FrontSide,
   });
@@ -106,7 +124,7 @@ async function loadModel(
   loader: GLTFLoader,
   base: string,
   name: string,
-  kind: 'tree' | 'pebble' | 'grass' | 'bush',
+  kind: PropKind,
 ): Promise<NatureTreeProto | null> {
   try {
     const gltf = await loader.loadAsync(`${base}${name}.gltf`);
@@ -138,11 +156,14 @@ export function loadNaturePack(): Promise<NaturePack | null> {
   const loader = new GLTFLoader();
   const base = `${import.meta.env.BASE_URL}nature/`;
   cachedPack = (async () => {
-    const [pines, twisted, pebbles, grass, bushes] = await Promise.all([
+    const [pines, twisted, pebbles, slabs, grassShort, grassTall, plants, bushes] = await Promise.all([
       Promise.all(PINE_FILES.map((n) => loadModel(loader, base, n, 'tree'))),
       Promise.all(TWISTED_FILES.map((n) => loadModel(loader, base, n, 'tree'))),
       Promise.all(PEBBLE_FILES.map((n) => loadModel(loader, base, n, 'pebble'))),
-      Promise.all(GRASS_FILES.map((n) => loadModel(loader, base, n, 'grass'))),
+      Promise.all(SLAB_FILES.map((n) => loadModel(loader, base, n, 'slab'))),
+      Promise.all(GRASS_SHORT_FILES.map((n) => loadModel(loader, base, n, 'grass'))),
+      Promise.all(GRASS_TALL_FILES.map((n) => loadModel(loader, base, n, 'grass'))),
+      Promise.all(PLANT_FILES.map((n) => loadModel(loader, base, n, 'plant'))),
       Promise.all(BUSH_FILES.map((n) => loadModel(loader, base, n, 'bush'))),
     ]);
     const clean = (list: (NatureTreeProto | null)[]) =>
@@ -155,7 +176,10 @@ export function loadNaturePack(): Promise<NaturePack | null> {
       pines: clean(pines),
       twisted: clean(twisted),
       pebbles: firstPart(pebbles),
-      grass: firstPart(grass),
+      slabs: firstPart(slabs),
+      grassShort: firstPart(grassShort),
+      grassTall: firstPart(grassTall),
+      plants: firstPart(plants),
       bushes: firstPart(bushes),
     };
     return pack.pines.length || pack.twisted.length || pack.pebbles.length ? pack : null;
@@ -175,9 +199,11 @@ interface Placement {
 }
 
 /**
- * GPU-instanced floor pebbles, rock-base gravel, dry grass tufts and low canyon scrub.
- * Keeps the central fighting clearing calm (sparse scale-anchor pebbles only) and concentrates grass
- * and scrub around rock feet so cliffs and boulders sit naturally into the floor.
+ * GPU-instanced layered ground dressing:
+ * 1. Flat embedded sandstone slabs & weathered flagstones breaking up the open ground plane
+ * 2. Natural clustered floor micro-vignettes (anchor stone + satellite pebbles + dry grass tufts + low plants)
+ * 3. Cliff-foot talus rubble, crevice grass clumps & low olive scrub hugging placed rock formations
+ * 4. Tree-root undergrowth (grass, ferns, root stones) grounding every tree trunk into the floor
  */
 export class NatureScatter {
   readonly group = new THREE.Group();
@@ -185,8 +211,11 @@ export class NatureScatter {
 
   constructor(g: RtGround, pack: NaturePack) {
     this.group.name = 'nature-scatter';
-    const rnd = mulberry32(hashSeed(`scatter/${g.kind}/${g.radius.toFixed(0)}/${g.props.length}`));
+    const rnd = mulberry32(hashSeed(`scatter-v2/${g.kind}/${g.radius.toFixed(0)}/${g.props.length}`));
     const R = Math.min(g.radius * 0.92, 130);
+    const lush = g.kind === 'forest' || g.kind === 'field';
+    const village = g.kind === 'village';
+
     const slopeAt = (x: number, y: number) => {
       const d = Math.max(0.8, g.cell);
       const h0 = groundAt(g, x, y);
@@ -194,148 +223,239 @@ export class NatureScatter {
       const gy = Math.abs(groundAt(g, x, y + d) - groundAt(g, x, y - d)) / (2 * d);
       return { h: h0, slope: Math.hypot(gx, gy) };
     };
-    const isFloor = (x: number, y: number) => {
+    const isFloor = (x: number, y: number, maxSlope = 0.36) => {
       if (Math.hypot(x, y) > R) return null;
       if (waterAt(g, x, y)) return null;
       const s = slopeAt(x, y);
-      if (s.slope > 0.36) return null;
+      if (s.slope > maxSlope) return null;
       return s.h;
     };
 
     const pebbleBuckets: Placement[][] = pack.pebbles.map(() => []);
-    const grassBuckets: Placement[][] = pack.grass.map(() => []);
+    const screeBuckets: Placement[][] = pack.pebbles.map(() => []);
+    const slabBuckets: Placement[][] = pack.slabs.map(() => []);
+    const grassShortBuckets: Placement[][] = pack.grassShort.map(() => []);
+    const grassTallBuckets: Placement[][] = pack.grassTall.map(() => []);
+    const plantBuckets: Placement[][] = pack.plants.map(() => []);
     const bushBuckets: Placement[][] = pack.bushes.map(() => []);
 
-    // 1. Sparse scale-anchor pebbles across the open floor (like both reference paintings)
-    const floorPebbles = Math.min(180, Math.max(48, Math.round(R * 2.2)));
-    for (let i = 0; i < floorPebbles && pebbleBuckets.length; i++) {
-      const a = rnd() * Math.PI * 2;
-      const dist = Math.sqrt(rnd()) * R * 0.88;
-      const x = Math.cos(a) * dist;
-      const y = Math.sin(a) * dist;
-      const h = isFloor(x, y);
-      if (h === null) continue;
-      // Keep the floor stones compact and low so they read as scale anchors without cluttering combat
-      const base = 0.75 + rnd() * 1.45;
-      const shade = 0.8 + rnd() * 0.35;
-      const b = pebbleBuckets[Math.floor(rnd() * pebbleBuckets.length)]!;
-      b.push({
+    const pushTo = (buckets: Placement[][], it: Placement) => {
+      if (!buckets.length) return;
+      buckets[Math.floor(rnd() * buckets.length)]!.push(it);
+    };
+
+    const addPebble = (x: number, y: number, scaleMin: number, scaleMax: number, shadow = true) => {
+      const h = isFloor(x, y, 0.42);
+      if (h === null) return;
+      const s = scaleMin + rnd() * (scaleMax - scaleMin);
+      const shade = 0.78 + rnd() * 0.34;
+      pushTo(shadow ? pebbleBuckets : screeBuckets, {
         x,
         y: h - 0.04,
         z: y,
         yaw: rnd() * Math.PI * 2,
-        sx: base * (0.85 + rnd() * 0.4),
-        sy: base * (0.65 + rnd() * 0.5),
-        sz: base * (0.85 + rnd() * 0.4),
-        tint: new THREE.Color(shade, shade * 0.96, shade * 0.92),
+        sx: s * (0.82 + rnd() * 0.42),
+        sy: s * (0.62 + rnd() * 0.5),
+        sz: s * (0.82 + rnd() * 0.42),
+        tint: new THREE.Color(shade, shade * 0.95, shade * 0.89),
       });
+    };
+
+    const addSlab = (x: number, y: number, scaleMin: number, scaleMax: number) => {
+      const h = isFloor(x, y, 0.24);
+      if (h === null) return;
+      const s = scaleMin + rnd() * (scaleMax - scaleMin);
+      const shade = 0.8 + rnd() * 0.3;
+      pushTo(slabBuckets, {
+        x,
+        y: h - 0.03,
+        z: y,
+        yaw: rnd() * Math.PI * 2,
+        sx: s * (0.85 + rnd() * 0.35),
+        sy: s * (0.45 + rnd() * 0.3),
+        sz: s * (0.85 + rnd() * 0.35),
+        tint: new THREE.Color(shade, shade * 0.94, shade * 0.86),
+      });
+    };
+
+    const addGrass = (x: number, y: number, tall: boolean, scaleMin: number, scaleMax: number) => {
+      const h = isFloor(x, y, 0.4);
+      if (h === null) return;
+      const s = scaleMin + rnd() * (scaleMax - scaleMin);
+      const warm = 0.8 + rnd() * 0.34;
+      const greenShift = lush ? 1.06 : 0.95;
+      pushTo(tall ? grassTallBuckets : grassShortBuckets, {
+        x,
+        y: h - 0.04,
+        z: y,
+        yaw: rnd() * Math.PI * 2,
+        sx: s * (0.85 + rnd() * 0.4),
+        sy: s * (0.72 + rnd() * 0.48),
+        sz: s * (0.85 + rnd() * 0.4),
+        tint: new THREE.Color(warm, warm * greenShift, warm * (lush ? 0.82 : 0.72)),
+      });
+    };
+
+    const addPlant = (x: number, y: number, scaleMin: number, scaleMax: number) => {
+      const h = isFloor(x, y, 0.38);
+      if (h === null) return;
+      const s = scaleMin + rnd() * (scaleMax - scaleMin);
+      const shade = 0.78 + rnd() * 0.32;
+      pushTo(plantBuckets, {
+        x,
+        y: h - 0.05,
+        z: y,
+        yaw: rnd() * Math.PI * 2,
+        sx: s * (0.9 + rnd() * 0.25),
+        sy: s * (0.8 + rnd() * 0.35),
+        sz: s * (0.9 + rnd() * 0.25),
+        tint: new THREE.Color(shade * (lush ? 0.92 : 1.04), shade, shade * 0.78),
+      });
+    };
+
+    const addBush = (x: number, y: number, scaleMin: number, scaleMax: number) => {
+      const h = isFloor(x, y, 0.36);
+      if (h === null) return;
+      const s = scaleMin + rnd() * (scaleMax - scaleMin);
+      const shade = 0.78 + rnd() * 0.28;
+      pushTo(bushBuckets, {
+        x,
+        y: h - 0.08,
+        z: y,
+        yaw: rnd() * Math.PI * 2,
+        sx: s * (0.95 + rnd() * 0.3),
+        sy: s * (0.75 + rnd() * 0.3),
+        sz: s * (0.95 + rnd() * 0.3),
+        tint: new THREE.Color(shade * 0.98, shade, shade * 0.8),
+      });
+    };
+
+    // 1. Flat embedded sandstone slabs & stepping-stone patches across the open floor
+    const slabClusters = Math.min(52, Math.max(20, Math.round(R * 0.65)));
+    for (let i = 0; i < slabClusters && slabBuckets.length; i++) {
+      const a = rnd() * Math.PI * 2;
+      const dist = (0.1 + Math.sqrt(rnd()) * 0.78) * R;
+      const cx = Math.cos(a) * dist;
+      const cy = Math.sin(a) * dist;
+      const pieces = 2 + Math.floor(rnd() * 3);
+      for (let k = 0; k < pieces; k++) {
+        const oa = rnd() * Math.PI * 2;
+        const od = k === 0 ? 0 : 0.7 + rnd() * 2.2;
+        addSlab(cx + Math.cos(oa) * od, cy + Math.sin(oa) * od, 0.65, 1.35);
+      }
+      // Tuck 1-2 dry grass wisps & tiny pebbles right along the slab edges
+      if (!village && rnd() < 0.75) {
+        for (let k = 0; k < 2; k++) {
+          const oa = rnd() * Math.PI * 2;
+          addGrass(cx + Math.cos(oa) * (0.8 + rnd() * 1.1), cy + Math.sin(oa) * (0.8 + rnd() * 1.1), false, 0.45, 0.85);
+        }
+      }
     }
 
-    // 2. Rock-base pebbles, dry crevice grass tufts & low canyon scrub hugging placed rock models
-    const maxProps = 90;
-    const props = g.props.filter((p) => !p.scenery && Math.hypot(p.x, p.y) < R * 0.95);
-    const stride = Math.max(1, Math.floor(props.length / maxProps));
-    const grassDensity = g.kind === 'forest' || g.kind === 'field' ? 5 : g.kind === 'village' ? 2 : 4;
-
-    for (let idx = 0; idx < props.length; idx += stride) {
-      const p = props[idx]!;
-      // 2-3 small talus pebbles right around the rock foot
-      if (pebbleBuckets.length) {
-        const count = 2 + Math.floor(rnd() * 2);
-        for (let k = 0; k < count; k++) {
-          const a = rnd() * Math.PI * 2;
-          const d = p.r * (0.88 + rnd() * 0.48) + 0.3;
-          const x = p.x + Math.cos(a) * d;
-          const y = p.y + Math.sin(a) * d;
-          const h = isFloor(x, y);
-          if (h === null) continue;
-          const s = 0.9 + rnd() * 1.6;
-          const shade = 0.76 + rnd() * 0.34;
-          pebbleBuckets[Math.floor(rnd() * pebbleBuckets.length)]!.push({
-            x,
-            y: h - 0.05,
-            z: y,
-            yaw: rnd() * Math.PI * 2,
-            sx: s * (0.85 + rnd() * 0.35),
-            sy: s * (0.7 + rnd() * 0.5),
-            sz: s * (0.85 + rnd() * 0.35),
-            tint: new THREE.Color(shade, shade * 0.94, shade * 0.88),
-          });
-        }
+    // 2. Natural floor micro-vignettes: stone + satellite pebbles + dry grass tufts + occasional canyon plant
+    const vignettes = Math.min(115, Math.max(48, Math.round(R * 1.35)));
+    for (let i = 0; i < vignettes; i++) {
+      const a = rnd() * Math.PI * 2;
+      const dist = Math.sqrt(rnd()) * R * 0.88;
+      const cx = Math.cos(a) * dist;
+      const cy = Math.sin(a) * dist;
+      if (isFloor(cx, cy) === null) continue;
+      // Main anchor pebble(s)
+      addPebble(cx, cy, 1.15, 2.25);
+      // 2-5 smaller satellite scree pebbles tightly clustered nearby (no shadow-map cost)
+      const sat = 2 + Math.floor(rnd() * 4);
+      for (let k = 0; k < sat; k++) {
+        const oa = rnd() * Math.PI * 2;
+        const od = 0.45 + rnd() * 1.75;
+        addPebble(cx + Math.cos(oa) * od, cy + Math.sin(oa) * od, 0.55, 1.25, false);
       }
-      // Crevice grass tufts tucked at the base of cliffs and boulders
-      if (grassBuckets.length) {
-        for (let k = 0; k < grassDensity; k++) {
-          const a = rnd() * Math.PI * 2;
-          const d = p.r * (0.85 + rnd() * 0.42) + 0.2;
-          const x = p.x + Math.cos(a) * d;
-          const y = p.y + Math.sin(a) * d;
-          const h = isFloor(x, y);
-          if (h === null) continue;
-          const s = 0.55 + rnd() * 0.55;
-          const warm = 0.82 + rnd() * 0.32;
-          grassBuckets[Math.floor(rnd() * grassBuckets.length)]!.push({
-            x,
-            y: h - 0.04,
-            z: y,
-            yaw: rnd() * Math.PI * 2,
-            sx: s * (0.9 + rnd() * 0.35),
-            sy: s * (0.75 + rnd() * 0.45),
-            sz: s * (0.9 + rnd() * 0.35),
-            tint: new THREE.Color(warm, warm * (0.92 + rnd() * 0.1), warm * 0.78),
-          });
-        }
+      // Grass clump tucked beside the stones (short in the inner clearing, taller further out)
+      const grassN = village ? (rnd() < 0.4 ? 1 : 0) : (lush ? 4 : 2) + Math.floor(rnd() * 3);
+      for (let k = 0; k < grassN; k++) {
+        const oa = rnd() * Math.PI * 2;
+        const od = 0.35 + rnd() * 1.5;
+        const tall = dist > R * 0.28 && rnd() < (lush ? 0.5 : 0.32);
+        addGrass(cx + Math.cos(oa) * od, cy + Math.sin(oa) * od, tall, 0.48, tall ? 0.92 : 0.88);
       }
-      // Occasional low scrub bush tucked beside larger rock formations
-      if (bushBuckets.length && p.r > 2.2 && rnd() < 0.42) {
-        const a = rnd() * Math.PI * 2;
-        const d = p.r * (0.92 + rnd() * 0.25) + 0.35;
-        const x = p.x + Math.cos(a) * d;
-        const y = p.y + Math.sin(a) * d;
-        const h = isFloor(x, y);
-        if (h !== null) {
-          const s = 0.55 + rnd() * 0.45;
-          const shade = 0.8 + rnd() * 0.28;
-          bushBuckets[Math.floor(rnd() * bushBuckets.length)]!.push({
-            x,
-            y: h - 0.08,
-            z: y,
-            yaw: rnd() * Math.PI * 2,
-            sx: s * 1.1,
-            sy: s * 0.85,
-            sz: s * 1.1,
-            tint: new THREE.Color(shade * 0.96, shade, shade * 0.84),
-          });
-        }
+      if (!village && rnd() < (lush ? 0.5 : 0.28)) {
+        const oa = rnd() * Math.PI * 2;
+        addPlant(cx + Math.cos(oa) * (0.4 + rnd() * 0.9), cy + Math.sin(oa) * (0.4 + rnd() * 0.9), 0.45, 0.88);
       }
     }
 
-    // 3. Tree-root grass tufts and pebbles so trees in forests and clearings sit grounded into the floor
-    const trees = [...g.things, ...g.dress].filter(
-      (t) => (t.kind === 'tree' || t.kind === 'ancient') && Math.hypot(t.x, t.y) < R * 0.95,
-    );
-    const tStride = Math.max(1, Math.floor(trees.length / 45));
-    for (let idx = 0; idx < trees.length; idx += tStride) {
-      const t = trees[idx]!;
-      for (let k = 0; k < 3 && grassBuckets.length; k++) {
+    // 3. Cliff-foot talus scree, dense crevice grass clumps, plants & scrub hugging placed rock formations
+    // Prioritize formations nearest the duel center so the playfield frame is always richly dressed
+    const props = g.props
+      .filter((p) => !p.scenery && Math.hypot(p.x, p.y) < R * 0.95)
+      .sort((a, b) => a.x * a.x + a.y * a.y - (b.x * b.x + b.y * b.y))
+      .slice(0, 110);
+    const grassPerRock = lush ? 7 : village ? 3 : 6;
+
+    for (const p of props) {
+      // Talus stones fanning out from rock base (first casts shadow, smaller scree skips shadow pass)
+      const stones = 3 + Math.floor(rnd() * 4);
+      for (let k = 0; k < stones; k++) {
         const a = rnd() * Math.PI * 2;
-        const d = t.w * (0.7 + rnd() * 0.9) + 0.35;
-        const x = t.x + Math.cos(a) * d;
-        const y = t.y + Math.sin(a) * d;
-        const h = isFloor(x, y);
-        if (h === null) continue;
-        const s = 0.55 + rnd() * 0.5;
-        const warm = 0.84 + rnd() * 0.28;
-        grassBuckets[Math.floor(rnd() * grassBuckets.length)]!.push({
-          x,
-          y: h - 0.04,
-          z: y,
-          yaw: rnd() * Math.PI * 2,
-          sx: s,
-          sy: s * (0.8 + rnd() * 0.35),
-          sz: s,
-          tint: new THREE.Color(warm, warm * 0.96, warm * 0.78),
-        });
+        const d = p.r * (0.85 + rnd() * 0.6) + 0.25;
+        addPebble(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, 0.85, 2.0, k === 0);
+      }
+      // Occasional flat rock slab spilling off a larger cliff foot
+      if (p.r > 2.0 && rnd() < 0.65) {
+        const a = rnd() * Math.PI * 2;
+        const d = p.r * (0.95 + rnd() * 0.35) + 0.5;
+        addSlab(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, 0.75, 1.45);
+      }
+      // Crevice grass tufts (mix of short & wispy tall) hugging the rock foot
+      for (let k = 0; k < grassPerRock; k++) {
+        const a = rnd() * Math.PI * 2;
+        const d = p.r * (0.84 + rnd() * 0.45) + 0.2;
+        const tall = rnd() < 0.45;
+        addGrass(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, tall, 0.55, tall ? 1.05 : 0.95);
+      }
+      // Broad-leaf plants / ferns tucked into shaded rock bases
+      if (rnd() < (lush ? 0.78 : 0.55)) {
+        const plantsN = 1 + Math.floor(rnd() * 2);
+        for (let k = 0; k < plantsN; k++) {
+          const a = rnd() * Math.PI * 2;
+          const d = p.r * (0.86 + rnd() * 0.32) + 0.25;
+          addPlant(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, 0.52, 0.96);
+        }
+      }
+      // Low canyon scrub bushes framing medium & large boulders/cliffs
+      if (p.r > 1.7 && rnd() < (lush ? 0.68 : 0.54)) {
+        const a = rnd() * Math.PI * 2;
+        const d = p.r * (0.88 + rnd() * 0.28) + 0.3;
+        addBush(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, 0.5, 0.98);
+      }
+    }
+
+    // 4. Lush tree-root undergrowth (sorted nearest duel center first so central trees are always grounded)
+    const trees = [...g.things, ...g.dress]
+      .filter((t) => (t.kind === 'tree' || t.kind === 'ancient') && Math.hypot(t.x, t.y) < R * 0.95)
+      .sort((a, b) => a.x * a.x + a.y * a.y - (b.x * b.x + b.y * b.y))
+      .slice(0, 75);
+    for (const t of trees) {
+      const rootGrass = lush ? 8 : 6;
+      for (let k = 0; k < rootGrass; k++) {
+        const a = rnd() * Math.PI * 2;
+        const d = t.w * (0.55 + rnd() * 1.4) + 0.35;
+        const tall = rnd() < 0.45;
+        addGrass(t.x + Math.cos(a) * d, t.y + Math.sin(a) * d, tall, 0.55, tall ? 1.05 : 0.95);
+      }
+      for (let k = 0; k < (lush ? 3 : 2); k++) {
+        const a = rnd() * Math.PI * 2;
+        const d = t.w * (0.7 + rnd() * 1.1) + 0.3;
+        addPlant(t.x + Math.cos(a) * d, t.y + Math.sin(a) * d, 0.5, 0.95);
+      }
+      for (let k = 0; k < 3; k++) {
+        const a = rnd() * Math.PI * 2;
+        const d = t.w * (0.65 + rnd() * 1.2) + 0.3;
+        addPebble(t.x + Math.cos(a) * d, t.y + Math.sin(a) * d, 0.7, 1.55, false);
+      }
+      if (rnd() < (lush ? 0.55 : 0.38)) {
+        const a = rnd() * Math.PI * 2;
+        const d = t.w * 1.1 + 0.55 + rnd() * 0.6;
+        addBush(t.x + Math.cos(a) * d, t.y + Math.sin(a) * d, 0.45, 0.85);
       }
     }
 
@@ -363,8 +483,12 @@ export class NatureScatter {
       });
     };
 
+    build(pack.slabs, slabBuckets, false);
     build(pack.pebbles, pebbleBuckets, true);
-    build(pack.grass, grassBuckets, false);
+    build(pack.pebbles, screeBuckets, false);
+    build(pack.grassShort, grassShortBuckets, false);
+    build(pack.grassTall, grassTallBuckets, false);
+    build(pack.plants, plantBuckets, false);
     build(pack.bushes, bushBuckets, true);
   }
 
