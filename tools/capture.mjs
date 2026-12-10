@@ -1,14 +1,18 @@
 #!/usr/bin/env node
-// Records how a page of the game looks and moves, in headless Chromium, as an MP4 clip and PNG stills (docs/capture.md).
-// The app's preview pane runs throttled whenever its window is hidden; this page never is.
+// Looks at a page of the game in headless Chromium, for a session checking its own work without the app's preview
+// pane (which runs throttled whenever its window is off Jan's screen). docs/capture.md.
 //
-//   npm run capture -- --url "?rt&f3d&vfx" --seconds 6
-//   npm run capture -- --url "?rt&f3d&ground=canyon&foes=8&allies=7&fight" --step --do "wait:800" --do "key:1"
+// By default it saves PNG frames spread over a few seconds and a strip of them in one picture, at paths it prints, to
+// look at with the Read tool; prints the page's errors; and prints what --eval expressions give. --video adds an MP4
+// clip for Jan.
+//
+//   npm run capture -- --url "?rt&f3d&vfx"
+//   npm run capture -- --url "?rt&f3d&foes=8&allies=7&fight" --step --do "key:1" --eval "window.rtReady"
 //
 // One-time setup: npm install, then npx playwright install --only-shell chromium.
 import { parseArgs } from 'node:util';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,38 +22,45 @@ import ffmpeg from 'ffmpeg-static';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const HELP = `npm run capture -- [options]
   --url <u>        the page: "?rt&f3d&vfx", a path, or a full URL (default "?rt&f3d&vfx")
-  --seconds <n>    how long to record (default 6)
+  --frames <n>     PNG frames, the first as recording starts and the last as it ends (default 4); with more than
+                   one, also <name>-strip.png, all of them in one picture, left to right, top to bottom
+  --seconds <n>    how long to watch (default 2); --frames 1 --seconds 0 is one still straight away
+  --video          also an MP4 clip of the whole time (1280 wide, 30 fps), small enough to send Jan
+  --clip <W>       the clip's width (default 1280)
+  --step           take the page's clock over and move it 1/30 s at a time: frames at exact times and a smooth
+                   clip however slowly the page draws here (a big fight); waits in --do are the page's time
+  --before <step>  done once the page is ready, before watching; repeatable, or several split by ";"
+  --do <step>      done in order while watching; repeatable, or several split by ";"
+                   steps: key:Space  key:1  hold:KeyW:800  click:960,540  click:text=Duel  move:960,540
+                          wait:500  eval:<js> (its result printed)
+  --eval <js>      run in the page at the end, its result printed; repeatable
+  --console        print every console message, not only the errors
   --size <WxH>     the browser's viewport (default 1920x1080, the game's stage)
-  --clip <W>       the clip's width; its height follows (default 1280, small enough to send to a phone)
-  --stills <n>     PNG stills at full size, spread over the recording (default 3)
   --out <dir>      where the files go (default output/capture, ignored by git)
   --name <s>       the files' name (default from the URL)
-  --before <step>  done once the page is ready, before recording; repeatable, or several split by ";"
-  --do <step>      done in order while recording; repeatable, or several split by ";"
-                   steps: key:Space  key:1  hold:KeyW:800  click:960,540  click:text=Duel  move:960,540
-                          wait:500  eval:<js>
-  --ready <js>     what to wait for (default: window.fig3dReady on &fig3d, window.rtReady on ?rt, else load)
+  --ready <js>     what to wait for (default: window.fig3dReady on &fig3d, window.rtReady in a fight, else load)
   --settle <s>     seconds to wait after ready (default 1)
-  --step           take the page's clock over and grab a frame every 1/30 s of its time: a smooth clip of a page
-                   that draws slowly here (a big fight), and waits in --do are the page's time
   --gl <how>       auto (the GPU, else SwiftShader), gpu or swiftshader (default auto)
   --base <url>     a dev server to use; otherwise one of this checkout's is reused, or one is started`;
 
 const { values: o } = parseArgs({
   options: {
     url: { type: 'string', default: '?rt&f3d&vfx' },
-    seconds: { type: 'string', default: '6' },
-    size: { type: 'string', default: '1920x1080' },
+    frames: { type: 'string', default: '4' },
+    seconds: { type: 'string', default: '2' },
+    video: { type: 'boolean' },
     clip: { type: 'string', default: '1280' },
-    stills: { type: 'string', default: '3' },
-    out: { type: 'string', default: 'output/capture' },
-    name: { type: 'string' },
+    step: { type: 'boolean' },
     before: { type: 'string', multiple: true, default: [] },
     do: { type: 'string', multiple: true, default: [] },
+    eval: { type: 'string', multiple: true, default: [] },
+    console: { type: 'boolean' },
+    size: { type: 'string', default: '1920x1080' },
+    out: { type: 'string', default: 'output/capture' },
+    name: { type: 'string' },
     ready: { type: 'string' },
     settle: { type: 'string', default: '1' },
     gl: { type: 'string', default: 'auto' },
-    step: { type: 'boolean' },
     base: { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   },
@@ -59,8 +70,12 @@ if (o.help) {
   process.exit(0);
 }
 const [W, H] = o.size.split(/x/i).map(Number);
-const SECONDS = Number(o.seconds);
+const END = Number(o.seconds) * 1000;
+const N = Math.max(0, Math.round(Number(o.frames)));
+// the frames' times: the first as watching starts, the last as it ends (one alone at the end)
+const TIMES = Array.from({ length: N }, (_, i) => (N === 1 ? END : (END * i) / (N - 1)));
 const CLIP_W = Math.round(Number(o.clip) / 2) * 2;
+const DT = 1000 / 30;
 const steps = (list) => list.flatMap((s) => s.split(';')).map((s) => s.trim()).filter(Boolean);
 const name =
   o.name ??
@@ -128,9 +143,25 @@ async function launch() {
   throw new Error('no WebGL at all');
 }
 
-// ---- steps
-// (wait: real time, or in --step mode the page's own clock moved on while frames are grabbed)
-async function step(page, s, wait = (ms) => page.waitForTimeout(ms)) {
+// ---- in the page: an expression's value, as text
+async function evalIn(page, js) {
+  const said = await page.evaluate(async (src) => {
+    try {
+      const v = await (0, eval)(src);
+      try {
+        return JSON.stringify(v) ?? String(v);
+      } catch {
+        return String(v);
+      }
+    } catch (e) {
+      return `threw ${e}`;
+    }
+  }, js);
+  log(`eval ${js} => ${said.length > 4000 ? `${said.slice(0, 4000)}… (${said.length} chars)` : said}`);
+}
+
+// ---- steps (wait: real time, or in --step the page's clock moved on)
+async function step(page, s, wait) {
   const at = s.indexOf(':');
   const [kind, arg] = at < 0 ? [s, ''] : [s.slice(0, at), s.slice(at + 1)];
   const xy = /^(\d+),(\d+)$/.exec(arg);
@@ -150,7 +181,7 @@ async function step(page, s, wait = (ms) => page.waitForTimeout(ms)) {
     case 'wait':
       return wait(Number(arg));
     case 'eval':
-      return page.evaluate(arg);
+      return evalIn(page, arg);
     default:
       throw new Error(`unknown step "${s}" (key, hold, click, move, wait, eval)`);
   }
@@ -163,15 +194,62 @@ function defaultReady(url) {
   return "document.readyState === 'complete'";
 }
 
-// ---- the recording: Chromium's screencast frames, timed as they came, made into an MP4 at 30 fps
-async function record(page, still) {
+// ---- watching: the frames at TIMES, the --do steps, and with --video the clip's frames
+async function watch(page) {
   const cdp = await page.context().newCDPSession(page);
-  const frames = [];
-  cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
-    frames.push({ t: metadata.timestamp, data });
-    cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
-  });
-  // the page's own frame rate while recording, to tell a choppy page from a choppy clip
+  const shots = [];
+  const clip = [];
+  const shoot = async (t) => {
+    const file = path.join(OUT, `${name}-${shots.length + 1}.png`);
+    // (Chromium's own fast PNG: Playwright's screenshot took ~0.8 s a 1920×1080 frame, so frames came late)
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true });
+    writeFileSync(file, Buffer.from(shot.data, 'base64'));
+    shots.push({ file, t });
+  };
+  const started = Date.now();
+
+  if (o.step) {
+    // the page's clock (requestAnimationFrame, performance.now, timers) has been Playwright's since it opened (put in
+    // later, performance.now starts again at 0 under the page's running loop); held here and moved 1/30 s a go
+    // (a little ahead of the page's now, further on a busy page, where the time can be gone by when the call lands)
+    for (let ahead = 50; ; ahead *= 2) {
+      try {
+        await page.clock.pauseAt((await page.evaluate(() => Date.now())) + ahead);
+        break;
+      } catch (e) {
+        if (ahead > 5000 || !/to the past/.test(String(e))) throw e;
+      }
+    }
+    let t = 0;
+    const due = async () => {
+      while (shots.length < N && TIMES[shots.length] <= t + 0.01) await shoot(t);
+    };
+    const advance = async (ms) => {
+      const to = t + ms;
+      await due();
+      while (t + DT <= to + 0.01) {
+        await page.clock.runFor(DT);
+        t += DT;
+        if (o.video) {
+          const shot = await cdp.send('Page.captureScreenshot', {
+            format: 'jpeg',
+            quality: 88,
+            clip: { x: 0, y: 0, width: W, height: H, scale: CLIP_W / W },
+          });
+          clip.push({ t: t / 1000, data: shot.data });
+        }
+        await due();
+      }
+    };
+    for (const s of steps(o.do)) await step(page, s, advance);
+    await advance(Math.max(0, END - t));
+    while (shots.length < N) await shoot(t);
+    const took = (Date.now() - started) / 1000;
+    log(`stepped ${(t / 1000).toFixed(2)} s of the page's time in ${took.toFixed(1)} s`);
+    return { shots, clip };
+  }
+
+  // real time: the page's own frame rate counted, to tell a choppy page from a choppy clip
   await page.evaluate(() => {
     const w = window;
     w.__captureFrames = 0;
@@ -181,59 +259,50 @@ async function record(page, still) {
     };
     requestAnimationFrame(count);
   });
-  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 88, maxWidth: CLIP_W, maxHeight: H, everyNthFrame: 1 });
-  const start = Date.now();
-  const doing = (async () => {
-    for (const s of steps(o.do)) await step(page, s);
-  })();
-  const nStills = Number(o.stills);
-  for (let i = 1; i <= nStills; i++) {
-    const due = start + (SECONDS * 1000 * i) / (nStills + 1);
-    await page.waitForTimeout(Math.max(0, due - Date.now()));
-    await still(i);
+  if (o.video) {
+    cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
+      clip.push({ t: metadata.timestamp, data });
+      cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
+    });
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 88, maxWidth: CLIP_W, maxHeight: H, everyNthFrame: 1 });
   }
-  await page.waitForTimeout(Math.max(0, start + SECONDS * 1000 - Date.now()));
+  const until = (ms) => page.waitForTimeout(Math.max(0, started + ms - Date.now()));
+  const doing = (async () => {
+    for (const s of steps(o.do)) await step(page, s, (ms) => page.waitForTimeout(ms));
+  })();
+  for (const at of TIMES) {
+    await until(at);
+    await shoot(Date.now() - started);
+  }
+  await until(END);
   const pageFrames = await page.evaluate(() => window.__captureFrames);
-  await cdp.send('Page.stopScreencast');
+  if (o.video) await cdp.send('Page.stopScreencast');
   await doing;
-  const took = (Date.now() - start) / 1000;
-  return { frames, pageFps: pageFrames / took, took };
+  const took = (Date.now() - started) / 1000;
+  const fps = pageFrames / took;
+  log(`page ran at ${fps.toFixed(1)} fps${o.video ? `; the clip got ${(clip.length / took).toFixed(1)} frames a second` : ''}`);
+  if (fps < 30 && (o.video || N > 1)) log("it ran slow here: --step gives frames at exact times and a smooth clip, in the page's own time");
+  return { shots, clip };
 }
 
-// ---- --step: the page's clock (requestAnimationFrame, performance.now, timers) taken over by Playwright's, and moved
-// on 1/30 s a frame with a screenshot after each, so the clip is smooth however slowly the page draws. The steps'
-// waits are the page's time too.
-async function recordStepped(page, still) {
-  const cdp = await page.context().newCDPSession(page);
-  const frames = [];
-  const DT = 1000 / 30;
-  const nStills = Number(o.stills);
-  let t = 0;
-  let stillsDone = 0;
-  const start = Date.now();
-  await page.clock.install();
-  const advance = async (ms) => {
-    const end = t + ms;
-    while (t + DT <= end + 0.01) {
-      await page.clock.runFor(DT);
-      t += DT;
-      const shot = await cdp.send('Page.captureScreenshot', {
-        format: 'jpeg',
-        quality: 88,
-        clip: { x: 0, y: 0, width: W, height: H, scale: CLIP_W / W },
-      });
-      frames.push({ t: t / 1000, data: shot.data });
-      if (stillsDone < nStills && t >= (SECONDS * 1000 * (stillsDone + 1)) / (nStills + 1)) await still(++stillsDone);
-    }
-  };
-  for (const s of steps(o.do)) await step(page, s, advance);
-  await advance(Math.max(0, SECONDS * 1000 - t));
-  const took = (Date.now() - start) / 1000;
-  return { frames, pageFps: frames.length / took, took: frames.length / 30 };
+// ---- files
+function ffmpegRun(args, cwd) {
+  const r = spawnSync(ffmpeg, ['-y', '-loglevel', 'error', ...args], { cwd, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`ffmpeg failed: ${r.stderr || r.error}`);
 }
-
+function strip(shots) {
+  const cols = Math.ceil(Math.sqrt(shots.length));
+  const rows = Math.ceil(shots.length / cols);
+  const tileW = Math.floor(W / cols / 2) * 2;
+  const file = path.join(OUT, `${name}-strip.png`);
+  ffmpegRun(
+    ['-start_number', '1', '-i', `${name}-%d.png`, '-vf', `scale=${tileW}:-2,tile=${cols}x${rows}:padding=6:color=white`, '-frames:v', '1', file],
+    OUT,
+  );
+  return file;
+}
 function encode(frames, file) {
-  if (frames.length < 2) throw new Error(`only ${frames.length} frame(s) came from the screencast`);
+  if (frames.length < 2) throw new Error(`only ${frames.length} frame(s) for the clip`);
   const dir = mkdtempSync(path.join(tmpdir(), 'capture-'));
   try {
     const lines = [];
@@ -246,68 +315,74 @@ function encode(frames, file) {
     });
     lines.push(`file 'f${String(frames.length - 1).padStart(5, '0')}.jpg'`); // (the concat demuxer drops the last duration)
     writeFileSync(path.join(dir, 'list.txt'), lines.join('\n'));
-    const r = spawnSync(
-      ffmpeg,
+    ffmpegRun(
       [
-        '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', 'list.txt',
+        '-f', 'concat', '-safe', '0', '-i', 'list.txt',
         '-vf', `fps=30,scale=${CLIP_W}:-2:flags=lanczos,format=yuv420p`,
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-movflags', '+faststart',
         file,
       ],
-      { cwd: dir, encoding: 'utf8' },
+      dir,
     );
-    if (r.status !== 0) throw new Error(`ffmpeg failed: ${r.stderr || r.error}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+// (the last run's files under this name, so a shorter run leaves none of them behind)
+function clearOld() {
+  const mine = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(-\\d+|-strip)?\\.(png|mp4)$`);
+  for (const f of readdirSync(OUT)) if (mine.test(f)) rmSync(path.join(OUT, f));
 }
 
 // ---- the run
 const server = await devServer();
 log(server.how);
-const problems = [];
+const errors = [];
+const messages = [];
 let browser;
 try {
   const launched = await launch();
   browser = launched.browser;
-  const how = launched.how;
-  log(`WebGL on ${how}: ${launched.gl}`);
-  const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
-  const page = await context.newPage();
-  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
-  page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
+  log(`WebGL on ${launched.how}: ${launched.gl}`);
+  const page = await (await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 })).newPage();
+  page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(`console error: ${m.text()}`);
+    else if (o.console) messages.push(`console ${m.type()}: ${m.text()}`);
+  });
+  page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()} (${r.failure()?.errorText})`));
+  page.on('response', (r) => r.status() >= 400 && errors.push(`HTTP ${r.status()}: ${r.url()}`));
   const url = new URL(o.url, `${server.base}/`);
+  if (o.step) await page.clock.install(); // (flowing as real time does until watching starts)
   log(`opening ${url.href}`);
   await page.goto(url.href, { waitUntil: 'load', timeout: 120_000 });
   const ready = o.ready ?? defaultReady(url);
   log(`waiting for ${ready}`);
   await page.waitForFunction(ready, null, { timeout: 180_000, polling: 250 });
   await page.waitForTimeout(Number(o.settle) * 1000);
-  for (const s of steps(o.before)) await step(page, s);
+  for (const s of steps(o.before)) await step(page, s, (ms) => page.waitForTimeout(ms));
 
   mkdirSync(OUT, { recursive: true });
-  const files = [];
-  log(`recording ${SECONDS} s`);
-  const { frames, pageFps, took } = await (o.step ? recordStepped : record)(page, async (i) => {
-    const file = path.join(OUT, `${name}-${i}.png`);
-    await page.screenshot({ path: file });
-    files.push(file);
-  });
-  const clip = path.join(OUT, `${name}.mp4`);
-  encode(frames, clip);
-  files.unshift(clip);
-  if (o.step) log(`stepped: ${frames.length} frames of 1/30 s, drawn at ${pageFps.toFixed(1)} a second`);
-  else {
-    log(`page ran at ${pageFps.toFixed(1)} fps; the clip got ${(frames.length / took).toFixed(1)} frames a second`);
-    if (pageFps < 30) log("the page ran slow here: --step makes a smooth clip of it, in the page's own time");
+  clearOld();
+  log(`watching ${END / 1000} s${o.step ? ', stepped' : ''}`);
+  const { shots, clip } = await watch(page);
+  for (const js of o.eval) await evalIn(page, js);
+
+  const files = shots.map((s) => `${s.file}  (at ${(s.t / 1000).toFixed(2)} s)`);
+  if (shots.length > 1) files.push(`${strip(shots)}  (the ${shots.length} frames, left to right, top to bottom)`);
+  if (o.video) {
+    const file = path.join(OUT, `${name}.mp4`);
+    encode(clip, file);
+    files.push(`${file}  (${(statSync(file).size / 1024).toFixed(0)} KB)`);
   }
-  for (const f of files) log(`saved ${path.relative(ROOT, f)} (${(statSync(f).size / 1024).toFixed(0)} KB)`);
-  log(`WebGL ran on ${how}`);
+  for (const f of files) log(`saved ${f}`);
+  log(`WebGL ran on ${launched.how}`);
 } finally {
-  if (problems.length) {
-    log(`${problems.length} error(s) on the page, the first ones:`);
-    for (const p of problems.slice(0, 8)) log(`  ${p.slice(0, 300)}`);
-  }
+  for (const m of messages.slice(0, 40)) log(`  ${m.slice(0, 300)}`);
+  if (errors.length) {
+    log(`${errors.length} error(s) on the page${errors.length > 20 ? ', the first 20' : ''}:`);
+    for (const e of errors.slice(0, 20)) log(`  ${e.slice(0, 300)}`);
+  } else log('no errors on the page');
   await browser?.close();
   await server.close();
 }
