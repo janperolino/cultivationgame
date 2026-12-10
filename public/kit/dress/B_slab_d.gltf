@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":689,
+			"count":1002,
 			"max":[
-				4.334033012390137,
-				4.310462474822998,
-				3.216130495071411
+				4.371482849121094,
+				4.572368621826172,
+				3.359497308731079
 			],
 			"min":[
-				-4.335231304168701,
-				4.98950612382032e-05,
-				-3.215747594833374
+				-4.372090816497803,
+				5.151996447239071e-05,
+				-3.358114004135132
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":689,
+			"count":1002,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":2028,
+			"count":2934,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":8268,
+			"byteLength":12024,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":8268,
-			"byteOffset":8268,
+			"byteLength":12024,
+			"byteOffset":12024,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":4056,
-			"byteOffset":16536,
+			"byteLength":5868,
+			"byteOffset":24048,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":20592,
+			"byteLength":29916,
 			"uri":"B_slab_d.bin"
 		}
 	]

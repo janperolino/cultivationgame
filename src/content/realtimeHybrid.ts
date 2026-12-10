@@ -145,22 +145,12 @@ export interface RtHybrid {
   without: readonly RtThingKind[];
 }
 
-const STACKS = [
-  'Rock_1_J',
-  'Rock_1_K',
-  'Rock_1_L',
-  'Rock_1_M',
-  'Rock_1_N',
-  'Rock_1_O',
-  'Rock_1_P',
-  'Rock_1_Q',
-];
 // (Jan's Tripo buttes and terraces, as their light copies: tools/blender/decimate-props.py, about 1,500 triangles from
 // about 11,700)
 const BUTTES = ['T_butte_peak', 'T_butte_step', 'T_terrace_l'];
-// Stepped, fractured sedimentary sandstone slabs (tools/blender/make-canyon-slabs.py): chiseled terraces & outcrops
-const SLAB_WALLS = ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_e'];
-const SLAB_OUTCROPS = ['B_slab_d', 'B_slab_f'];
+// Stepped, richly faceted sandstone formations (tools/blender/make-canyon-slabs.py): chiseled cliffs & crag outcrops
+const SLAB_WALLS = ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_e', 'B_slab_g'];
+const SLAB_OUTCROPS = ['B_slab_d', 'B_slab_f', 'B_slab_h'];
 const PILLARS = 'abcdefghij'.split('').map((k) => `B_pillar_${k}`);
 // (the slender ones, for the landmarks: a stout one at 150 m reads as a hill)
 const SPIRES = ['B_pillar_a', 'B_pillar_c', 'B_pillar_e', 'B_pillar_f', 'B_pillar_g', 'B_pillar_h'];
@@ -235,7 +225,7 @@ export const CANYON_HYBRID: RtHybrid = {
     ramp: { every: 95, wide: 10, run: 26 },
     climb: 3.5,
     cover: {
-      pieces: ['B_slab_a', 'B_slab_b', 'B_slab_c', 'T_butte_step', 'T_terrace_l'],
+      pieces: ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_g', 'T_butte_step', 'T_terrace_l'],
       gap: 4.5,
       rise: 1.5,
     },
@@ -245,28 +235,28 @@ export const CANYON_HYBRID: RtHybrid = {
       // Danxia: long bedded walls, layer on layer (Zhangye, Mount Langshan)
       {
         name: 'bedded',
-        pieces: ['B_slab_a', 'B_slab_a', 'B_slab_b', 'B_slab_c', 'T_terrace_l'],
-        top: ['B_slab_a', 'B_slab_b', 'B_slab_f', 'T_terrace_l'],
+        pieces: ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_g', 'T_terrace_l'],
+        top: ['B_slab_a', 'B_slab_b', 'B_slab_f', 'B_slab_g', 'T_terrace_l'],
       },
       // blocky buttresses, broad and stepped
       {
         name: 'buttressed',
-        pieces: ['B_slab_e', 'B_slab_b', 'B_slab_c', 'B_slab_a', 'T_butte_step'],
-        top: ['B_slab_e', 'B_slab_c', 'B_slab_d', 'T_butte_step'],
+        pieces: ['B_slab_e', 'B_slab_b', 'B_slab_c', 'B_slab_g', 'B_slab_a', 'T_butte_step'],
+        top: ['B_slab_e', 'B_slab_g', 'B_slab_c', 'B_slab_h', 'T_butte_step'],
         spire: { odds: 0.12, rise: [4, 9], wide: [0.7, 1] },
       },
       // Zhangjiajie: a crown of spires over the wall, tall narrow towers standing out of it
       {
         name: 'spired',
-        pieces: ['B_slab_e', 'B_slab_c', 'T_butte_step', 'T_terrace_l'],
-        top: ['B_slab_e', 'T_butte_peak', 'B_slab_d', 'Rock_1_N', 'Rock_1_O'],
+        pieces: ['B_slab_e', 'B_slab_g', 'B_slab_c', 'T_butte_step'],
+        top: ['B_slab_e', 'B_slab_h', 'T_butte_peak', 'B_slab_d', 'Rock_1_N'],
         spire: { odds: 0.35, rise: [8, 22], wide: [0.45, 0.7] },
       },
     ],
     rows: {
       // Stepped architectural sandstone slabs mixed with Tripo terraces so cliff faces read as fractured strata
-      pieces: ['B_slab_a', 'B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_e', 'T_terrace_l', 'T_butte_step'],
-      top: ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_e', 'B_slab_f', 'T_butte_step'],
+      pieces: ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_e', 'B_slab_g', 'T_terrace_l', 'T_butte_step'],
+      top: ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_e', 'B_slab_f', 'B_slab_g', 'B_slab_h'],
       high: 10,
       spacing: [0.45, 0.65],
       back: 0.55,
@@ -395,7 +385,7 @@ export const CANYON_HYBRID: RtHybrid = {
     },
     {
       id: 'stacks',
-      pieces: [...SLAB_OUTCROPS, ...SLAB_OUTCROPS, 'B_slab_a', 'B_slab_c', ...STACKS.slice(0, 4)],
+      pieces: [...SLAB_OUTCROPS, ...SLAB_OUTCROPS, 'B_slab_a', 'B_slab_c', 'B_slab_g'],
       from: 0.35,
       to: 0.9,
       per: 1800,
