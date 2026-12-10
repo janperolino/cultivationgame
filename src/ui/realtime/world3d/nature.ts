@@ -37,7 +37,8 @@ export interface NaturePack {
 const PINE_FILES = ['Pine_1', 'Pine_2', 'Pine_3'] as const;
 const TWISTED_FILES = ['TwistedTree_1', 'TwistedTree_2', 'TwistedTree_3'] as const;
 const PEBBLE_FILES = ['Pebble_Round_1', 'Pebble_Round_3', 'Pebble_Square_1', 'Pebble_Square_2', 'Pebble_Square_3'] as const;
-const SLAB_FILES = ['RockPath_Square_Small_1', 'RockPath_Square_Small_2', 'RockPath_Square_Wide', 'RockPath_Round_Small_1'] as const;
+// Natural irregular flat stones (avoid square cobblestone grids in wild canyons)
+const SLAB_FILES = ['RockPath_Round_Small_1', 'Pebble_Square_2', 'Pebble_Square_3'] as const;
 const GRASS_SHORT_FILES = ['Grass_Common_Short', 'Grass_Wispy_Short'] as const;
 const GRASS_TALL_FILES = ['Grass_Common_Tall', 'Grass_Wispy_Tall'] as const;
 const PLANT_FILES = ['Fern_1', 'Plant_1', 'Plant_7'] as const;
@@ -63,8 +64,9 @@ function wrapMaterial(src: THREE.Material, kind: PropKind): THREE.MeshLambertMat
   if (kind === 'pebble' || kind === 'slab') {
     return painterlyNatureMaterial({
       map,
-      // Warm sandstone ochre matching the painted canyon rock palette, gentle base AO
-      color: kind === 'slab' ? 0xd2aa80 : 0xdbb68e,
+      // Harmonize dark gray stone textures into warm ochre sandstone matching the canyon cliffs & floor
+      color: 0xffffff,
+      recolor: kind === 'slab' ? 0xb48454 : 0xc69664,
       rootAO: kind === 'slab' ? 0.08 : 0.12,
       snowable: true,
       side: THREE.FrontSide,
