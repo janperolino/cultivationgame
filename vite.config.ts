@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, normalizePath, type Connect, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -86,10 +87,27 @@ const saveShots: Plugin = {
     }),
 };
 
+// The capture tool (tools/capture.mjs, docs/capture.md) asks a running dev server which checkout it serves, so it
+// reuses only one of this worktree's, never another session's.
+const sayRoot: Plugin = {
+  name: 'say-root',
+  configureServer: (server) =>
+    void server.middlewares.use('/__root', (_req, res) => void res.end(server.config.root)),
+};
+
+const HERE = fileURLToPath(new URL('.', import.meta.url));
+const otherCheckouts = (file: string) => /^\.(claude|worktrees)[\\/]/.test(relative(HERE, file));
+
 export default defineConfig({
-  plugins: [react(), isolateMapSpike, saveLooks, saveShots],
+  plugins: [react(), isolateMapSpike, saveLooks, saveShots, sayRoot],
   // (a Save from the look viewer would otherwise reload the page under it)
-  server: { watch: { ignored: ['**/src/ui/realtime/ss/saved/**'] } },
+  // (and the other sessions' checkouts under the main folder, .claude/worktrees and .worktrees: 46k files watched for
+  // nothing, whose edits reloaded the main folder's page under it, a capture's too. Relative to this root, since a
+  // worktree's own files lie under .claude/ too.)
+  server: { watch: { ignored: ['**/src/ui/realtime/ss/saved/**', otherCheckouts] } },
+  // The dependency scan starts from the app's one page only. By default it crawls the whole checkout for HTML, which
+  // in Jan's main folder (untracked art folders of thousands of files) held the first page load for two minutes.
+  optimizeDeps: { entries: ['index.html'] },
   // Module workers, so the map spike's workers can import PixiJS and split chunks.
   worker: { format: 'es' },
   // Relative asset paths, so the build also works under a GitHub Pages subpath.

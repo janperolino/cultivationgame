@@ -72,6 +72,7 @@ import { rtFormRange, rtMoves } from '../../core/realtime/parts.ts';
 import { RtScene } from './scene.ts';
 import { DIRS, HEADING } from './figureBody.ts';
 import { VIEW } from './view.ts';
+import { AutoTilt } from './autoTilt.ts';
 import { LookViewer } from './LookViewer.tsx';
 import { VfxLab } from './vfx/VfxLab.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
@@ -1186,6 +1187,11 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
   // R3: the view's tilt, changed mid-fight by V, [ and ] and a drag with the middle button (the scene reads it; the
   // fight never does). `goal` is where they put it, and the view eases there each frame (Jan: "make it smooth").
   const tilt = useRef({ now: setup.tilt, goal: setup.tilt, last: setup.tilt || VIEW.preset });
+  // the auto tilt: the view eases steeper by itself while rock hides you or the foe nearest you, the tilt set above
+  // the most it shows (autoTilt.ts; Jan: "this might just be it"). `&autotilt=0` turns it off.
+  const [autoTilt] = useState(() =>
+    new URLSearchParams(location.search).get('autotilt') === '0' ? null : new AutoTilt(),
+  );
   // the loadout as the fight began (it can't change mid-fight)
   const [{ hotbar, moves }] = useState(() => ({ hotbar: setup.hotbar, moves: setup.moves }));
   const [fight] = useState(() => makeFight(setup, mode));
@@ -1600,6 +1606,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             return 'Readying the fight';
           }
           loaded = true;
+          // (the capture tool waits on this, tools/capture.mjs)
+          (window as unknown as { rtReady?: boolean }).rtReady = true;
           return null;
         }
         return !ground
@@ -1684,6 +1692,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (Math.abs(v.goal - v.now) < 0.01) v.now = v.goal;
           scene.tiltDeg = v.now;
         }
+        if (autoTilt)
+          scene.tiltDeg = autoTilt.step(scene.clearTilt(v.now), v.now, frameDt, scene.movingToward());
         scene.mark = me >= 0 ? controls[me]! : null;
         scene.frame(stop > 0 ? 0 : frameDt * (worldDt / RT_DT), frameDt);
         // R5.6: the figures in 3D are drawn on their own canvas first, then shown in the scene from it
@@ -1708,7 +1718,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
               `rules ${s.mean.toFixed(2)} ms · p95 ${s.p95.toFixed(2)}   draw ${d.mean.toFixed(2)} ms · p95 ${d.p95.toFixed(2)}${fig3d ? `   3D ${fig3dT.stats().mean.toFixed(2)} ms` : ''}${world3d ? `   world ${world3d.lastMs.toFixed(2)} ms` : ''}${world3d?.groundStats ? `   ground ${world3d.groundStats.placed} models ${Math.round(world3d.groundStats.tris / 1000)}k tris` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight
 ` +
-              `view ${scene.tiltDeg === 0 ? 'top-down' : `${Math.round(scene.tiltDeg)}°`} · V flips · [ ] or middle-drag tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}${world3d ? ` · K hour: ${world3d.light.name} · I style: ${world3d.styleName}` : ''}`;
+              `view ${scene.tiltDeg === 0 ? 'top-down' : `${Math.round(scene.tiltDeg)}°`}${autoTilt ? ` (auto, set ${Math.round(tilt.current.now)}°)` : ''} · V flips · [ ] or middle-drag tilt · X fly · J body · O outfit · H hair: ${wearing}${figLook ? ` · L look: ${figLook.name()}` : ''}${world3d ? ` · K hour: ${world3d.light.name} · I style: ${world3d.styleName}` : ''}`;
         }
         const replayDone = fight.steps >= replaySteps;
         if ((fight.winner !== -1 || replayDone) && !endedShown) {
@@ -1794,6 +1804,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     atStart,
     hotbar,
     moves,
+    autoTilt,
   ]);
 
   return (
