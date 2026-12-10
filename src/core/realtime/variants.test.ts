@@ -26,14 +26,14 @@ const ground = (
 const count = (a: Uint8Array) => a.reduce((n, v) => n + v, 0);
 
 describe('variants', () => {
-  it('gives every kind at least one, the canyon three (the raked one a trial), each with its own id', () => {
+  it('gives every kind at least one, the canyon four (the raked and the gorge trials), each with its own id', () => {
     for (const { id } of RT_GROUNDS) {
       if (id === 'none') continue;
       const ids = RT_TERRAIN[id].variants.map((v) => v.id);
       expect(ids.length, id).toBeGreaterThan(0);
       expect(new Set(ids).size, id).toBe(ids.length);
     }
-    expect(RT_TERRAIN.canyon.variants.map((v) => v.id)).toEqual(['terraces', 'basin', 'raked']);
+    expect(RT_TERRAIN.canyon.variants.map((v) => v.id)).toEqual(['terraces', 'basin', 'raked', 'gorge']);
   });
 
   it("keeps the raked canyon out of the seed's picks, its floor falling south in ledges and never under zero", () => {
