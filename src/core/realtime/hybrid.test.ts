@@ -196,6 +196,9 @@ describe('the hybrid ground', () => {
           f.x - Math.max(ax, Math.min(ax + g.cell, f.x)),
           f.y - Math.max(ay, Math.min(ay + g.cell, f.y)),
         );
+        // (ground rising no steeper than a walkable slope is walked, not a wall: bodyOut's R5.10.16 rule; the terrace
+        // blocks cut from the L have a sloping ledge at their foot)
+        if (g.heights[j * g.n + i]! <= f.z + RT_GROUND.step + d * RT_GROUND.steep) continue;
         expect(d).toBeGreaterThan(keep - 0.05);
       }
   });

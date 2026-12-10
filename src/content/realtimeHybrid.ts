@@ -181,7 +181,9 @@ const STACKS = [
 ];
 // (Jan's Tripo buttes and terraces, as their light copies: tools/blender/decimate-props.py, about 1,500 triangles from
 // about 11,700)
-const BUTTES = ['T_butte_peak', 'T_butte_step', 'T_terrace_l'];
+// (the L terrace cut at its bend into two straight blocks, Jan: "it looks too weird and obvious that they are
+// corners"; tools/blender/split-props.py)
+const BUTTES = ['T_butte_peak', 'T_butte_step', 'T_terrace_long', 'T_terrace_short'];
 const PILLARS = 'abcdefghij'.split('').map((k) => `B_pillar_${k}`);
 // (the slender ones, for the landmarks: a stout one at 150 m reads as a hill)
 const SPIRES = ['B_pillar_a', 'B_pillar_c', 'B_pillar_e', 'B_pillar_f', 'B_pillar_g', 'B_pillar_h'];
@@ -254,27 +256,27 @@ export const CANYON_HYBRID: RtHybrid = {
     // (a ramp's slope under RT_GROUND.steep: 18 m over 26)
     ramp: { every: 95, wide: 10, run: 26 },
     climb: 3.5,
-    cover: { pieces: ['T_butte_step', 'T_butte_peak', 'T_terrace_l'], gap: 4.5, rise: 1.5 },
+    cover: { pieces: ['T_butte_step', 'T_butte_peak', 'T_terrace_short'], gap: 4.5, rise: 1.5 },
     // (Jan: "its looking repetitive ... Refer to mystical terrain ... Or real life terrain but more exaggerted": the
     // steps take the characters of the landforms xianxia draws on, from the same few pieces)
     styles: [
       // Danxia: long bedded walls, layer on layer (Zhangye, Mount Langshan)
       {
         name: 'bedded',
-        pieces: ['T_terrace_l', 'T_terrace_l', 'T_terrace_l', 'T_butte_step'],
-        top: ['T_terrace_l', 'T_terrace_l', 'T_butte_step'],
+        pieces: ['T_terrace_long', 'T_terrace_long', 'T_terrace_short', 'T_butte_step'],
+        top: ['T_terrace_long', 'T_terrace_short', 'T_butte_step'],
       },
       // blocky buttresses, broad and stepped
       {
         name: 'buttressed',
-        pieces: ['T_butte_step', 'T_butte_step', 'T_terrace_l'],
+        pieces: ['T_butte_step', 'T_butte_step', 'T_terrace_long'],
         top: ['T_butte_step', 'T_butte_peak'],
         spire: { odds: 0.12, rise: [4, 9], wide: [0.7, 1] },
       },
       // Zhangjiajie: a crown of spires over the wall, tall narrow towers standing out of it
       {
         name: 'spired',
-        pieces: ['T_butte_step', 'T_terrace_l', 'T_butte_peak'],
+        pieces: ['T_butte_step', 'T_terrace_long', 'T_butte_peak'],
         top: ['T_butte_peak', 'T_butte_peak', 'Rock_1_N', 'Rock_1_O', 'Rock_1_P', 'Rock_1_Q'],
         spire: { odds: 0.35, rise: [8, 22], wide: [0.45, 0.7] },
       },
@@ -283,14 +285,14 @@ export const CANYON_HYBRID: RtHybrid = {
       // (the faces from Jan's Tripo terrace and buttes only: they are bedded and stepped, so a row of them reads as a
       // cliff; KayKit's mounds read as a row of beads, and its bevelled blocks, at a cliff's size, as smooth humps)
       pieces: [
-        'T_terrace_l',
-        'T_terrace_l',
-        'T_terrace_l',
+        'T_terrace_long',
+        'T_terrace_long',
+        'T_terrace_short',
         'T_butte_step',
         'T_butte_step',
         'T_butte_peak',
       ],
-      top: ['T_terrace_l', 'T_butte_step', 'T_butte_step', 'T_butte_peak'],
+      top: ['T_terrace_long', 'T_butte_step', 'T_butte_step', 'T_butte_peak'],
       high: 10,
       spacing: [0.45, 0.65],
       back: 0.55,
