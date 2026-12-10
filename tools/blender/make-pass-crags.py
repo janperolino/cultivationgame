@@ -1,27 +1,28 @@
-# Craggy sheared mountain pass walls, alpine gorge fins & fault-cleaved cliff massifs (Mountain Pass):
-# Dedicated alpine silhouette family (B_pass_a..f) built from steeply faulted triangular/diamond ridges,
-# diagonal V-gully cleavage planes, knife-edge crests, and jagged avalanche boulders — dramatically distinct
-# from horizontal layered canyon sandstone terraces.
+# Craggy diagonally-fractured alpine granite gorge cliffs & jagged ridge spurs (Mountain Pass):
+# Sculpted silhouette family (B_pass_a..f) matching panel 02 MOUNTAIN PASS of the xianxia concept sheet:
+# bold, sweeping, diagonally-sheared alpine granite ridges with pitched sawtooth knife crests (never flat
+# blocky roofs and never thin needle spikes), deep oblique shadow gullies, overhanging cliff brows, and
+# rugged angular avalanche scree.
 #
-#   B_pass_a : Towering fault-sheared pass gorge wall with sawtooth alpine crest (pass walls 26-34m)
-#   B_pass_b : Sharp triangular gorge buttress / razor cliff fin (pass walls, cover)
-#   B_pass_c : Overhanging cleft gorge prow with steep V-notch chimney (pass walls, rim)
-#   B_pass_d : Serrated triple-fang alpine mountain ridge massif (pass backdrop, flanks, rim)
-#   B_pass_e : Cleaved angular avalanche rockfall cluster (pass fallen, boulders)
-#   B_pass_f : Sharp split alpine gorge scree blocks (pass boulders, stones)
+#   B_pass_a : Craggy diagonally-fractured alpine gorge ridge wall (asymmetric pitched crests & spurs, walls)
+#   B_pass_b : Sweeping oblique granite gorge buttress prow with cascading diagonal ribs (walls/cover)
+#   B_pass_c : Twin overhanging diagonally-cleaved cliff crags framing a deep V-notch gully (walls/rim)
+#   B_pass_d : Monumental jagged sawtooth alpine mountain massif with sweeping diagonal strike (backdrop/flanks)
+#   B_pass_e : Cleaved angular avalanche granite boulder cluster (chunky pitched blocks, pass boulders)
+#   B_pass_f : Fractured oblique alpine scree & cleaved talus slabs (pass stones)
 #
 # Writes public/kit/dress/B_pass_<a..f>.gltf.
 # With --render <dir> writes Workbench contact sheets (game ~45 deg and hero low-3/4 angle).
 import bpy, bmesh, math, os, random, sys
-from mathutils import Vector
+from mathutils import Vector, Euler
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'public', 'kit', 'dress')
 ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 
-DISSOLVE = 5.0   # degrees: merge near-coplanar facets into bold alpine cliff planes
-HARD = 21.0      # degrees: sharp granite cleavage ridges
-BEVEL = 0.05     # metres: crisp faceted alpine edge
+DISSOLVE = 3.5   # degrees: preserve crisp alpine cleavage planes
+HARD = 21.0      # degrees: sharp granite fracture ridges
+BEVEL = 0.045    # metres: tight crisp alpine stone bevel
 
 
 def merge(into, bm):
@@ -45,159 +46,190 @@ def cut(bm, co, no, keep_inner=True):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
 
-def loft_rings(rings, cap_bottom=True, cap_top=True):
-    bm = bmesh.new()
-    n = len(rings[0])
-    v_rings = [[bm.verts.new(p) for p in ring] for ring in rings]
-    for r_i in range(len(v_rings) - 1):
-        a = v_rings[r_i]
-        b = v_rings[r_i + 1]
-        for k in range(n):
-            k2 = (k + 1) % n
-            bm.faces.new((a[k], a[k2], b[k2], b[k]))
-    if cap_bottom:
-        bm.faces.new(list(reversed(v_rings[0])))
-    if cap_top:
-        bm.faces.new(v_rings[-1])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return bm
-
-
-def alpine_fin(
-    rng, cx, cy, z0, h, wx, wy,
-    yaw=0.0, lean_x=0.0, lean_y=0.0,
-    crest_taper_x=0.18, crest_taper_y=0.12,
-    ridge_tilt=0.45, gullies=3,
+def crag_ridge(
+    rng, cx, cy, z0, length, depth, height,
+    dip_deg=26.0, roll_deg=8.0, yaw_deg=0.0,
+    gable=0.42, cuts=6,
 ):
-    """Builds a sharp, faceted triangular/diamond alpine crag fin that narrows upward into a knife-edge
-    sawtooth ridge rather than a flat horizontal mesa top, sliced by steep diagonal fault cleavage cuts."""
-    # Asymmetric 7-point angular prow cross-section (sharp front prow +Y, angled flanks, flared spine)
-    base_pts = [
-        (0.0, 1.15),                    # sharp jutting cliff prow (+Y)
-        (0.68, 0.58),
-        (1.06, -0.15),
-        (0.62, -0.95),
-        (-0.18, -1.08),
-        (-0.98, -0.45),
-        (-0.76, 0.52),
-    ]
-    base_pts = [(x * rng.uniform(0.88, 1.12), y * rng.uniform(0.88, 1.12)) for x, y in base_pts]
+    """Sculpts one bold, diagonally-sheared alpine granite crag ridge:
+    built from an elongated chunky angular rock spine tilted along a tectonic strike angle, then
+    sliced by two opposing pitched ridge-crest planes (creating an asymmetric jagged alpine ridge line,
+    NEVER a flat rectangular roof!) and crisp oblique cliff-cheek fracture cuts."""
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
 
-    cz, sz = math.cos(yaw), math.sin(yaw)
-    rings = []
-    # 7 vertical stations with rugged broken rock-shelf shoulders (not smooth crystal pyramids!)
-    levels = (
-        (0.0, 1.20, 1.18, 0.0, 0.0),
-        (0.20, 0.98, 0.95, 0.02, -0.02),
-        (0.38, 0.86, 0.80, -0.04, 0.03),
-        (0.45, 0.72, 0.68, -0.06, 0.01),   # sharp fractured rock ledge step!
-        (0.68, 0.60, 0.54, 0.03, -0.03),
-        (0.84, 0.38 + crest_taper_x * 0.45, 0.30 + crest_taper_y * 0.45, 0.05, -0.02),
-        (1.0, crest_taper_x, crest_taper_y, 0.02, 0.0),
-    )
-    for t, sx, sy, jog_x, jog_y in levels:
-        z = z0 + h * t
-        ox = lean_x * h * (t ** 1.15) + jog_x * wx
-        oy = lean_y * h * (t ** 1.15) + jog_y * wy
-        ring = []
-        for ux, uy in base_pts:
-            # Slight per-level angular crag irregularity so vertical ribs break naturally
-            crag = 1.0 + rng.uniform(-0.07, 0.07)
-            lx = ux * (wx * 0.5) * sx * crag + ox
-            ly = uy * (wy * 0.5) * sy * crag + oy
-            gx = cx + lx * cz - ly * sz
-            gy = cy + lx * sz + ly * cz
-            dz = ux * ridge_tilt * h * 0.15 * max(0.0, (t - 0.30) / 0.70)
-            ring.append((gx, gy, z + dz))
-        rings.append(ring)
+    p1 = rng.uniform(0.0, math.tau)
+    p2 = rng.uniform(0.0, math.tau)
+    rx, ry, rz = length * 0.5, depth * 0.5, height * 0.62
 
-    bm = loft_rings(rings, cap_bottom=True, cap_top=True)
+    # Shape into a grounded asymmetric crag spine (flared rock base, tapering slightly toward upper ridge)
+    for v in bm.verts:
+        nx, ny, nz = v.co.x, v.co.y, v.co.z
+        swell = 1.0 + 0.14 * math.sin(nx * 2.5 + p1) * math.cos(ny * 2.2 + p2)
+        taper = 1.0 - 0.34 * max(0.0, nz) + 0.24 * max(0.0, -nz)
+        x = nx * rx * swell * (0.92 + 0.14 * max(0.0, -nz))
+        y = ny * ry * swell * taper
+        z = nz * rz * swell
+        # Asymmetric crest bias along length so one end rises into a dramatic jutting rocky peak
+        z += nx * height * 0.16 * max(0.0, (nz + 0.5) / 1.5)
+        v.co = Vector((x, y, z))
 
-    # Steep oblique diagonal fault-cleavage planes carving bold fractured alpine cliff planes
-    mid = Vector((cx + lean_x * h * 0.5, cy + lean_y * h * 0.5, z0 + h * 0.50))
-    for _ in range(gullies + 1):
-        a = yaw + rng.uniform(0.0, math.tau)
-        nz = rng.uniform(0.24, 0.64)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+    # Carve two steep opposing pitched crest planes meeting along an off-center alpine ridge crest
+    # (eliminates flat tabletop roofs while keeping broad sunlit vs deep-shadowed granite faces!)
+    n_front = Vector((rng.uniform(-0.18, 0.18), 1.0, gable + rng.uniform(0.05, 0.22))).normalized()
+    far_f = max(v.co.dot(n_front) for v in bm.verts)
+    cut(bm, n_front * (far_f - ry * rng.uniform(0.20, 0.36)), n_front, True)
+
+    n_back = Vector((rng.uniform(-0.20, 0.20), -0.92, gable * 1.15 + rng.uniform(0.10, 0.28))).normalized()
+    far_b = max(v.co.dot(n_back) for v in bm.verts)
+    cut(bm, n_back * (far_b - ry * rng.uniform(0.18, 0.34)), n_back, True)
+
+    # Steep oblique tectonic cleavage cuts across the flanks & ends (sharp diagonal alpine fractures!)
+    for k in range(cuts):
+        a = (k / max(1, cuts)) * math.tau + rng.uniform(-0.32, 0.32)
+        nz = rng.uniform(0.14, 0.62)
         no = Vector((math.cos(a), math.sin(a), nz)).normalized()
-        far = max((v.co - mid).dot(no) for v in bm.verts)
-        bite = min(wx, wy) * rng.uniform(0.09, 0.24)
-        cut(bm, mid + no * (far - bite), no, True)
+        far = max(v.co.dot(no) for v in bm.verts)
+        bite = min(rx, ry, rz) * rng.uniform(0.12, 0.26)
+        cut(bm, no * (far - bite), no, True)
+
+    # Tilt along cohesive alpine dip & roll, then plant cleanly on z = z0
+    rot = Euler((math.radians(roll_deg), -math.radians(dip_deg), math.radians(yaw_deg)), 'XYZ').to_matrix()
+    for v in bm.verts:
+        v.co = rot @ v.co
+
+    min_z = min(v.co.z for v in bm.verts)
+    # Sink bottom 22% into ground so the ridge flares out solidly from the scree floor
+    sink = height * 0.22
+    shift = Vector((cx, cy, z0 - min_z - sink))
+    for v in bm.verts:
+        v.co += shift
 
     cut(bm, Vector((0.0, 0.0, z0)), Vector((0.0, 0.0, -1.0)), True)
     return bm
 
 
 def pass_gorge_wall(seed):
-    """B_pass_a: Towering fault-sheared mountain pass wall with deep diagonal V-gullies & sawtooth crest."""
+    """B_pass_a: Sweeping diagonally-fractured alpine gorge wall (8 interlocking pitched granite ridges
+    rising asymmetrically into jagged sawtooth crests & cascading diagonal scree spurs)."""
     rng = random.Random(seed)
     out = bmesh.new()
-    # Three interlocking sheared alpine wall fins forming a dramatic jagged gorge face
-    merge(out, alpine_fin(rng, -2.8, -0.3, 0.0, 14.5, 6.8, 6.2, yaw=0.14, lean_x=0.06, lean_y=-0.05, crest_taper_x=0.22, crest_taper_y=0.14, ridge_tilt=0.8, gullies=4))
-    merge(out, alpine_fin(rng, 2.6, 0.2, 0.0, 13.0, 6.6, 5.8, yaw=-0.22, lean_x=-0.05, lean_y=-0.04, crest_taper_x=0.20, crest_taper_y=0.12, ridge_tilt=-0.75, gullies=4))
-    merge(out, alpine_fin(rng, 0.1, -1.2, 0.0, 16.2, 5.8, 5.4, yaw=0.04, lean_x=0.02, lean_y=-0.08, crest_taper_x=0.16, crest_taper_y=0.12, ridge_tilt=0.65, gullies=4))
-    # Steep flared scree ribs bracing the gorge base
-    merge(out, alpine_fin(rng, -4.6, 1.8, 0.0, 6.4, 4.4, 4.2, yaw=0.45, lean_x=0.12, lean_y=-0.10, crest_taper_x=0.24, crest_taper_y=0.18, ridge_tilt=0.9, gullies=2))
-    merge(out, alpine_fin(rng, 4.2, 1.6, 0.0, 5.8, 4.2, 4.0, yaw=-0.42, lean_x=-0.10, lean_y=-0.12, crest_taper_x=0.22, crest_taper_y=0.16, ridge_tilt=-0.85, gullies=2))
+    # Dramatic asymmetric diagonally-dipping main crag spines (NO flat level fence line!)
+    ridges = [
+        # (cx, cy, length, depth, height, dip, roll, yaw, gable)
+        (-2.6, -1.0, 9.4, 5.2, 16.5, 28.0, 6.0, 12.0, 0.40),
+        (2.4, -0.6, 8.8, 5.0, 13.8, 32.0, -8.0, -14.0, 0.46),
+        (0.2, -1.8, 7.6, 4.6, 17.8, 24.0, 10.0, 6.0, 0.36),
+        # Lower diagonal jutting cliff spurs cascading down toward the pass floor
+        (-4.6, 1.4, 6.6, 4.2, 9.8, 34.0, 12.0, 24.0, 0.50),
+        (0.8, 1.6, 7.2, 4.2, 10.6, 30.0, -6.0, -8.0, 0.44),
+        (4.6, 1.2, 6.4, 4.0, 8.6, 36.0, -10.0, -22.0, 0.48),
+        # Grounded angular rocky buttress spurs & talus apron wedges
+        (-2.4, 3.0, 5.4, 3.6, 5.6, 26.0, 8.0, 18.0, 0.56),
+        (3.2, 2.8, 5.2, 3.4, 4.8, 30.0, -8.0, -18.0, 0.58),
+    ]
+    for cx, cy, l, d, h, dip, roll, yaw, gab in ridges:
+        merge(out, crag_ridge(rng, cx, cy, 0.0, l, d, h, dip_deg=dip, roll_deg=roll, yaw_deg=yaw, gable=gab, cuts=6))
     return out
 
 
 def pass_razor_buttress(seed):
-    """B_pass_b: Sharp triangular gorge cliff fin / razor buttress jutting into the mountain pass."""
+    """B_pass_b: Sweeping diagonal granite gorge buttress prow jutting sharply into the mountain pass."""
     rng = random.Random(seed)
-    out = alpine_fin(rng, 0.0, 0.0, 0.0, 14.8, 7.2, 8.0, yaw=0.06, lean_x=0.04, lean_y=0.06, crest_taper_x=0.15, crest_taper_y=0.16, ridge_tilt=0.95, gullies=5)
-    # Flanking razor spur fins stepping down each side
-    merge(out, alpine_fin(rng, -3.4, -1.0, 0.0, 10.2, 4.6, 5.4, yaw=0.32, lean_x=0.08, lean_y=0.04, crest_taper_x=0.18, crest_taper_y=0.14, ridge_tilt=0.7, gullies=3))
-    merge(out, alpine_fin(rng, 3.2, -0.8, 0.0, 9.2, 4.4, 5.0, yaw=-0.28, lean_x=-0.07, lean_y=0.05, crest_taper_x=0.18, crest_taper_y=0.14, ridge_tilt=-0.8, gullies=3))
-    merge(out, alpine_fin(rng, 0.4, 3.0, 0.0, 5.6, 3.8, 4.2, yaw=-0.12, lean_x=0.0, lean_y=-0.14, crest_taper_x=0.20, crest_taper_y=0.15, ridge_tilt=0.5, gullies=2))
+    out = bmesh.new()
+    ridges = [
+        (0.0, -0.8, 9.2, 5.8, 14.2, 30.0, 8.0, 10.0, 0.38),
+        (-3.4, -1.2, 6.8, 4.6, 10.4, 34.0, 12.0, 28.0, 0.44),
+        (3.4, -1.0, 6.6, 4.4, 9.6, 26.0, -10.0, -24.0, 0.46),
+        # Forward cascading jutting diagonal spine & flanking talus ribs
+        (-0.4, 2.0, 6.8, 4.6, 8.8, 36.0, -6.0, -10.0, 0.48),
+        (2.8, 2.2, 5.0, 3.6, 5.8, 32.0, -12.0, -30.0, 0.54),
+        (-3.0, 2.4, 5.2, 3.6, 5.4, 28.0, 10.0, 32.0, 0.54),
+        (0.4, 4.0, 4.6, 3.2, 3.8, 24.0, 4.0, 14.0, 0.62),
+    ]
+    for cx, cy, l, d, h, dip, roll, yaw, gab in ridges:
+        merge(out, crag_ridge(rng, cx, cy, 0.0, l, d, h, dip_deg=dip, roll_deg=roll, yaw_deg=yaw, gable=gab, cuts=6))
     return out
 
 
 def pass_overhanging_prow(seed):
-    """B_pass_c: Menacing forward-leaning gorge prow cleft by a steep V-notch chimney."""
+    """B_pass_c: Twin overhanging diagonally-cleaved alpine crags framing a dramatic shadowed V-notch gully."""
     rng = random.Random(seed)
-    # Left forward-leaning crag prow (+Y leans out over the pass floor!)
-    out = alpine_fin(rng, -2.5, 0.0, 0.0, 14.6, 6.0, 6.2, yaw=0.16, lean_x=0.05, lean_y=0.14, crest_taper_x=0.22, crest_taper_y=0.18, ridge_tilt=0.75, gullies=4)
-    # Right opposing taller crag forming a tight V-notch cleft chimney between them
-    merge(out, alpine_fin(rng, 2.7, -0.4, 0.0, 16.4, 5.8, 6.0, yaw=-0.18, lean_x=-0.04, lean_y=0.10, crest_taper_x=0.18, crest_taper_y=0.16, ridge_tilt=-0.85, gullies=4))
-    # Back spine locking the twin prows together
-    merge(out, alpine_fin(rng, 0.0, -2.6, 0.0, 11.5, 7.6, 4.8, yaw=0.02, lean_x=0.0, lean_y=-0.06, crest_taper_x=0.28, crest_taper_y=0.18, ridge_tilt=0.4, gullies=3))
+    out = bmesh.new()
+    ridges = [
+        # Left tall forward-leaning sheared crag
+        (-2.8, 0.2, 7.6, 5.0, 15.6, 32.0, 14.0, 16.0, 0.38),
+        # Right opposing counter-tilted taller crag forming deep V-cleft gully
+        (2.8, -0.2, 7.8, 5.0, 16.8, -28.0, -12.0, -18.0, 0.36),
+        # Rear jagged spine locking the twin crags behind the cleft
+        (0.0, -2.4, 9.4, 4.8, 12.2, 22.0, 6.0, 4.0, 0.44),
+        # Cascading shoulder ribs & base talus wedges
+        (-4.8, 1.8, 5.6, 3.8, 8.2, 36.0, 10.0, 30.0, 0.50),
+        (4.6, 1.6, 5.4, 3.8, 8.6, -34.0, -10.0, -28.0, 0.50),
+        (-1.8, 3.2, 4.8, 3.4, 5.0, 28.0, 8.0, 12.0, 0.58),
+        (2.2, 3.0, 4.6, 3.2, 4.6, -26.0, -8.0, -14.0, 0.58),
+    ]
+    for cx, cy, l, d, h, dip, roll, yaw, gab in ridges:
+        merge(out, crag_ridge(rng, cx, cy, 0.0, l, d, h, dip_deg=dip, roll_deg=roll, yaw_deg=yaw, gable=gab, cuts=6))
     return out
 
 
 def pass_alpine_fang_massif(seed):
-    """B_pass_d: Monumental serrated triple-fang alpine mountain massif (for pass backdrop, flanks & rim)."""
+    """B_pass_d: Monumental jagged sawtooth alpine mountain massif with sweeping diagonal strike ridges."""
     rng = random.Random(seed)
-    # Central towering razor alpine horn
-    out = alpine_fin(rng, 0.0, -0.8, 0.0, 26.5, 11.2, 9.6, yaw=0.05, lean_x=0.06, lean_y=-0.04, crest_taper_x=0.14, crest_taper_y=0.12, ridge_tilt=0.95, gullies=5)
-    # Left flanking sawtooth peak leaning outward
-    merge(out, alpine_fin(rng, -6.4, 0.4, 0.0, 20.5, 8.6, 7.8, yaw=0.26, lean_x=-0.08, lean_y=0.03, crest_taper_x=0.16, crest_taper_y=0.13, ridge_tilt=-0.90, gullies=4))
-    # Right jagged shoulder tooth
-    merge(out, alpine_fin(rng, 6.2, 0.6, 0.0, 18.0, 8.2, 7.4, yaw=-0.24, lean_x=0.09, lean_y=0.02, crest_taper_x=0.16, crest_taper_y=0.14, ridge_tilt=0.85, gullies=4))
-    # Sweeping forward diagonal spur ridge
-    merge(out, alpine_fin(rng, -1.6, 4.2, 0.0, 11.2, 6.8, 6.2, yaw=0.42, lean_x=0.04, lean_y=-0.10, crest_taper_x=0.20, crest_taper_y=0.16, ridge_tilt=0.65, gullies=3))
-    merge(out, alpine_fin(rng, 3.8, 3.8, 0.0, 9.6, 6.2, 5.6, yaw=-0.38, lean_x=-0.05, lean_y=-0.08, crest_taper_x=0.22, crest_taper_y=0.16, ridge_tilt=-0.70, gullies=3))
+    out = bmesh.new()
+    ridges = [
+        # Towering central & flanking serrated alpine peaks leaning along tectonic strike
+        (0.0, -1.6, 12.5, 7.8, 27.5, 28.0, 8.0, 8.0, 0.34),
+        (-6.4, -0.6, 10.4, 6.6, 22.0, 34.0, 12.0, 20.0, 0.38),
+        (6.2, -0.4, 10.0, 6.4, 20.2, 24.0, -10.0, -18.0, 0.40),
+        # Sweeping descending wing ridges
+        (-10.2, 1.4, 8.2, 5.4, 14.4, 38.0, 10.0, 30.0, 0.46),
+        (9.8, 1.6, 7.8, 5.2, 13.6, 32.0, -12.0, -28.0, 0.46),
+        # Forward diagonal gorge spurs cascading toward the valley
+        (-2.6, 2.8, 8.4, 5.6, 15.8, 32.0, 6.0, 14.0, 0.42),
+        (3.2, 3.0, 8.0, 5.4, 14.2, 28.0, -8.0, -16.0, 0.44),
+        (-6.6, 4.4, 6.8, 4.6, 9.6, 36.0, 8.0, 26.0, 0.50),
+        (6.4, 4.4, 6.6, 4.4, 9.2, 30.0, -8.0, -24.0, 0.50),
+        (0.2, 5.6, 7.0, 4.4, 8.4, 26.0, 4.0, 6.0, 0.52),
+    ]
+    for cx, cy, l, d, h, dip, roll, yaw, gab in ridges:
+        merge(out, crag_ridge(rng, cx, cy, 0.0, l, d, h, dip_deg=dip, roll_deg=roll, yaw_deg=yaw, gable=gab, cuts=6))
     return out
 
 
 def pass_avalanche_crag(seed):
-    """B_pass_e: Freshly cleaved angular alpine avalanche boulderfall (sharp wedged granite blocks for pass floor)."""
+    """B_pass_e: Cleaved angular avalanche granite boulder cluster (chunky pitched blocks tumbled together)."""
     rng = random.Random(seed)
     out = bmesh.new()
-    # Wedged sharp triangular/pyramidal avalanche blocks tumbled together
-    merge(out, alpine_fin(rng, -0.8, 0.2, 0.0, 5.4, 5.2, 4.4, yaw=0.28, lean_x=0.14, lean_y=-0.06, crest_taper_x=0.26, crest_taper_y=0.22, ridge_tilt=0.9, gullies=4))
-    merge(out, alpine_fin(rng, 2.5, -0.6, 0.0, 4.2, 4.4, 3.8, yaw=-0.52, lean_x=-0.16, lean_y=0.08, crest_taper_x=0.28, crest_taper_y=0.24, ridge_tilt=-0.8, gullies=3))
-    merge(out, alpine_fin(rng, -2.8, 1.4, 0.0, 3.0, 3.6, 3.2, yaw=0.84, lean_x=0.10, lean_y=0.12, crest_taper_x=0.30, crest_taper_y=0.24, ridge_tilt=0.7, gullies=3))
-    merge(out, alpine_fin(rng, 0.8, 2.0, 0.0, 2.4, 3.8, 3.0, yaw=-0.18, lean_x=-0.08, lean_y=0.10, crest_taper_x=0.34, crest_taper_y=0.28, ridge_tilt=-0.6, gullies=2))
+    ridges = [
+        (-0.8, -0.2, 5.8, 4.0, 5.4, 28.0, 10.0, 18.0, 0.52),
+        (2.4, -0.6, 4.8, 3.4, 4.4, -26.0, -12.0, -34.0, 0.54),
+        (-2.8, 1.2, 4.2, 3.0, 3.4, 34.0, 8.0, 48.0, 0.58),
+        (0.8, 2.0, 4.0, 2.8, 2.9, -22.0, 6.0, -16.0, 0.62),
+        (3.4, 1.4, 3.2, 2.4, 2.2, 30.0, -8.0, 62.0, 0.64),
+        (-1.6, -2.0, 3.4, 2.6, 2.6, -30.0, 8.0, -52.0, 0.60),
+    ]
+    for cx, cy, l, d, h, dip, roll, yaw, gab in ridges:
+        merge(out, crag_ridge(rng, cx, cy, 0.0, l, d, h, dip_deg=dip, roll_deg=roll, yaw_deg=yaw, gable=gab, cuts=5))
     return out
 
 
 def pass_gorge_scree(seed):
-    """B_pass_f: Sharp fractured alpine gorge scree cluster (angular cleaved talus rocks for pass floor)."""
+    """B_pass_f: Fractured oblique alpine scree & cleaved granite talus cluster."""
     rng = random.Random(seed)
     out = bmesh.new()
-    merge(out, alpine_fin(rng, 0.0, 0.0, 0.0, 2.4, 3.0, 2.4, yaw=0.36, lean_x=0.12, lean_y=-0.05, crest_taper_x=0.32, crest_taper_y=0.26, ridge_tilt=0.8, gullies=3))
-    merge(out, alpine_fin(rng, -1.7, 0.9, 0.0, 1.6, 2.2, 1.9, yaw=-0.62, lean_x=-0.10, lean_y=0.08, crest_taper_x=0.36, crest_taper_y=0.30, ridge_tilt=-0.7, gullies=2))
-    merge(out, alpine_fin(rng, 1.6, -0.7, 0.0, 1.9, 2.4, 2.0, yaw=1.12, lean_x=0.08, lean_y=-0.10, crest_taper_x=0.30, crest_taper_y=0.28, ridge_tilt=0.75, gullies=2))
+    ridges = [
+        (0.0, 0.0, 3.4, 2.4, 2.7, 26.0, 10.0, 22.0, 0.58),
+        (-1.7, 0.9, 2.6, 2.0, 1.9, -24.0, -8.0, -38.0, 0.62),
+        (1.6, -0.7, 2.8, 2.0, 2.1, 30.0, 6.0, 56.0, 0.60),
+        (0.7, 1.4, 2.1, 1.6, 1.4, -20.0, -6.0, -68.0, 0.66),
+        (-1.2, -1.2, 2.0, 1.5, 1.3, 24.0, 8.0, 84.0, 0.66),
+    ]
+    for cx, cy, l, d, h, dip, roll, yaw, gab in ridges:
+        merge(out, crag_ridge(rng, cx, cy, 0.0, l, d, h, dip_deg=dip, roll_deg=roll, yaw_deg=yaw, gable=gab, cuts=5))
     return out
 
 
@@ -279,11 +311,11 @@ if '--render' in ARGS:
     sh = sc.display.shading
     sh.light = 'STUDIO'
     sh.color_type = 'SINGLE'
-    sh.single_color = (0.58, 0.55, 0.52)
+    sh.single_color = (0.56, 0.58, 0.64)
     sh.show_cavity = True
     sh.cavity_type = 'BOTH'
-    sh.cavity_ridge_factor = 1.4
-    sh.cavity_valley_factor = 1.4
+    sh.cavity_ridge_factor = 1.5
+    sh.cavity_valley_factor = 1.5
     sc.render.resolution_x, sc.render.resolution_y = 2200, 760
     sc.render.image_settings.file_format = 'PNG'
     cam_data = bpy.data.cameras.new('cam')
@@ -302,5 +334,5 @@ if '--render' in ARGS:
         bpy.ops.render.render(write_still=True)
         print('rendered', out_path)
 
-    aim((mid, -100.0, 58.0), (mid, 0.0, 9.0), 'pass-game.png')
-    aim((mid + 24.0, -105.0, 20.0), (mid, 0.0, 10.0), 'pass-hero.png')
+    aim((mid, -100.0, 58.0), (mid, 0.0, 9.0), 'pass-game-v3.png')
+    aim((mid + 24.0, -105.0, 20.0), (mid, 0.0, 10.0), 'pass-hero-v3.png')

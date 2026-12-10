@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":1019,
+			"count":2605,
 			"max":[
-				4.126253128051758,
-				3.4271183013916016,
-				3.241893768310547
+				3.9829955101013184,
+				4.306145191192627,
+				3.6209099292755127
 			],
 			"min":[
-				-4.1246256828308105,
-				8.791405381458617e-10,
-				-3.2415778636932373
+				-3.982759714126587,
+				1.5591829216621278e-10,
+				-3.6209988594055176
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":1019,
+			"count":2605,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":3984,
+			"count":7872,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":12228,
+			"byteLength":31260,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":12228,
-			"byteOffset":12228,
+			"byteLength":31260,
+			"byteOffset":31260,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":7968,
-			"byteOffset":24456,
+			"byteLength":15744,
+			"byteOffset":62520,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":32424,
+			"byteLength":78264,
 			"uri":"B_moss_d.bin"
 		}
 	]

@@ -1,14 +1,14 @@
-# Weathered rounded moss/granite boulders, whaleback outcrops & rolling Shan-Shui dome massifs (Forest / Field / Village):
-# Dedicated organic weathered silhouette family (B_moss_a..f) built from sculpted harmonic-deformed rounded domes,
-# smooth pillowed granite tors, and softly cleft river-worn boulders — offering calm broad curved painterly planes
-# completely distinct from sharp chiseled sandstone canyon blocks.
+# Weathered angular granite outcrops, stepped hillside tors & boulder clusters (Open Field / Ancient Forest / Village):
+# Upgraded sculpted silhouette family (B_moss_a..f) matching the xianxia concept look: bold, grounded,
+# multi-planar weathered granite blocks with crisp sunlit/shadowed cleavage cheeks, stepped mossy cap ledges,
+# and clustered talus aprons (replacing smooth cartoon egg domes).
 #
-#   B_moss_a : Rolling weathered Shan-Shui granite dome ridge massif (forest, field & village backdrop/flanks)
-#   B_moss_b : Stacked weathered granite tor cushions with soft horizontal seams (forest/field stacks)
-#   B_moss_c : Low elongated whaleback mossy hillside outcrop (forest/field stacks & boulders)
-#   B_moss_d : Nestled cluster of 4 smooth river-worn granite boulders (forest/field boulders)
-#   B_moss_e : Gently split rounded mossy boulder monolith with soft weathered cleft (forest/field boulders)
-#   B_moss_f : Smooth low mossy field stone / stepping pebble cluster (forest/field/village stones)
+#   B_moss_a : Sweeping stepped weathered granite hillside massif (forest, field & village backdrop/flanks)
+#   B_moss_b : Layered granite outcrop tor with cantilevered cap slab & talus skirt (forest/field stacks)
+#   B_moss_c : Elongated fractured angular granite ridge outcrop (forest/field stacks & hero outcrops)
+#   B_moss_d : Hero 6-stone weathered angular granite boulder cluster (forest/field boulders)
+#   B_moss_e : Split angular granite monolith with diagonal V-fissure & fragments (forest/field boulders)
+#   B_moss_f : Low angular weathered granite stepping outcrops & field stones (forest/field/village stones)
 #
 # Writes public/kit/dress/B_moss_<a..f>.gltf.
 # With --render <dir> writes Workbench contact sheets (game ~45 deg and hero low-3/4 angle).
@@ -19,9 +19,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'public', 'kit', 'dress')
 ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 
-DISSOLVE = 6.5   # degrees: smooth broad organic curves with calm painterly facets
-HARD = 34.0      # degrees: only genuine clefts/shoulders sharpen; dome curves stay silky smooth
-BEVEL = 0.08     # metres: soft weathered granite rounding
+DISSOLVE = 3.5   # degrees: crisp broad weathered granite planes
+HARD = 24.0      # degrees: sharp granite cleavage cheeks with softly chamfered weathered corners
+BEVEL = 0.065    # metres: weathered granite edge rounding
 
 
 def merge(into, bm):
@@ -45,18 +45,17 @@ def cut(bm, co, no, keep_inner=True):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
 
-def weathered_dome(
+def granite_block(
     rng, cx, cy, z0, rx, ry, rz,
-    yaw=0.0, flat_top=0.18, sink=0.22,
-    lobe_amp=0.14, soft_cuts=2, subdiv=2,
+    yaw=0.0, sink=0.26, cap_tilt=0.22,
+    side_cuts=5, shoulder_cuts=3, subdiv=2,
 ):
-    """Sculpts one softly weathered, organic rounded granite boulder or Shan-Shui dome:
-    subdivided icosphere shaped with low-frequency harmonic swells, broad gently flattened mossy crown,
-    anchored ground skirt, and 1-2 subtle weathered planar shoulders (never spiky or boxy)."""
+    """Sculpts one bold, angular weathered granite outcrop block: starts from an organically deformed
+    mass, then carves crisp planar side cleavage cheeks, a gently tilted mossy cap deck, and beveled
+    granite shoulders so sunlight and shadow split cleanly across sculptural 3D planes (never smooth eggs)."""
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=subdiv, radius=1.0)
 
-    # Seeded low-frequency harmonic phases for organic, non-spherical boulder fullness
     p1 = rng.uniform(0.0, math.tau)
     p2 = rng.uniform(0.0, math.tau)
     p3 = rng.uniform(0.0, math.tau)
@@ -66,43 +65,46 @@ def weathered_dome(
     cz, sz = math.cos(yaw), math.sin(yaw)
     for v in bm.verts:
         nx, ny, nz = v.co.x, v.co.y, v.co.z
-        # Broad smooth harmonic undulation (creates natural pillowed granite bulges)
+        # Broad irregular granite massing (flared stable grounded skirt, organic asymmetry)
         swell = (
             1.0
-            + lobe_amp * math.sin(nx * 2.1 + p1) * math.cos(ny * 1.7 + p2)
-            + (lobe_amp * 0.65) * math.cos(nz * 2.3 + nx * 1.4 + p3)
+            + 0.14 * math.sin(nx * 2.2 + p1) * math.cos(ny * 1.9 + p2)
+            + 0.09 * math.cos(nz * 2.4 + nx * 1.6 + p3)
         )
-        x = nx * rx * swell
-        y = ny * ry * swell
+        skirt = 1.0 + 0.18 * max(0.0, 0.25 - nz)
+        x = nx * rx * swell * skirt + lean_x * rx * max(0.0, (nz + 1.0) * 0.5)
+        y = ny * ry * swell * skirt + lean_y * ry * max(0.0, (nz + 1.0) * 0.5)
         z = nz * rz * swell
-
-        # Softly cushion/flatten the very crown so moss/grass feels natural on top
-        if nz > 0.35:
-            t = (nz - 0.35) / 0.65
-            z -= flat_top * rz * (t ** 1.7)
-
-        # Gentle upward lean & broad stable grounded lower skirt
-        up_t = max(0.0, (nz + 1.0) * 0.5)
-        skirt = 1.0 + 0.10 * max(0.0, 0.3 - nz)
-        x = x * skirt + lean_x * rx * up_t
-        y = y * skirt + lean_y * ry * up_t
-
-        # Rotate & lift so bottom sinks by `sink` share of rz before clean ground cut
         gx = cx + x * cz - y * sz
         gy = cy + x * sz + y * cz
         gz = z0 + z + rz * (1.0 - sink)
         v.co = Vector((gx, gy, gz))
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    center = Vector((cx, cy, z0 + rz * (0.78 - sink)))
 
-    # Just 1-2 gentle weathered planar shoulders (softly breaks pure ellipsoid without making a sharp canyon block)
-    center = Vector((cx, cy, z0 + rz * (0.85 - sink)))
-    for _ in range(soft_cuts):
-        a = yaw + rng.uniform(0.0, math.tau)
-        nz = rng.uniform(0.18, 0.58)
+    # 1. Broad tilted weathered cap deck (catches sunlight & holds painterly olive moss caps)
+    cap_a = yaw + rng.uniform(-0.8, 0.8)
+    cap_no = Vector((math.cos(cap_a) * cap_tilt, math.sin(cap_a) * cap_tilt, 1.0)).normalized()
+    far_cap = max((v.co - center).dot(cap_no) for v in bm.verts)
+    cut(bm, center + cap_no * (far_cap - rz * rng.uniform(0.14, 0.26)), cap_no, True)
+
+    # 2. Steep planar side cleavage cheeks distributed around the perimeter (crisp sunlit vs shaded faces!)
+    for k in range(side_cuts):
+        a = yaw + (k / max(1, side_cuts)) * math.tau + rng.uniform(-0.34, 0.34)
+        nz = rng.uniform(0.04, 0.34)
         no = Vector((math.cos(a), math.sin(a), nz)).normalized()
         far = max((v.co - center).dot(no) for v in bm.verts)
-        bite = min(rx, ry, rz) * rng.uniform(0.06, 0.13)
+        bite = min(rx, ry) * rng.uniform(0.11, 0.24)
+        cut(bm, center + no * (far - bite), no, True)
+
+    # 3. Oblique upper weathered granite shoulder bevels (steps the block from steep cheek into the cap)
+    for k in range(shoulder_cuts):
+        a = yaw + (k / max(1, shoulder_cuts)) * math.tau + rng.uniform(0.15, 0.85)
+        nz = rng.uniform(0.44, 0.78)
+        no = Vector((math.cos(a), math.sin(a), nz)).normalized()
+        far = max((v.co - center).dot(no) for v in bm.verts)
+        bite = min(rx, ry, rz) * rng.uniform(0.10, 0.22)
         cut(bm, center + no * (far - bite), no, True)
 
     # Plant cleanly flush on z = z0
@@ -111,85 +113,103 @@ def weathered_dome(
 
 
 def moss_shanshui_massif(seed):
-    """B_moss_a: Sweeping weathered Shan-Shui granite ridge massif (broad rolling hogback slopes with soft
-    exposed granite dome shoulders — replaces puffy blobs and sharp desert mesas on Forest/Field horizons)."""
+    """B_moss_a: Sweeping stepped weathered granite hillside massif (8 interlocking angular granite benches
+    & exposed cliff cheeks cascading into rolling meadow talus — matches Field/Forest horizons)."""
     rng = random.Random(seed)
     out = bmesh.new()
-    # Elongated asymmetrical main hogback granite ridge (broad & grounded, gently sloping flanks)
-    merge(out, weathered_dome(rng, -1.0, -1.0, 0.0, 14.5, 9.2, 11.8, yaw=0.12, flat_top=0.10, sink=0.44, lobe_amp=0.16, soft_cuts=4, subdiv=3))
-    # Sweeping lower left spur sloping gracefully down into the meadow
-    merge(out, weathered_dome(rng, -12.2, 1.6, 0.0, 10.6, 7.2, 7.6, yaw=-0.22, flat_top=0.14, sink=0.48, lobe_amp=0.15, soft_cuts=3, subdiv=3))
-    # Stepped right granite shoulder dome with crisp weathered cliff cheek
-    merge(out, weathered_dome(rng, 10.4, 0.6, 0.0, 9.8, 7.0, 8.8, yaw=0.28, flat_top=0.16, sink=0.45, lobe_amp=0.15, soft_cuts=4, subdiv=3))
-    # Lower foreground weathered granite apron & mossy knoll
-    merge(out, weathered_dome(rng, 2.6, 5.2, 0.0, 9.2, 5.8, 5.0, yaw=-0.15, flat_top=0.22, sink=0.48, lobe_amp=0.14, soft_cuts=3, subdiv=2))
-    merge(out, weathered_dome(rng, -7.8, 4.8, 0.0, 7.2, 5.0, 4.2, yaw=0.35, flat_top=0.24, sink=0.48, lobe_amp=0.13, soft_cuts=2, subdiv=2))
+    # Core towering stepped granite ridge spine
+    merge(out, granite_block(rng, -1.4, -1.2, 0.0, 12.2, 8.2, 13.6, yaw=0.14, sink=0.34, cap_tilt=0.28, side_cuts=6, shoulder_cuts=4))
+    merge(out, granite_block(rng, 8.6, -0.6, 0.0, 9.8, 7.0, 10.6, yaw=-0.24, sink=0.36, cap_tilt=0.24, side_cuts=5, shoulder_cuts=3))
+    merge(out, granite_block(rng, -11.8, 0.8, 0.0, 9.6, 6.8, 8.8, yaw=0.32, sink=0.38, cap_tilt=0.30, side_cuts=5, shoulder_cuts=3))
+    # Mid-tier stepped granite cliff benches jutting forward
+    merge(out, granite_block(rng, 1.8, 4.4, 0.0, 8.6, 5.4, 6.8, yaw=-0.12, sink=0.38, cap_tilt=0.22, side_cuts=5, shoulder_cuts=3))
+    merge(out, granite_block(rng, -7.4, 4.6, 0.0, 7.6, 5.0, 5.4, yaw=0.26, sink=0.40, cap_tilt=0.26, side_cuts=5, shoulder_cuts=3))
+    merge(out, granite_block(rng, 14.5, 2.2, 0.0, 7.4, 5.2, 5.8, yaw=-0.38, sink=0.40, cap_tilt=0.28, side_cuts=4, shoulder_cuts=3))
+    # Grounded lower granite apron & talus outcrop feet
+    merge(out, granite_block(rng, -16.8, 3.2, 0.0, 6.2, 4.4, 4.0, yaw=0.48, sink=0.42, cap_tilt=0.20, side_cuts=4, shoulder_cuts=2, subdiv=2))
+    merge(out, granite_block(rng, 7.8, 5.8, 0.0, 5.6, 4.2, 3.6, yaw=-0.52, sink=0.42, cap_tilt=0.20, side_cuts=4, shoulder_cuts=2, subdiv=2))
     return out
 
 
 def moss_granite_tor(seed):
-    """B_moss_b: Sculptural weathered granite tor — broad grounded dome supporting an offset leaning capstone
-    boulder and nestled mossy side stones (organic highland/forest landmark)."""
+    """B_moss_b: Sculptural stepped weathered granite tor — broad fractured bedrock shelf supporting an
+    angled overhanging capstone slab, flanking shoulder blocks, and grounded talus apron."""
     rng = random.Random(seed)
     out = bmesh.new()
-    # Broad slanted weathered granite bedrock mound
-    merge(out, weathered_dome(rng, -0.4, 0.0, 0.0, 5.4, 4.4, 3.0, yaw=0.16, flat_top=0.20, sink=0.38, lobe_amp=0.14, soft_cuts=3, subdiv=3))
-    # Offset perched rounded boulder resting asymmetrically across the upper left shoulder
-    merge(out, weathered_dome(rng, -1.6, -0.5, 2.0, 3.4, 3.0, 2.8, yaw=-0.38, flat_top=0.16, sink=0.34, lobe_amp=0.15, soft_cuts=2, subdiv=3))
-    # Secondary wedged shoulder boulder leaning against the right flank
-    merge(out, weathered_dome(rng, 3.2, 0.8, 0.0, 3.1, 2.7, 2.6, yaw=0.52, flat_top=0.18, sink=0.36, lobe_amp=0.14, soft_cuts=2, subdiv=3))
-    # Low mossy cobblestone nestled in front
-    merge(out, weathered_dome(rng, 0.8, 3.0, 0.0, 2.1, 1.8, 1.3, yaw=-0.65, flat_top=0.24, sink=0.42, lobe_amp=0.12, soft_cuts=1, subdiv=2))
+    # Broad stepped bedrock base shelf
+    merge(out, granite_block(rng, -0.3, -0.2, 0.0, 4.8, 3.9, 3.3, yaw=0.14, sink=0.32, cap_tilt=0.16, side_cuts=6, shoulder_cuts=3))
+    # Cantilevered angular granite capstone resting asymmetrically on the upper left deck
+    merge(out, granite_block(rng, -1.2, -0.5, 2.1, 3.4, 2.8, 3.1, yaw=-0.34, sink=0.26, cap_tilt=0.26, side_cuts=5, shoulder_cuts=3))
+    # Wedged stepped right shoulder bastion
+    merge(out, granite_block(rng, 3.1, 0.6, 0.0, 2.9, 2.5, 2.8, yaw=0.46, sink=0.34, cap_tilt=0.22, side_cuts=5, shoulder_cuts=2))
+    # Clustered talus apron stones anchoring the tor cleanly into meadow grass
+    merge(out, granite_block(rng, 0.9, 2.8, 0.0, 2.0, 1.6, 1.4, yaw=-0.58, sink=0.38, cap_tilt=0.18, side_cuts=4, shoulder_cuts=2, subdiv=2))
+    merge(out, granite_block(rng, -3.6, 1.6, 0.0, 1.8, 1.5, 1.3, yaw=0.72, sink=0.38, cap_tilt=0.20, side_cuts=4, shoulder_cuts=2, subdiv=2))
+    merge(out, granite_block(rng, 3.8, -1.8, 0.0, 1.6, 1.3, 1.1, yaw=1.12, sink=0.40, cap_tilt=0.18, side_cuts=4, shoulder_cuts=2, subdiv=2))
     return out
 
 
 def moss_whaleback_outcrop(seed):
-    """B_moss_c: Low elongated whaleback mossy granite outcrop nestled gently into rolling turf."""
+    """B_moss_c: Hero elongated fractured angular granite outcrop (signature Open Field foreground formation:
+    rising cleaved prow, stepped flank slabs, and nestled apron stones emerging from the meadow)."""
     rng = random.Random(seed)
-    out = weathered_dome(rng, 0.0, 0.0, 0.0, 5.8, 3.4, 2.6, yaw=0.08, flat_top=0.22, sink=0.40, lobe_amp=0.15, soft_cuts=2, subdiv=3)
-    merge(out, weathered_dome(rng, -3.4, 1.2, 0.0, 3.2, 2.4, 1.8, yaw=-0.35, flat_top=0.24, sink=0.42, lobe_amp=0.14, soft_cuts=1, subdiv=2))
-    merge(out, weathered_dome(rng, 3.6, -0.9, 0.0, 2.8, 2.2, 1.5, yaw=0.44, flat_top=0.22, sink=0.42, lobe_amp=0.14, soft_cuts=1, subdiv=2))
+    out = bmesh.new()
+    # Hero rising tilted angular granite prow
+    merge(out, granite_block(rng, -0.8, -0.2, 0.0, 4.6, 2.9, 3.1, yaw=0.12, sink=0.32, cap_tilt=0.34, side_cuts=6, shoulder_cuts=3))
+    # Stepped rear companion granite shelf
+    merge(out, granite_block(rng, 3.0, -0.7, 0.0, 3.4, 2.5, 2.2, yaw=-0.26, sink=0.36, cap_tilt=0.24, side_cuts=5, shoulder_cuts=2))
+    # Flanking wedged cheek block & lower front talus apron
+    merge(out, granite_block(rng, -3.8, 0.9, 0.0, 2.8, 2.1, 1.9, yaw=0.38, sink=0.36, cap_tilt=0.28, side_cuts=5, shoulder_cuts=2))
+    merge(out, granite_block(rng, 0.6, 2.0, 0.0, 2.2, 1.6, 1.3, yaw=-0.44, sink=0.40, cap_tilt=0.20, side_cuts=4, shoulder_cuts=2, subdiv=2))
+    merge(out, granite_block(rng, 5.2, 0.6, 0.0, 1.8, 1.4, 1.1, yaw=0.62, sink=0.42, cap_tilt=0.18, side_cuts=4, shoulder_cuts=2, subdiv=2))
+    merge(out, granite_block(rng, -5.4, -0.6, 0.0, 1.6, 1.3, 1.0, yaw=-0.75, sink=0.42, cap_tilt=0.22, side_cuts=4, shoulder_cuts=2, subdiv=2))
     return out
 
 
 def moss_boulder_cluster(seed):
-    """B_moss_d: Nestled cluster of 4 smooth river-worn mossy granite boulders for forest & field cover."""
+    """B_moss_d: Nestled 6-stone weathered angular granite boulder cluster (Forest & Field cover)."""
     rng = random.Random(seed)
     out = bmesh.new()
-    merge(out, weathered_dome(rng, -0.4, -0.3, 0.0, 2.8, 2.4, 2.3, yaw=0.22, flat_top=0.18, sink=0.34, lobe_amp=0.14, soft_cuts=2, subdiv=3))
-    merge(out, weathered_dome(rng, 2.1, 0.6, 0.0, 2.1, 1.8, 1.6, yaw=-0.48, flat_top=0.20, sink=0.36, lobe_amp=0.13, soft_cuts=1, subdiv=2))
-    merge(out, weathered_dome(rng, -2.2, 1.1, 0.0, 1.8, 1.6, 1.4, yaw=0.72, flat_top=0.22, sink=0.38, lobe_amp=0.14, soft_cuts=1, subdiv=2))
-    merge(out, weathered_dome(rng, 0.6, -2.0, 0.0, 1.6, 1.5, 1.2, yaw=1.20, flat_top=0.20, sink=0.38, lobe_amp=0.12, soft_cuts=1, subdiv=2))
+    # Hero tilted faceted granite boulder
+    merge(out, granite_block(rng, -0.5, -0.3, 0.0, 2.7, 2.2, 2.7, yaw=0.20, sink=0.30, cap_tilt=0.30, side_cuts=6, shoulder_cuts=3))
+    # Interlocking medium angular shoulder blocks
+    merge(out, granite_block(rng, 2.0, 0.5, 0.0, 2.1, 1.7, 1.9, yaw=-0.46, sink=0.34, cap_tilt=0.24, side_cuts=5, shoulder_cuts=2))
+    merge(out, granite_block(rng, -2.3, 0.9, 0.0, 1.9, 1.5, 1.6, yaw=0.68, sink=0.34, cap_tilt=0.26, side_cuts=5, shoulder_cuts=2))
+    # Low weathered apron stones grounding the cluster into turf
+    merge(out, granite_block(rng, 0.5, -2.1, 0.0, 1.7, 1.4, 1.2, yaw=1.18, sink=0.38, cap_tilt=0.18, side_cuts=4, shoulder_cuts=2, subdiv=2))
+    merge(out, granite_block(rng, 0.9, 2.1, 0.0, 1.4, 1.1, 0.95, yaw=-0.88, sink=0.40, cap_tilt=0.16, side_cuts=4, shoulder_cuts=2, subdiv=2))
+    merge(out, granite_block(rng, -2.1, -1.4, 0.0, 1.3, 1.0, 0.9, yaw=0.32, sink=0.40, cap_tilt=0.18, side_cuts=4, shoulder_cuts=2, subdiv=2))
     return out
 
 
 def moss_split_boulder(seed):
-    """B_moss_e: Broad rounded mossy boulder gently cleft down the middle (classic forest clearing landmark)."""
+    """B_moss_e: Angular granite monolith cleanly cleaved by a dramatic diagonal fissure + talus fragments."""
     rng = random.Random(seed)
-    whole = weathered_dome(rng, 0.0, 0.0, 0.0, 3.4, 2.9, 2.8, yaw=0.16, flat_top=0.18, sink=0.32, lobe_amp=0.15, soft_cuts=1, subdiv=3)
+    whole = granite_block(rng, 0.0, 0.0, 0.0, 3.2, 2.7, 3.3, yaw=0.18, sink=0.28, cap_tilt=0.26, side_cuts=6, shoulder_cuts=3)
     other = whole.copy()
-    no = Vector((0.88, 0.44, 0.16)).normalized()
-    # Separate cleanly along a weathered diagonal moss cleft
-    cut(whole, -no * 0.22, no, True)
-    cut(other, no * 0.22, no, False)
-    # Settle the smaller cleaved half slightly outward and down
+    no = Vector((0.86, 0.46, 0.22)).normalized()
+    cut(whole, -no * 0.24, no, True)
+    cut(other, no * 0.24, no, False)
     for v in other.verts:
-        v.co += Vector((0.35, 0.18, -0.18))
+        v.co += Vector((0.46, 0.24, -0.34))
     cut(other, Vector((0.0, 0.0, 0.0)), Vector((0.0, 0.0, -1.0)), True)
     merge(whole, other)
-    # Small companion mossy cobblestone tucked by the cleft
-    merge(whole, weathered_dome(rng, -2.4, 1.4, 0.0, 1.3, 1.1, 0.9, yaw=0.5, flat_top=0.20, sink=0.38, lobe_amp=0.12, soft_cuts=0, subdiv=2))
+    # Clustered angular granite fragments tumbled beside the split
+    merge(whole, granite_block(rng, -2.4, 1.4, 0.0, 1.4, 1.2, 1.05, yaw=0.52, sink=0.36, cap_tilt=0.20, side_cuts=5, shoulder_cuts=2, subdiv=2))
+    merge(whole, granite_block(rng, 2.3, -1.5, 0.0, 1.3, 1.0, 0.9, yaw=-0.64, sink=0.38, cap_tilt=0.22, side_cuts=4, shoulder_cuts=2, subdiv=2))
+    merge(whole, granite_block(rng, -0.6, 2.3, 0.0, 1.1, 0.9, 0.75, yaw=1.05, sink=0.40, cap_tilt=0.18, side_cuts=4, shoulder_cuts=2, subdiv=2))
     return whole
 
 
 def moss_field_stones(seed):
-    """B_moss_f: Smooth low mossy field stones & rounded granite pebbles for open meadow & woodland floors."""
+    """B_moss_f: Low angular weathered granite outcrops & stepping stones for open meadows & forest clearings."""
     rng = random.Random(seed)
     out = bmesh.new()
-    merge(out, weathered_dome(rng, 0.0, 0.0, 0.0, 1.5, 1.2, 0.85, yaw=0.30, flat_top=0.26, sink=0.40, lobe_amp=0.12, soft_cuts=1, subdiv=2))
-    merge(out, weathered_dome(rng, -1.4, 0.7, 0.0, 1.1, 0.9, 0.62, yaw=-0.55, flat_top=0.24, sink=0.42, lobe_amp=0.12, soft_cuts=0, subdiv=2))
-    merge(out, weathered_dome(rng, 1.3, -0.6, 0.0, 0.95, 0.85, 0.55, yaw=0.92, flat_top=0.22, sink=0.42, lobe_amp=0.12, soft_cuts=0, subdiv=2))
-    merge(out, weathered_dome(rng, 0.5, 1.1, 0.0, 0.75, 0.65, 0.42, yaw=-1.10, flat_top=0.22, sink=0.42, lobe_amp=0.10, soft_cuts=0, subdiv=2))
+    merge(out, granite_block(rng, 0.0, 0.0, 0.0, 1.5, 1.2, 0.92, yaw=0.28, sink=0.38, cap_tilt=0.18, side_cuts=5, shoulder_cuts=2, subdiv=2))
+    merge(out, granite_block(rng, -1.45, 0.65, 0.0, 1.15, 0.92, 0.72, yaw=-0.52, sink=0.40, cap_tilt=0.20, side_cuts=4, shoulder_cuts=2, subdiv=2))
+    merge(out, granite_block(rng, 1.35, -0.58, 0.0, 1.05, 0.85, 0.64, yaw=0.88, sink=0.40, cap_tilt=0.16, side_cuts=4, shoulder_cuts=2, subdiv=2))
+    merge(out, granite_block(rng, 0.45, 1.15, 0.0, 0.85, 0.70, 0.48, yaw=-1.08, sink=0.42, cap_tilt=0.15, side_cuts=4, shoulder_cuts=1, subdiv=2))
+    merge(out, granite_block(rng, -0.85, -1.05, 0.0, 0.78, 0.64, 0.44, yaw=1.42, sink=0.42, cap_tilt=0.16, side_cuts=4, shoulder_cuts=1, subdiv=2))
     return out
 
 
@@ -220,7 +240,7 @@ def to_object(name, bm):
     ob = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(ob)
     bev = ob.modifiers.new('bevel', 'BEVEL')
-    bev.width, bev.segments, bev.limit_method = BEVEL, 2, 'ANGLE'
+    bev.width, bev.segments, bev.limit_method = BEVEL, 1, 'ANGLE'
     bev.angle_limit = math.radians(HARD)
     bev.harden_normals = True
     wn = ob.modifiers.new('normals', 'WEIGHTED_NORMAL')
@@ -271,11 +291,11 @@ if '--render' in ARGS:
     sh = sc.display.shading
     sh.light = 'STUDIO'
     sh.color_type = 'SINGLE'
-    sh.single_color = (0.50, 0.56, 0.44)
+    sh.single_color = (0.52, 0.56, 0.58)
     sh.show_cavity = True
     sh.cavity_type = 'BOTH'
-    sh.cavity_ridge_factor = 1.2
-    sh.cavity_valley_factor = 1.3
+    sh.cavity_ridge_factor = 1.4
+    sh.cavity_valley_factor = 1.5
     sc.render.resolution_x, sc.render.resolution_y = 2200, 760
     sc.render.image_settings.file_format = 'PNG'
     cam_data = bpy.data.cameras.new('cam')

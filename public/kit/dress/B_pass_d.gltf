@@ -36,55 +36,55 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":1117,
+			"count":3518,
 			"max":[
-				11.011129379272461,
-				24.00986099243164,
-				7.654286861419678
+				14.210330963134766,
+				21.6197509765625,
+				7.1243791580200195
 			],
 			"min":[
-				-11.012768745422363,
-				0,
-				-7.656397342681885
+				-14.2103271484375,
+				6.708018255446868e-12,
+				-7.124375820159912
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":1117,
+			"count":3518,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5123,
-			"count":3318,
+			"count":10758,
 			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":13404,
+			"byteLength":42216,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":13404,
-			"byteOffset":13404,
+			"byteLength":42216,
+			"byteOffset":42216,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":6636,
-			"byteOffset":26808,
+			"byteLength":21516,
+			"byteOffset":84432,
 			"target":34963
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":33444,
+			"byteLength":105948,
 			"uri":"B_pass_d.bin"
 		}
 	]
