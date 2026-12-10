@@ -16,6 +16,7 @@
 // curvature find them from a depth pass, which this fight can't afford: it is CPU-bound and does not resolve its depth.
 // A curvature read off the normals per pixel, madebyevan.com's, lit whole facets of these coarse meshes.)
 import * as THREE from 'three';
+import type { RtGroundKind } from '../../../content/realtimeGround.ts';
 import type { LightRig } from './light.ts';
 
 type RGB = readonly [number, number, number];
@@ -57,6 +58,8 @@ export interface WorldStyle {
   strata?: number;
   /** Low-lying recess mist strength in the ground shader. */
   mistBand?: number;
+  /** Selective painterly detail contrast (0 uniform, 1 calm broad gouache planes + crisp focal edges/crevices). */
+  detailFocus?: number;
 }
 
 /** The stand-in sandstone, shared by both styles (linear light). */
@@ -102,19 +105,20 @@ export const WORLD_STYLES: readonly WorldStyle[] = [
     sat: 1.06,
     vignette: 0.42,
     exposure: 0.96,
-    ridge: 0.28,
+    ridge: 0.34,
     ridgeSun: 0.95,
-    valley: 0.48,
-    edgePx: 1.4,
+    valley: 0.54,
+    edgePx: 1.8,
     grit: 0.08,
     fine: 0,
     stains: 0,
     fog: 0.82,
     paint: 1,
     snow: 0,
-    footAO: 0.62,
-    strata: 0.92,
+    footAO: 0.66,
+    strata: 0.94,
     mistBand: 0.26,
+    detailFocus: 1,
   },
   {
     name: 'dramatic',
@@ -168,13 +172,108 @@ export const WORLD_STYLES: readonly WorldStyle[] = [
   },
 ];
 
+export interface RegionPalette {
+  floorA: RGB;
+  floorB: RGB;
+  top: RGB;
+  faceWarm: RGB;
+  faceDark: RGB;
+  faceAccent: RGB;
+  strataK: number;
+  moss: number;
+  stoneTint: RGB;
+}
+
+/** Per-region painterly rock & floor palettes (linear light), unified under the warm-sun / cool-slate gouache look. */
+export const REGION_PALETTES: Record<Exclude<RtGroundKind, 'none'>, RegionPalette> = {
+  canyon: {
+    floorA: [0.32, 0.25, 0.21],
+    floorB: [0.47, 0.35, 0.23],
+    top: [0.61, 0.42, 0.21],
+    faceWarm: [0.73, 0.47, 0.21],
+    faceDark: [0.33, 0.18, 0.11],
+    faceAccent: [0.24, 0.33, 0.48],
+    strataK: 1.0,
+    moss: 0.0,
+    stoneTint: [1.0, 1.0, 1.0],
+  },
+  pass: {
+    floorA: [0.28, 0.26, 0.25],
+    floorB: [0.40, 0.35, 0.29],
+    top: [0.46, 0.43, 0.40],
+    faceWarm: [0.49, 0.45, 0.42],
+    faceDark: [0.22, 0.23, 0.29],
+    faceAccent: [0.27, 0.34, 0.46],
+    strataK: 0.58,
+    moss: 0.1,
+    stoneTint: [0.56, 0.82, 1.55],
+  },
+  highlands: {
+    floorA: [0.29, 0.26, 0.22],
+    floorB: [0.42, 0.35, 0.26],
+    top: [0.38, 0.41, 0.48],
+    faceWarm: [0.46, 0.39, 0.34],
+    faceDark: [0.20, 0.22, 0.28],
+    faceAccent: [0.26, 0.35, 0.49],
+    strataK: 0.78,
+    moss: 0.22,
+    stoneTint: [0.50, 0.80, 1.75],
+  },
+  forest: {
+    floorA: [0.23, 0.26, 0.17],
+    floorB: [0.35, 0.34, 0.21],
+    top: [0.44, 0.43, 0.39],
+    faceWarm: [0.47, 0.44, 0.39],
+    faceDark: [0.25, 0.25, 0.26],
+    faceAccent: [0.31, 0.35, 0.38],
+    strataK: 0.26,
+    moss: 0.82,
+    stoneTint: [0.66, 0.86, 1.32],
+  },
+  field: {
+    floorA: [0.30, 0.30, 0.19],
+    floorB: [0.44, 0.38, 0.22],
+    top: [0.50, 0.46, 0.38],
+    faceWarm: [0.52, 0.46, 0.38],
+    faceDark: [0.28, 0.26, 0.25],
+    faceAccent: [0.34, 0.36, 0.39],
+    strataK: 0.24,
+    moss: 0.56,
+    stoneTint: [0.76, 0.90, 1.24],
+  },
+  village: {
+    floorA: [0.33, 0.28, 0.23],
+    floorB: [0.45, 0.38, 0.29],
+    top: [0.50, 0.45, 0.38],
+    faceWarm: [0.52, 0.44, 0.35],
+    faceDark: [0.28, 0.25, 0.24],
+    faceAccent: [0.32, 0.35, 0.40],
+    strataK: 0.32,
+    moss: 0.24,
+    stoneTint: [0.92, 0.90, 0.86],
+  },
+};
+
+export type BrushPresetId = 'calm' | 'balanced' | 'textured';
+
+/** Selective-detail brushwork presets (`&brush=calm|balanced|textured`): open-plane quietness & flat-brush stepping. */
+export const BRUSH_PRESETS: Record<BrushPresetId, { openDetail: number; brushStep: number }> = {
+  calm: { openDetail: 0.08, brushStep: 0.42 },
+  balanced: { openDetail: 0.2, brushStep: 0.22 },
+  textured: { openDetail: 0.36, brushStep: 0.12 },
+};
+
 const Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
 // (painted default on agy/painterly-style; &style= opens on any style, I cycles through them)
 const ASKED = WORLD_STYLES.findIndex((s) => s.name === Q?.get('style'));
 const START = ASKED >= 0 ? ASKED : WORLD_STYLES.findIndex((s) => s.name === 'painted');
+const ASKED_BRUSH = Q?.get('brush') as BrushPresetId | null;
+const START_BRUSH: BrushPresetId = ASKED_BRUSH && ASKED_BRUSH in BRUSH_PRESETS ? ASKED_BRUSH : 'balanced';
 
 /** The style the world has now. */
 export const WORLD_STYLE = { at: START, style: WORLD_STYLES[START]! };
+
+const C0 = REGION_PALETTES.canyon;
 
 /** The clay's share of the style (look.ts clayMaterial & painterlyNatureMaterial read these). */
 export const STYLE_U = {
@@ -195,8 +294,41 @@ export const STYLE_U = {
   uFootAO: { value: 0 },
   uStrata: { value: 0 },
   uMistBand: { value: 0 },
+  uDetailFocus: { value: 0 },
+  uOpenDetail: { value: BRUSH_PRESETS[START_BRUSH].openDetail },
+  uBrushStep: { value: BRUSH_PRESETS[START_BRUSH].brushStep },
+  uRegFloorA: { value: new THREE.Color(...C0.floorA) },
+  uRegFloorB: { value: new THREE.Color(...C0.floorB) },
+  uRegTop: { value: new THREE.Color(...C0.top) },
+  uRegFaceWarm: { value: new THREE.Color(...C0.faceWarm) },
+  uRegFaceDark: { value: new THREE.Color(...C0.faceDark) },
+  uRegFaceAccent: { value: new THREE.Color(...C0.faceAccent) },
+  uRegStrataK: { value: C0.strataK },
+  uRegMoss: { value: C0.moss },
+  uRegStoneTint: { value: new THREE.Color(...C0.stoneTint) },
   uStyleTime: { value: 0 },
 };
+
+/** Applies a region's painterly rock/earth/moss palette to the shared terrain & scatter uniforms. */
+export function setWorldRegion(kind: RtGroundKind) {
+  const p = kind === 'none' ? REGION_PALETTES.canyon : REGION_PALETTES[kind];
+  STYLE_U.uRegFloorA.value.setRGB(...p.floorA);
+  STYLE_U.uRegFloorB.value.setRGB(...p.floorB);
+  STYLE_U.uRegTop.value.setRGB(...p.top);
+  STYLE_U.uRegFaceWarm.value.setRGB(...p.faceWarm);
+  STYLE_U.uRegFaceDark.value.setRGB(...p.faceDark);
+  STYLE_U.uRegFaceAccent.value.setRGB(...p.faceAccent);
+  STYLE_U.uRegStrataK.value = p.strataK;
+  STYLE_U.uRegMoss.value = p.moss;
+  STYLE_U.uRegStoneTint.value.setRGB(...p.stoneTint);
+}
+
+/** Switches the selective-detail brushwork preset (`calm`, `balanced`, `textured`). */
+export function setBrushPreset(id: BrushPresetId) {
+  const b = BRUSH_PRESETS[id];
+  STYLE_U.uOpenDetail.value = b.openDetail;
+  STYLE_U.uBrushStep.value = b.brushStep;
+}
 
 /** Puts the world in style `at` (an index into WORLD_STYLES); the caller lights it again (world.ts setDay). */
 export function setWorldStyle(at: number) {
@@ -216,6 +348,7 @@ export function setWorldStyle(at: number) {
   STYLE_U.uFootAO.value = s.footAO ?? 0;
   STYLE_U.uStrata.value = s.strata ?? 0;
   STYLE_U.uMistBand.value = s.mistBand ?? 0;
+  STYLE_U.uDetailFocus.value = s.detailFocus ?? 0;
 }
 setWorldStyle(START);
 

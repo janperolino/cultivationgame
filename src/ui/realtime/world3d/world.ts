@@ -20,7 +20,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BEFORE, BEFORE_ON, DEV_DAY, lightAt, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
 import { clayMaterial, GRADE_SHADER, LIGHT_K, RAMP } from './look.ts';
-import { setWorldStyle, STYLE_U, styleRig, WORLD_STYLE } from './style.ts';
+import { setWorldRegion, setWorldStyle, STYLE_U, styleRig, WORLD_STYLE } from './style.ts';
 import { Things3d } from './things.ts';
 import { loadNaturePack, NatureScatter } from './nature.ts';
 import { MARKS, Marks3d } from './marks.ts';
@@ -197,6 +197,7 @@ export class World3d {
    */
   async setGround(g: RtGround) {
     if (this.ground) return;
+    setWorldRegion(g.kind);
     this.half = g.half;
     this.depthMaterial.uniforms.uHalf!.value = g.half;
     const material = clayMaterial();
