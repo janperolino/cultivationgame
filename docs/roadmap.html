@@ -4,7 +4,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <!--
-  Severed Heaven roadmap. Hand-written from plan.md, docs/design.md, docs/small-calls.md and a read of src/ on 2026-11-30; refreshed 2026-12-01 for R2, RS, R2b, R2c, the stats overhaul and techniques as parts. Refreshed 2026-12-07 after the plan audit: the fight in 3D, and every line drawn as a map under one overall map (the ALL_, RT_, CORE_ and DOCS_ arrays: N is the boxes, E is what needs what).
+  Severed Heaven roadmap. Hand-written from plan.md, docs/design.md, docs/small-calls.md and a read of src/ on 2026-11-30; refreshed 2026-12-01 for R2, RS, R2b, R2c, the stats overhaul and techniques as parts. Refreshed 2026-12-07 after the plan audit: the fight in 3D, and every line drawn as a map under one overall map (the ALL_, RT_, CORE_ and DOCS_ arrays: N is the boxes, E is what needs what). Refreshed 2026-12-09: the real-time line regrouped into eight categories (plan.md), its boxes named by what they are with the old numbers in their tips; the 45° camera, the hybrid ground and the VFX library on the done shelf and in The game today.
   No generator: the data is the ROAD, DONE, UNPLACED and SYSTEMS arrays in the script below (the "At a glance" strip is computed from ROAD).
   To refresh: ask a Claude session to re-read plan.md Status/Open questions, design.md "Still to design",
   and small-calls.md, then edit those arrays and republish (Artifact tool, same file path).
@@ -182,7 +182,7 @@ details.ms[open] summary::before{content:"▾"}
 <header class="top">
   <div class="titlerow">
     <h1>Severed Heaven Roadmap</h1>
-    <span class="asof">as of 2026-12-07, the plan audit: every line drawn as a map of what needs what, under one overall map · from plan.md, design.md, small-calls.md and src/</span>
+    <span class="asof">as of 2026-12-09: the real-time line in eight categories, each box named by what it is; every line a map of what needs what, under one overall map · from plan.md, design.md, small-calls.md and src/</span>
   </div>
   <nav class="tabs" role="tablist">
     <button class="tab" role="tab" id="tab-roadmap" aria-controls="roadmap" data-view="roadmap">The road ahead</button>
@@ -309,41 +309,54 @@ const DONE = [
   "R0 The real-time fight prototype (dev-only)","R1 The four looks ported from the mod's Technique Studio","RS The busy-map spike: about 40,000–50,000 groups at 60 fps","R2 Realm speed and scale: each fighter on its realm's clock, arts five times bigger at Core","R2b The feel pass: Focus-paid dodges, recovery, buffering, hit-stop, projectile clashes, basic strings and finishers","R2c The feel pass, second round: poise and staggers, clashes, the Shield gathered, battle IQ, duel records","RA1 The parts shape: a technique is tags and forms, a form a chain of parts; six slots on the bar"]},
  {n:"The real-time line: the fight goes 3D", c:"R3 to R5.17", src:"plan.md › Status, Done; plan-archive.md, Moved on 2026-12-07", items:[
   "R3 The view test: top-down picked","R4–R4.3 The drawn rig, its painted finish and its clothing (R4.1's baked 3D figure dropped)","R5 Terrain and destruction: five grounds, height, rock that breaks, fire and water","R5.2 and R5.3 Depth, and the figure's depth at the lean","R5.6 The figure in 3D, live, and R5.8 its wardrobe and moves","R5.7 The painted ground, closed into R5.10","R5.10 The fight drawn in 3D, R5.10.1 the canyon kit, R5.10.6 the arena editor","R5.12 The garment bind and R5.15 the figures on VRM 1.0","R5.17 The max-speed run, made in Blender: the animation bench's first clip"]},
+ {n:"The real-time line: the ground and the camera", c:"5 boxes, 2026-12-08 to 12-09", src:"plan.md › Status, The real-time line", items:[
+  "The hybrid ground: rolling ground, rock models as the height, the dressing on top (was R5.10.13)","Dressing by rule: the rock along the cliffs (was R5.10.12)","The 2D ground gone: every kind on the hybrid ground (was R5.10.16)","Variants and modifiers as data: the canyon's terraces and pillar basin; flooded, burnt, after a beast tide (was R5.10.17)","The steeper camera: the figures' lean gone, the view at 45°, every fighter's ghost through rock (was R5.10.34)"]},
  {n:"Designs settled", c:"2026-11-30 to 12-01", src:"design.md › The stats overhaul; Techniques as parts", items:[
   "The stats overhaul (expanded into ST1–ST8)","Techniques as parts (expanded into RA1–RA7)"]},
 ];
 
-/* The real-time line as a map (plan.md › Status, The real-time line). id: [x, y, title, sub, kind, tip]
-   kind: next = free to start now · key = where streams join · trail = can trail the gate · out = Jan's own work or another line's */
+/* The real-time line as a map (plan.md › Status, The real-time line: eight categories since 2026-12-09). id: [x, y, title, sub, kind, tip]
+   kind: next = free to start now · key = where things join · trail = can trail the gate · out = Jan's own work or another line's.
+   A box is named by what it is; its old number is in its tip. Finished boxes are on the done shelf, not here. */
 const RT_N = {
- r8:[20,30,"R5.10.8 The 3D fight","looked at and measured","next","Nobody has looked at the merged 3D fight in a visible window, and its frame time was never measured. Needs Jan at the window."],
- r10:[220,30,"R5.10.10 Terrace bands","slopes, in the rules","","The canyon laid out as terrace bands with slopes a fighter walks up. A rules change in src/core."],
- r9:[420,30,"R5.10.9 The kit's shapes","columns, diagonals, ledges","","Column-shaped wall pieces, diagonal edges, ledges and dressing by rule. Opens on Jan's call on the kit's look study."],
- r4:[420,92,"R5.4 Moving over terrain","and shots with height","","Crossing an arena without stopping dead, and shots that fly at a height. Rules. RA3's shots read it."],
- kits:[620,30,"R5.9, R5.10.2–R5.10.5","terrain past the canyon","trail","Rock-block doodads, then the highlands, forest, field, pass and village kits. The kits are independent of each other."],
- ed:[820,30,"R5.10.11 The editor","its leftovers","trail","Strokes that rebuild only what they touch, start spots kept clear, brushes for scrub and rubble."],
- redo:[20,180,"Jan's outfit redo","every outfit, for skirt bones","out","Jan redesigns every outfit for skirt bones before any is rigged. His own work, a garment a session."],
- r20:[220,180,"R5.20 Long skirts","skirt bones baked into clips","","One skirt skeleton hung from the hips, never weighted to the legs, baked into every clip. Rigging waits (Jan, 2026-12-07)."],
- r14:[420,180,"R5.14 Cloth in the fight","the wardrobe on 16 fighters","","Every figure in the fight wears the baked skirts inside the frame budget. Re-scoped at its talk."],
- hair:[420,242,"Hair","the male's, and Hair 3","out","Not boxed: the male base has no hair, and Hair 3's side locks press into her chest."],
- a13:[620,100,"A13 The art rework","the style, from the art line","out","Docs and art: the 2D painterly direction. R5.10.7's talk asks whether it is picked first."],
- look:[620,180,"R5.10.7 The look","shader and textures, last","key","A shader of our own and textures made for it, so the ground and the dressed figures read as one painting. After all it paints (Jan, 2026-12-07)."],
- r18:[20,310,"R5.18 The glide run","the animation bench","next","The qinggong run for robes that cover the legs: short quick steps and a long float."],
- r19:[220,310,"R5.19 Motion into clips","nothing posed in code","","The jog and run leans, backpedalling, flight, the dash, the swing's step and the commanding hand, as clips or keyed poses."],
- r11:[20,380,"R5.11 Effects into 3D","spells sort with the rock","next","The arts' looks, particles, fire, water, smoke and marks moved from the 2D layer into the 3D scene."],
- r1:[220,442,"R5.1 Fire, water, marks","their look, after R5.11","trail","What is left of the terrain look pass."],
- ra2:[420,380,"RA2 The melee kinds","rules built, looks to judge","","The strike, the wave and a dash that hits. Ticked when Jan is satisfied with the look and with the body performing it."],
- ra3:[620,380,"RA3 The spell kinds","shots, beams, what stays","","Eight of the mod's techniques in two sessions. Its rules can be built ahead and left unticked."],
- ra45:[820,380,"RA4, RA5","the kit's AI, Jan's playtest","","RA4: the AI reads whatever kit it has. RA5: loadouts, then Jan plays with friends."],
- ra67:[1020,380,"RA6, RA7","generator, flying swords","trail","Two spikes: the technique generator and workshop, and flying swords."],
- gate:[1020,180,"The gate","the dev fight holds up","key","Proposed by the audit, for Jan to confirm: the look done and the playtest played, with everything they stand on."],
- stc:[1220,30,"Stats checkpoint","the core line","out","ST1–ST8 built and played."],
- bm:[1220,105,"The busy map","the core line","out","Its contacts open a fight."],
- r6:[1220,180,"R6","Real-time in the game","out","The real-time fight replaces or sits beside the turn-based one. On the core line."],
+ r8:[20,30,"The 3D fight measured","looked at, frame time","next","Nobody has judged the 3D fight in a visible window, and its frame time is only part-measured (begun 2026-12-08). Needs Jan at the window. Was R5.10.8."],
+ r15:[220,30,"Figures cheap to draw","fewer draws, lighter bones","","Fewer draw calls and lighter spring bones, so 16 fighters fit the frame. View only. Was R5.10.15."],
+ wild:[20,110,"The five wild terrains","karst first, then four more","next","Karst hills and sinkholes (it settles how a terrain kit is made), hills and grassland, bamboo forest and marsh, the coast with its tide, needle peaks and the stone forest. Each stands on variants as data, done. Were R5.10.18 to R5.10.22."],
+ roads:[220,110,"Roads and bridges","through any terrain","","A footpath, a cart road or the military road laid along a line, with its clutter, and a bridge or ferry where it meets water. Was R5.10.23."],
+ ctx:[420,110,"A place picks its arena","terrain, variant, road, scale","","A fight called from a place takes its terrain, variant, road and region, and the realm sets its size. Wired to the world map with R6. Was R5.10.30."],
+ ed:[620,110,"The editor, for the hybrid","height and assets","trail","Painting the ground's height and placing assets on the hybrid ground. Can trail. Was R5.10.11."],
+ realms:[220,172,"Interiors and realms","mine, caves, realms, dungeons","trail","Interiors (the mine and the caves), then the Border Wilds' two secret realms, then dungeon realms as arenas chained. Were R5.10.31 to R5.10.33."],
+ scale:[420,172,"Arenas that scale","tiles, drawing by distance","","A shape from what calls the fight, the ground in tiles built as things come near, full models near and cheaper ones further out. Measured against the frame budget. Was R5.10.26."],
+ houses:[20,314,"Houses and walls","villages and the fort","next","A Blender script for buildings that break into rubble, and villages as kits: farming, fishing, stilt, cave, the herder camp, the fort. Stands on variants as data, done. Was R5.10.24."],
+ wall:[220,252,"The Wall of Piled Bones","as tall as cliffs","","Rammed earth and beast-king bone: the wall top, the bonefield, a breach, a fort on the wall. Was R5.10.27."],
+ rings:[220,376,"Rings and grounds","training, tournaments","","A sect courtyard with stakes and dummies, and tournament rings won by ring-out. Was R5.10.25."],
+ city:[420,314,"Cities","River-Bend first","","River-Bend City's walls, quays, streets and rooftops, then Heaven's Eye and the City of the Guarded Mouth. Needs the houses and arenas that scale. Was R5.10.29."],
+ tide:[620,252,"Beast tide defence","waves, a breach, crowds","","The Wall and the bonefield, the tide in waves, defenders on the wall, crowds in tiers. Needs the Wall and arenas that scale. Rules and view. Was R5.10.28."],
+ redo:[20,454,"Jan's outfit redo","every outfit, for skirt bones","out","Jan redesigns every outfit for skirt bones before any is rigged. His own work, a garment a session."],
+ skirt:[220,454,"Long skirts","skirt bones baked into clips","","One skirt skeleton hung from the hips, never weighted to the legs, baked into every clip. Rigging waits (Jan, 2026-12-07). Was R5.20."],
+ cloth:[420,454,"Cloth in the fight","the wardrobe on 16 fighters","","Every figure in the fight wears the baked skirts inside the frame budget. Was R5.14."],
+ hair:[420,516,"Hair","the male's, and Hair 3","out","Not boxed: the male base has no hair, and Hair 3's side locks press into her chest."],
+ paint:[820,454,"The painterly shader","and textures, last","key","A shader of our own and textures made for it, so the ground and the dressed figures read as one painting. The figures and the light begun 2026-12-08; Jan's six textures tried and reverted 2026-12-09. After all it paints (Jan, 2026-12-07). Was R5.10.7."],
+ a13:[620,560,"A13 The art rework","the style, from the art line","out","Docs and art: the 2D painterly direction. The shader's talk asks whether it is picked first."],
+ glide:[20,596,"The glide run","the animation bench","next","The qinggong run for robes that cover the legs: short quick steps and a long float. Was R5.18."],
+ clips:[220,596,"Motion into clips","nothing posed in code","","The jog and run leans, backpedalling, flight, the dash, the swing's step and the commanding hand, as clips or keyed poses. Was R5.19."],
+ fx3d:[20,676,"Effects into 3D","the VFX library, begun","next","The arts' looks, particles, fire, water, smoke and marks moved into the 3D scene. Begun 2026-12-09: the ground's marks, the fire as flame tongues, and a library of 3D blocks with a lab (?rt&f3d&vfx). Was R5.11."],
+ conv:[220,676,"The technique converter","the mod's looks, drawn in 3D","","The looks keep their design and draw in 3D through shader-drawn calls, sharp at any size, with a light and their depth. Ember Bolt is the pilot (&look3d=). Was R5.11b."],
+ marks:[220,738,"Fire, water, marks","what a fight leaves","trail","What is left of the terrain look pass. Can trail. Was R5.1."],
+ melee:[420,818,"The melee kinds","rules built, looks to judge","","The strike, the wave and a dash that hits. Ticked when Jan is satisfied with the look and with the body performing it. Was RA2."],
+ move:[420,880,"Moving over terrain","and shots with height","next","Crossing an arena without stopping dead, and shots that fly at a height. Rules. Was R5.4."],
+ spell:[620,818,"The spell kinds","shots, beams, what stays","","Eight of the mod's techniques in two sessions. Its rules can be built ahead and left unticked. Was RA3."],
+ ai:[820,818,"The AI reads the kit","whatever kit it has","","The AI plays whatever kit it is given, with no art's id in its code. Was RA4."],
+ play:[1020,818,"Jan's playtest","loadouts, then play","","Loadouts picked and saved, then Jan plays with friends. Was RA5."],
+ spikes:[1220,880,"Two spikes","generator, flying swords","trail","The technique generator and workshop, and flying swords. Can trail. Were RA6 and RA7."],
+ stc:[1020,380,"Stats checkpoint","the core line","out","ST1–ST8 built and played."],
+ bm:[1020,516,"The busy map","the core line","out","Its contacts open a fight."],
+ gate:[1220,454,"The gate","the dev fight holds up","key","Proposed by the audit, for Jan to confirm: the painterly shader done and the playtest played, with everything they stand on."],
+ r6:[1220,516,"R6","Real-time in the game","out","The real-time fight replaces or sits beside the turn-based one. On the core line."],
 };
 // [from, to, soft]: soft = leads to work that can trail, or a soft need
-const RT_E = [["r8","r10"],["r10","r9"],["r10","r4"],["r9","kits",1],["kits","ed",1],["r9","look"],["redo","r20"],["r20","r14"],["r14","look"],["hair","look"],["a13","look",1],["look","gate"],["r18","r19"],["r19","ra2"],["r11","ra2"],["r11","r1",1],["ra2","ra3"],["r4","ra3"],["ra3","ra45"],["ra45","gate"],["ra45","ra67",1],["gate","r6"],["stc","bm"],["bm","r6"]];
-const RT_LABELS = [[20,20,"The arena"],[20,170,"Outfits and hair"],[20,300,"Motion"],[20,372,"Effects and techniques"],[620,172,"The look"],[1220,20,"The core line"]];
+const RT_E = [["r8","r15"],["r15","scale",1],["wild","roads"],["roads","ctx"],["wild","realms",1],["houses","wall"],["houses","rings"],["houses","city"],["wall","tide"],["scale","tide"],["scale","city"],["redo","skirt"],["skirt","cloth"],["cloth","paint"],["hair","paint"],["a13","paint",1],["paint","gate"],["glide","clips"],["clips","melee"],["fx3d","conv"],["conv","melee"],["fx3d","marks",1],["melee","spell"],["move","spell"],["spell","ai"],["ai","play"],["play","gate"],["play","spikes",1],["stc","bm"],["bm","r6"],["gate","r6"]];
+const RT_LABELS = [[20,20,"1 Camera and frame rate"],[20,100,"2 Terrain"],[20,242,"3 Built places"],[20,444,"4 Outfits, hair and cloth"],[820,444,"8 Shaders and the look"],[20,586,"5 Animation"],[20,666,"6 VFX"],[20,808,"7 Combat and techniques"],[1020,370,"The core line"]];
 
 /* The core line as a map (plan.md › Status, The core line). It builds one phase at a time whatever the map allows. */
 const CORE_N = {
@@ -378,7 +391,7 @@ const DOCS_N = {
  atlas:[20,105,"The atlas fill","the other continents","","The rest of Severed Heaven on the Morning Star Continent's pattern, a region at a time. Once the Border Wilds are solid."],
  lwx:[220,105,"The living world","the core line","out","Its long travel reads the other continents."],
  p313:[20,180,"P3.13 Tone pass","the AI expansion's","","Dark scenes rerun, the JSON failure rate measured, a sameness check, the playbook played through. It holds nothing up."],
- lookx:[220,180,"R5.10.7 The look","the real-time line","out","Its talk asks whether A13's style is picked first."],
+ lookx:[220,180,"The painterly shader","the real-time line","out","Its talk asks whether A13's style is picked first."],
  f2:[20,255,"F2 The haul","coming back, counted up","","Coming back counted up with a reveal: pills flipping to rarity, herbs aged, mastery reached. UI only, independent of the art."],
  a13:[20,423,"A13 The art rework","2D painterly, first","next","The screens, portraits and map moved from the gilded void look toward 2D painterly, with Tale of Immortal and Warm Snow as the references. First on the art line (Jan, 2026-12-07)."],
  a31:[220,255,"A3.1 The cave repainted","Cultivate and Routine","","Warmer light and godrays on Cultivate, Routine's own painting, orbs from the stage's true edge."],
@@ -393,7 +406,7 @@ const DOCS_E = [["cf","cfpx"],["atlas","lwx"],["a13","lookx",1],["a13","a31"],["
 
 /* The overall map: the three lines, and what waits on what among them. */
 const ALL_N = {
- rt:[220,30,"The real-time line","streams, the look, the gate","next"],
+ rt:[220,30,"The real-time line","eight categories, the gate","next"],
  st:[20,120,"ST1–ST8","the stats overhaul","next"], tp:[20,190,"How time passes","design","next"],
  bm:[220,120,"The busy map","design + phases","key"], r6:[420,120,"R6","Real-time in the game"],
  n:[420,190,"N4–N8","People and ties"], gt:[420,260,"Guild trade","design + phases"],
@@ -410,8 +423,8 @@ const ALL_LABELS = [[20,20,"The real-time line"],[20,110,"The core line"],[20,33
 // a lane's boxes as glance items; "out" boxes belong to another line
 const lane = N => Object.values(N).filter(n => n[4] !== "out").map(n => ({s: n[4] === "next" ? "next" : "later", t: n[2]}));
 const ROAD = [
- {id:"fight", name:"The real-time line", sub:"The real-time fight in the dev screen, with placeholder numbers and no save change. Four streams lead into the look, and the look into the gate, where the line joins the core line at R6", src:"plan.md › Status, The real-time line",
-  N:RT_N, E:RT_E, o:{W:164, vw:1404, vh:510, labels:RT_LABELS, label:"The real-time line as a map: the arena, outfits and hair, motion, and effects and techniques lead into the look, then the gate, then R6"}},
+ {id:"fight", name:"The real-time line", sub:"The real-time fight in the dev screen, with placeholder numbers and no save change. Eight categories since 2026-12-09, each box named by what it is (its old number in its tip). The painterly shader and Jan's playtest lead into the gate, where the line joins the core line at R6", src:"plan.md › Status, The real-time line",
+  N:RT_N, E:RT_E, o:{W:164, vw:1404, vh:940, labels:RT_LABELS, label:"The real-time line as a map in eight categories: camera and frame rate, terrain, built places, outfits, hair and cloth, animation, VFX, combat and techniques, and shaders and the look, then the gate, then R6"}},
  {id:"core", name:"The core line", sub:"Everything that changes the game's rules or the save, strictly one phase at a time. The map says which orders are possible: after the busy map, People, Guild trade and Core Formation's phases are independent, and which comes first is Jan's pick at the time", src:"plan.md › Status, The core line; The layers",
   N:CORE_N, E:CORE_E, o:{W:164, vw:1404, vh:473, ids:true, label:"The core line as a map: the stats overhaul and the busy map first, then real-time in the game, people, trade, Core Formation, the living world, M7 and M8"}},
  {id:"docs", name:"Docs and art", sub:"Beside both lines: design sessions one at a time on main, one session on the atlas at a time, and the art backlog whenever Jan takes it up. The art rework comes first and the screens wait for its style", src:"plan.md › Status, Docs and art; Backlog",
@@ -552,7 +565,7 @@ const SYSTEMS = [
   {id:"turn", s:"built", t:"Turn-based combat", d:"Main and minor actions, order by Agility, a seeded stream, protective qi and the realm gap (a climb, then a jump). Fights you play take the whole stage and end only by a win, flight, surrender, talk or a fall; sure wins resolve themselves.", io:["Reads: the sheet, gear, techniques, Daos","Feeds: wounds, loot, deeds, opinions, the Chronicle"], f:"core/combat/ (fight.ts 2,200 lines), core/played.ts, playFight.ts, ui/CombatScreen.tsx", stat:"~19 enemies, ~36 beasts"},
   {id:"spar", s:"built", t:"Spars", d:"Asked of people at a power's training ground or on a known person's page; the first spar always teaches.", io:["Feeds: techniques, mastery"], f:"core/spar.ts"},
   {id:"scenefight", s:"built", xp:"Part of going in, so it needs a key.", t:"Fights inside a scene", d:"A go-in fight plays on the scene's painting, a beat of narration a turn, typed turns allowed. The law, followers and a backer's projection join on their turns.", io:["Reads: the scene's frame and who's in it","Feeds: back into the scene"], f:"core/combat/joins.ts, ui/GoInScreen.tsx"},
-  {id:"rt", s:"proto", t:"Real-time fight (R0–R5.17)", d:"You against AI foes, as a duel or a 16-fighter skirmish, drawn as one three.js scene under a fixed 40° camera with PixiJS effects and UI over it: a canyon built from a kit of pieces with mesas that break, an arena editor, two base bodies on VRM 1.0 dressed from a wardrobe, and clips with the run and the rush made in Blender. The rules: arts as chains of parts (RA2 added the strike, the wave and a dash that hits), each realm on its own clock, Focus, recovery, buffering, hit-stop, clashes, poise and staggers, a Shield you gather, battle IQ, and duel records that replay. Rules headless at 60 Hz, seeded; npm run sim -- realtime measures it.", io:["Reads: the realm and stage","Feeds: nothing yet"], f:"core/realtime/ (fight, ai, record, ground, arena), ui/realtime/ (world3d, fig3d), content/realtime*.ts", thin:"Dev-only (?rt, and ?rt&f3d for the 3D fight). Not wired into play; the turn-based engine is still every real fight. The 3D fight's frame time was never measured in a visible window (R5.10.8)."},
+  {id:"rt", s:"proto", t:"Real-time fight (R0 to the 45° camera)", d:"You against AI foes, as a duel or a 16-fighter skirmish, drawn as one three.js scene under a fixed 45° camera, every fighter hidden by rock drawn as a ghost, with PixiJS UI and the effects not yet ported over it: every kind of ground on the hybrid (rolling ground, rock models as the height, dressing by rule) with variants and modifiers as data, a VFX library of 3D blocks with a lab, two base bodies on VRM 1.0 dressed from a wardrobe, and clips with the run and the rush made in Blender. The rules: arts as chains of parts (RA2 added the strike, the wave and a dash that hits), each realm on its own clock, Focus, recovery, buffering, hit-stop, clashes, poise and staggers, a Shield you gather, battle IQ, and duel records that replay. Rules headless at 60 Hz, seeded; npm run sim -- realtime measures it.", io:["Reads: the realm and stage","Feeds: nothing yet"], f:"core/realtime/ (fight, ai, record, ground, arena), ui/realtime/ (world3d, fig3d), content/realtime*.ts", thin:"Dev-only (?rt, and ?rt&f3d for the 3D fight). Not wired into play; the turn-based engine is still every real fight. The 3D fight's frame time is only part-measured, and needs a visible window (The 3D fight measured)."},
  ]},
  {c:"The world", p:"The Border Wilds at true size: the map, places you walk into, and what happens on the road.", items:[
   {id:"map", s:"built", t:"The World map and travel", d:"A painted region with fog of war in four states, roads, gates, veins, bounty boards. Set a course, travel by days, meet encounters on the way.", io:["Reads: the atlas, fog, your realm","Feeds: encounters, places, quests"], f:"core/map/ (travel, encounters, fog, route), ui/MapScreen.tsx, ui/map/", stat:"one region painted, qm-bianhuang"},

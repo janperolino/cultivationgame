@@ -1606,6 +1606,8 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             return 'Readying the fight';
           }
           loaded = true;
+          // (the capture tool waits on this, tools/capture.mjs)
+          (window as unknown as { rtReady?: boolean }).rtReady = true;
           return null;
         }
         return !ground
