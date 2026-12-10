@@ -1,8 +1,14 @@
-# The turning camera (`&turn`), a trial
+# The fight's camera: a turn tried, the tilt that eases itself kept
 
-A camera that turns around the player, its tilt kept where it is (45° by default), asked for by Jan on 2026-12-09
-after the terrain on the camera's side kept hiding the fighters. Built on the hub branch as a dev switch; the fight's
-rules never read the camera, so records and replays are unaffected.
+On 2026-12-09 the terrain on the camera's side kept hiding the fighters. Two answers were tried: a camera that turns
+round the player, and a tilt that eases itself. **The tilt that eases itself is kept** (Jan: "this might just be
+it"), on in every fight; **the turn is left out**. Its code is commit 7cefbba (`&turn`), not in main. This page is the
+record of both.
+
+Why the turn was left out: Jan found it worked ("the execution is fine") but questioned whether it was worth it,
+since "the player still has to move it themselves". Turning or tilting by hand is one more thing to steer in a fast
+fight. Fast WASD-and-cursor games keep the camera fixed, and a turn would have made every art, every arena's backdrop
+and every wall's back face work from all four sides.
 
 ## How shipped games do it
 
@@ -19,7 +25,7 @@ rules never read the camera, so records and replays are unaffected.
 Nothing forces steps on us, since the terrain and figures are real 3D. Jan picked **free while held, snapped to the
 nearest 45° when let go**, and **WASD relative to the screen**.
 
-## What the trial does
+## What the turn trial did (7cefbba, not in main)
 
 `?rt&f3d&foes=2&turn` (any ground). The middle button held and dragged:
 
@@ -73,12 +79,12 @@ From the most visible:
 - **The raked canyon** (`&variant=raked`, `RtRake`) is moot if the camera turns. Turning is itself the fix for terrain
   hiding the player: turn to the open side.
 
-## After it: the tilt that eases itself (`&autotilt`)
+## Kept: the tilt that eases itself
 
 Jan, after trying the turn: the execution is fine, but "the player still has to move it themselves", and turning or
 tilting by hand isn't seamless in a fast fight. Fast WASD-and-cursor games (Diablo, Path of Exile, Hades, Last Epoch)
-keep the camera fixed and solve hiding in the level and the renderer. So the next trial is a camera nobody drives:
-`?rt&f3d&foes=2&autotilt`.
+keep the camera fixed and solve hiding in the level and the renderer. So the camera nobody drives, on in every fight
+(`&autotilt=0` turns it off):
 
 - It stays at the tilt set by hand (45°) until rock nearer the eye hides you or the foe nearest you (within 20 m).
 - It then eases steeper (toward straight down) just far enough to see over that rock, a metre up the figure, with
@@ -88,12 +94,15 @@ keep the camera fixed and solve hiding in the level and the renderer. So the nex
 - Moving down the screen, toward the eye, the way back is slower (Jan, on first try: "this might just be it", then
   "if the player is moving downwards still then it should ease off a little slower since they might still be
   climbing"): at 3 m/s or more the wait is 0.8 s longer and the ease back 65% slower, less for less.
-- It only tilts, never turns, so WASD keeps its ways. It works with `&turn` too, looking down the turned way.
+- It only tilts, never turns, so WASD keeps its ways.
 - The rule is `src/ui/realtime/autoTilt.ts` (`clearTilt`, `AutoTilt`, the numbers in `AUTO_TILT`), with tests. It
   reads the rules' heights (`groundAt`), so trees and houses don't count. It costs about 0.03 ms a frame.
 
-## Not done
+## Later (Jan's notes, not built)
 
-- No keys for turning (Q and E cycle the movement arts).
-- No compass on the screen. The edge arrows still point at the fighters off screen.
-- The launcher has no switch; `&turn` only.
+- **Smaller at higher realms**, where it matters less ("its really dependent tbh. Probably make its influence
+  smaller at higher realms cuz it matters less").
+- **A player setting** for it once the real-time line is finished ("Maybe give players the option to change the
+  setting when we do finish the real time").
+- Looking ahead, so it tilts just before rock hides you rather than just after: offered, left for now ("its fine for
+  now").

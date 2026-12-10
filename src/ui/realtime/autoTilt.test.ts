@@ -20,12 +20,8 @@ describe('clearTilt', () => {
     expect(t).toBeLessThan(45);
   });
 
-  it('stops at the floor, and follows a turned way down the screen', () => {
+  it('stops at the floor', () => {
     expect(clearTilt(wall(1, 40), 0, 0, 0, 45, { ...opts, peak: 40, floor: 15 })).toBe(15);
-    // looking west (the screen's down is east): a wall to the east hides, one to the south doesn't
-    const east = (x: number) => (x >= 5 ? 11 : 0);
-    expect(clearTilt(east, 0, 0, 1, 45, { ...opts, wayX: 1, wayY: 0 })).toBeLessThan(45);
-    expect(clearTilt(wall(5, 11), 0, 0, 1, 45, { ...opts, wayX: 1, wayY: 0 })).toBe(45);
   });
 });
 

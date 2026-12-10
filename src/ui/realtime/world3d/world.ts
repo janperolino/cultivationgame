@@ -77,11 +77,6 @@ export interface WorldView {
   lean: number;
   width: number;
   height: number;
-  /** The camera's turn off looking north (radians, clockwise on the screen), and the ground point it turns about
-   *  (`&turn`, scene.ts turned); without them, the fixed view looking north. */
-  yaw?: number;
-  turnX?: number;
-  turnY?: number;
 }
 
 export class World3d {
@@ -322,27 +317,18 @@ export class World3d {
     const tilt = Math.atan(v.lean);
     const cos = Math.cos(tilt);
     const sin = Math.sin(tilt);
-    // the ground point (height 0) under the screen's middle, in the view's frame (before the camera's turn)
-    const fx = (v.width / 2 - v.x) / s;
-    const fy = (v.height / 2 - v.y) / (s * cos);
-    // the camera's turn: the frame's point back in the world, and the world's ways up and toward the eye
-    const yaw = v.yaw ?? 0;
-    const yc = Math.cos(yaw);
-    const ys = Math.sin(yaw);
-    const px = v.turnX ?? 0;
-    const py = v.turnY ?? 0;
-    const x0 = px + yc * (fx - px) + ys * (fy - py);
-    const y0 = py - ys * (fx - px) + yc * (fy - py);
-    // (down the screen is the world's (sin yaw, cos yaw): south, turned)
-    this.eye.set(ys * sin, cos, yc * sin);
+    // the ground point (height 0) under the screen's middle
+    const x0 = (v.width / 2 - v.x) / s;
+    const y0 = (v.height / 2 - v.y) / (s * cos);
+    this.eye.set(0, cos, sin);
     this.vfxLib?.eye.copy(this.eye);
     for (const cam of [this.cam, this.ghostCam, this.ghostFoeCam]) {
       cam.left = -v.width / 2 / s;
       cam.right = v.width / 2 / s;
       cam.top = v.height / 2 / s;
       cam.bottom = -v.height / 2 / s;
-      cam.position.set(x0 + ys * sin * 1500, cos * 1500, y0 + yc * sin * 1500);
-      cam.up.set(-ys * cos, sin, -yc * cos);
+      cam.position.set(x0, cos * 1500, y0 + sin * 1500);
+      cam.up.set(0, sin, -cos);
       cam.lookAt(x0, 0, y0);
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld();
@@ -352,10 +338,8 @@ export class World3d {
     // tall wall's shadow now reaches)
     const tan = (h: number) => h / Math.sqrt(Math.max(1e-4, 1 - h * h));
     const longer = Math.max(0, SUN.tall / Math.max(0.2, tan(sunHeight(this.light))) - SUN.tall / tan(sunHeight(BEFORE)));
-    // (turned, the view's ground is a turned box: the box round it reaches its corners)
-    const across = yaw ? Math.hypot(v.width, v.height / Math.max(0.3, cos)) : Math.max(v.width, v.height / Math.max(0.3, cos));
-    const reach = across / s / 2 + SUN.margin + longer;
-    const c = new THREE.Vector3(x0 - ys * reach * 0.25, 0, y0 - yc * reach * 0.25);
+    const reach = Math.max(v.width, v.height / Math.max(0.3, cos)) / s / 2 + SUN.margin + longer;
+    const c = new THREE.Vector3(x0, 0, y0 - reach * 0.25);
     const sc = this.sun.shadow.camera;
     // (snapped to whole texels, so the shadow's edges don't crawl as the view moves)
     const texel = (reach * 2.6) / SUN.res;
