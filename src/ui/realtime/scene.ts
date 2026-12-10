@@ -8,6 +8,7 @@
 // draw in the mod's units, 22.2 u to a metre, inside the world's metres.
 import { Container, Graphics, Sprite, Texture, type Application } from 'pixi.js';
 import { Streaks } from './streaks.ts';
+import { AUTO_TILT, clearTilt } from './autoTilt.ts';
 import { RT_ARTS, RT_BODY, type RtArtId, type RtElement } from '../../content/realtime.ts';
 import {
   qinggongTarget,
@@ -332,6 +333,37 @@ export class RtScene implements LookWorld {
       const fig = this.figures[f.index];
       if (fig && f.alive && Math.hypot(f.x - x, (this.trueY[f.index] ?? f.y) - y) <= reach) fig.flash = Math.max(fig.flash, k);
     }
+  }
+  /**
+   * The auto tilt (autoTilt.ts): the steepest tilt, no more than `base`, from which you and the foe nearest you (on
+   * the screen or near it) are seen over the rock between you and the eye. Called with nothing lifted.
+   */
+  clearTilt(base: number): number {
+    const fight = this.fight;
+    const g = fight?.ground;
+    const me = fight?.fighters[this.focus];
+    if (!g || !me || !this.withTerrain) return base;
+    let foe: RtFighter | null = null;
+    let best = CAM.half * 2;
+    for (const f of fight.fighters) {
+      if (!f.alive || f.fled || f.side === me.side) continue;
+      const d = Math.hypot(f.x - me.x, f.y - me.y);
+      if (d < best) {
+        best = d;
+        foe = f;
+      }
+    }
+    const opts = { step: g.cell * 0.5, peak: g.peak };
+    const at = (x: number, y: number) => groundAt(g, x, y);
+    let need = base;
+    for (const f of foe ? [me, foe] : [me])
+      need = Math.min(need, clearTilt(at, f.x, f.y, this.zDrawn(f.index) + AUTO_TILT.body, base, opts));
+    return need;
+  }
+  /** The auto tilt: the metres a second you move down the screen (south), toward the eye; 0 moving up it. */
+  movingToward(): number {
+    const me = this.fight?.fighters[this.focus];
+    return me ? Math.max(0, me.vy) : 0;
   }
   /** R5.10: how the world lies on the screen, for the 3D scene's camera (world3d/world.ts WorldView). */
   worldView() {
