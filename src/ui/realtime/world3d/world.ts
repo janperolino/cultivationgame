@@ -274,6 +274,7 @@ export class World3d {
     }
     loadMark('ground-village');
     this.ground = new Hybrid3d(g, material, models);
+    this.ground.setFar(this.far);
     this.rocks.add(this.ground.group);
     // (the first compile's triangle stays till the frame's steps have put the ground's own meshes in: a material no
     // mesh holds for a moment keeps its program all the same, but nothing here leans on that)
@@ -450,6 +451,7 @@ export class World3d {
     if (far !== this.far) {
       this.far = far;
       this.scatter?.setFar(far);
+      this.ground?.setFar(far);
       this.renderer.shadowMap.autoUpdate = !far;
       this.renderer.shadowMap.needsUpdate = true;
     }
