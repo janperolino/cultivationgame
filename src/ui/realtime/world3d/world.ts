@@ -621,8 +621,10 @@ export class World3d {
 
   /**
    * The rock's depth for the 2D layer (depth.ts): for each texel of a `px` square over the whole map in the ground's
-   * frame at lean k (row 0 at the north), the y of the rock drawn there, red high and green low. Read back without
-   * stalling the page.
+   * frame at lean k, the y of the rock drawn there, red high and green low. Read back without stalling the page. Its
+   * rows come as the GPU holds them, row 0 at the south (2026-12-11: the reader flips them as it copies them, and the
+   * picture is read into the same buffer each time: two 8 MB pictures made and dropped a read were a pause of the
+   * page's own when the garbage was swept, mid-fight).
    */
   async depth(k: number, px: number): Promise<Uint8Array> {
     if (!this.depthTarget || this.depthTarget.width !== px) {
@@ -672,12 +674,12 @@ export class World3d {
     if (this.marks) this.marks.flames.group.visible = fire;
     if (this.vfxLib) this.vfxLib.group.visible = true;
     r.shadowMap.enabled = shadows;
-    const raw = new Uint8Array(px * px * 4);
+    if (this.depthRaw?.length !== px * px * 4) this.depthRaw = new Uint8Array(px * px * 4);
+    const raw = this.depthRaw;
     await r.readRenderTargetPixelsAsync(this.depthTarget, 0, 0, px, px, raw);
-    const out = new Uint8Array(px * px * 4);
-    for (let row = 0; row < px; row++) out.set(raw.subarray((px - 1 - row) * px * 4, (px - row) * px * 4), row * px * 4);
-    return out;
+    return raw;
   }
+  private depthRaw: Uint8Array | null = null;
 
   /**
    * Compiles the shaders of everything in the scene where the browser can off the page's thread, so the first frame
@@ -694,11 +696,15 @@ export class World3d {
     const from = this.views;
     const until = performance.now() + 3000;
     while (this.views < from + 2 && performance.now() < until) await new Promise((r) => setTimeout(r, 8));
+    // (2026-12-11: the effects' library made now, so its blocks' shaders compile with the rest, and its blocks drawn in
+    // the next frame, rather than both by the first rock to break mid-fight: Vfx3d.prime)
+    if (FAR.enabled) void this.vfx;
     if (!this.composer) this.makeComposer();
     this.renderer.setRenderTarget(this.composer!.renderTarget1);
     const compiled = this.renderer.compileAsync(this.scene, this.cam);
     this.renderer.setRenderTarget(null);
     await compiled;
+    if (FAR.enabled) this.vfx.prime();
     loadMark('warm');
   }
 

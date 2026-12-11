@@ -50,6 +50,12 @@ const PX = ROCK_PX;
 const FN = 1024;
 /** Milliseconds a new lean must hold before the rock's depth is read again (the tilt eases in). */
 const LEAN_HOLD = 250;
+/**
+ * 2026-12-11, close-up fights: milliseconds between reads when only the rock changed (a rock broken). Each read draws
+ * the whole scene again and reads 8 MB back, and a brawl breaks rock every few steps: at most once a second then, so a
+ * look may show over a rock that fell for under a second. A new lean is read as before. `&lod=0` turns it off.
+ */
+const BROKEN_EVERY = typeof location === 'undefined' || new URLSearchParams(location.search).get('lod') !== '0' ? 1000 : 0;
 
 /** The ground's view: its heights, and the rock's depth from the 3D scene that draws it. */
 export class GroundView {
@@ -80,6 +86,8 @@ export class GroundView {
   private depthPending = false;
   /** Whether the rock changed since the depth was last read. */
   private stale = true;
+  /** When the depth was last asked for (BROKEN_EVERY). */
+  private readAt = -Infinity;
   /** The 3D ground's growth the depth picture was drawn for (World3d.groundRev). */
   private groundRev = 0;
 
@@ -224,6 +232,8 @@ export class GroundView {
     }
     if (!this.shown || this.depthPending || k <= 0.01 || now - this.kSince <= LEAN_HOLD) return;
     if (k === this.k && !this.stale) return;
+    if (k === this.k && now - this.readAt < BROKEN_EVERY) return;
+    this.readAt = now;
     this.stale = false;
     this.depthPending = true;
     void live.depth(k, PX).then((bytes) => {
@@ -239,13 +249,15 @@ export class GroundView {
   private applyDepth(raw: Uint8Array) {
     const bytes = rockDepth().data;
     const half = this.g.half;
-    for (let q = 0; q < PX * PX; q++) {
-      const hi = raw[q * 4]!;
-      const lo = raw[q * 4 + 1]!;
-      bytes[q * 4] = hi;
-      bytes[q * 4 + 1] = lo;
-      this.depth[q] = (((hi << 8) | lo) / 65535) * 2 * half - half;
-    }
+    // (raw's rows from the south, as the GPU holds them: World3d.depth; the picture's from the north)
+    for (let row = 0, q = 0; row < PX; row++)
+      for (let col = 0, o = (PX - 1 - row) * PX * 4; col < PX; col++, q++, o += 4) {
+        const hi = raw[o]!;
+        const lo = raw[o + 1]!;
+        bytes[q * 4] = hi;
+        bytes[q * 4 + 1] = lo;
+        this.depth[q] = (((hi << 8) | lo) / 65535) * 2 * half - half;
+      }
     rockDepth().source.update();
   }
 

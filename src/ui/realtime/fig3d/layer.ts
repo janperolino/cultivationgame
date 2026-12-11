@@ -637,6 +637,19 @@ const FAR_SPRING = {
 };
 
 /**
+ * 2026-12-11, close-up fights: anyone else's figure, however near, has its spring bones stepped `rate` times a second,
+ * one step of a 30th each (the coarsest LIVE_SPRING already allows below 30 fps), half the figures on one frame and half
+ * on the next. The springs were the figures' dearest work (~10 ms a step for 16); this halves it at 60 fps. Your own
+ * figure steps every frame as before. `&lod=0` (or `&springs=60`, this alone) turns it off, to compare.
+ */
+const NEAR_SPRING = {
+  rate: 30,
+  on:
+    typeof location === 'undefined' ||
+    (new URLSearchParams(location.search).get('lod') !== '0' && new URLSearchParams(location.search).get('springs') !== '60'),
+};
+
+/**
  * The air a figure runs through, blowing on its pieces' spring bones from in front of it, so a coat's panels and the
  * backs of skirts and robes stream out behind it (Jan, on the bodysuit coat at a run: up to about level with her
  * hips, "its still very conservative"). Its springs hang from its hips and feel only how its body moves under them
@@ -1238,16 +1251,26 @@ export class Fig3dLayer {
         // first drawn or after a long gap (else they swing from where it last was, or from the model's origin)
         // (small on the screen, FAR_SPRING: the springs wait, and step over all the time since)
         fig.springHeld += fig.held;
-        const small = this.live && FAR_SPRING.on && f.index !== mine && !!at && at.ppm < FAR_SPRING.ppm;
+        // (anyone else's, near or far, NEAR_SPRING: a 30th of a second a step, one step at a time)
+        const other = this.live && FAR_SPRING.on && f.index !== mine;
+        const small = other && !!at && at.ppm < FAR_SPRING.ppm;
+        const rate = small ? FAR_SPRING.rate : other && NEAR_SPRING.on ? NEAR_SPRING.rate : Infinity;
         if (!fig.fresh || fig.springHeld > SPRING_GAP) {
           fig.vrm.update(0);
           fig.spot.updateMatrixWorld(true);
           fig.vrm.springBoneManager?.reset();
           for (const m of fig.springs) m.reset();
-          fig.springHeld = 0;
-        } else if (small && fig.springHeld < 1 / FAR_SPRING.rate) {
+          // (half of them a frame on: the others' steps fall on alternate frames, not all on one)
+          fig.springHeld = other && f.index % 2 ? SPRING_STEP : 0;
+        } else if (fig.springHeld < 1 / rate - 1e-4) {
           // (the rest of the VRM's own update, which the springs' step carries: its look-at and expressions)
           fig.vrm.humanoid?.update();
+        } else if (rate < Infinity) {
+          // (one step over the time since, at most a 30th: LIVE_SPRING's own cap)
+          const step = Math.min(fig.springHeld, LIVE_SPRING.most);
+          fig.springHeld = 0;
+          fig.vrm.update(step);
+          for (const m of fig.springs) m.update(step);
         } else {
           const held = fig.springHeld;
           fig.springHeld = 0;
