@@ -295,7 +295,7 @@ function halo(g: CanvasRenderingContext2D, x: number, y: number, rx: number, ry:
 }
 
 /** A small red seal stamped at a spot: a place you have been. */
-function drawSeal(g: CanvasRenderingContext2D, x: number, y: number, size: number) {
+export function drawSeal(g: CanvasRenderingContext2D, x: number, y: number, size: number) {
   g.save();
   g.translate(x, y);
   g.rotate(-0.08);
