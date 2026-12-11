@@ -1,58 +1,84 @@
-// Time: real milliseconds become in-game days at the qi realm's calendar speed.
-// The loop ticks a few times a second while you play; on load it applies offline time, capped.
-import { realm, REALMS, realmIndex, type RealmId } from '../content/realms.ts';
+// Time (design § How the two halves connect, How time passes): real milliseconds become in-game
+// days. The map's clock runs live while you play, at a day's length and a speed you pick; the
+// seat keeps its own pace while you sit at Cultivate's figure; seclusion is the top speed. Nothing
+// passes while the game is closed. `catchUp` runs a stretch of unattended time for the sims, the
+// tests and the dev tools; the game itself never applies time away.
+import { realm, realmIndex, type RealmId } from '../content/realms.ts';
+import {
+  PACE_HOURS_PER_LIFESPAN,
+  SEAT_YEAR_MS,
+  SECLUSION_YEAR_MS,
+  SPEEDS,
+} from '../content/time.ts';
 import type { Seat } from './attention.ts';
 import { DAYS_PER_YEAR, lifespanEdgeDay, realmOf, type GameState } from './state.ts';
 
 export const TICKS_PER_SECOND = 4;
 export const TICK_MS = 1000 / TICKS_PER_SECOND;
-/** Offline time counts for up to 12 real hours (an abode upgrade raises it later). */
-export const OFFLINE_CAP_MS = 12 * 3_600_000;
-/** Any realm's full lifespan lasts about this many real hours of play. */
-export const REAL_HOURS_PER_LIFESPAN = 120;
 
 const MS_PER_HOUR = 3_600_000;
 
+/** Which clock a stretch of time runs on: the map's, the seat's or seclusion's. */
+export type Pace = 'map' | 'seat' | 'secluded';
+
+/** The speeds this life has opened: 1×, 2× and 4× from the start, more with the realms. */
+export function speedsOpen(s: GameState): number[] {
+  const at = realmIndex(realmOf(s.player));
+  return SPEEDS.filter((v) => realmIndex(v.opens) <= at).map((v) => v.x);
+}
+
+/** Picks a speed this life has opened; any other leaves the state as it was. */
+export function setSpeed(s: GameState, x: number): GameState {
+  if (!speedsOpen(s).includes(x) || s.time.speed === x) return s;
+  return { ...s, time: { ...s.time, speed: x } };
+}
+
+/** Sets a map day's real length at normal speed. */
+export function setDayLength(s: GameState, ms: number): GameState {
+  if (!(ms > 0) || s.time.dayMs === ms) return s;
+  return { ...s, time: { ...s.time, dayMs: ms } };
+}
+
+/** The map's speed in force: the one picked, or the fastest opened when a save holds more. */
+export function speedNow(s: GameState): number {
+  const open = speedsOpen(s);
+  return open.includes(s.time.speed) ? s.time.speed : Math.max(...open);
+}
+
 /**
- * The realm whose calendar the life runs on: its own realm, or a slower one it has reached
- * and chosen (design § How the two halves connect, running the clock slower).
+ * In-game days per real millisecond on a clock. Seclusion, while it runs, is the clock whatever
+ * is asked: the top speed.
  */
-export function clockRealm(s: GameState): RealmId {
-  const own = realmOf(s.player);
-  return s.clock && realmIndex(s.clock) < realmIndex(own) ? s.clock : own;
+export function daysPerRealMs(s: GameState, pace: Pace = 'map'): number {
+  const p: Pace = s.time.secluded ? 'secluded' : pace;
+  if (p === 'secluded') return DAYS_PER_YEAR / SECLUSION_YEAR_MS;
+  if (p === 'seat') return DAYS_PER_YEAR / SEAT_YEAR_MS;
+  return speedNow(s) / s.time.dayMs;
 }
 
-/** The calendar speeds a life can choose: every realm reached, slowest first. */
-export function clockChoices(s: GameState): RealmId[] {
-  return REALMS.slice(0, realmIndex(realmOf(s.player)) + 1).map((r) => r.id);
-}
-
-/** Runs the life at a reached realm's speed; its own realm (or null) follows the realm. */
-export function setClock(s: GameState, id: RealmId | null): GameState {
-  if (id !== null && !clockChoices(s).includes(id)) return s;
-  const clock = id === null || id === realmOf(s.player) ? null : id;
-  return clock === s.clock ? s : { ...s, clock };
-}
-
-/** In-game years per real hour of a realm's calendar: 1 at Qi Condensation, about 1.7 at Foundation. */
+/**
+ * The old per-realm calendar's years per real hour (1 at Qi Condensation, about 1.7 at
+ * Foundation). The clock no longer runs on it; the paced decks still do, so a game year holds the
+ * cards it did.
+ */
 export function realmYearsPerHour(id: RealmId): number {
-  return realm(id).lifespan / REAL_HOURS_PER_LIFESPAN;
+  return realm(id).lifespan / PACE_HOURS_PER_LIFESPAN;
 }
 
-/** In-game years per real hour on the life's clock: 1 at Qi Condensation, 4 at Core Formation. */
-export function yearsPerRealHour(s: GameState): number {
-  return realmYearsPerHour(clockRealm(s));
-}
-
-export function daysPerRealMs(s: GameState): number {
-  return (yearsPerRealHour(s) * DAYS_PER_YEAR) / MS_PER_HOUR;
+/** In-game days per real millisecond at the decks' pace: the old calendar of your realm. */
+export function paceDaysPerMs(s: GameState): number {
+  return (realmYearsPerHour(realmOf(s.player)) * DAYS_PER_YEAR) / MS_PER_HOUR;
 }
 
 export interface StepContext {
-  /** True while applying offline time: no major breakthroughs, minor ones on auto. */
+  /** True for a stretch of unattended time (`catchUp`): at most three cards wait, the rest settle. */
   offline: boolean;
-  /** The seat while you play: attended or away (core/attention.ts). Away when absent or offline. */
+  /** The seat while you play (core/attention.ts); away when absent, unattended or secluded. */
   seat?: Seat;
+  /** Seclusion runs: the plain rate, the paced decks at a quarter, the upkeep paid. */
+  secluded?: boolean;
+  /** The seat's months drink stones as seclusion's do: set while you sit at the figure. */
+  upkeep?: boolean;
 }
 
 /**
@@ -71,36 +97,47 @@ export interface AdvanceResult {
   usedMs: number;
   /** Time stopped at the lifespan edge. Death never comes from the clock alone. */
   atEdge: boolean;
+  /** Seclusion ended in this stretch, and why (core/seclusion.ts). */
+  stopped?: string;
+}
+
+export interface AdvanceOptions {
+  step?: DayStep;
+  /** A stretch of unattended time, run on the decks' old calendar (`catchUp`). */
+  offline?: boolean;
+  seat?: Seat;
+  /** The clock this stretch runs on while you play; seclusion overrides it while it runs. */
+  pace?: Pace;
+  /** The seat's upkeep is paid this stretch (you sit at the figure). */
+  upkeep?: boolean;
+  maxSteps?: number;
 }
 
 /**
  * Runs `realMs` of real time through the calendar, one in-game day or less per step. With
  * `maxSteps` it stops early, and calling it again with the time left runs the same steps on.
+ * Seclusion's stops are checked around every step, so it ends where it lands and the rest of the
+ * stretch runs on the map's clock.
  */
-export function advance(
-  s: GameState,
-  realMs: number,
-  opts: { step?: DayStep; offline?: boolean; seat?: Seat; maxSteps?: number } = {},
-): AdvanceResult {
+export function advance(s: GameState, realMs: number, opts: AdvanceOptions = {}): AdvanceResult {
   const step = opts.step ?? passTime;
-  // Offline time is away by definition: going in or closing the tab never counts as attending.
+  // Unattended time is away by definition: going in or closing the tab never counts as attending.
   const offline = opts.offline ?? false;
-  const ctx: StepContext = offline ? { offline } : { offline, seat: opts.seat };
   let state = s;
   let remaining = Math.max(0, realMs);
   let days = 0;
   let steps = 0;
+  const stopped: string | undefined = undefined;
 
   while (remaining > 0 && steps < (opts.maxSteps ?? Infinity)) {
     // A life that has ended stands still until a new one begins, and a fight holds the clock
     // until it ends (Fights you play).
     if (state.ended || state.fight) break;
-    // A scene holds the clock too (P3.9): the offline hours bank while it is open, under the cap,
-    // and land when you leave it; the time you spend in it typing costs nothing.
+    // A scene holds the clock too (P3.9): unattended time banks while it is open and lands when
+    // you leave it; the time you spend in it typing costs nothing.
     if (state.goin) {
       if (offline) {
-        const banked = Math.min(OFFLINE_CAP_MS, state.goin.banked + remaining);
-        state = { ...state, goin: { ...state.goin, banked } };
+        state = { ...state, goin: { ...state.goin, banked: state.goin.banked + remaining } };
         remaining = 0;
       }
       break;
@@ -108,12 +145,18 @@ export function advance(
     const edge = lifespanEdgeDay(state.player);
     const room = edge - state.calendar.day;
     if (room <= 0) break;
-    // Speed is read each step, so a breakthrough mid-run changes the clock from then on.
-    const rate = daysPerRealMs(state);
+    const secluded = !offline && !!state.time.secluded;
+    // Speed is read each step, so a breakthrough or a stop mid-run changes the clock from then on.
+    const rate = offline ? paceDaysPerMs(state) : daysPerRealMs(state, opts.pace);
     const chunkDays = Math.min(1, room, remaining * rate);
     const chunkMs = Math.min(remaining, chunkDays / rate);
     if (chunkDays <= 0 || chunkMs <= 0) break;
     const day = Math.min(edge, state.calendar.day + chunkDays);
+    const ctx: StepContext = offline
+      ? { offline }
+      : secluded
+        ? { offline, secluded, upkeep: true }
+        : { offline, seat: opts.seat, upkeep: opts.upkeep ?? false };
     state = step({ ...state, calendar: { ...state.calendar, day } }, chunkDays, ctx);
     days += chunkDays;
     steps += 1;
@@ -127,6 +170,7 @@ export function advance(
     days,
     usedMs: Math.max(0, realMs) - remaining,
     atEdge: state.calendar.day >= lifespanEdgeDay(state.player),
+    ...(stopped ? { stopped } : {}),
   };
 }
 
@@ -137,12 +181,12 @@ export interface OfflineResult extends AdvanceResult {
   countedMs: number;
 }
 
-/** Real time away that counts: never negative (clock changes), at most the cap. */
-export function offlineMs(savedAt: number, now: number, capMs = OFFLINE_CAP_MS): number {
+/** Real time away that counts: never negative (clock changes), at most the cap when one is given. */
+export function offlineMs(savedAt: number, now: number, capMs = Infinity): number {
   return Math.min(Math.max(0, now - savedAt), capMs);
 }
 
-/** Applies the time since `savedAt`, capped, as offline time. */
+/** Runs the time since `savedAt` as unattended time, for the sims, the tests and the dev tools. */
 export function catchUp(
   s: GameState,
   savedAt: number,

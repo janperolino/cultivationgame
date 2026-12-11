@@ -38,7 +38,7 @@ import { hasPerson, person, REGARD_VALUES, TIE_IDS } from '../../content/people.
 import { hasShop, keeperName, shop } from '../../content/shops.ts';
 
 /** Bump this and add a migration whenever the saved shape changes. */
-export const SAVE_VERSION = 59;
+export const SAVE_VERSION = 60;
 
 /**
  * Node ids the placement pass renamed (P2.5, design § Cultivation, Every tree has the same
@@ -1210,6 +1210,17 @@ const migrations: Record<number, (old: Raw) => Raw> = {
   // keys and a kept keeper's generation a new optional pin, set on the next season's turn to
   // whoever of the family holds the door then, so an old save's keepers are who you met.
   58: (old) => ({ ...old, version: 59 }),
+  // T1 The live clock: the per-realm calendar and its slower choice are gone; a life keeps a map
+  // day's length (30 real seconds), the speed (normal) and seclusion (not running).
+  59: (old) => {
+    const { clock: _clock, ...s } = old.state as Raw;
+    void _clock;
+    return {
+      ...old,
+      version: 60,
+      state: { ...s, time: { dayMs: 30_000, speed: 1, secluded: null } },
+    };
+  },
 };
 
 /** The post starts' last chain quests, which gained a first step in v54. */

@@ -69,6 +69,11 @@ export function showFigure(on: boolean): void {
   figureShown = Math.max(0, figureShown + (on ? 1 : -1));
 }
 
+/** Whether Cultivate's figure is on screen: the seat keeps its own pace there. */
+export function figureOnScreen(): boolean {
+  return figureShown > 0;
+}
+
 /** The attention for this life, started fresh when the life changes. */
 function attentionFor(s: GameState): Attention {
   const { key, attention } = useSeat.getState();

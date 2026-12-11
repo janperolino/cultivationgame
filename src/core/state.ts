@@ -3,6 +3,7 @@
 // day wheel, items, nodes and techniques) lives in a `Cultivator`, so NPCs and co-op guests later
 // run on the same rules. The chronicle is a typed event log (content/chronicle.ts writes the text).
 import { DAYS_PER_YEAR } from '../content/calendar.ts';
+import { DEFAULT_DAY_MS } from '../content/time.ts';
 import { z } from 'zod';
 import type { EventData } from '../content/chronicle.ts';
 import { AUTO_IDS, GRADE_IDS } from '../content/cultivation.ts';
@@ -736,6 +737,20 @@ export const QuestStateSchema = z.object({
 });
 export type QuestState = z.infer<typeof QuestStateSchema>;
 
+/**
+ * The live clock's settings and seclusion (design § How time passes). `secluded` is set while
+ * seclusion runs: the day it began. Pausing is the session's, never saved.
+ */
+export const TimeSchema = z.object({
+  /** A map day's real length at normal speed, in milliseconds. */
+  dayMs: z.number().positive(),
+  /** The map's speed, 1 for normal. */
+  speed: z.number().positive(),
+  /** Seclusion while it runs, from the day it began; null otherwise. */
+  secluded: z.object({ since: z.number() }).nullable(),
+});
+export type Time = z.infer<typeof TimeSchema>;
+
 export const GameStateSchema = z.object({
   lineage: z.object({
     id: z.string(),
@@ -765,10 +780,10 @@ export const GameStateSchema = z.object({
     flares: z.number().int().min(0),
   }),
   /**
-   * The calendar speed the life runs at: a qi realm it has reached, or null to follow its own
-   * realm (design § How the two halves connect, running the clock slower).
+   * The live clock (design § How the two halves connect, How time passes): a map day's real
+   * length at normal speed, the speed picked, and seclusion, the clock's top speed, while it runs.
    */
-  clock: z.enum(REALM_IDS).nullable(),
+  time: TimeSchema,
   /** Set when the life is over; the slot keeps the chronicle and offers a new life. */
   ended: z.object({ day: z.number(), cause: z.string() }).nullable(),
   chronicle: z.array(ChronicleEvent),
@@ -1015,7 +1030,7 @@ export function newLife(opts: NewLifeOptions): GameState {
     calendar: { day: startDay },
     player,
     glass: { seed, fractures: 0, flares: 0 },
-    clock: null,
+    time: { dayMs: DEFAULT_DAY_MS, speed: 1, secluded: null },
     ended: null,
     chronicle: openingEvents(player, startDay, false),
     cards: freshCards(startDay),

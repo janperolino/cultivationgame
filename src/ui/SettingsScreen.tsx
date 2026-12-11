@@ -1,4 +1,4 @@
-// Settings (design § UI and screens, the Settings row): saves, the life's clock speed, colors and
+// Settings (design § UI and screens, the Settings row): saves, the length of a map day, colors and
 // glass, text size and motion, and going in's keys, provider and model, and cost meter. The clock belongs to the life and saves with the slot; the rest
 // are the player's and live in ui/settings.ts.
 import { GUIDE_IDS, GUIDE_NAMES } from '../content/guides.ts';
@@ -6,7 +6,8 @@ import { replayGuide } from './guide.ts';
 import { useRef, useState } from 'react';
 import { RARITIES, type RarityId } from '../content/rarity.ts';
 import { realm, stageName } from '../content/realms.ts';
-import { clockChoices, clockRealm, OFFLINE_CAP_MS, realmYearsPerHour } from '../core/loop.ts';
+import { speedsOpen } from '../core/loop.ts';
+import { DAY_LENGTHS_MS, SPEEDS } from '../content/time.ts';
 import type { SlotId, SlotSummary } from '../core/save/slots.ts';
 import {
   colorWarning,
@@ -28,7 +29,6 @@ import {
   WEB_LEVELS,
   type MotionSetting,
 } from './settings.ts';
-import { realmOf } from '../core/state.ts';
 import { useGame } from './store.ts';
 import { meter } from './ai.ts';
 import { ROLES } from '../ai/call.ts';
@@ -173,51 +173,44 @@ function SlotRow({ info }: { info: SlotSummary }) {
   );
 }
 
-/** "a year an hour", "1.7 years an hour". */
-function yearsAnHour(years: number): string {
-  if (Math.abs(years - 1) < 0.05) return 'a year an hour';
-  const n = years < 10 ? String(Math.round(years * 10) / 10) : String(Math.round(years));
-  return `${n} years an hour`;
-}
-
-/** The calendar speeds this life has reached (design § How the two halves connect). */
+/**
+ * The length of a map day (design § How time passes): 30 real seconds by default, the speeds on
+ * the clock's bar multiplying it.
+ */
 function ClockPanel() {
   const game = useGame((s) => s.game);
-  const setClock = useGame((s) => s.setClock);
+  const pickDayLength = useGame((s) => s.pickDayLength);
   if (!game || game.ended) return null;
-  const choices = clockChoices(game);
-  const current = clockRealm(game);
-  const own = realmOf(game.player);
-  const capYears = (OFFLINE_CAP_MS / 3_600_000) * realmYearsPerHour(current);
+  const open = speedsOpen(game);
+  const next = SPEEDS.find((v) => !open.includes(v.x));
+  const yearHours = (game.time.dayMs * 360) / 3_600_000;
   return (
     <section className="panel" aria-labelledby="clock-heading">
       <h2 id="clock-heading" className="panel-heading">
         The clock
       </h2>
       <p className="muted">
-        Each qi realm you reach unlocks its calendar speed. Gains, costs and lifespan all count
-        in-game time, so a slower clock is never stronger, only slower. The choice is saved with
-        this life.
+        The world runs while you play and stands still when you pause it, open a menu or close the
+        game. Gains, costs and lifespan all count in-game time, so a longer day is never stronger,
+        only slower. The choice is saved with this life.
       </p>
-      <div className="seg spaced" role="group" aria-label="Clock speed">
-        {choices.map((id) => (
+      <div className="seg spaced" role="group" aria-label="Length of a day">
+        {DAY_LENGTHS_MS.map((ms) => (
           <button
-            key={id}
+            key={ms}
             type="button"
-            aria-pressed={current === id}
-            onClick={() => setClock(id === own ? null : id)}
+            aria-pressed={game.time.dayMs === ms}
+            onClick={() => pickDayLength(ms)}
           >
-            {realm(id).name} · {yearsAnHour(realmYearsPerHour(id))}
+            A day in {ms / 1000} s
           </button>
         ))}
       </div>
       <p className="caption spaced">
-        {choices.length === 1
-          ? 'Foundation unlocks the next speed.'
-          : current === own
-            ? 'Following your realm: the clock speeds up as you break through.'
-            : `Held at the pace of ${realm(current).name}, even past it.`}{' '}
-        Offline time covers up to {Math.round(capYears * 10) / 10} years at this speed.
+        At normal speed a year takes {Math.round(yearHours * 10) / 10} hours. Speeds open now:{' '}
+        {open.map((x) => `${x}×`).join(', ')}
+        {next ? `; ${realm(next.opens).name} opens ${next.x}×.` : '.'} Sitting at the figure keeps
+        its own pace, a year an hour.
       </p>
     </section>
   );

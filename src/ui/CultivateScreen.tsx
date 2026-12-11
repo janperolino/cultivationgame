@@ -109,9 +109,6 @@ function AwayStory({ away, onClose }: { away: AwaySummary; onClose: () => void }
         <Sections sections={story.sections} />
       )}
       {story.firsts.length > 0 && <p className="spaced accent">{story.firsts.join(' ')}</p>}
-      {away.awayMs > away.countedMs && (
-        <p className="caption">Offline time counts up to 12 hours.</p>
-      )}
       <div className="actions">
         <button type="button" className="button button-quiet" onClick={onClose}>
           Close
@@ -139,7 +136,7 @@ function QiWhy({ game }: { game: GameState }) {
       {left <= 0
         ? 'The bar is full; past full raises the odds of the breakthrough.'
         : Number.isFinite(days)
-          ? `Full in about ${formatDays(days)}, ${formatDuration(days / daysPerRealMs(game))} at this clock.`
+          ? `Full in about ${formatDays(days)}, ${formatDuration(days / daysPerRealMs(game, 'seat'))} at the seat.`
           : 'Nothing fills it today.'}{' '}
       <StepNeeds game={game} which="qi" />
     </>

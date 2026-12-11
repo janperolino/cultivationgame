@@ -232,7 +232,7 @@ Every feature a player can touch in the game today (built in code, not only desi
 | The Character screen: talents, attributes, the sheet, growth, grades, memberships, manuals held | Character | Open from the start | nothing | Why | codex |
 | Toasts for gifts, the new-screen glow, dots, beacons | Everywhere | Corner toasts | gaining things | Themselves | codex |
 | Settings: eight slots, a new life, export, import, delete, rewind (gentle) | Settings | The rail | nothing | Dialog text | codex |
-| The clock speeding with your realm; the cap on time away | Settings | A panel | a realm reached | Caption | codex |
+| The live clock: pause, speeds and the length of a day | Settings | A panel | from the start | Caption | codex |
 | Look: the accent, rarity colors, glass, text size, motion, fullscreen | Settings | A panel | nothing | Why | codex |
 | Hints on or off, replaying them | Settings | A panel | nothing | hint:hints-off (day 30) | codex |
 | One tab a slot (take over) | A dialog | A second tab | nothing | The dialog | codex |

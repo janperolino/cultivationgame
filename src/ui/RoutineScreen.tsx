@@ -213,11 +213,11 @@ function DayTab({ game, head }: { game: GameState; head: ReactNode }) {
             Minor breakthroughs
             <Why label="How minor breakthroughs run">
               {c.plan.auto === 'off'
-                ? 'Minor breakthroughs wait for you; offline, a full bar holds.'
+                ? 'Minor breakthroughs wait for your word; a full bar holds.'
                 : c.plan.auto === 'bold'
                   ? 'Minor breakthroughs go the moment a bar is full.'
-                  : `Minor breakthroughs go on their own at ${formatPercent(AUTO_SETTINGS[c.plan.auto].minOdds)} odds or a bar at 150%, online and off.`}{' '}
-              Major breakthroughs are always yours to call, on Cultivate, and never happen offline.
+                  : `Minor breakthroughs go on their own at ${formatPercent(AUTO_SETTINGS[c.plan.auto].minOdds)} odds or a bar at 150%.`}{' '}
+              Major breakthroughs are always yours to call, on Cultivate.
             </Why>
           </p>
           <div

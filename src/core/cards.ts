@@ -38,7 +38,7 @@ import { intentMoment, readyDaos, readyFor, stageName } from './intent.ts';
 import { cultivate, gainCopy, gainManual, gainMethod, gainRoutine, gainTechnique } from './life.ts';
 import { holdsManual } from './manuals.ts';
 import { copyCount } from './reading.ts';
-import { daysPerRealMs, type DayStep } from './loop.ts';
+import { daysPerRealMs, paceDaysPerMs, type DayStep } from './loop.ts';
 import { applyPersonEffect, knowsSlot, peopleIn, resolveWho } from './people.ts';
 import { canPay, pay, receive, spend, stonesOf, withStones, worthOf } from './purse.ts';
 import { hashSeed, Rng } from './rng.ts';
@@ -556,7 +556,8 @@ export function resolveByDefault(s: GameState, uid: number): GameState {
 
 /** A paced deck's chance on one world day, from its real minutes per card and the realm's clock. */
 export function paceChance(s: GameState, minutes: number): number {
-  const msPerDay = 1 / daysPerRealMs(s);
+  // The old per-realm calendar, so a game year holds the cards it did whatever the map's speed.
+  const msPerDay = 1 / paceDaysPerMs(s);
   return 1 - Math.exp(-msPerDay / (minutes * 60_000));
 }
 

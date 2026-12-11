@@ -8,6 +8,7 @@ import { useGame } from './store.ts';
 import type { GameState } from '../core/state.ts';
 import { InsightGlyph, StoneGlyph } from './icons.tsx';
 import { Why } from './widgets.tsx';
+import { ClockBar } from './ClockBar.tsx';
 
 /** The stones as the top shows them: the low-grade count alone, or every grade held. */
 function stoneWords(stones: ReturnType<typeof stonesOf>): string {
@@ -73,6 +74,8 @@ export function ShellHeader({ purse = true }: { purse?: boolean }) {
       </p>
       {game && c && rates && branch && (
         <div className="top-res">
+          <ClockBar game={game} />
+          <span className="top-sep" aria-hidden="true" />
           <p className="top-when">
             <b>{worldWhen(game.calendar.day)}</b>
             <small>

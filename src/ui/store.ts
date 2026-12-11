@@ -28,10 +28,16 @@ import {
   wearItem,
 } from '../core/life.ts';
 import type { EquipSlot } from '../content/items.ts';
-import { advance, catchUpInSlices, setClock, TICK_MS, type OfflineResult } from '../core/loop.ts';
+import {
+  advance,
+  catchUpInSlices,
+  setDayLength,
+  setSpeed as setMapSpeed,
+  TICK_MS,
+  type OfflineResult,
+} from '../core/loop.ts';
 import { seePerson } from '../core/people.ts';
 import { gains, openScreen, see, type SeenKind } from '../core/seen.ts';
-import type { RealmId } from '../content/realms.ts';
 import { makeSave, SaveError } from '../core/save/format.ts';
 import { exportFileName } from '../core/save/file.ts';
 import { SaveSlots, type SlotId, type SlotSummary } from '../core/save/slots.ts';
@@ -52,7 +58,7 @@ import {
   useScene,
   warnThenStart,
 } from './scene.ts';
-import { catchNow, startSeatInput, tickSeat } from './seat.ts';
+import { catchNow, figureOnScreen, startSeatInput, tickSeat } from './seat.ts';
 import { loadSettings, saveSettings } from './settings.ts';
 import { technique } from '../content/techniques.ts';
 import { intentRisen, stageName as intentName } from '../core/intent.ts';
@@ -78,8 +84,25 @@ import {
 } from './toasts.ts';
 
 export const AUTOSAVE_MS = 30_000;
-/** A gap longer than this between ticks (a sleeping laptop, a frozen tab) counts as offline time. */
-const OFFLINE_GAP_MS = 60_000;
+/**
+ * A gap between ticks counts for at most this: a sleeping laptop or a frozen tab passes no time,
+ * since nothing passes while you aren't there (design § How time passes).
+ */
+const MAX_TICK_GAP_MS = 1_000;
+
+/**
+ * The screens where the clock runs: the map and its places, the seat, the abode and the crafts.
+ * The menus (Routine, the Bag, Character, People and the rest) hold it while they're open.
+ */
+export const CLOCK_SCREENS: ReadonlySet<string> = new Set([
+  'cultivate',
+  'world',
+  'dwelling',
+  'crafts',
+]);
+
+/** Why the clock stands still: you paused it, or a card came in on the map. */
+export type PauseWhy = 'you' | 'card';
 
 /** Offline time applied on return, with the state it started from, for the coming-back card. */
 export interface AwaySummary extends OfflineResult {
@@ -114,8 +137,10 @@ export interface GameStore {
   game: GameState | null;
   /** Real time of the last write to storage. */
   savedAt: number | null;
-  /** Time applied while away, for the coming-back line; null once dismissed. */
+  /** Time applied while away (the dev console's), for the coming-back card; null once dismissed. */
   away: AwaySummary | null;
+  /** The clock stands still until you play it again, and why; the session's, never saved. */
+  paused: PauseWhy | null;
   /** A message for the player: a backup was loaded, an import failed, and so on. */
   notice: string | null;
   slots: SlotSummary[];
@@ -191,8 +216,12 @@ export interface GameStore {
   letGo(): void;
   /** The pointer or a finger passes (x, y) in the figure's units, drawing in an orb there. */
   catchOrb(x: number, y: number, inPlace: boolean): void;
-  /** Runs the life's calendar at a reached realm's speed, or its own with null; saved with the slot. */
-  setClock(realm: RealmId | null): void;
+  /** Pauses the clock, or plays it on. */
+  togglePause(): void;
+  /** Picks the map's speed among those the life has opened; saved with the slot. */
+  pickSpeed(x: number): void;
+  /** Sets a map day's real length at normal speed; saved with the slot. */
+  pickDayLength(ms: number): void;
   /** The player read someone's page: their news is no longer fresh. */
   seePerson(id: string): void;
   /** The player selected new things on their screen: their glow goes (core/seen.ts). */
@@ -335,27 +364,39 @@ export const useGame = create<GameStore>()((set, get) => {
   }
 
   function tick() {
-    const { game, speed } = get();
+    const { game, speed, paused } = get();
     if (!game || catching) return;
     const now = Date.now();
-    const gap = now - lastTick;
+    const gap = Math.min(MAX_TICK_GAP_MS, Math.max(0, now - lastTick));
     lastTick = now;
+    // Nothing passes while the tab is hidden, the clock is paused or a menu is open.
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (paused) return;
+    const here = useNav.getState().here;
+    if (here && !CLOCK_SCREENS.has(here)) return;
     // A fight holds the clock, and the seat with it, until it ends (Fights you play), and so does a
     // scene you went into (P3.9) or the real-time prototype (?rt).
     if (game.fight || game.goin || useRtOpen.getState().open) return;
     // A veil holds the clock while it waits (core/guides.ts); the first orb's runs at half, the
     // breath with it, since orbs need motion.
     const hold = guideHold(game);
-    // The seat runs on real seconds; a long gap is time away, which the seat spends fading.
     const { seat, state } = tickSeat(game, (hold === 'half' ? gap / 2 : gap) / 1000 / streetSlow());
-    if (gap > OFFLINE_GAP_MS) {
-      void catchUpAway(state, now - gap, now);
-      return;
-    }
     const ms = hold === 'held' ? 0 : hold === 'half' ? gap / 2 : gap;
-    // Street time: on a place's screens the clock runs ×12 slower (P3.9b), never stronger.
-    update(advance(state, (ms * speed) / streetSlow(), { step: playDay, seat }).state);
+    // At Cultivate's figure the seat keeps its own pace, a year an hour; elsewhere the map's clock
+    // runs at its day length and speed. Street time: on a place's screens it runs ×12 slower
+    // (P3.9b), never stronger.
+    const pace = figureOnScreen() && seat.attended ? 'seat' : 'map';
+    const r = advance(state, (ms * speed) / streetSlow(), { step: playDay, seat, pace });
+    update(r.state);
+    pauseForCards(state, r.state);
     playScene(seat);
+  }
+
+  /** A card that comes in while you play stops the clock until you play it on (jan-notes). */
+  function pauseForCards(before: GameState, after: GameState) {
+    if (after.cards.pending.length === 0) return;
+    const had = new Set(before.cards.pending.map((p) => p.uid));
+    if (after.cards.pending.some((p) => !had.has(p.uid))) set({ paused: 'card' });
   }
 
   /**
@@ -437,18 +478,15 @@ export const useGame = create<GameStore>()((set, get) => {
       set({ phase: 'no-slot', slot: null, game: null });
       return;
     }
-    const now = Date.now();
-    catching = true;
-    const away = await catchUpInSlices(loaded.save.state, loaded.save.savedAt, now, {
-      step: playDay,
-      pause,
-    }).finally(() => (catching = false));
+    // Nothing passed while the game was closed (design § How time passes): the life opens where
+    // it was saved.
     set({
       phase: 'playing',
       slot,
-      game: away.state,
+      game: loaded.save.state,
       savedAt: loaded.save.savedAt,
-      away: away.countedMs > OFFLINE_GAP_MS ? { ...away, before: loaded.save.state } : null,
+      away: null,
+      paused: null,
       notice: loaded.warning ?? null,
     });
     saveSettings({ activeSlot: slot });
@@ -494,7 +532,23 @@ export const useGame = create<GameStore>()((set, get) => {
         .then((persisted) => set({ persisted }))
         .catch(() => set({ persisted: null }));
     }
-    // Leaving or hiding the tab saves; offline catch-up covers anything a lost write misses.
+    // Space pauses the clock and plays it on, as in a map game, unless you're typing.
+    document.addEventListener('keydown', (e) => {
+      if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (
+        t?.closest(
+          'input, textarea, select, button, [role="button"], [tabindex], [contenteditable="true"]',
+        )
+      )
+        return;
+      // The real-time fight has Space of its own.
+      const { phase, game } = get();
+      if (phase !== 'playing' || !game || game.fight || useRtOpen.getState().open) return;
+      e.preventDefault();
+      get().togglePause();
+    });
+    // Leaving or hiding the tab saves, and the clock stands still until you come back.
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') void get().saveNow();
     });
@@ -522,6 +576,7 @@ export const useGame = create<GameStore>()((set, get) => {
     game: null,
     savedAt: null,
     away: null,
+    paused: null,
     notice: null,
     slots: [],
     persisted: null,
@@ -577,6 +632,8 @@ export const useGame = create<GameStore>()((set, get) => {
       if (!r.ok) return r.reason ?? 'That cannot be chosen.';
       update(r.state);
       get().markHint('cards');
+      // A card met plays the clock on that it stopped.
+      if (get().paused === 'card') set({ paused: null });
       // A fight takes the stage; its end resolves the card (Fights you play).
       if (r.fight) {
         void get().saveNow();
@@ -785,10 +842,25 @@ export const useGame = create<GameStore>()((set, get) => {
       cue('feel-orb');
     },
 
-    setClock(realm) {
+    togglePause() {
+      if (!get().game) return;
+      set((s) => ({ paused: s.paused ? null : 'you' }));
+    },
+
+    pickSpeed(x) {
       const { game } = get();
       if (!game || !holdsLock) return;
-      set({ game: setClock(game, realm) });
+      const next = setMapSpeed(game, x);
+      if (next === game) return;
+      // Picking a speed plays the clock on, as in a map game's speed buttons.
+      set({ game: next, paused: null });
+      void get().saveNow();
+    },
+
+    pickDayLength(ms) {
+      const { game } = get();
+      if (!game || !holdsLock) return;
+      set({ game: setDayLength(game, ms) });
       void get().saveNow();
     },
 
