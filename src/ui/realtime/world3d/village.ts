@@ -193,7 +193,27 @@ export function buildVillageZoneTexture(g: RtGround, plan: VillagePlan): THREE.D
   return tex;
 }
 
+/**
+ * The village's materials, one of each name for every model (and one more charred): the models' files each bring
+ * their own copy of the same thirteen (the same picture, colour and name: tools/blender/make-village-arch.py), and a
+ * material a part is a draw a part, where parts that share one are drawn together (things.ts Batches).
+ */
+const archMaterials = new Map<string, THREE.MeshLambertMaterial>();
 function wrapArchMaterial(
+  src: THREE.Material,
+  hasVertexColors: boolean,
+  charred: boolean,
+): THREE.MeshLambertMaterial {
+  const key = `${src.name}|${hasVertexColors ? 1 : 0}|${charred ? 1 : 0}`;
+  let mat = src.name ? archMaterials.get(key) : undefined;
+  if (!mat) {
+    mat = makeArchMaterial(src, hasVertexColors, charred);
+    if (src.name) archMaterials.set(key, mat);
+  }
+  return mat;
+}
+
+function makeArchMaterial(
   src: THREE.Material,
   hasVertexColors: boolean,
   charred: boolean,

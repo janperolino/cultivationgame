@@ -928,6 +928,10 @@ export function painterlyNatureMaterial(opts: {
         #ifdef USE_INSTANCING
           wp0 = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
         #endif
+        // (a part drawn from a batch, things.ts Batches: its own place is the batch's matrix for it)
+        #ifdef USE_BATCHING
+          wp0 = modelMatrix * batchingMatrix * vec4(transformed, 1.0);
+        #endif
         if (uSway > 0.001) {
           float bend = clamp(transformed.y, 0.0, 2.0);
           float ph = wp0.x * 0.7 + wp0.z * 0.5 + uStyleTime * 1.8;
@@ -938,6 +942,9 @@ export function painterlyNatureMaterial(opts: {
         #ifdef USE_INSTANCING
           wp1 = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
         #endif
+        #ifdef USE_BATCHING
+          wp1 = modelMatrix * batchingMatrix * vec4(transformed, 1.0);
+        #endif
         vWP = wp1.xyz;`,
       )
       .replace(
@@ -946,6 +953,9 @@ export function painterlyNatureMaterial(opts: {
         vec3 wn0 = objectNormal;
         #ifdef USE_INSTANCING
           wn0 = mat3(instanceMatrix) * wn0;
+        #endif
+        #ifdef USE_BATCHING
+          wn0 = mat3(batchingMatrix) * wn0;
         #endif
         vWN = normalize(mat3(modelMatrix) * wn0);`,
       );

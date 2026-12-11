@@ -250,7 +250,68 @@ function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
-type Piece = { obj: THREE.Group; key: string; lean: THREE.Group };
+/** A thing's part drawn from its material's batch: the batch, its instance there, and where it stands in the thing. */
+type Part = { batch: THREE.BatchedMesh; id: number; local: THREE.Matrix4 };
+type Piece = { obj: THREE.Group; key: string; lean: THREE.Group; parts: Part[] };
+
+/**
+ * The models' parts drawn in batches (three's BatchedMesh): every part of every tree and building that shares a
+ * material is one draw, each culled by its own bounds, in the view and again in the sun's shadow. A village stood a
+ * thousand meshes, each a draw of its own in both (1,100 to 1,450 draws a frame, 12 ms of the page's thread on them);
+ * a forest 340. A part is a geometry kept once in its material's batch, and an instance of it placed by a matrix.
+ */
+class Batches {
+  readonly group = new THREE.Group();
+  private readonly by = new Map<
+    THREE.Material,
+    { mesh: THREE.BatchedMesh; geos: Map<THREE.BufferGeometry, number>; verts: number; idx: number }
+  >();
+
+  /** A place in `material`'s batch for a part of `geometry`; null if the batch can't hold it (its attributes are
+   *  not the batch's: the part is then drawn as a mesh of its own). */
+  add(geometry: THREE.BufferGeometry, material: THREE.Material): { batch: THREE.BatchedMesh; id: number } | null {
+    const v = geometry.getAttribute('position').count;
+    const i = geometry.index?.count ?? 0;
+    let b = this.by.get(material);
+    try {
+      if (!b) {
+        const mesh = new THREE.BatchedMesh(64, v * 4, Math.max(1, i * 4), material);
+        mesh.castShadow = mesh.receiveShadow = true;
+        // (each part is culled by its own bounds, perObjectFrustumCulled; the batch as a whole never, and nothing
+        // in it is see-through, so its parts need no sorting)
+        mesh.frustumCulled = false;
+        mesh.sortObjects = false;
+        this.group.add(mesh);
+        b = { mesh, geos: new Map(), verts: 0, idx: 0 };
+        this.by.set(material, b);
+      }
+      let geo = b.geos.get(geometry);
+      if (geo === undefined) {
+        if (b.mesh.unusedVertexCount < v || b.mesh.unusedIndexCount < i)
+          b.mesh.setGeometrySize((b.verts + v) * 2, Math.max(1, (b.idx + i) * 2));
+        geo = b.mesh.addGeometry(geometry);
+        b.geos.set(geometry, geo);
+        b.verts += v;
+        b.idx += i;
+      }
+      if (b.mesh.instanceCount >= b.mesh.maxInstanceCount) b.mesh.setInstanceCount(b.mesh.maxInstanceCount * 2);
+      return { batch: b.mesh, id: b.mesh.addInstance(geo) };
+    } catch {
+      return null;
+    }
+  }
+
+  dispose() {
+    for (const b of this.by.values()) b.mesh.dispose();
+    this.by.clear();
+    this.group.clear();
+  }
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const ONE = new THREE.Vector3(1, 1, 1);
+const PLACED = new THREE.Matrix4();
+const WHOLE = new THREE.Matrix4();
 
 export class Things3d {
   readonly group = new THREE.Group();
@@ -260,6 +321,8 @@ export class Things3d {
   private charred: THREE.Material | null = null;
   private rev = -1;
   private moving = false;
+  /** The trees' and the buildings' parts, drawn in batches. */
+  private readonly batches = new Batches();
 
   constructor(
     private readonly material: THREE.Material,
@@ -267,6 +330,7 @@ export class Things3d {
     private readonly village: VillagePack | null = null,
   ) {
     this.group.name = 'things';
+    this.group.add(this.batches.group);
   }
 
   /** Brings the pieces up to the ground's things (call each frame; it does nothing while nothing changed). */
@@ -281,7 +345,7 @@ export class Things3d {
         const key = `${t.kind}/${t.charred ? 1 : 0}/${t.w.toFixed(2)}/${t.h.toFixed(2)}`;
         let p = this.pieces.get(t.id);
         if (!p || p.key !== key) {
-          if (p) this.group.remove(p.obj);
+          if (p) this.drop(p);
           p = this.make(t, key, g);
           this.pieces.set(t.id, p);
           this.group.add(p.obj);
@@ -294,12 +358,23 @@ export class Things3d {
           const dz = Math.sin(t.dir);
           p.lean.quaternion.setFromAxisAngle(new THREE.Vector3(dz, 0, -dx).normalize(), a);
         } else p.lean.quaternion.identity();
+        // (its parts in the batches stand where a mesh under `lean` would: the thing's place, its lean, the part's own)
+        if (p.parts.length) {
+          PLACED.compose(p.obj.position, p.lean.quaternion, ONE);
+          for (const part of p.parts) part.batch.setMatrixAt(part.id, WHOLE.multiplyMatrices(PLACED, part.local));
+        }
       }
     for (const [id, p] of this.pieces)
       if (!seen.has(id)) {
-        this.group.remove(p.obj);
+        this.drop(p);
         this.pieces.delete(id);
       }
+  }
+
+  /** Takes a piece out of the scene: its own meshes, and its parts out of the batches. */
+  private drop(p: Piece) {
+    this.group.remove(p.obj);
+    for (const part of p.parts) part.batch.deleteInstance(part.id);
   }
 
   private make(t: RtThing, key: string, g: RtGround): Piece {
@@ -320,14 +395,29 @@ export class Things3d {
       lean.add(m);
       return m;
     };
-    const addVillage = (proto: VillageProto, sx: number, sy: number, sz: number, yaw: number) => {
-      for (const part of proto.parts) {
-        const m = new THREE.Mesh(part.geometry, t.charred ? part.charMaterial : part.material);
-        m.scale.set(sx, sy, sz);
-        m.rotation.y = yaw;
-        m.castShadow = m.receiveShadow = true;
-        lean.add(m);
+    const parts: Part[] = [];
+    /** A model's part, scaled, turned and raised in the thing: from its material's batch, or a mesh of its own. */
+    const place = (geo: THREE.BufferGeometry, material: THREE.Material, sx: number, sy: number, sz: number, y: number, yaw: number) => {
+      const at = this.batches.add(geo, material);
+      if (at) {
+        const local = new THREE.Matrix4().compose(
+          new THREE.Vector3(0, y, 0),
+          new THREE.Quaternion().setFromAxisAngle(UP, yaw),
+          new THREE.Vector3(sx, sy, sz),
+        );
+        parts.push({ ...at, local });
+        return;
       }
+      const m = new THREE.Mesh(geo, material);
+      m.scale.set(sx, sy, sz);
+      m.position.y = y;
+      m.rotation.y = yaw;
+      m.castShadow = m.receiveShadow = true;
+      lean.add(m);
+    };
+    const addVillage = (proto: VillageProto, sx: number, sy: number, sz: number, yaw: number) => {
+      for (const part of proto.parts)
+        place(part.geometry, t.charred ? part.charMaterial : part.material, sx, sy, sz, 0, yaw);
     };
     const turn = hash(t.id, 3) * Math.PI * 2;
     // Sculpted Chinese village architecture & street props (village.ts): exact collision-footprint scaling
@@ -347,7 +437,7 @@ export class Things3d {
         else if (Math.hypot(t.x - 17.0, t.y + 15.6) < 2.6 && vPack.houses.length > 4) idx = 4; // Street NE Stepped Artisan Hall
         const proto = vPack.houses[idx]!;
         addVillage(proto, t.w / 7.0, t.h / 5.0, t.d / 5.5, -t.ang);
-        return { obj, key, lean };
+        return { obj, key, lean, parts };
       }
       if (t.kind === 'wall' && vPack.walls.length) {
         // Visual overlap (+0.38m) embeds wall ends seamlessly into neighboring houses & 90-deg stone corner piers!
@@ -359,27 +449,27 @@ export class Things3d {
         } else {
           addVillage(vPack.walls[0]!, (t.w + 0.38) / 9.0, t.h / 2.4, t.d / 0.7, -t.ang);
         }
-        return { obj, key, lean };
+        return { obj, key, lean, parts };
       }
       if (t.kind === 'well' && vPack.well) {
         addVillage(vPack.well, t.w / 2.0, t.h / 1.0, t.d / 2.0, turn);
-        return { obj, key, lean };
+        return { obj, key, lean, parts };
       }
       if (t.kind === 'cart' && vPack.cart) {
         addVillage(vPack.cart, t.w / 3.0, t.h / 1.5, t.d / 1.8, -t.ang);
-        return { obj, key, lean };
+        return { obj, key, lean, parts };
       }
       if (t.kind === 'tower' && vPack.tower) {
         addVillage(vPack.tower, t.w / 4.0, t.h / 16.0, t.d / 4.0, -t.ang);
-        return { obj, key, lean };
+        return { obj, key, lean, parts };
       }
       if (t.kind === 'hall' && vPack.hall) {
         addVillage(vPack.hall, t.w / 26.0, t.h / 14.0, t.d / 18.0, -t.ang);
-        return { obj, key, lean };
+        return { obj, key, lean, parts };
       }
       if (t.kind === 'pagoda' && vPack.pagoda) {
         addVillage(vPack.pagoda, t.w / 7.0, t.h / 26.0, t.d / 7.0, -t.ang);
-        return { obj, key, lean };
+        return { obj, key, lean, parts };
       }
     }
     switch (shapeOf(t)) {
@@ -419,14 +509,8 @@ export class Things3d {
           const proto = protos[Math.floor(hash(t.id, 13) * protos.length)]!;
           const sy = (t.h * (dry ? 0.72 : 0.68)) / proto.height;
           const sx = sy * (0.84 + hash(t.id, 19) * 0.22);
-          for (const part of proto.parts) {
-            const m = new THREE.Mesh(part.geometry, part.material);
-            m.scale.set(sx, sy, sx);
-            m.position.y = -proto.minY * sy - 0.1;
-            m.rotation.y = turn;
-            m.castShadow = m.receiveShadow = true;
-            lean.add(m);
-          }
+          for (const part of proto.parts)
+            place(part.geometry, part.material, sx, sy, sx, -proto.minY * sy - 0.1, turn);
           break;
         }
         const crown = Math.max(t.w * 2, t.crown || t.h * 0.4);
@@ -448,7 +532,7 @@ export class Things3d {
       default:
         add(s.block, t.w, t.h, t.d, 0, -t.ang);
     }
-    return { obj, key, lean };
+    return { obj, key, lean, parts };
   }
 
   private charMaterial(): THREE.Material {
@@ -461,6 +545,7 @@ export class Things3d {
   }
 
   dispose() {
+    this.batches.dispose();
     const s = this.shapes;
     for (const g of [...s.rock, ...s.pillar, s.trunk, ...s.crown, ...s.rubble, s.length, s.log, s.block]) g.dispose();
     this.charred?.dispose();
