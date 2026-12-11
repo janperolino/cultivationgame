@@ -229,7 +229,14 @@ const STYLE_GLSL = /* glsl */ `
         uniform vec3 uRegMeadowTint, uRegSunTint, uRegShadeTint;
         uniform sampler2D tWashStone, tWashDirt, tPaintStrata, tRockTop, tRockChisel, tGroundEarth, tGroundMeadow;
         uniform sampler2D tVillageZone, tVillageCobble, tVillageCourtyard;
-        uniform float uVillageOn, uVillageHalf;
+        #ifdef CLAY_NO_VILLAGE
+          // (no village on this ground: its paving, courtyards and kerbs are compiled out, as uVillageOn at 0 draws
+          // them; they were nearly half of this shader's compile, 1.6 of 3.5 s on a GTX 1650)
+          #define uVillageOn 0.0
+          uniform float uVillageHalf;
+        #else
+          uniform float uVillageOn, uVillageHalf;
+        #endif
         varying vec3 vBary;
         varying vec3 vEdge;
         varying vec4 vCue;
@@ -750,10 +757,13 @@ const SHAFTS_GLSL = /* glsl */ `
  * light.ts): its own plain colours, no paint and no mist, but its light read through the same ramp and gain, under
  * the same clouds and god rays. Plain Lambert left a low sun's flat ground in the sky's blue and noon near white.
  */
-export function clayMaterial(): THREE.MeshLambertMaterial {
+export function clayMaterial(o: { village?: boolean } = {}): THREE.MeshLambertMaterial {
   loadPaintTextures();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  mat.customProgramCacheKey = () => 'clay-lit-styled-v12';
+  // (a ground that is no village leaves the village's paving out of its shader: STYLE_GLSL's CLAY_NO_VILLAGE)
+  const village = o.village ?? true;
+  if (!village) mat.defines = { CLAY_NO_VILLAGE: '' };
+  mat.customProgramCacheKey = () => `clay-lit-styled-v12${village ? '' : '-no-village'}`;
   // (the builders mark each geometry's sharp edges for it before it is first drawn: edges.ts markEdges)
   mat.userData.edges = true;
   mat.onBeforeCompile = (sh) => {

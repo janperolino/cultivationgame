@@ -78,6 +78,7 @@ import { VfxLab } from './vfx/VfxLab.tsx';
 import type { Fig3dLayer } from './fig3d/layer.ts';
 import type { World3d } from './world3d/world.ts';
 import { groundTone } from './groundView.ts';
+import { loadMark } from './loadMarks.ts';
 const Fig3dGallery = lazy(() =>
   import('./fig3d/Fig3dGallery.tsx').then((m) => ({ default: m.Fig3dGallery })),
 );
@@ -1128,7 +1129,10 @@ function makeFight(setup: Setup, mode: Mode): RtFight {
     );
   }
   // the duel's settings as a record keeps them, your Loadout's bar among them
-  return createDuel(mode.kind === 'replay' ? mode.record.setup : duelSetup(setup));
+  loadMark('duel');
+  const fight = createDuel(mode.kind === 'replay' ? mode.record.setup : duelSetup(setup));
+  loadMark('duel-built');
+  return fight;
 }
 
 /** The ground's look the dev screen's address asks for (R5.10.17), or nothing when it asks for none. */
@@ -1275,6 +1279,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
     let wearing = '';
     const load3d = () =>
       void import('./fig3d/layer.ts').then((m) => {
+        loadMark('figures-module');
         if (disposed || fig3d) return;
         fig3dSize = m.FIG_SIZE;
         fig3d = new m.Fig3dLayer(
@@ -1518,10 +1523,12 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       scene.showFigures3d(tiles ? fig3d!.canvas : null, tiles);
     };
     /** R5.10: the 3D scene first (under the camera the Pixi world has this frame), then Pixi's layer over it. */
-    const drawAll = (dt: number) => {
+    const drawAll = (dt: number, hold = false) => {
       if (world3d && scene) {
         world3d.view(scene.worldView());
-        world3d.render(dt);
+        // (held under the loading screen: a draw before the scene's shaders are compiled hangs the page on them,
+        // world3d/world.ts warm)
+        if (!hold) world3d.render(dt);
         app.renderer.resetState();
       }
       app.renderer.render(app.stage);
@@ -1545,7 +1552,9 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       const rect = el.getBoundingClientRect();
       const resolution = Math.min(2, (rect.width / w) * (window.devicePixelRatio || 1));
       if (mode.kind !== 'stress' && fight.ground) {
+        loadMark('view');
         const m = await import('./world3d/world.ts');
+        loadMark('world3d-module');
         if (disposed) return;
         world3d = new m.World3d(0x07080b);
         world3dRef.current = world3d;
@@ -1574,6 +1583,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         app.destroy(true);
         return;
       }
+      loadMark('pixi-init');
       el.appendChild(app.canvas);
       app.canvas.addEventListener('mousemove', onMove);
       app.canvas.addEventListener('mousedown', onDown);
@@ -1585,6 +1595,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       scene = new RtScene(app, mode.kind === 'stress' ? 12000 : 6000);
       scene.world3d = world3d;
       await scene.init();
+      loadMark('scene-init');
       if (disposed) return;
       scene.lookScale = lookScale;
       scene.withTerrain = mode.kind !== 'stress';
@@ -1594,6 +1605,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       scene.load(fight, me);
       // A first camera pass, so the first mouse position maps to the arena.
       scene.frame(0);
+      loadMark('scene-load');
       // (with the 3D scene the figures are its own, drawn live in it)
       load3d();
 
@@ -1627,22 +1639,35 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       // goes on as it is, rather than hang.)
       const loadFrom = performance.now();
       let loaded = false;
-      let warmed = false;
+      /** The last of the load: the figures' shaders compiling, then every figure drawn once. */
+      let warmed: 'no' | 'compiling' | 'compiled' | 'drawn' = 'no';
       let said = '';
       const stillLoading = (): string | null => {
         if (loaded) return null;
         const ground = scene!.groundReady;
         const of = fig3d?.figuresOf ?? -1;
         const figs = of >= 0 && fig3d!.figuresIn >= of;
+        // (the figures' shaders compiled off the page's thread as the ground's are, from the moment the last figure
+        // is in, whether or not the ground is)
+        if (figs && warmed === 'no' && world3d) {
+          warmed = 'compiling';
+          loadMark('figures-in');
+          void world3d.warm().then(() => (warmed = 'compiled'));
+        }
         if ((ground && figs) || performance.now() - loadFrom > LOAD_GIVE_UP * 1000) {
-          // (R5.10.8: one frame more under the loading screen, every figure drawn once: fig3d/layer.ts warm)
-          if (ground && figs && !warmed && world3d && fig3d) {
-            warmed = true;
+          // (then, R5.10.8, one frame more under the loading screen, every figure drawn once: fig3d/layer.ts warm)
+          if (ground && figs && warmed !== 'drawn' && world3d && fig3d) {
             const w3 = world3d;
-            fig3d.warm(() => w3.render(0));
+            if (warmed === 'compiled') {
+              warmed = 'drawn';
+              loadMark('figures-compiled');
+              fig3d.warm(() => w3.render(0));
+              loadMark('figures-warm');
+            }
             return 'Readying the fight';
           }
           loaded = true;
+          loadMark('ready');
           // (the capture tool waits on this, tools/capture.mjs)
           (window as unknown as { rtReady?: boolean }).rtReady = true;
           return null;
@@ -1737,7 +1762,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
         const t2 = performance.now();
         draw3d(stop > 0 ? 0 : frameDt * (worldDt / RT_DT));
         const t3 = performance.now();
-        drawAll(frameDt);
+        drawAll(frameDt, wait !== null);
         // (R5.6: the figures in 3D are timed apart from the fight's own drawing)
         fig3dT.push(fig3d ? t3 - t2 : 0);
         stepT.push(t1 - t0);

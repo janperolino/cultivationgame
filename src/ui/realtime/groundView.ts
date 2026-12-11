@@ -20,6 +20,7 @@ import { hashSeed, mulberry32 } from '../../core/rng.ts';
 import { SUN } from './view.ts';
 import { ROCK_PX, rockDepth } from './depth.ts';
 import type { World3d } from './world3d/world.ts';
+import type { RtFight } from '../../core/realtime/fight.ts';
 
 /** A ground's colours: its floor and its heights (low to high), for the light a figure takes off it. */
 interface Palette {
@@ -71,6 +72,7 @@ export class GroundView {
   private dead = false;
   /** The fight's 3D scene, which draws the ground, and whether it has been shown once. */
   private live: World3d | null = null;
+  private built = false;
   private shown = false;
   /** The lean last seen and since when, and whether a depth pass is being read back. */
   private lastK = -1;
@@ -88,11 +90,14 @@ export class GroundView {
   }
 
   /** R5.10: the ground drawn in the fight's 3D scene from now on: built there, its shaders warmed. */
-  useLive(world: World3d) {
+  useLive(world: World3d, fight?: RtFight) {
     this.live = world;
     void (async () => {
-      await world.setGround(this.g);
+      await world.setGround(this.g, fight);
       if (this.dead) return;
+      // (from here the fight's frames put the things, the fire and its lights in the scene, so the warming compiles
+      // their shaders too, once, with the lights they will be drawn under)
+      this.built = true;
       await world.warm();
       if (this.dead) return;
       this.shown = true;
@@ -105,9 +110,12 @@ export class GroundView {
     return !this.live || this.shown;
   }
 
-  /** R5.10: whether the 3D scene draws this ground (so the fight's own drawing of what stands on it is hidden). */
+  /**
+   * R5.10: whether the 3D scene has this ground (so the fight's own drawing of what stands on it is hidden, and its
+   * things and fire go to the scene): from the moment it is built there, before its shaders are warm.
+   */
   get drawnLive() {
-    return !!this.live && this.shown;
+    return !!this.live && this.built;
   }
 
   /** The rules' height at a point, between its cells' middles. */

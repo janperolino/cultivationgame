@@ -36,7 +36,8 @@ const HELD = new THREE.Color();
 import { groundAt } from '../../../core/realtime/ground.ts';
 import type { RtEvent, RtFight } from '../../../core/realtime/fight.ts';
 import type { Hybrid3d } from './hybrid.ts';
-import { loadPieces, type Piece } from './pieces.ts';
+import { Buf, loadPieces, type Piece } from './pieces.ts';
+import { loadMark } from '../loadMarks.ts';
 import type { RtGround } from '../../../core/realtime/ground.ts';
 
 /** The sun: the painter's (R5.7's), warm and low from the front left; the sky cool; how dark its shadows are. */
@@ -126,6 +127,8 @@ export class World3d {
   lastMs = 0;
   /** Counts the times the ground drawn grew (a sector built as the view came near): its depth picture is redrawn. */
   groundRev = 0;
+  /** Counts the frames the view was aimed for (`view`): what a frame's steps put in the scene is in by the next. */
+  private views = 0;
 
   constructor(background = 0x07080b) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, stencil: true, alpha: false, powerPreference: 'high-performance' });
@@ -202,12 +205,14 @@ export class World3d {
    * rules placed, from their own folders, in the clay lit by the hour (Jan, 2026-12-08: "leave it as blank ... we need
    * the shape to look first"), the things on it in the same.
    */
-  async setGround(g: RtGround) {
+  async setGround(g: RtGround, fight?: RtFight) {
     if (this.ground) return;
     setWorldRegion(g.kind);
     this.half = g.half;
     this.depthMaterial.uniforms.uHalf!.value = g.half;
-    const material = clayMaterial();
+    loadMark('ground');
+    const material = clayMaterial({ village: g.kind === 'village' });
+    const first = this.compileFirst(material, fight);
     const { RT_FOOTPRINTS } = await import('../../../content/realtimeFootprints.ts');
     const byDir = new Map<string, string[]>();
     for (const nm of new Set(g.props.map((p) => p.name))) {
@@ -223,13 +228,16 @@ export class World3d {
       }),
     ]);
     const { Hybrid3d } = await import('./hybrid.ts');
+    loadMark('ground-models');
     if (this.ground) return;
     this.things = new Things3d(material, nature, village);
     this.scene.add(this.things.group);
+    loadMark('ground-things');
     if (nature) {
       this.scatter = new NatureScatter(g, nature);
       this.scene.add(this.scatter.group);
     }
+    loadMark('ground-scatter');
     if (village) {
       this.villageZoneTex = buildVillageZoneTexture(g, getVillagePlan(g));
       setVillageGround(this.villageZoneTex, g.half);
@@ -238,8 +246,42 @@ export class World3d {
     } else {
       setVillageGround(null, g.half);
     }
+    loadMark('ground-village');
     this.ground = new Hybrid3d(g, material, models);
     this.rocks.add(this.ground.group);
+    // (the first compile's triangle stays till the frame's steps have put the ground's own meshes in: a material no
+    // mesh holds for a moment keeps its program all the same, but nothing here leans on that)
+    setTimeout(() => {
+      this.rocks.remove(first);
+      first.geometry.dispose();
+    }, 2000);
+    loadMark('ground-hybrid');
+  }
+
+  /**
+   * Starts the ground's own shader compiling as the load begins, while its models are still being fetched: it is by
+   * far the longest of the scene's compiles (two seconds and more of a GTX 1650's, the rest a fifth of one each and
+   * side by side), so it sets how soon the fight can open. A triangle of no size in the ground's material, with a
+   * ground mesh's attributes, is compiled for the composer's target (`warm` says why). The effects' lights are made
+   * first, if the fight will have them: a light added later would compile it all again.
+   */
+  private compileFirst(material: THREE.Material, fight?: RtFight): THREE.Mesh {
+    if (fight?.fighters.some((f) => f.bar.some((s) => s && IN_3D.has(s.art)))) this.vfx.readyLights();
+    const b = new Buf();
+    for (let i = 0; i < 3; i++) {
+      b.p.push(0, 0, 0);
+      b.n.push(0, 1, 0);
+      b.c.push(1, 1, 1);
+      b.q.push(0, 0, 0, 0);
+    }
+    const m = b.mesh(material)!;
+    this.rocks.add(m);
+    if (!this.composer) this.makeComposer();
+    this.renderer.setRenderTarget(this.composer!.renderTarget1);
+    this.renderer.compile(this.scene, this.cam);
+    this.renderer.setRenderTarget(null);
+    loadMark('ground-compiling');
+    return m;
   }
 
   /** Brings the things on the ground up to the rules' (things.ts). */
@@ -342,6 +384,7 @@ export class World3d {
 
   /** Aims the camera as the Pixi world lies, and the sun's shadow over what it sees. */
   view(v: WorldView) {
+    this.views++;
     const s = v.scale || 1;
     const tilt = Math.atan(v.lean);
     const cos = Math.cos(tilt);
@@ -573,9 +616,27 @@ export class World3d {
     return out;
   }
 
-  /** Compiles the rock's shaders where the browser can off the page's thread, so the first frame doesn't stall. */
+  /**
+   * Compiles the shaders of everything in the scene where the browser can off the page's thread, so the first frame
+   * doesn't stall on them. The fight calls it under the loading screen, and draws nothing of the scene till it is
+   * done: a draw asks for each program at once, and the page then hangs on the compile it was meant to be spared.
+   *
+   * Two things make the programs compiled here the ones the frame uses. They are compiled for the composer's target,
+   * as the frame draws them (three compiles a material for the target bound at the time: with none bound it made
+   * each a variant for the screen, which nothing used, and the frame compiled its own while the page waited). And
+   * they are compiled two frames on, when the fight's steps have put the things, the sectors in view and the
+   * effects' lights in the scene (a light added later recompiles every lit material).
+   */
   async warm() {
-    await this.renderer.compileAsync(this.scene, this.cam);
+    const from = this.views;
+    const until = performance.now() + 3000;
+    while (this.views < from + 2 && performance.now() < until) await new Promise((r) => setTimeout(r, 8));
+    if (!this.composer) this.makeComposer();
+    this.renderer.setRenderTarget(this.composer!.renderTarget1);
+    const compiled = this.renderer.compileAsync(this.scene, this.cam);
+    this.renderer.setRenderTarget(null);
+    await compiled;
+    loadMark('warm');
   }
 
   dispose() {
