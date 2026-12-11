@@ -382,6 +382,12 @@ Jan's talk, 2026-12-09:
 - beast tide defence on the Wall, and arenas that scale;
 - the realm's arena decided by context ("It cant always be like that after all").
 
+Jan, 2026-12-10 (after the painterly and city-map merges; the merge checks stop at Core Formation): **Nascent Soul and
+up get an entirely different map**, not today's arena scaled up (which takes ~15 s to lay out from Deity
+Transformation and places no objects, and never finishes loading a village at Mahayana). A built place (a village, a
+city, a sect) stays at its own size, Core Formation's or smaller. A PCG ground gets the bigger size but far fewer
+things on it, so it isn't laggy. Until that map exists, nothing above Core Formation is checked or tuned.
+
 The rule and the families are in design.md, Arenas; every place, variant and asset is in
 `docs/mockups/r5-10-14-arenas.md`. All in the dev screen unless they say otherwise, and each opens with a short talk
 with Jan and a look at how shipped games build it.
