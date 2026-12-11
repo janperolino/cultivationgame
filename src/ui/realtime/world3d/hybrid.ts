@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import type { RtGround } from '../../../core/realtime/ground.ts';
 import { mulberry32 } from '../../../core/rng.ts';
 import type { RtProp } from '../../../core/realtime/hybrid.ts';
-import { Buf, putPiece, topTone, type Piece } from './pieces.ts';
+import { Buf, lowPiece, putPiece, topTone, type Piece } from './pieces.ts';
 
 /** Metres a sector of merged geometry is on a side (culled whole). */
 const SECTOR = 32;
@@ -43,6 +43,10 @@ export class Hybrid3d {
   /** Each sector's models, and its mesh of them once built. */
   private readonly bySector = new Map<string, RtProp[]>();
   private readonly meshes = new Map<string, THREE.Mesh>();
+  /** 2026-12-11: each sector's models as the plainer ones drawn far out (pieces.ts lowPiece), once built. */
+  private readonly farMeshes = new Map<string, THREE.Mesh>();
+  /** Zoomed far out (world.ts FAR): the sectors drawn with their plainer models where built. */
+  private far = false;
   /** Each sector's floor quads (their first cells, i and j in pairs), and its floor's mesh once built. */
   private readonly floorQuads = new Map<string, number[]>();
   private readonly floors = new Map<string, THREE.Mesh | null>();
@@ -110,10 +114,46 @@ export class Hybrid3d {
       this.buildFloor(id);
       this.buildSector(id, true);
     }
-    if (now.length === unbuilt.length) this.range = range;
+    // (far out, the plainer models of the built sectors, in the budget left; a sector shows its own till they are)
+    const plain: [string, number][] = [];
+    if (this.far)
+      for (const id of want)
+        if (this.meshes.has(id) && !this.farMeshes.has(id)) {
+          const [a, b] = id.split(',').map(Number) as [number, number];
+          plain.push([id, (a - ma) ** 2 + (b - mb) ** 2]);
+        }
+    plain.sort((p, q) => p[1] - q[1]);
+    const plainNow = plain.slice(0, Math.max(0, most - now.length));
+    for (const [id] of plainNow) {
+      this.buildFar(id);
+      if (this.shown.has(id)) {
+        this.attach(id, false);
+        this.attach(id, true);
+      }
+    }
+    if (now.length === unbuilt.length && plainNow.length === plain.length) this.range = range;
     for (const id of [...this.shown]) if (!want.has(id)) this.attach(id, false);
     for (const id of want) if (!this.shown.has(id) && this.floors.has(id)) this.attach(id, true);
     return now.length > 0;
+  }
+
+  /**
+   * 2026-12-11, zoomed out: far out (world.ts FAR), each sector in view drawn with its plainer models (lowPiece), built
+   * a few a frame by `show`; back in, its own. `&lod=0` leaves it off, as the rest of FAR.
+   */
+  setFar(far: boolean) {
+    if (far === this.far) return;
+    this.far = far;
+    this.range = '';
+    for (const id of [...this.shown]) {
+      this.attach(id, false);
+      this.attach(id, true);
+    }
+  }
+
+  /** The rock drawn for a sector now: far out its plainer models where built, else its own. */
+  private rockOf(id: string): THREE.Mesh | undefined {
+    return (this.far && this.farMeshes.get(id)) || this.meshes.get(id);
   }
 
   /** Whether every sector over the rectangle (metres) is built: show() has caught up. */
@@ -130,7 +170,7 @@ export class Hybrid3d {
 
   /** Puts a built sector's floor and models in the scene, or takes them out. */
   private attach(id: string, on: boolean) {
-    for (const m of [this.floors.get(id), this.meshes.get(id)]) {
+    for (const m of on ? [this.floors.get(id), this.rockOf(id)] : [this.floors.get(id), this.meshes.get(id), this.farMeshes.get(id)]) {
       if (!m) continue;
       if (on) this.group.add(m);
       else this.group.remove(m);
@@ -198,10 +238,32 @@ export class Hybrid3d {
     }
     const m = b.mesh(this.material);
     if (m) {
-      if (this.shown.has(id)) this.group.add(m);
       this.meshes.set(id, m);
       this.tris += b.p.length / 9;
     }
+    // (its plainer models too, if they were built or it is drawn far out now: a broken rock goes from both)
+    if (this.farMeshes.has(id) || (this.far && this.shown.has(id))) this.buildFar(id);
+    if (this.shown.has(id)) {
+      this.attach(id, false);
+      this.attach(id, true);
+    }
+  }
+
+  /** A sector's models as the plainer ones (lowPiece), merged into one mesh in place of its last. */
+  private buildFar(id: string) {
+    const old = this.farMeshes.get(id);
+    if (old) {
+      this.group.remove(old);
+      old.geometry.dispose();
+      this.farMeshes.delete(id);
+    }
+    const b = new Buf();
+    for (const p of this.bySector.get(id) ?? []) {
+      if (p.chunk !== undefined && this.g.chunks[p.chunk]?.broken) continue;
+      putPiece(b, lowPiece(this.pieces.get(p.name)!), p.x, p.y, p.z, p.yaw, [p.sx, p.s, p.sz], true);
+    }
+    const m = b.mesh(this.material);
+    if (m) this.farMeshes.set(id, m);
   }
 
 
@@ -365,7 +427,7 @@ export class Hybrid3d {
   dispose() {
     // (the built sectors out of the scene too)
     for (const id of [...this.shown]) this.attach(id, false);
-    for (const m of [...this.floors.values(), ...this.meshes.values()]) m?.geometry.dispose();
+    for (const m of [...this.floors.values(), ...this.meshes.values(), ...this.farMeshes.values()]) m?.geometry.dispose();
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) m.geometry.dispose();
