@@ -690,7 +690,11 @@ function drawDay(s: GameState, day: number, opts: DrawOptions): GameState {
     },
   };
   // Offline, at most three wait for you; the rest resolve by default for the coming-back story.
-  if (opts.offline && next.cards.pending.length > OFFLINE_QUEUE)
+  if (
+    opts.offline &&
+    next.cards.pending.length > OFFLINE_QUEUE &&
+    !(opts.keepUrgent && drawn.urgent)
+  )
     next = resolveByDefault(next, entry.uid);
   return next;
 }
@@ -702,6 +706,8 @@ export interface DrawOptions {
   decks?: readonly string[];
   /** The paced decks' pace: 1 as written, seclusion's quarter while it runs. */
   pace?: number;
+  /** In seclusion an urgent card past the queue's cap still waits: it ends the seclusion. */
+  keepUrgent?: boolean;
 }
 
 /** Runs the decks for every whole world day since they were last checked. */

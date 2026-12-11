@@ -1,11 +1,13 @@
 // Seclusion (design § How the two halves connect, How time passes): the clock's top speed, a year
 // in about 30 real seconds, taken only while you sit still. It runs your wheel as set at the plain
 // rate, with minor breakthroughs on your auto setting, and drinks spirit stones a month. It stops by
-// itself at a realm's gate, a year before your lifespan's edge and when the stones run out. More
-// stops join through `addSeclusionStop`.
+// itself at a realm's gate, a year before your lifespan's edge, when the stones run out, and when
+// something reaches your door (an urgent card: a raid on your abode, a summons). The busy map's
+// groups will add their own stops through `addSeclusionStop`.
 import { DAYS_PER_MONTH, DAYS_PER_YEAR } from '../content/calendar.ts';
 import { AUTO_SETTINGS, BAR_CAP } from '../content/cultivation.ts';
 import { monthWage } from '../content/bonds.ts';
+import { card } from '../content/cards/index.ts';
 import { SECLUSION_COST_SHARE, SECLUSION_LIFESPAN_MARGIN_YEARS } from '../content/time.ts';
 import { barFill, LADDERS, nextStep } from './cultivation.ts';
 import { canPay, spend, stonesOf, withStones } from './purse.ts';
@@ -88,6 +90,16 @@ const STOPS: SeclusionStop[] = [
     id: 'stones',
     check: (_, s) => (canPayUpkeep(s) ? null : 'Your spirit stones have run out.'),
   },
+  {
+    // Something at your door: an urgent card that came in this step, a raid on your abode among
+    // them. Cards that can wait queue for the seclusion's card instead.
+    id: 'door',
+    check: (before, after) => {
+      const had = new Set(before.cards.pending.map((p) => p.uid));
+      const come = after.cards.pending.find((p) => !had.has(p.uid) && card(p.card).urgent);
+      return come ? 'Something reaches your door, and its card waits for you.' : null;
+    },
+  },
 ];
 
 /**
@@ -112,6 +124,8 @@ export function seclusionStop(before: GameState, after: GameState): string | nul
 /** Why seclusion can't begin now, or null when it can. */
 export function whyNotSeclude(s: GameState): string | null {
   if (s.time.secluded) return 'You are already in seclusion.';
+  if (s.cards.pending.some((p) => card(p.card).urgent))
+    return 'Something waits at your door: meet its card first.';
   const why = seclusionStop(s, s);
   if (why === 'Your spirit stones have run out.')
     return `Seclusion drinks ${Math.ceil(seclusionMonthCost(s))} low-grade stones a month, and your pouch can't pay a day.`;

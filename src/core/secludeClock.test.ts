@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { BAR_CAP } from '../content/cultivation.ts';
 import { DAYS_PER_YEAR } from '../content/calendar.ts';
 import { barSize } from './cultivation.ts';
-import { playDay } from './cards.ts';
-import { advance, daysPerRealMs } from './loop.ts';
+import { playDay, pushCard } from './cards.ts';
+import { advance, daysPerRealMs, type DayStep } from './loop.ts';
 import { cultivate } from './life.ts';
 import { stonesOf, withStones, worthOf } from './purse.ts';
 import {
@@ -108,5 +108,20 @@ describe('seclusion, the top speed', () => {
   it('takes more stops from later systems', () => {
     addSeclusionStop({ id: 'test-never', check: (_, s) => (s.calendar.day > 1e12 ? 'x' : null) });
     expect(seclusionStop(rich(), rich())).toBeNull();
+  });
+
+  it('stops when something reaches the door: a raid on the abode', () => {
+    const raid: DayStep = (s) => (s.calendar.day > 40 ? pushCard(s, 'raid-thieves') : s);
+    const r = advance(startSeclusion(rich()), 30_000, { step: raid });
+    expect(r.stopped).toMatch(/reaches your door/);
+    expect(r.state.time.secluded).toBeNull();
+    expect(r.state.cards.pending.some((p) => p.card === 'raid-thieves')).toBe(true);
+  });
+
+  it('lets a card that can wait queue, and waits for one at the door before it begins', () => {
+    const s = startSeclusion(rich());
+    const waiting = pushCard(rich(), 'raid-beast');
+    expect(whyNotSeclude(waiting)).toMatch(/waits at your door/);
+    expect(seclusionStop(s, s)).toBeNull();
   });
 });
