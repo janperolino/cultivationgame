@@ -1,10 +1,11 @@
 // Every arena the real-time fight lays out, timed and hashed: one line for each kind, variant, realm and seed, with
-// how long createDuel took and a hash of the ground it built (its models, heights, chunks, things, fuel and water).
+// how long createDuel took and a hash of the ground it built (its models, heights, chunks, things, fuel and water),
+// at the size the game's own fights are (RT_FEEL_NOW's maps).
 // For ranking where a fight's build time goes, and for checking that a speed-up leaves every arena as it was.
 // npx tsx sim/ground-time.ts [--json out.json] (REALMS, SEEDS, KINDS and VARIANTS in the environment narrow it)
 import { writeFileSync } from 'node:fs';
 import { createDuel } from '../src/core/realtime/record.ts';
-import { RT_FEEL_R2C } from '../src/content/realtime.ts';
+import { RT_FEEL_NOW } from '../src/content/realtime.ts';
 import { RT_TERRAIN } from '../src/content/realtimeHybrid.ts';
 import type { RtGroundKind } from '../src/content/realtimeGround.ts';
 import type { RealmId } from '../src/content/realms.ts';
@@ -52,7 +53,7 @@ for (const kind of kinds)
           foeFights: true,
           skill: 0.5,
           clock: 'mine',
-          feel: RT_FEEL_R2C,
+          feel: RT_FEEL_NOW,
         });
         const ms = performance.now() - t0;
         const g = fight.ground!;

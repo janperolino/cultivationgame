@@ -531,7 +531,7 @@ export function layoutHybrid(
     const last = P.faces[P.faces.length - 1]!;
     for (let y = -lim; y < lim; y += 1)
       for (let x = -lim; x < lim; x += 1) {
-        const d = P.wall(x, y).d;
+        const d = P.d(x, y);
         if (d > -1 && d < last + 1) pts.push([x, y, d]);
       }
     P.faces.forEach((face, k) => {
@@ -546,6 +546,16 @@ export function layoutHybrid(
       // one's width on, as the terraces' rows walk theirs)
       const used = new Uint8Array(line.length);
       const walk: { x: number; y: number; along: number }[] = [];
+      // (the line's points by 2.6 m bucket, in their own order: the nearest unused point within 2.5 m is in a point's
+      // own bucket or one beside it, where asking every point of the line each step was the square of ten thousand)
+      const BK = 2.6;
+      const buckets = new Map<number, number[]>();
+      line.forEach(([x, y], i) => {
+        const key = bucketKey(Math.floor(x / BK), Math.floor(y / BK));
+        const list = buckets.get(key);
+        if (list) list.push(i);
+        else buckets.set(key, [i]);
+      });
       const order = line.map((_, i) => i);
       for (let i = order.length - 1; i > 0; i--) {
         const j = Math.floor(rng.next() * (i + 1));
@@ -560,14 +570,22 @@ export function layoutHybrid(
         for (;;) {
           let best = -1;
           let bd = 2.5;
-          for (let i = 0; i < line.length; i++) {
-            if (used[i]) continue;
-            const dd = Math.hypot(line[i]![0] - line[c]![0], line[i]![1] - line[c]![1]);
-            if (dd < bd) {
-              bd = dd;
-              best = i;
+          const cx = Math.floor(line[c]![0] / BK);
+          const cy = Math.floor(line[c]![1] / BK);
+          for (let by = cy - 1; by <= cy + 1; by++)
+            for (let bx = cx - 1; bx <= cx + 1; bx++) {
+              const list = buckets.get(bucketKey(bx, by));
+              if (!list) continue;
+              for (const i of list) {
+                if (used[i]) continue;
+                const dd = Math.hypot(line[i]![0] - line[c]![0], line[i]![1] - line[c]![1]);
+                // (the nearest, and of two as near the earlier in the line, as walking the whole line found)
+                if (dd < bd || (dd === bd && i < best)) {
+                  bd = dd;
+                  best = i;
+                }
+              }
             }
-          }
           if (best < 0) break;
           used[best] = 1;
           along += bd;
@@ -587,8 +605,8 @@ export function layoutHybrid(
         const high = P.highAt(k, x, y);
         // (the way the face looks: down the floor's distance, toward it)
         const e = 0.5;
-        const gx = (P.wall(x + e, y).d - P.wall(x - e, y).d) / (2 * e);
-        const gy = (P.wall(x, y + e).d - P.wall(x, y - e).d) / (2 * e);
+        const gx = (P.d(x + e, y) - P.d(x - e, y)) / (2 * e);
+        const gy = (P.d(x, y + e) - P.d(x, y - e)) / (2 * e);
         const gl = Math.hypot(gx, gy) || 1;
         const nx = -gx / gl;
         const ny = -gy / gl;
@@ -659,11 +677,11 @@ export function layoutHybrid(
     const zone =
       P && L.near
         ? (x: number, y: number) => {
-            const at = P.wall(x, y);
+            const d = P.d(x, y);
             return (
-              at.d >= L.near![0] &&
-              at.d <= L.near![1] &&
-              (!L.sections || L.sections.includes(at.kind.name))
+              d >= L.near![0] &&
+              d <= L.near![1] &&
+              (!L.sections || L.sections.includes(P.kind(x, y).name))
             );
           }
         : null;
@@ -677,8 +695,24 @@ export function layoutHybrid(
       // (its zone's area, counted on a 2 m grid)
       const [x0, x1, y0, y1] = box ?? [-half, half, -half, half];
       let n = 0;
+      // (the same points as ever, a row's xs stepped as they were; but a run of them 30 m long that the plan can
+      // rule wholly in or out of the band is counted without asking each: the backdrop's box alone is over a
+      // million points at Core Formation, nearly all far from the floor's edge)
+      const xs: number[] = [];
+      for (let x = x0! + 1; x < x1!; x += 2) xs.push(x);
+      const RUN = 16;
+      const [lo, hi] = L.near!;
       for (let y = y0! + 1; y < y1!; y += 2)
-        for (let x = x0! + 1; x < x1!; x += 2) if (zone(x, y)) n++;
+        for (let i = 0; i < xs.length; i += RUN) {
+          const j = Math.min(xs.length, i + RUN) - 1;
+          const r = (xs[j]! - xs[i]!) / 2 + 0.01;
+          const e = P!.edge((xs[i]! + xs[j]!) / 2, y);
+          const least = e - r + P!.sway[0];
+          const most = e + r + P!.sway[1];
+          if (most < lo || least > hi) continue;
+          if (!L.sections && least >= lo && most <= hi) n += j - i + 1;
+          else for (let q = i; q <= j; q++) if (zone(xs[q]!, y)) n++;
+        }
       spread = n * 4;
     }
     const want = L.count ? Math.round(roll(rng, L.count)) : Math.round(spread / L.per);
