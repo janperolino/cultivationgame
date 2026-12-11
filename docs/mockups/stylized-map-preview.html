@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Border Wilds · Interactive map study</title>
+    <link rel="stylesheet" href="./stylized-map-preview.css" />
+  </head>
+  <body>
+    <canvas
+      id="map"
+      aria-label="Border Wilds map. Drag to move, use the wheel or zoom buttons to zoom, and select a place. Arrow keys move, plus and minus zoom, 0 shows the whole region."
+      tabindex="0"
+    ></canvas>
+    <nav class="rail" aria-label="Preview navigation">
+      <span class="crest">断</span><button class="active" title="Map">舆</button
+      ><span class="rail-bottom">天</span>
+    </nav>
+    <header>
+      <span class="brand">Severed Heaven <small>断天</small></span
+      ><span class="study">INTERACTIVE ART STUDY</span>
+    </header>
+    <button id="toggle-panel" aria-controls="place-panel" aria-expanded="true">Hide panel</button>
+    <aside id="place-panel" aria-label="Place details and map controls">
+      <div class="eyebrow">THE BORDER WILDS</div>
+      <h1 id="place-name">River-Bend City</h1>
+      <div id="place-terrain" class="muted"></div>
+      <p id="place-lore" class="lore"></p>
+      <div class="actions">
+        <button id="focus-place">Go to place</button><button id="scout-place">Scout here</button>
+      </div>
+      <p class="hint">
+        Drag to move · scroll to zoom<br />Click a place to read it · double-click to go there
+      </p>
+      <details class="group">
+        <summary>Landmarks</summary>
+        <button id="city-area" class="detail-shortcut">Go to River-Bend landmark ↗</button>
+        <label for="poi-picture">POI picture treatment</label>
+        <select id="poi-picture">
+          <option value="previous">Previous symbol</option>
+          <option value="airy" selected>Airy transparent fade</option>
+          <option value="charcoal">Airy set + charcoal fort comparison</option>
+        </select>
+        <label class="check"><input id="all-poi-pictures" type="checkbox" checked /> Pictures for all POIs</label>
+        <label class="check"><input id="poi-frames" type="checkbox" checked /> Diamond portrait frames</label>
+        <p class="muted">Major places: large gold portraits. Minor places: small bronze portraits, revealed closer. Zoom out for chart symbols.</p>
+        <button id="focus-poi-picture" class="detail-shortcut">Go to fort comparison ↗</button>
+        <label class="check"
+          ><input id="city-layer" type="checkbox" checked /> Painted landmark symbols</label
+        >
+        <label class="range-label" for="symbol-size">Symbol size</label>
+        <input id="symbol-size" type="range" min="70" max="140" value="100" />
+        <label class="check"
+          ><input id="symbol-wash" type="checkbox" checked /> Atlas paint treatment when zoomed
+          out</label
+        >
+        <label class="check"
+          ><input id="earlier-symbol" type="checkbox" /> Compare previous River-Bend city</label
+        >
+        <p id="city-readout" class="muted"></p>
+        <label class="check"
+          ><input id="symbol-grounding" type="checkbox" checked /> Blend symbols into terrain</label
+        >
+        <label for="poi-filter">POI type</label>
+        <select id="poi-filter"><option value="all">All POI types</option><option value="city">Cities</option><option value="sect">Sects / faction seats</option><option value="village">Villages / towns</option><option value="ruins">Ruins</option><option value="fort">Forts / outposts</option><option value="cave">Caves / mines</option><option value="shrine">Shrines / realms</option><option value="wild">Wild landmarks</option></select>
+        <div class="symbol-examples">
+          <button data-symbol-kind="city" title="Go to a known city">
+            <canvas id="example-city" width="140" height="100"></canvas>City
+          </button>
+          <button data-symbol-kind="sect" title="Go to a known sect or faction seat">
+            <canvas id="example-sect" width="140" height="100"></canvas>Sect
+          </button>
+          <button data-symbol-kind="village" title="Go to a known village or town">
+            <canvas id="example-village" width="140" height="100"></canvas>Village
+          </button>
+          <button data-symbol-kind="ruins" title="Go to known ruins"><canvas id="example-ruins" width="140" height="100"></canvas>Ruins</button>
+          <button data-symbol-kind="fort" title="Go to a known fort"><canvas id="example-fort" width="140" height="100"></canvas>Fort</button>
+          <button data-symbol-kind="cave" title="Go to a known cave"><canvas id="example-cave" width="140" height="100"></canvas>Cave</button>
+          <button data-symbol-kind="shrine" title="Go to a known shrine or realm"><canvas id="example-shrine" width="140" height="100"></canvas>Shrine</button>
+          <button data-symbol-kind="wild" title="Go to a known natural landmark"><canvas id="example-wild" width="140" height="100"></canvas>Wilds</button>
+        </div>
+        <p class="muted">Broad city · tall sect · open village · broken ruins. Pick a picture to go to a known example.</p>
+        <button id="reveal-poi-examples" class="detail-shortcut">Reveal all sample POIs</button>
+      </details>
+      <details class="group">
+        <summary>Exploration</summary>
+        <label for="scenario">Sample journey</label>
+        <select id="scenario">
+          <option value="journey">Frontier journey</option>
+          <option value="arrived">Just arrived</option>
+          <option value="charted">Region charted</option>
+          <option value="explored">Region explored</option>
+        </select>
+        <label class="check"><input id="fog" type="checkbox" checked /> Fog of war</label>
+        <label class="check"><input id="clouds" type="checkbox" checked /> Cloud banks</label>
+        <label class="range-label" for="fog-strength"
+          >Fog strength <output id="fog-value">85%</output></label
+        >
+        <input id="fog-strength" type="range" min="0" max="100" value="85" />
+      </details>
+      <details class="group">
+        <summary>Artwork</summary>
+        <div class="segmented" aria-label="Artwork layer">
+          <button data-art="auto" aria-pressed="true">Zoom blend</button
+          ><button data-art="overview" aria-pressed="false">Overview</button
+          ><button data-art="detail" aria-pressed="false">Detail area</button>
+        </div>
+        <button id="detail-area" class="detail-shortcut">Go to the March detail section ↗</button>
+        <button id="close-area" class="detail-shortcut">Go to third-level detail ↗</button>
+        <label class="check"
+          ><input id="close-level" type="checkbox" checked /> Third level on zoom</label
+        >
+        <label class="check"><input id="tile-boundary" type="checkbox" /> Detail boundaries</label>
+        <label class="check"><input id="labels" type="checkbox" checked /> Place names</label>
+        <label class="check"><input id="roads" type="checkbox" checked /> Roads</label>
+        <div class="layer-track"><span id="layer-fill"></span></div>
+        <p id="layer-label" class="muted">Overview</p>
+      </details>
+      <details class="group">
+        <summary>Geographic alignment pilot</summary>
+        <label class="check"
+          ><input id="alignment" type="checkbox" /> Inspect alignment (fog hidden)</label
+        >
+        <label class="check"
+          ><input id="registration-applied" type="checkbox" /> Apply experimental fit</label
+        >
+        <label for="reference">Compare underneath</label>
+        <select id="reference">
+          <option value="original">Original painting</option>
+          <option value="guide">Canonical atlas guide</option>
+          <option value="art">New artwork only</option>
+        </select>
+        <label for="align-opacity">New artwork opacity</label>
+        <input id="align-opacity" type="range" min="0" max="100" value="60" />
+        <button id="alignment-pilot" class="detail-shortcut">Inspect River-Bend alignment</button>
+        <p id="alignment-readout" class="muted"></p>
+        <p class="hint">
+          Cyan: atlas river · violet: atlas ridge. Pins and roads stay at their real coordinates.
+          River-Bend has no local river path in the atlas yet.
+        </p>
+      </details>
+      <p class="disclaimer">
+        Sample exploration only. Scouting changes this preview, never your save. Artwork alignment
+        is provisional. Landmark symbols are deliberately exaggerated for readability and stay
+        separate from terrain. City interiors are a future separate map.
+      </p>
+    </aside>
+    <div class="zoom-controls" aria-label="Map zoom">
+      <button id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button
+      ><button id="zoom-out" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="fit" title="Show the whole region (0)">All</button
+      ><button id="you" title="Go to where you are">You</button>
+    </div>
+    <footer>
+      <span id="status" role="status">Loading map paintings…</span
+      ><span
+        ><span id="zoom-value">1.0×</span> <span class="divider">/</span>
+        <span id="scale-value"></span
+      ></span>
+    </footer>
+    <script type="module" src="./stylized-map-preview.ts"></script>
+  </body>
+</html>

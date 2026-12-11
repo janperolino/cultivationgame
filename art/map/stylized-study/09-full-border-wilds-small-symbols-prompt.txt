@@ -1,0 +1,19 @@
+Use case: precise-object-edit.
+IMAGE 1 is the EDIT TARGET, a painted cartographic overview of the Border Wilds. User says this is much better, likes its painting quality and can imagine zooming into more stylized detailed paintings. They want the overview's features SMALLER STILL. Produce ONE refined cartographic overview, portrait 2:3.
+
+PRESERVE THE CHOSEN ART: a flat hand-painted illustrated map with softly irregular colour areas, quiet surfaces, restrained mountain glyphs, woodland symbols and ink-wash mist. NOT an aerial scenery illustration, 3D relief terrain or detailed landscape. Keep the source's palette, subtle painted edge quality and ancient mysterious atmosphere. No parchment scroll or ornament.
+PRESERVE GEOGRAPHY: same full-frame extent and orientation, EXACT coastline and islands, northern river position/course, existing mountain-belt corridor, western karst zone, forest area outlines and open lowland boundaries. Do not zoom out to invent surrounding geography; create the FEEL of higher altitude by reducing symbol scale WITHIN the same region. Do not enlarge land/ocean footprints, crop, rotate, move capes or create more river branches.
+
+TARGETED CHANGE — MUCH SMALLER MAP MARKS:
+Current mountain triangles and karst tower glyphs are still big relative to the region. Reduce the height and width of each representative mountain/karst symbol to about HALF of the source, retaining the full mountain-region tinted footprint and positions. Organize smaller marks in a few irregular fine chains and clustered families along the same existing mountain belt, with more quiet gaps. Some existing large mountain symbols can resolve into several small connected ridge marks, but do NOT produce a dense icon carpet. Underlying broad terrain colour washes carry the geography; symbols are delicate identifiers rather than huge pictorial features.
+Keep the main ranges readable as long systems composed of SMALL restrained strokes, no single peak occupying a substantial share of the map width. Karst clusters should become small painted spire-group marks within the broad cool karst wash, not miniature close-up cliffs.
+Reduce individual tree-symbol size to about HALF and keep only a few modest grouped markings at woodland boundaries. Broad forest AREA silhouettes stay the same size, but their symbols are small. Do not add textured foliage across forest fills.
+Make ocean wave flourishes more delicate/smaller and less prominent; keep ocean as quiet deep blue.
+Thin the river's stroke slightly while preserving its exact route and existing branches; no bright glow or heavy outline.
+Lower contrast of the large generic grey topographic strokes in the southeast so they read as subtle terrain washes, not massive foreground hills.
+
+SCALE HIERARCHY:
+Whole region first, broad geographic provinces second, small map markings third. This is a vast region 60,000 li across with entire kingdoms and enormous wild provinces. Plenty of broad calm painted areas for future labels/markers to be overlaid by game code, but do not add any labels now.
+Keep mystery through quiet dark woodland areas and a few soft pale mist motifs over the original karst/valley zones. Reduce the size/prominence of decorative cloud curls slightly without erasing them. No blanket haze and no global darkening.
+
+DO NOT add detail, texture noise, individual grass/bushes, tiny repeated pebble icons, buildings, cities, castles, temples, road networks, scale bars, labels, compass, border, UI, figures, panels or watermark. Do not return to 3D mountains or sculpted tree canopies. One image only. The source's approved painted cartography, but with a distinctly smaller, more distant and restrained symbol scale.

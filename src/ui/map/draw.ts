@@ -1,25 +1,23 @@
 // Draws the travel map (design § The world, The travel map) into a canvas: the painted land (A5.1,
 // ui/map/art.ts; plain land for a region not painted yet), the dashed depth lines, the fog (ui/map/
-// fog.ts), the regions and seas next door, the roads, the sites as seals, rumors in their rings, the
-// labels placed by priority, your course, your pins and you.
+// fog.ts), the regions and seas next door, the roads, the places (WM: chart marks far out, framed
+// portraits close in, ui/map/places.ts), rumors in their rings, the labels placed by priority,
+// your course, your pins and you.
 import { ENTER_LI } from '../../content/map/places.ts';
 import { regionData } from '../../content/map/index.ts';
 import { RUMOR_RING_LI } from '../../content/map/travel.ts';
 import { fieldFrom, heartBand, peopleLi, pullsIn, warped } from '../../core/map/depth.ts';
 import { known, sightAt } from '../../core/map/fog.ts';
-import { pieceLi } from '../../core/map/footprint.ts';
-import { type Multi, type Pt, ringCentroid, smoothstep } from '../../core/map/geometry.ts';
-import { worldLandmarkOf } from '../../core/map/landmarks.ts';
-import { prosperityOf } from '../../core/markets.ts';
+import { type Multi, type Pt, ringCentroid } from '../../core/map/geometry.ts';
 import type { World } from '../../core/resolver/world.ts';
 import { parseHex, rgba } from '../colors.ts';
 import { band } from '../../core/map/depth.ts';
 import type { MapArea, MapPlace, RegionMap } from '../../core/map/region.ts';
 import type { MapLife } from '../../core/map/schema.ts';
-import { hashSeed } from '../../core/rng.ts';
-import { artArrived, drawPainted, LAND_GAIN } from './art.ts';
+import { drawPainted, LAND_GAIN } from './art.ts';
+import type { PlaceLayer } from './places.ts';
+import { zoomLevel } from './poi.ts';
 import { drawFog, fogOf } from './fog.ts';
-import { drawWorldLandmark, landmarkScreenRadius } from './landmarks.ts';
 import {
   type CameraView,
   type LabelCandidate,
@@ -56,6 +54,11 @@ export interface Scene {
   veinRings?: readonly Pt[];
   /** Your arrays on open ground (K10): a 阵 seal, red while it holds something, faint once dark. */
   arrays?: readonly { at: Pt; held: boolean; dark: boolean }[];
+  /** The places' layer (WM), kept by the view from frame to frame, and the place you picked. */
+  places?: PlaceLayer;
+  selected?: string | null;
+  /** The frame's time, for the places' fades. */
+  now?: number;
 }
 
 const C = {
@@ -94,132 +97,6 @@ const PLAIN: Record<string, string> = Object.fromEntries(
 const SEA = lift('#05070a');
 const AROUND = lift('#101317');
 const PLAIN_ELSE = lift('#1a1d22');
-
-// ---------------------------------------------------------------- the places' pieces
-
-/**
- * The pieces that stand at places (A5.1, A5.3; design § The travel map, The look): cut from the
- * sheets Jan paints in ChatGPT (`map-places-*` in art/manifest.json, painted on transparent). A
- * place shows its own piece, else one of its kind's variants (`map-place-<kind>-<n>`), picked by
- * its seed so the land doesn't repeat, else its kind's, else only its seal. The fixed places are
- * painted into the land instead (tools/map-place.ts), and most kinds of site stay seals (Jan's call
- * in A5.3: only what reads as land from that height has a piece).
- */
-const PIECE_URLS: Record<string, string> = Object.fromEntries(
-  Object.entries(
-    import.meta.glob<string>('../art/map/places/**/*.webp', {
-      eager: true,
-      query: '?url',
-      import: 'default',
-    }),
-  ).map(([path, url]) => [path.replace(/^.*\/(.+)\.webp$/, '$1'), url]),
-);
-/** Each kind's variants, `map-place-<kind>-<n>`, in order. */
-const VARIANTS = new Map<string, string[]>();
-for (const id of Object.keys(PIECE_URLS).sort()) {
-  const m = /^map-place-(.+)-\d+$/.exec(id);
-  if (m) VARIANTS.set(m[1]!, [...(VARIANTS.get(m[1]!) ?? []), id]);
-}
-const PIECE_IMGS = new Map<string, HTMLImageElement>();
-/** The zoom, in px a li, over which a piece fades in and its seal out. */
-const PIECE_FADE = [0.035, 0.06] as const;
-/** How far down the piece its place's spot lies: the mark is centred in its cell. */
-const PIECE_FOOT = 0.5;
-
-/** Each piece softened once: its edge feathered out and its colour drained a little, to sit in the land. */
-const PIECE_SOFT = new Map<string, HTMLCanvasElement>();
-
-/** The piece a place shows, its variant picked by the place's id and spot, which a site keeps in its world. */
-function pieceOf(q: MapPlace): HTMLCanvasElement | null {
-  const kinds = VARIANTS.get(q.sub);
-  const variant = kinds?.[hashSeed(`${q.id}@${q.x},${q.y}`) % kinds.length];
-  const id = [`map-place-${q.id}`, variant, `map-place-${q.sub}`].find((x) => x && PIECE_URLS[x]);
-  if (!id) return null;
-  const done = PIECE_SOFT.get(id);
-  if (done) return done;
-  let img = PIECE_IMGS.get(id);
-  if (!img) {
-    img = new Image();
-    img.onload = () => artArrived();
-    img.src = PIECE_URLS[id]!;
-    PIECE_IMGS.set(id, img);
-  }
-  if (!img.complete || !img.naturalWidth) return null;
-  // Jan's note in A5.1: the pieces stuck out like stickers. A piece has no ground of its own (A5.3);
-  // its cell fades out in an ellipse from 70% of the way to its edge, so nothing ends in a line,
-  // and its colour is drained a little toward the painting's.
-  const c = document.createElement('canvas');
-  c.width = img.naturalWidth;
-  c.height = img.naturalHeight;
-  const g = c.getContext('2d')!;
-  // Lifted with the land (art.ts, LAND_GAIN): colors only, so the feathered edge stays as it is.
-  g.filter = `saturate(0.75) brightness(${LAND_GAIN})`;
-  g.drawImage(img, 0, 0);
-  g.filter = 'none';
-  g.globalCompositeOperation = 'destination-in';
-  const r = c.width / 2;
-  g.translate(r, c.height / 2);
-  g.scale(1, c.height / c.width);
-  const fade = g.createRadialGradient(0, 0, r * 0.7, 0, 0, r);
-  fade.addColorStop(0, 'rgba(0,0,0,1)');
-  fade.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = fade;
-  g.fillRect(-r, -r, 2 * r, 2 * r);
-  PIECE_SOFT.set(id, c);
-  return c;
-}
-
-// ---------------------------------------------------------------- the painted places
-
-/** A place painted into the land (tools/map-place.ts): its crop's frame in li. */
-interface Painted {
-  id: string;
-  x0: number;
-  y0: number;
-  w: number;
-  h: number;
-}
-const PAINTED = new Map<string, Painted & { region: string }>(
-  Object.values(
-    import.meta.glob<{ region: string; places: Painted[] }>('../../../art/map/*/places.json', {
-      eager: true,
-      import: 'default',
-    }),
-  ).flatMap((f) => f.places.map((p) => [p.id, { ...p, region: f.region }] as const)),
-);
-/** The glow's gold. */
-const GLOW = '#e2b65a';
-/** How strong the glow is close in, and on hover from afar. */
-const GLOW_CLOSE = 0.45;
-const GLOW_HOVER = 0.7;
-const GLOWS = new Map<string, HTMLCanvasElement | HTMLImageElement>();
-
-/**
- * A painted place's glow (A5.3, Jan's call over an outline): baked by the tool as a white picture
- * whose alpha is the glow, tinted gold here once it arrives. Null until then.
- */
-function glowOf(p: Painted & { region: string }): HTMLCanvasElement | null {
-  const held = GLOWS.get(p.id);
-  if (held instanceof HTMLCanvasElement) return held;
-  if (!held) {
-    const img = new Image();
-    img.onload = () => {
-      const c = document.createElement('canvas');
-      c.width = img.naturalWidth;
-      c.height = img.naturalHeight;
-      const g = c.getContext('2d')!;
-      g.drawImage(img, 0, 0);
-      g.globalCompositeOperation = 'source-in';
-      g.fillStyle = GLOW;
-      g.fillRect(0, 0, c.width, c.height);
-      GLOWS.set(p.id, c);
-      artArrived();
-    };
-    img.src = `${import.meta.env.BASE_URL}map/${p.region}/places/${p.id}-glow.webp`;
-    GLOWS.set(p.id, img);
-  }
-  return null;
-}
 
 // ---------------------------------------------------------------- caches
 
@@ -324,8 +201,6 @@ function pathLine(ctx: CanvasRenderingContext2D, f: Frame, pts: readonly Pt[]) {
   });
 }
 
-/** Whether a place's mark is a minor one, a dot until you zoom in. */
-const minor = (p: MapPlace) => p.kind === 'site' && p.sub !== 'checkpoint' && p.sub !== 'ferry';
 
 /**
  * Draws the map. Returns true when the fog stood in from a moment ago (it is baked again at most
@@ -371,31 +246,11 @@ export function drawMap(f: Frame, s: Scene): boolean {
         ctx.fill(worldPath(a.outline), 'evenodd');
       }
   ctx.restore();
-  if (!drawPainted(ctx, box)) {
+  if (!drawPainted(ctx, box, dpr)) {
     ctx.strokeStyle = 'rgba(191,255,255,0.3)'; // the coast line, lifted
     ctx.lineWidth = 1.2 / k;
     ctx.stroke(worldPath(map.land));
   }
-  // The places' pieces (A5.1), part of the land: under the lift and the fog, so they take the
-  // painting's light and the veil as it does, fading in as you come close.
-  const pieceIn = smoothstep(PIECE_FADE[0], PIECE_FADE[1], k);
-  if (pieceIn > 0) {
-    onScreen();
-    for (const q of map.places) {
-      const st = known(life, q.id);
-      if (st !== 'seen' && st !== 'sketched') continue;
-      const img = pieceOf(q);
-      if (!img) continue;
-      const side = pieceLi(q) * k;
-      const tall = (side * img.height) / img.width;
-      const [x, y] = at([q.x, q.y]);
-      if (x + side < 0 || x - side > W || y + tall < 0 || y - tall > H) continue;
-      ctx.globalAlpha = pieceIn;
-      ctx.drawImage(img, x - side / 2, y - tall * PIECE_FOOT, side, tall);
-      ctx.globalAlpha = 1;
-    }
-  }
-
   // The dashed depth lines, under the fog: you see how deep a land runs only as far as you know it.
   ctx.save();
   inWorld();
@@ -572,101 +427,22 @@ export function drawMap(f: Frame, s: Scene): boolean {
       warnTag(ctx, x, y + r + 30, `险 deadly · ${q.top ? realmWords(q.top) : ''}`);
   }
 
-  // The places painted into the land (A5.3), each in a soft gold glow where its seal gives way to
-  // it, and on hover from afar (Jan's call): so the eye finds the place in the paint.
-  inWorld();
-  ctx.globalCompositeOperation = 'screen';
-  for (const q of map.places) {
-    if (worldLandmarkOf(map, q, { life }).prominent) continue;
-    const p = PAINTED.get(q.id);
-    if (!p) continue;
-    const st = known(life, q.id);
-    if (st !== 'seen' && st !== 'sketched') continue;
-    if (p.x0 > box[2] || p.y0 > box[3] || p.x0 + p.w < box[0] || p.y0 + p.h < box[1]) continue;
-    const show =
-      Math.max(pieceIn * GLOW_CLOSE, s.hover === q.id ? GLOW_HOVER : 0) *
-      (st === 'seen' ? 1 : 0.55);
-    const img = show > 0 ? glowOf(p) : null;
-    if (!img) continue;
-    ctx.globalAlpha = show;
-    ctx.drawImage(img, p.x0, p.y0, p.w, p.h);
-  }
-  ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = 'source-over';
-  onScreen();
-
-  // Sites as seals & prominent places as modular world landmarks separate from terrain.
-  const showNames = k > 0.03;
-  for (const q of map.places) {
-    const st = known(life, q.id);
-    if (st !== 'seen' && st !== 'sketched') continue;
-    const [x, y] = at([q.x, q.y]);
-    if (x < -80 || y < -80 || x > W + 80 || y > H + 80) continue;
-    const dim = st === 'seen' ? 1 : 0.55;
-    const prosperity =
-      s.world && s.day !== undefined && q.shops.length > 0
-        ? prosperityOf(s.world, q.id, s.day)
-        : null;
-    const lm = worldLandmarkOf(map, q, { life, prosperity });
-
-    if (lm.prominent) {
-      const isHere = Math.hypot(q.x - life.at[0], q.y - life.at[1]) < ENTER_LI;
-      drawWorldLandmark(ctx, lm, x, y, k, { dim, hover: s.hover === q.id, isHere });
-      const r = landmarkScreenRadius(lm, k);
-      const major = q.kind === 'atlas';
-      if (major || q.sub === 'town' || showNames || s.hover === q.id) {
-        const font = `${major ? '600 13px' : '500 11.5px'} 'Cormorant Garamond', Georgia, serif`;
-        ctx.font = font;
-        const w = ctx.measureText(q.name).width;
-        const ly = y + r * 0.42 + 13;
-        const pri =
-          s.hover === q.id ? 100 : major ? 82 : q.sub === 'town' ? 72 : q.sub === 'village' ? 48 : 34;
-        queue(pri, x - w / 2, ly - 11, w, 15, () => {
-          ctx.font = font;
-          ctx.textAlign = 'center';
-          ctx.lineWidth = 3.2;
-          ctx.strokeStyle = 'rgba(4,5,7,0.86)';
-          ctx.strokeText(q.name, x, ly);
-          ctx.fillStyle = st === 'seen' ? 'rgba(233,229,218,0.94)' : 'rgba(233,229,218,0.6)';
-          ctx.fillText(q.name, x, ly);
-        });
-      }
-      continue;
-    }
-
-    // Close in, the seal goes, box and all, where a piece or the painted place stands for it.
-    const fade = PAINTED.has(q.id) || pieceOf(q) ? 1 - pieceIn : 1;
-    const major = q.kind === 'atlas';
-    if (minor(q) && k < 0.016) {
-      const t = Math.max(0, (k - 0.009) / 0.007);
-      ctx.beginPath();
-      ctx.arc(x, y, 1.6 + t, 0, 7);
-      ctx.fillStyle = rgba(q.sub === 'heart' ? '#e6b3c3' : C.text, (0.45 + t * 0.3) * dim * fade);
-      ctx.fill();
-      continue;
-    }
-    if (fade > 0.01) {
-      ctx.globalAlpha = fade;
-      seal(ctx, q, x, y, dim);
-      ctx.globalAlpha = 1;
-    }
-    if (major || q.sub === 'town' || showNames || s.hover === q.id) {
-      const font = `${major ? '500 12.5px' : '11.5px'} Inter, sans-serif`;
-      ctx.font = font;
-      const w = ctx.measureText(q.name).width;
-      const pri =
-        s.hover === q.id ? 100 : major ? 80 : q.sub === 'town' ? 70 : q.sub === 'village' ? 45 : 30;
-      queue(pri, x + 11, y - 7, w, 14, () => {
-        ctx.font = font;
-        ctx.textAlign = 'left';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = 'rgba(4,5,7,0.75)';
-        ctx.strokeText(q.name, x + 11, y + 4);
-        ctx.fillStyle = st === 'seen' ? 'rgba(233,229,218,0.88)' : 'rgba(233,229,218,0.55)';
-        ctx.fillText(q.name, x + 11, y + 4);
-      });
-    }
-  }
+  // The places (WM): marks far out, framed portraits close in, laid out and faded by their layer.
+  const held =
+    s.places?.draw(ctx, {
+      places: map.places,
+      life,
+      zoom: zoomLevel(k),
+      at,
+      W,
+      H,
+      hover: s.hover,
+      selected: s.selected ?? null,
+      here:
+        map.places.find((p) => Math.hypot(p.x - life.at[0], p.y - life.at[1]) < ENTER_LI)?.id ??
+        null,
+      now: s.now ?? performance.now(),
+    }) ?? [];
 
   // What lies on the ground: a small bundle where it fell, until it is picked up or taken.
   (s.ground ?? []).forEach((g) => {
@@ -758,7 +534,7 @@ export function drawMap(f: Frame, s: Scene): boolean {
   });
 
   // Labels by priority, none over another unless it must show.
-  placeLabels(labels);
+  placeLabels(labels, 90, held);
 
   // Your course and you.
   const course = life.course;
@@ -860,54 +636,22 @@ function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, s: number,
   ctx.restore();
 }
 
-function seal(ctx: CanvasRenderingContext2D, q: MapPlace, x: number, y: number, dim: number) {
-  const major = q.kind === 'atlas';
-  const ink = q.sub === 'checkpoint' ? C.road : q.sub === 'heart' ? '#e6b3c3' : C.text;
-  const s = major ? 19 : q.sub === 'town' ? 16 : q.sub === 'checkpoint' ? 12 : 14;
-  ctx.fillStyle = 'rgba(8,9,12,0.92)';
-  ctx.strokeStyle = rgba(major ? C.accent : ink, 0.75 * dim);
-  ctx.lineWidth = 1.1;
-  roundRect(ctx, x - s / 2, y - s / 2, s, s, 3);
-  ctx.fill();
-  ctx.stroke();
-  if (q.gated) {
-    ctx.strokeStyle = rgba(C.accent, 0.6 * dim);
-    roundRect(ctx, x - s / 2 - 3, y - s / 2 - 3, s + 6, s + 6, 5);
-    ctx.stroke();
-  }
-  ctx.font = `${Math.round(s * 0.74)}px 'Ma Shan Zheng', KaiTi, serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = rgba(major ? C.accent : ink, 0.95 * dim);
-  ctx.fillText(q.seal, x, y + 1);
-  ctx.textBaseline = 'alphabetic';
-}
-
-/** The place under a screen spot, nearest first; areas when no mark is near. */
+/**
+ * The place under a screen spot: a place's mark, portrait or name as its layer last drew it, else
+ * the nearest rumor's diamond.
+ */
 export function pickAt(f: Pick, s: Scene, sx: number, sy: number): MapPlace | MapArea | null {
+  const drawn = s.places?.hitAt(sx, sy);
+  if (drawn) return drawn;
   const { map, life } = s;
   let best: MapPlace | MapArea | null = null;
-  let bd = Infinity;
+  let bd = PICK_PX;
   for (const q of [...map.places, ...map.areas]) {
-    const st = known(life, q.id);
-    if (st === 'unknown') continue;
-    if ('outline' in q && st !== 'rumored') continue;
-    const p: Pt =
-      st === 'rumored'
-        ? (life.rings[q.id] ?? ('x' in q ? [q.x, q.y] : ringCentroid(q.outline[0]![0]!)))
-        : [(q as MapPlace).x, (q as MapPlace).y];
+    if (known(life, q.id) !== 'rumored') continue;
+    const p: Pt = life.rings[q.id] ?? ('x' in q ? [q.x, q.y] : ringCentroid(q.outline[0]![0]!));
     const [x, y] = toScreen(f.view, f.W, f.H, p);
     const d = Math.hypot(x - sx, y - sy);
-    // A big place (a city, a power, the Wall) answers across its modular landmark silhouette;
-    // a closer seal still wins by distance.
-    let reach = PICK_PX;
-    if (st !== 'rumored' && 'x' in q) {
-      const lm = worldLandmarkOf(map, q, { life });
-      reach = lm.prominent
-        ? Math.min(PICK_BIG_PX, Math.max(16, landmarkScreenRadius(lm, f.view.k) * 1.15))
-        : PICK_PX;
-    }
-    if (d < reach && d < bd) {
+    if (d < bd) {
       bd = d;
       best = q;
     }
@@ -915,9 +659,8 @@ export function pickAt(f: Pick, s: Scene, sx: number, sy: number): MapPlace | Ma
   return best;
 }
 
-/** How near a seal a click picks it, and how far a big place's drawing reaches at most, in px. */
+/** How near a rumor's diamond a click picks it, in px. */
 const PICK_PX = 13;
-const PICK_BIG_PX = 56;
 
 export interface Pick {
   view: View;

@@ -94,9 +94,14 @@ export function roundRect(
 }
 
 /** Draws non-overlapping labels in priority order; priority >= forceThreshold always draws. */
-export function placeLabels(labels: LabelCandidate[], forceThreshold = 90): void {
+export function placeLabels(
+  labels: LabelCandidate[],
+  forceThreshold = 90,
+  held: readonly { x: number; y: number; w: number; h: number }[] = [],
+): void {
   labels.sort((a, b) => b.pri - a.pri);
-  const taken: [number, number, number, number][] = [];
+  // Room already held (the places' marks and names, ui/map/places.ts) is never written over.
+  const taken: [number, number, number, number][] = held.map((b) => [b.x, b.y, b.x + b.w, b.y + b.h]);
   for (const l of labels) {
     const box: [number, number, number, number] = [l.x - 2, l.y - 2, l.x + l.w + 2, l.y + l.h + 2];
     if (

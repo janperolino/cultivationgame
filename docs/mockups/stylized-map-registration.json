@@ -1,0 +1,342 @@
+{
+  "version": 1,
+  "date": "2026-12-10",
+  "region": "qm-bianhuang",
+  "guide": "art/map/qm-bianhuang/guide.json",
+  "baselineGuideFit": [
+    0.82687,
+    0,
+    0,
+    0.75,
+    -1.36,
+    108
+  ],
+  "corrections": {
+    "overview": [
+      1.0029941994315936,
+      -0.005066952317282654,
+      0.005453834709612786,
+      0.9318441158609657,
+      -6.010628405568056,
+      5.550260464595796
+    ],
+    "regional": [
+      1.0022547920320855,
+      0.0007389161868842384,
+      -0.0007516912349661759,
+      0.9852213977832641,
+      -0.5606174448044979,
+      -10.70322933646341
+    ],
+    "march": [
+      0.9952877865555176,
+      -0.0007455319500605447,
+      0.000740488274388291,
+      0.9862075965744855,
+      1.2306380723298953,
+      -11.765503709373665
+    ],
+    "close": [
+      0.9957850211732246,
+      -0.0013635196944326293,
+      0.0013643380830128862,
+      0.9881833053082846,
+      0.37160257637879557,
+      -13.117690012846344
+    ]
+  },
+  "fits": {
+    "overview": {
+      "before": 0.732371131943321,
+      "after": 0.8299759293898649,
+      "referenceToImage": [
+        0.9969852611827988,
+        0.005421160785867496,
+        -0.005835088433634961,
+        1.0731091358142337,
+        6.0248941914386425,
+        -5.923450627695615
+      ],
+      "imageToReference": [
+        1.0029941994315936,
+        -0.005066952317282654,
+        0.005453834709612786,
+        0.9318441158609657,
+        -6.010628405568056,
+        5.550260464595796
+      ],
+      "parameters": [
+        0.997,
+        1.0731249999999999,
+        0.0054375000000000005,
+        0,
+        53
+      ],
+      "baseline": {
+        "oceanIoU": 0.5959236493044322,
+        "classificationAgreement": 0.9096498842592593
+      },
+      "registered": {
+        "oceanIoU": 0.690305790500976,
+        "classificationAgreement": 0.9311342592592593
+      },
+      "scope": "Global ocean boundary only; does not verify rivers or interior landforms."
+    },
+    "regional": {
+      "before": 0.3564078035534664,
+      "after": 0.3644170133764357,
+      "referenceToImage": [
+        0.9977497193828255,
+        -0.000748312429845705,
+        0.0007612499286328146,
+        1.0149997145312635,
+        0.5675037308033278,
+        10.863355204070672
+      ],
+      "imageToReference": [
+        1.0022547920320855,
+        0.0007389161868842384,
+        -0.0007516912349661759,
+        0.9852213977832641,
+        -0.5606174448044979,
+        -10.70322933646341
+      ],
+      "parameters": [
+        0.9977499999999999,
+        1.0150000000000001,
+        -0.00075,
+        0,
+        22
+      ],
+      "baseline": {
+        "oceanIoU": 0.27425719591457753,
+        "classificationAgreement": 0.5476707175925926
+      },
+      "registered": {
+        "oceanIoU": 0.28174557240421344,
+        "classificationAgreement": 0.5511429398148148
+      },
+      "scope": "Global ocean boundary only; does not verify rivers or interior landforms."
+    },
+    "march": {
+      "before": -0.2515705225775731,
+      "after": -0.23124236630789274,
+      "referenceToImage": [
+        1.0069988671252126,
+        0.0015104994335625639,
+        -0.0014984994380625631,
+        0.9989988761252107,
+        -0.6479985689598027,
+        0.9341459467256641
+      ],
+      "imageToReference": [
+        0.9930475422047775,
+        -0.001501500938438502,
+        0.0014895724304866567,
+        1.0009998748750863,
+        0.6421019082094516,
+        -0.9360529462468588
+      ],
+      "parameters": [
+        1.0070000000000001,
+        0.999,
+        0.0015,
+        0.48,
+        1.08
+      ],
+      "referenceSize": [
+        384,
+        288
+      ],
+      "baselineFeatureError": 0.2515705225775731,
+      "registeredFeatureError": 0.23124236630789274,
+      "scope": "Bounded blurred-feature fit to the exact parent crop; not feature-perfect geographic validation."
+    },
+    "close": {
+      "before": -0.13198458893297937,
+      "after": -0.12449844737345121,
+      "referenceToImage": [
+        0.9994998047851625,
+        0.0006246874593302417,
+        -0.0006237499593912768,
+        0.9979998050781314,
+        0.9432980901516366,
+        1.003124775123382
+      ],
+      "imageToReference": [
+        1.000500054714864,
+        -0.0006262524642383734,
+        0.0006253126156177055,
+        1.0020038123121306,
+        -0.9443970573860623,
+        -1.0045441061449087
+      ],
+      "parameters": [
+        0.9994999999999999,
+        0.998,
+        0.000625,
+        0.68,
+        0.765
+      ],
+      "referenceSize": [
+        544,
+        408
+      ],
+      "baselineFeatureError": 0.13198458893297937,
+      "registeredFeatureError": 0.12449844737345121,
+      "scope": "Bounded blurred-feature fit to the exact parent crop; not feature-perfect geographic validation."
+    }
+  },
+  "anchors": [
+    {
+      "id": "qm-anbian-fu",
+      "name": "March of Pacified Borders",
+      "world": [
+        183000,
+        218000
+      ],
+      "sourcePainting": [
+        459.4865578767952,
+        697.2781958456973
+      ],
+      "fromAbove": "Folded hill country with its counties' fields in the valleys, the beacon peaks' pillars of spirit-fire along its borders, and the pale dome over Pacified Fort."
+    },
+    {
+      "id": "qm-shoukou-cheng",
+      "name": "City of the Guarded Mouth",
+      "world": [
+        151047,
+        212587
+      ],
+      "sourcePainting": [
+        114.27336377960832,
+        644.2340083086053
+      ],
+      "fromAbove": "A ring of sea-cliff walls 150 li across rising out of the surf, faced with beast-king skulls, a ward dome over the harbour mouth and the reef road showing at low tide."
+    },
+    {
+      "id": "qm-tushou-men",
+      "name": "Beast-Butcher Gate",
+      "world": [
+        174000,
+        210000
+      ],
+      "sourcePainting": [
+        362.25253456522256,
+        618.8829436201781
+      ],
+      "fromAbove": "Three peaks above the karst with their tops sheared flat, the halls on them lit red by the core furnaces, under a blood-red sect array."
+    },
+    {
+      "id": "qm-hewan-cheng",
+      "name": "River-Bend City",
+      "world": [
+        182300,
+        220300
+      ],
+      "sourcePainting": [
+        451.9239116192285,
+        719.8168308605341
+      ],
+      "fromAbove": "A city fifty li long laid along a river bend, its wharves and barge lines a dark comb on the water, with the March's beacon pillars on the hills round it."
+    },
+    {
+      "id": "qm-tianyan",
+      "name": "Heaven's Eye",
+      "world": [
+        194300,
+        209200
+      ],
+      "sourcePainting": [
+        581.5692760346587,
+        611.043418397626
+      ],
+      "fromAbove": "A round sinkhole sixty li across, dark as an eye from above, terraced to the bottom, with cloud pooling in it at dawn and a faint lamp-glow along the council's cliff stairs."
+    }
+  ],
+  "paths": [
+    {
+      "id": "qm-cuiping-ling",
+      "name": "Jade Screen Ridge",
+      "style": "ridge",
+      "points": [
+        [
+          178000,
+          150000
+        ],
+        [
+          181000,
+          165000
+        ],
+        [
+          176000,
+          180000
+        ],
+        [
+          178000,
+          196000
+        ],
+        [
+          186000,
+          210000
+        ]
+      ]
+    },
+    {
+      "id": "qm-yujiang",
+      "name": "The Imperial River",
+      "style": "river",
+      "points": [
+        [
+          322000,
+          130000
+        ],
+        [
+          300000,
+          141000
+        ],
+        [
+          276000,
+          148000
+        ],
+        [
+          252000,
+          155000
+        ],
+        [
+          226000,
+          152000
+        ],
+        [
+          198000,
+          142000
+        ],
+        [
+          170000,
+          140000
+        ],
+        [
+          138000,
+          140000
+        ]
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "id": "riverbend-local-river",
+      "status": "unresolved",
+      "text": "River-Bend City has a fixed atlas pin and river-bend/wharf lore, but no local river polyline is present in the atlas. The Imperial River is north of this pilot. Do not move the city or invent a canonical tributary to make the painting appear aligned."
+    },
+    {
+      "id": "internal-relief",
+      "status": "review",
+      "text": "Coast and parent-crop fits improve measurable alignment, but generated interior landforms and forest boundaries still require visual comparison with atlas geometry."
+    },
+    {
+      "id": "production",
+      "status": "not-ready",
+      "text": "Preview corrections only. Atlas, guide fits, source rasters and runtime map files remain unchanged."
+    }
+  ]
+}

@@ -240,3 +240,29 @@ The tool starts each run from the unpainted tiles and painting it keeps in `plac
 **The prompt** is written from the place's data, never by hand (Jan's call: it should carry everything the game knows); `npx tsx tools/map-prompt.ts <region> <place> ...` writes it again after the data changes. It gives the crop's size in km, says to paint the place into the centre and keep the outer 15% pixel for pixel, paints from its `fromAbove`, sizes it (about 170 px for a city, 130 for a seat or sect, 80 for a village, never past a fifth of the image; a long landmark runs the image's length, a land bigger than the crop fills it), says a city or seat is lived in (filled with halls, pagodas, terraced streets and lamp light) and a sect's seat is crowned with halls, states the style, and gives for mood its name, its way for a sect, where it stands, its summary, lore, features, people and the region's own `fromAbove`. So a place's look is set by its `fromAbove` and lore: to paint it differently, change those (Pacified Fort became a war city that way; Beast-Butcher Gate's "blood-red sect array" pulled it toward demonic though it is orthodox).
 
 **The API was tried and set aside** (Jan's call): `map-paint.ts place <region> <place>` paints from the same crop and prompt through OpenRouter at about $0.25 and two minutes a place. It kept the land better than ChatGPT but painted the places less well, so places are ChatGPT's.
+
+## The stylized world map (WM)
+
+WM (2026-12-11) replaced A5's painting on the Map with the stylized look (`docs/art-direction.md` § The stylized map). A region that wears it has a manifest, `art/map/<region>/stylized.json`, and the game draws it from `public/map/<region>/stylized/` instead of the painting and its tiles (`src/ui/map/art.ts`, `isStylized`). Only the Border Wilds, `qm-bianhuang`, so far.
+
+**The layers.** Three authored levels over land, blended by zoom (`stylizedBlend`, zoom levels from `src/ui/map/poi.ts`'s `ZOOM_1`):
+
+| Level | What | Count for the Border Wilds | Shows |
+|---|---|---|---|
+| Overview | the faint painted chart, with the regional **relief** faint under it, both one image of the whole region | 2 images | always; the relief rises from 0.28 to 0.6 between 1.4× and 4.8× |
+| Regional (level 2) | sculptural terrain, one tile a cell of the old A5 grid (2×4, `tiles.json`) | 8 tiles | fades in between 2.4× and 4.4× |
+| Close (level 3) | the smallest formations, 3×3 inside each regional tile, open sea skipped | about 45 tiles | fades in between 4.8× and 7×; the zoom stops at 18× (`STYLIZED_MAX_K`), where they draw pixel for pixel |
+
+**The manifest.** `space` is the overview's own pixel grid (`W`×`H`) and `fit` the matrix from the atlas guide's pixels (`guide.json`) into it, as `tools/map-fit.ts` writes for A5's paintings; a layer painted straight on the guide's grid has the identity fit. `overview` and `relief` name their source images, in the same grid. Each tile has an `id`, its `level` (2 or 3), its `source` and its `crop`: the part of the overview's grid it paints, in those pixels. The tool writes each tile's `pyramid` back.
+
+**Shipping.** `npx tsx tools/map-stylized.ts <region> [<tile-id> ...]` writes the overview and the relief as webp and each tile, its edges feathered (a tenth of its short side), as a pyramid of 512 px chunks, so the map loads only what is on screen at the resolution the zoom needs. With tile ids it ships the overview, the relief and those tiles only. Then `npm run art` for the region's budget.
+
+**Who paints.** Codex paints and fits (Jan's pick in WM's talk); Claude writes the jobs and checks every layer before it goes in. One job per level or row of tiles, in this order: the overview and the relief, then the March row, then the rest of the regional tiles, then each regional tile's close tiles. Jan starts each job.
+
+1. **The job.** Claude writes it as a folder, `docs/handoffs/wm-codex-job-<n>/README.md` (the cross-agent comms folder on Jan's main PC, when that machine is in use): what to paint, the inputs, the outputs and their exact names, and how it will be checked.
+2. **Painting.** Every layer is repainted from the atlas guide, `art/map/<region>/guide.png` (its crop as the layout: coasts, rivers, ranges and where the places sit), with the study art in `art/map/stylized-study/` as the style, never the study art warped into place. A tile is painted from its crop of the fitted layer above it, so the levels agree.
+3. **Fitting.** The painting is fitted back to the guide (an affine: stretch, shift, a little rotation, never a warp) and the fit written into the manifest (`tools/map-registration-math.ts` has the matrices; `tools/map-fit.ts` the sea-mask fit A5 used).
+4. **The check.** Claude lays each layer over its guide crop and looks: the coasts, the rivers and the ranges where the guide has them, the places and roads drawn over it landing on the right ground, the tile's edges meeting its neighbours', no invented river branch or moved coast. A layer that fails goes back to Codex with what is wrong.
+5. **In.** `tools/map-stylized.ts`, then `npm run capture` of the map at the zooms the layer shows, shown to Jan.
+
+The study art stood in for every layer until the first job's land (the overview, the relief, the March tile and the River-Bend close tile, laid on the old painting's fit).

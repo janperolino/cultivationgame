@@ -1,0 +1,22 @@
+Use case: precise-object-edit / stylized-concept.
+Create ONE high-resolution DETAIL TILE for an interactive xianxia regional map.
+IMAGE 1 is the EXACT EDIT TARGET: a 384x288 pixel crop from the existing full Border Wilds painting, covering the March around River-Bend City.
+IMAGE 2 is STYLE REFERENCE ONLY: the chosen mysterious stylized regional map study. Do not inherit its geography, ocean, framing or new mountain positions.
+
+OUTPUT: same 4:3 aspect ratio, ideally 1536x1152 or greater. It must depict exactly the SAME ground footprint and topographic anchors as image 1, just with genuinely MORE SPATIAL INFORMATION at this closer map zoom. This is not a new composition or a sharpen/upscale filter. It will be composited over its source crop; align every major feature.
+
+REGISTRATION IS THE TOP PRIORITY:
+Keep image 1's exact camera, framing, projection, relative feature positions, large peaks, ridgelines, valley mouths and forest boundaries. Preserve the diagonal central chain running from the upper middle through the centre toward lower right, its subsidiary ridge shoulders, left-side misty karst basin and RIGHT-side forest belts. Keep the broad warm-lit valley openings in the same places, silhouettes and slope directions unchanged. Do not add a coastline, river, lake, new mountain barrier, huge isolated spire, settlement, road, UI marker or landmark. No rotate, pan, crop or zoom.
+Keep a border band approximately 8% of the image width geometrically and tonally very close to the source so it can blend back smoothly. Add most new information within the interior. Do not frame the tile with cliffs or a vignette. Keep mist and lighting flowing across the same source boundaries.
+
+GENUINE CLOSE-ZOOM INFORMATION:
+Within existing big ridge masses, resolve previously implied secondary structures into smaller ridgeline branches, broad irregular rock shoulders, exposed limestone beds, gullies, a few talus pockets and small alpine ledges. Add subordinate terrain relief INSIDE existing forms, never relocating the main peaks. At least several smaller features should fit within each major source formation, clearly showing increased zoom information.
+Within existing forest belts, reveal grouped canopy structure: irregular dark pine stands, occasional broad-crown groups, uneven glades, patchy undergrowth along forest margins, and distinct strips following the existing valley relief. These remain SMALL at map scale, not full-size foreground trees or scattered huge puffballs.
+Within the source's left karst province, show smaller uneven formation families and narrow corridors beneath mist, with varied thick buttressed towers, shorter eroded stumps and some slender needles, never identical spike rows.
+Within the warm open slopes and valleys, reveal subtle meadow pockets, rock shelves, scrub bands and occasional bare earth, kept quiet and organised in clusters. No dense realistic grass blades or random pebbles everywhere.
+Do not introduce recognisable buildings or roads: the game overlays settlements separately. No figures, labels or glyphs. The scale is still a regional close-up containing many kilometres of land, not an arena, diorama or ground-level scene.
+
+STYLE AND MYSTERY:
+Preserve the chosen sculptural hand-painted stylized finish, broad readable rock planes, soft paint transitions, selective warm amber light and deep cool slate/ink/violet shadows. Detailed through ADDITIONAL SMALLER FORMS, not photographic texture or engraved scratch noise. Keep medium-detail clusters separated by quiet surfaces. Realistic gritty geology and individually rendered leaves everywhere are forbidden.
+Keep exposed source stone faces and valley floors luminous. Deepen local ravines and woodland interiors while retaining ambient fill. Mist remains in the same source valley/basin areas, partly concealing formation bases; a few wisps may reveal and conceal smaller relief. No blanket fog, new parallel white cloud bands, global darkening, snow, glow or magical symbols.
+ONE full-frame 4:3 detail tile only. Align the supplied crop's geography and edges, increase genuinely readable terrain/vegetation information for closer zoom, preserve the selected stylized mysterious world.

@@ -5,6 +5,11 @@
 // its routine, the ways of going, the stance and the course card with what's ahead) or Card, the
 // card the road brought, which shows only while one waits or is opened and opens itself then (P3.7).
 // What the road brings also shows as round seals on the map.
+//
+// WM: it handles like the stylized map preview. One camera (ui/map/camera.ts) moves it: the wheel
+// eases about the pointer, a drag glides on when let go, the buttons and the keys fly. A click on a
+// place reads it (it lights, its card stays pinned and the map slides it clear); a double-click
+// sets your course there and flies in. A click on open ground still sets a course.
 import { gatheringTitle, gatheringWhere, heardOf } from '../core/gatherings.ts';
 import { following } from '../core/journal.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -91,7 +96,10 @@ import { hasKey } from './ai.ts';
 import { goInHereNow } from './goin.ts';
 import { goInHour } from '../core/goinPlace.ts';
 import { ROAD_WORD } from './roadWords.ts';
-import { onArtLoad } from './map/art.ts';
+import { isStylized, onArtLoad, STYLIZED_MAX_K } from './map/art.ts';
+import { createMapCamera, releaseSpeed, wheelFactor, type MapCamera } from './map/camera.ts';
+import { PlaceLayer } from './map/places.ts';
+import { majorPoi, ZOOM_1 } from './map/poi.ts';
 import { markMoving } from './moving.ts';
 import { drawMap, isDeadly, pickAt, toScreen, toWorld, type View } from './map/draw.ts';
 import { fogOf } from './map/fog.ts';
@@ -100,7 +108,7 @@ import { openSquare, seeEncounters } from './square.ts';
 import { courseOrAsk, leaveAnyway, stayOnDuty, useDutyAsk } from './dutyAsk.ts';
 import { sealOf } from './encounterSeals.ts';
 import { PlaceScreen } from './PlaceScreen.tsx';
-import { canvasDensity, pointIn, stageFactor, useStage } from './stage.ts';
+import { canvasDensity, pointIn, useStage } from './stage.ts';
 import { useGame } from './store.ts';
 import { groundPiles, pickUp, pilesHere } from '../core/map/ground.ts';
 import { hasItem, item } from '../content/items.ts';
@@ -117,8 +125,13 @@ import { capitalize } from '../content/words.ts';
 
 const TERRAIN_WORDS: Record<string, string> = { sea: 'at sea' };
 
-/** The closest zoom, where the upscaled tiles run out (A5). */
+/** The closest zoom, where the upscaled tiles run out (A5); a stylized region's own (WM). */
 const MAX_K = 0.16;
+/** A press that moves less than this, in window pixels, is a click rather than a drag. */
+const TAP = 4;
+/** How close a double-click flies, as zoom levels (ui/map/poi.ts): near enough for its portrait. */
+const GO_MAJOR = 4.5;
+const GO_MINOR = 6.2;
 /** The farthest zoom fits what you have charted with this much room round it (A5, Jan's call). */
 const ROOM = 1.15;
 /**
@@ -226,7 +239,6 @@ function MapView({
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ W: 0, H: 0, dpr: 1 });
-  const [view, setView] = useState<View | null>(null);
   // Drawn again when a picture arrives or the fog asks for it.
   const [drawn, redraw] = useState(0);
   const [tab, setTab] = useState<ColumnTab>('journey');
@@ -238,9 +250,22 @@ function MapView({
   const dutyAsk = useDutyAsk((s) => s.ask);
   const [laying, setLaying] = useState(false);
   const [openEnc, setOpenEnc] = useState<string | null>(null);
-  const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(
-    null,
-  );
+  const drag = useRef<{
+    x: number;
+    y: number;
+    /** The world point held under the pointer once the drag is under way. */
+    world: Pt | null;
+    /** The press stopped a map that was still moving, so it is not also a click. */
+    caught: boolean;
+    samples: { t: number; x: number; y: number }[];
+  } | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  /** The place the last click chose: its double-click still means it, though the map slid. */
+  const picked = useRef<{ id: string; t: number } | null>(null);
+  const pointer = useRef<Pt | null>(null);
+  // The place layer and the camera are made once and kept: stable objects the rAF loop and the
+  // handlers move, never read through refs while rendering.
+  const [layer] = useState(() => new PlaceLayer());
   const band0 = yourBand(game.player);
 
   const say = (t: string) => {
@@ -286,33 +311,122 @@ function MapView({
   const charted = fogOf(map, life).fog.charted;
   const openW = Math.max(200, size.W - OPEN[0] - OPEN[2]);
   const openH = Math.max(200, size.H - OPEN[1] - OPEN[3]);
+  const maxK = isStylized(map.id) ? STYLIZED_MAX_K : MAX_K;
   const minK = Math.min(
-    MAX_K,
+    maxK,
     openW / ((charted[2] - charted[0]) * ROOM),
     openH / ((charted[3] - charted[1]) * ROOM),
   );
-  const clampK = (k: number) => Math.max(minK, Math.min(MAX_K, k));
-  /** The view that puts a spot at the middle of the open part of the map. */
-  const centred = (p: Pt, k: number): View => ({
-    x: p[0] - (OPEN[0] + openW / 2 - size.W / 2) / k,
-    y: p[1] - (OPEN[1] + openH / 2 - size.H / 2) / k,
-    k,
+  const clampK = (k: number) => Math.max(minK, Math.min(maxK, k));
+  // The camera holds a world point at the middle of the open part of the map (ui/map/camera.ts).
+  const frame = {
+    cx: OPEN[0] + openW / 2,
+    cy: OPEN[1] + openH / 2,
+    w: openW,
+    h: openH,
+  };
+  const pad = [(charted[2] - charted[0]) * 0.1, (charted[3] - charted[1]) * 0.1] as const;
+  const limits = {
+    bounds: [
+      charted[0] - pad[0],
+      charted[1] - pad[1],
+      charted[2] + pad[0],
+      charted[3] + pad[1],
+    ] as const,
+    minScale: minK,
+    maxScale: maxK,
+  };
+  const [camera] = useState<MapCamera>(() =>
+    createMapCamera(
+      { x: life.at[0], y: life.at[1], scale: clampK(0.03) },
+      { ...frame },
+      { ...limits },
+    ),
+  );
+  // What the drawing reads: a snapshot of the camera, set by the frame loop after each step.
+  const [at, setAt] = useState(() => ({ ...camera.cam }));
+  const frameKey = `${size.W},${size.H},${charted.join(',')},${maxK}`;
+  /** The view the drawing reads: the camera's world point taken from the open part to the middle. */
+  const viewOf = (c: { x: number; y: number; scale: number }): View => ({
+    x: c.x - (frame.cx - size.W / 2) / c.scale,
+    y: c.y - (frame.cy - size.H / 2) / c.scale,
+    k: c.scale,
   });
+  // Each animation frame steps the camera and draws the view it reached.
+  const v: View = viewOf(at);
+  const raf = useRef(0);
+  const kick = () => {
+    if (raf.current) return;
+    raf.current = requestAnimationFrame((now) => {
+      raf.current = 0;
+      const more = camera.step(now);
+      setAt({ ...camera.cam });
+      if (more) {
+        markMoving();
+        kick();
+      }
+    });
+  };
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  // The screen's shape or what you have charted changed: the camera keeps to the new frame, and
+  // the next frame reads where that left it.
+  useLayoutEffect(() => {
+    if (!size.W) return;
+    camera.reframe({ ...frame }, { ...limits });
+    kick();
+  }, [frameKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flyTo = (to: Pt, k: number) => {
+    camera.flyTo({ x: to[0], y: to[1], scale: clampK(k) });
+    kick();
+  };
   const fitCharted = () =>
-    setView(centred([(charted[0] + charted[2]) / 2, (charted[1] + charted[3]) / 2], minK));
-  const v: View = view ?? centred(life.at, clampK(0.03));
+    flyTo([(charted[0] + charted[2]) / 2, (charted[1] + charted[3]) / 2], minK);
+  const zoomBy = (f: number) => {
+    camera.flyTo({ scale: clampK(camera.target.scale * f) });
+    kick();
+  };
+  /** Slides just far enough to bring a place clear of the column and the screen's edges. */
+  const reveal = (q: MapPlace) => {
+    const rest = camera.target;
+    const x = (q.x - rest.x) * rest.scale + frame.cx;
+    const y = (q.y - rest.y) * rest.scale + frame.cy;
+    const tall = PlaceLayer.height(q, rest.scale / ZOOM_1);
+    const within = (n: number, lo: number, hi: number) =>
+      lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, n));
+    const tx = within(x, OPEN[0] + 90, size.W - OPEN[2] - 80);
+    const ty = within(y, OPEN[1] + tall + 14, size.H - OPEN[3] - 56);
+    if (tx === x && ty === y) return;
+    camera.flyTo({ x: rest.x + (x - tx) / rest.scale, y: rest.y + (y - ty) / rest.scale });
+    kick();
+  };
+  /** Near enough that the place's portrait has resolved; never out from somewhere closer. */
+  const flyToPlace = (q: MapPlace) =>
+    flyTo([q.x, q.y], Math.max(camera.target.scale, ZOOM_1 * (majorPoi(q) ? GO_MAJOR : GO_MINOR)));
 
   // The veins your geomancy read that nobody has dug into yet (K9).
   const readVeins = veinsOf(map, game.lineage.id).filter(
     (x) => (life.veins ?? []).includes(x.id) && !placeById(map, `made:${x.id}`),
   );
 
+  const scene = {
+    map,
+    life,
+    yourBand: band0,
+    hover: hover?.id ?? null,
+    ground: groundPiles(game),
+    places: layer,
+  };
+  const claimable = claimsHere(game);
+  /** What is under a spot on the screen; read inside the draw effect after the places were laid out. */
+  const pick = (sx: number, sy: number) => pickAt({ view: v, W: size.W, H: size.H }, scene, sx, sy);
+
   // Draw on every change of the life, the view or the hover; again soon when the fog stood in.
   useEffect(() => {
     const c = canvas.current;
     if (!c || !size.W) return;
     let again = 0;
-    const id = requestAnimationFrame(() => {
+    let fade = 0;
+    const id = requestAnimationFrame((now) => {
       const stale = drawMap(
         { ctx: c.getContext('2d')!, W: size.W, H: size.H, dpr: size.dpr, view: v },
         {
@@ -328,45 +442,68 @@ function MapView({
           arrays: game.player.grounds
             .filter((g) => g.region === map.id)
             .map((g) => ({ at: g.at, held: !!g.held, dark: g.stones <= 0 })),
+          places: layer,
+          selected,
+          now,
         },
       );
       if (stale) again = window.setTimeout(() => redraw((n) => n + 1), 1600);
+      // Places still fading draw again next frame; the map moved under a still pointer, so what
+      // it is over may have changed.
+      if (layer.fading) fade = requestAnimationFrame(() => redraw((n) => n + 1));
+      const p = pointer.current;
+      if (p && !drag.current?.world) {
+        const q = pick(p[0], p[1]);
+        if ((q?.id ?? null) !== (hover?.id ?? null)) setHover(q);
+      }
     });
     return () => {
       cancelAnimationFrame(id);
+      cancelAnimationFrame(fade);
       clearTimeout(again);
     };
-  }, [map, life, v.x, v.y, v.k, hover, size, band0, drawn, game.player.grounds]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [map, life, v.x, v.y, v.k, hover, selected, size, band0, drawn, game.player.grounds]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const scene = { map, life, yourBand: band0, hover: hover?.id ?? null, ground: groundPiles(game) };
-  const claimable = claimsHere(game);
-  const pickAtSpot = (sx: number, sy: number) =>
-    pickAt({ view: v, W: size.W, H: size.H }, scene, sx, sy);
   const local = (e: { clientX: number; clientY: number }) => {
     const p = pointIn(e, canvas.current!);
     return [p.x, p.y] as const;
   };
 
-  const zoomAt = (sx: number, sy: number, f: number) =>
-    setView((cur) => {
-      const was = cur ?? v;
-      const before = toWorld(was, size.W, size.H, sx, sy);
-      const k = clampK(was.k * f);
-      const nv = { ...was, k };
-      const after = toWorld(nv, size.W, size.H, sx, sy);
-      return { x: was.x + before[0] - after[0], y: was.y + before[1] - after[1], k };
-    });
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      markMoving();
       const p = pointIn(e, c);
-      zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015));
+      camera.zoomAt(wheelFactor(e), [p.x, p.y]);
+      kick();
     };
     c.addEventListener('wheel', onWheel, { passive: false });
     return () => c.removeEventListener('wheel', onWheel);
+  });
+  // Keys work without clicking the map first: arrows move, + and − zoom, 0 shows all you charted.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.metaKey || e.altKey || menu) return;
+      if (t && (t.closest('input, textarea, select, [contenteditable], .map-column') || t.isContentEditable))
+        return;
+      const step = 0.22;
+      const rest = camera.target;
+      const by = (dx: number, dy: number) => {
+        e.preventDefault();
+        flyTo([rest.x + (dx * openW * step) / rest.scale, rest.y + (dy * openH * step) / rest.scale], rest.scale);
+      };
+      if (e.key === 'ArrowLeft') by(-1, 0);
+      else if (e.key === 'ArrowRight') by(1, 0);
+      else if (e.key === 'ArrowUp') by(0, -1);
+      else if (e.key === 'ArrowDown') by(0, 1);
+      else if (e.key === '+' || e.key === '=') zoomBy(1.6);
+      else if (e.key === '-' || e.key === '_') zoomBy(1 / 1.6);
+      else if (e.key === '0') fitCharted();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   });
 
   // ---------------------------------------------------------------- choices
@@ -621,7 +758,7 @@ function MapView({
 
   const menuFor = (sx: number, sy: number): Menu => {
     const w = toWorld(v, size.W, size.H, sx, sy);
-    const q = pickAtSpot(sx, sy);
+    const q = pick(sx, sy);
     const later = (t: string, s: string, phase: string): MenuItem => ({
       t,
       s: `${s} · ${phase}`,
@@ -793,44 +930,95 @@ function MapView({
 
   const onDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    drag.current = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y, moved: false };
+    // Pressing a moving map stops it, and is not also a click.
+    const caught = camera.motion === 'glide' || camera.motion === 'fly';
+    if (caught) camera.jump({});
+    drag.current = { x: e.clientX, y: e.clientY, world: null, caught, samples: [] };
     (e.target as Element).setPointerCapture(e.pointerId);
     setMenu(null);
   };
   const onMove = (e: React.PointerEvent) => {
+    const [sx, sy] = local(e);
+    pointer.current = [sx, sy];
     const d = drag.current;
     if (d) {
-      const dx = (e.clientX - d.x) / stageFactor();
-      const dy = (e.clientY - d.y) / stageFactor();
-      // A tap's slack is in window pixels, so it feels the same at every window size.
-      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.moved = true;
-      if (d.moved) {
-        // The glass and the glows hold still while the map moves (ui/moving.ts).
-        markMoving();
-        setView({ ...v, x: d.vx - dx / v.k, y: d.vy - dy / v.k });
+      if (!d.world) {
+        // A tap's slack is in window pixels, so it feels the same at every window size.
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < TAP) return;
+        // Take hold where the pointer is now, so the map doesn't lurch by the distance it took.
+        d.world = camera.toWorld([sx, sy]);
+        setHover(null);
+        setTip(null);
       }
+      // The glass and the glows hold still while the map moves (ui/moving.ts).
+      markMoving();
+      camera.dragTo(d.world, [sx, sy]);
+      d.samples.push({ t: e.timeStamp, x: sx, y: sy });
+      if (d.samples.length > 12) d.samples.shift();
+      kick();
       return;
     }
-    const [sx, sy] = local(e);
-    const q = pickAtSpot(sx, sy);
+    const q = pick(sx, sy);
     setHover(q);
     setTip(q ? { x: sx, y: sy } : null);
   };
   const onUp = (e: React.PointerEvent) => {
     const d = drag.current;
     drag.current = null;
-    if (!d || d.moved) return;
+    if (!d) return;
+    if (d.world) {
+      camera.release(...releaseSpeed(d.samples, e.timeStamp));
+      kick();
+      return;
+    }
+    if (d.caught) return;
     const [sx, sy] = local(e);
-    const q = pickAtSpot(sx, sy);
+    const q = pick(sx, sy);
+    // A known place is read, not gone to: a double-click goes.
+    if (q && 'x' in q && known(life, q.id) !== 'rumored') {
+      picked.current = { id: q.id, t: e.timeStamp };
+      setSelected(q.id);
+      reveal(q);
+      return;
+    }
+    picked.current = null;
+    setSelected(null);
     if (q && 'x' in q) goTo(placeFor(q), q.id);
     else if (q) goTo(placeFor(q), null);
     else goTo(toWorld(v, size.W, size.H, sx, sy), null);
+  };
+  const onDouble = (e: React.MouseEvent) => {
+    const was = picked.current;
+    const [sx, sy] = local(e);
+    const hit = pick(sx, sy);
+    const q =
+      was && e.timeStamp - was.t < 700
+        ? placeById(map, was.id)
+        : hit && 'x' in hit && known(life, hit.id) !== 'rumored'
+          ? hit
+          : undefined;
+    if (!q) return;
+    goTo([q.x, q.y], q.id);
+    flyToPlace(q);
   };
   const onContext = (e: React.MouseEvent) => {
     e.preventDefault();
     const [sx, sy] = local(e);
     setMenu(menuFor(sx, sy));
   };
+
+  // The tip: the hovered thing's follows the pointer; the selected place's stays pinned beside its
+  // mark as the map moves, and gives way while the pointer is over something else.
+  const chosen = selected ? placeById(map, selected) : undefined;
+  const tipAt: { of: MapPlace | MapArea; x: number; y: number; pinned: boolean } | null = (() => {
+    if (tip && hover && hover.id !== chosen?.id)
+      return { of: hover, x: tip.x + 14, y: tip.y + 14, pinned: false };
+    if (!chosen || !size.W) return null;
+    const [x, y] = toScreen(v, size.W, size.H, [chosen.x, chosen.y]);
+    if (x < 0 || y < 0 || x > size.W || y > size.H) return null;
+    const tall = PlaceLayer.height(chosen, v.k / ZOOM_1);
+    return { of: chosen, x: x + tall * 0.45 + 12, y: y - tall + 4, pinned: true };
+  })();
 
   // ---------------------------------------------------------------- the line under the date
 
@@ -934,7 +1122,12 @@ function MapView({
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
-          onPointerLeave={() => setTip(null)}
+          onPointerLeave={() => {
+            pointer.current = null;
+            setTip(null);
+            setHover(null);
+          }}
+          onDoubleClick={onDouble}
           onContextMenu={onContext}
         />
         {marks.map((e) => {
@@ -988,14 +1181,14 @@ function MapView({
           <button
             type="button"
             aria-label="Zoom in"
-            onClick={() => zoomAt(OPEN[0] + openW / 2, OPEN[1] + openH / 2, 1.6)}
+            onClick={() => zoomBy(1.6)}
           >
             +
           </button>
           <button
             type="button"
             aria-label="Zoom out"
-            onClick={() => zoomAt(OPEN[0] + openW / 2, OPEN[1] + openH / 2, 1 / 1.6)}
+            onClick={() => zoomBy(1 / 1.6)}
           >
             −
           </button>
@@ -1010,29 +1203,29 @@ function MapView({
           <button
             type="button"
             className="is-word"
-            onClick={() => setView(centred(life.at, clampK(Math.max(v.k, 0.03))))}
+            onClick={() => flyTo(life.at, Math.max(camera.target.scale, 0.03))}
           >
             You
           </button>
         </div>
-        {tip && hover && (
+        {tipAt && (
           <div
-            className="map-tip panel"
+            className={`map-tip panel${tipAt.pinned ? ' is-pinned' : ''}`}
             style={{
-              left: Math.min(tip.x + 14, size.W - 270),
-              top: Math.min(tip.y + 14, size.H - 100),
+              left: Math.max(4, Math.min(tipAt.x, size.W - 270)),
+              top: Math.max(4, Math.min(tipAt.y, size.H - 100)),
             }}
           >
-            <b>{hover.name}</b> <span className="hanzi">{hover.hanzi}</span>
+            <b>{tipAt.of.name}</b> <span className="hanzi">{tipAt.of.hanzi}</span>
             <p className="muted">
-              {stateWords(known(life, hover.id))}
-              {'outline' in hover && isDeadly(map, hover, band0) ? ' · deadly' : ''}
-              {'gated' in hover && hover.gated ? ' · gated' : ''}
-              {hasPlaceMap(hover.id) ? ' · city map' : ''}
+              {stateWords(known(life, tipAt.of.id))}
+              {'outline' in tipAt.of && isDeadly(map, tipAt.of, band0) ? ' · deadly' : ''}
+              {'gated' in tipAt.of && tipAt.of.gated ? ' · gated' : ''}
+              {hasPlaceMap(tipAt.of.id) ? ' · city map' : ''}
             </p>
-            {hover.lore && known(life, hover.id) !== 'unknown' && <p>{hover.lore}</p>}
-            {known(life, hover.id) !== 'seen' && life.told[hover.id] && (
-              <p className="muted">From {life.told[hover.id]}.</p>
+            {tipAt.of.lore && known(life, tipAt.of.id) !== 'unknown' && <p>{tipAt.of.lore}</p>}
+            {known(life, tipAt.of.id) !== 'seen' && life.told[tipAt.of.id] && (
+              <p className="muted">From {life.told[tipAt.of.id]}.</p>
             )}
           </div>
         )}
