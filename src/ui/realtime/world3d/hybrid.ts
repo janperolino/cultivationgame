@@ -85,28 +85,47 @@ export class Hybrid3d {
    * The sectors over the map's rectangle x0..x1, y0..y1 (metres) in the scene, each built if it wasn't, and the rest
    * taken out. Returns whether any was built now (what the scene can show grew).
    */
-  show(x0: number, y0: number, x1: number, y1: number): boolean {
+  show(x0: number, y0: number, x1: number, y1: number, most = Infinity): boolean {
     const [a0, b0] = sectorIx(x0, y0);
     const [a1, b1] = sectorIx(x1, y1);
     const range = `${a0},${b0},${a1},${b1}`;
     if (range === this.range) return false;
-    this.range = range;
-    let built = false;
     const want = new Set<string>();
+    const unbuilt: [string, number][] = [];
+    const ma = (a0 + a1) / 2;
+    const mb = (b0 + b1) / 2;
     for (let b = b0; b <= b1; b++)
       for (let a = a0; a <= a1; a++) {
         const id = `${a},${b}`;
         if (!this.floorQuads.has(id) && !this.bySector.has(id)) continue;
         want.add(id);
-        if (!this.floors.has(id)) {
-          this.buildFloor(id);
-          this.buildSector(id, true);
-          built = true;
-        }
+        if (!this.floors.has(id)) unbuilt.push([id, (a - ma) ** 2 + (b - mb) ** 2]);
       }
+    // (2026-12-11, zoomed out: a zoom out or a fast glide over new ground asked for dozens of sectors in one frame,
+    // each merged on the page's thread. At most `most` are built a call, the middle's first; the range is kept only
+    // once all are, so the next call builds on. The box reaches past the view, so the edge's come in unseen.)
+    unbuilt.sort((p, q) => p[1] - q[1]);
+    const now = unbuilt.slice(0, most);
+    for (const [id] of now) {
+      this.buildFloor(id);
+      this.buildSector(id, true);
+    }
+    if (now.length === unbuilt.length) this.range = range;
     for (const id of [...this.shown]) if (!want.has(id)) this.attach(id, false);
-    for (const id of want) if (!this.shown.has(id)) this.attach(id, true);
-    return built;
+    for (const id of want) if (!this.shown.has(id) && this.floors.has(id)) this.attach(id, true);
+    return now.length > 0;
+  }
+
+  /** Whether every sector over the rectangle (metres) is built: show() has caught up. */
+  builtOver(x0: number, y0: number, x1: number, y1: number): boolean {
+    const [a0, b0] = sectorIx(x0, y0);
+    const [a1, b1] = sectorIx(x1, y1);
+    for (let b = b0; b <= b1; b++)
+      for (let a = a0; a <= a1; a++) {
+        const id = `${a},${b}`;
+        if ((this.floorQuads.has(id) || this.bySector.has(id)) && !this.floors.has(id)) return false;
+      }
+    return true;
   }
 
   /** Puts a built sector's floor and models in the scene, or takes them out. */

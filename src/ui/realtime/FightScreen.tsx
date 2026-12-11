@@ -1656,12 +1656,20 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
       let loaded = false;
       /** The last of the load: the figures' shaders compiling, then every figure drawn once. */
       let warmed: 'no' | 'compiling' | 'compiled' | 'drawn' = 'no';
+      let builtAhead = false;
       let said = '';
       const stillLoading = (): string | null => {
         if (loaded) return null;
         const ground = scene!.groundReady;
         const of = fig3d?.figuresOf ?? -1;
         const figs = of >= 0 && fig3d!.figuresIn >= of;
+        // (2026-12-11: the ground built out as far as the wheel zooms, once, so zooming out in the fight builds none)
+        if (ground && !builtAhead && world3d) {
+          builtAhead = true;
+          const v = scene!.widestView(world3d.aheadReach);
+          if (v) world3d.buildAhead(v);
+          loadMark('ground-ahead');
+        }
         // (the figures' shaders compiled off the page's thread as the ground's are, from the moment the last figure
         // is in, whether or not the ground is)
         if (figs && warmed === 'no' && world3d) {
@@ -1682,6 +1690,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
             return 'Readying the fight';
           }
           loaded = true;
+          world3d?.begin();
           loadMark('ready');
           // (the capture tool waits on this, tools/capture.mjs)
           (window as unknown as { rtReady?: boolean }).rtReady = true;
@@ -1792,7 +1801,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
           if (perf)
             perf.textContent =
               `frame ${f.mean.toFixed(1)} ms (${Math.round(1000 / Math.max(1, f.mean))} fps) · p95 ${f.p95.toFixed(1)} · max ${f.max.toFixed(1)}\n` +
-              `rules ${s.mean.toFixed(2)} · draw ${d.mean.toFixed(2)}${fig3d ? ` · 3D ${fig3dT.stats().mean.toFixed(2)}` : ''}${world3d ? ` · world ${world3d.lastMs.toFixed(2)}` : ''} ms\n` +
+              `rules ${s.mean.toFixed(2)} · draw ${d.mean.toFixed(2)}${fig3d ? ` · 3D ${fig3dT.stats().mean.toFixed(2)}` : ''}${world3d ? ` · world ${world3d.lastMs.toFixed(2)}` : ''} ms${world3d ? ` · ${world3d.lastDraws} draws${world3d.far ? ' (far)' : ''}` : ''}\n` +
               `${fight.fighters.filter((x) => x.alive && !x.fled).length} standing · ${scene.liveParticles} particles · ${fight.bodies.filter((x) => x.active).length} in flight${world3d?.groundStats ? ` · ${world3d.groundStats.placed} props ${Math.round(world3d.groundStats.tris / 1000)}k tris` : ''}`;
           const devbar = hudEl.querySelector<HTMLElement>('.rt-devbar');
           if (devbar)

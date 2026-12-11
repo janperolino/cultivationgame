@@ -434,6 +434,8 @@ interface Fig {
   hair: Hair;
   /** Seconds since its pose last changed (the pose is held between). */
   held: number;
+  /** Seconds since its spring bones were last stepped (FAR_SPRING). */
+  springHeld: number;
   /** Whether its tiles show it as the view is now, and the turn they were drawn at. */
   fresh: boolean;
   turned: number;
@@ -621,6 +623,18 @@ const SPRING_GAP = 0.25;
  * or better nothing changes, below it the steps grow, and below 15 fps the cloth lets the rest of the time go.
  */
 const LIVE_SPRING = { steps: 2, most: 1 / 30 };
+/**
+ * 2026-12-11, zoomed out (Jan: zoomed out "is mostly how i intend players to play"): a figure drawn at under `ppm`
+ * pixels a metre (about 25 px tall; the duel's default view draws one at about 27 px a metre) has its spring bones,
+ * the figures' dearest work (~10 ms a step for 16), stepped `rate` times a second rather than every frame: at that
+ * size a coat's swing is a pixel or two. Its pose and place still move every frame. Your own figure always steps
+ * every frame. `&lod=0` turns it off, to compare.
+ */
+const FAR_SPRING = {
+  ppm: 18,
+  rate: 20,
+  on: typeof location === 'undefined' || new URLSearchParams(location.search).get('lod') !== '0',
+};
 
 /**
  * The air a figure runs through, blowing on its pieces' spring bones from in front of it, so a coat's panels and the
@@ -932,7 +946,7 @@ export class Fig3dLayer {
       for (const [name, act] of acts) act.play().setEffectiveWeight(name === 'Idle_Loop' ? 1 : 0);
       const bones: Fig['bones'] = {};
       for (const b of POSED) bones[b] = vrm.humanoid.getNormalizedBoneNode(b) ?? undefined;
-      this.figs[i] = { tipIn: 0, upInner: new Matrix4(), shadowUp, spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, was: null, ax: 0, ay: 0, bank: 0, tip: 0, turn: null, held: 1 + i / 7, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, flip: vrm.meta.metaVersion === '0' ? -1 : 1, springs, look, hair: findHair(vrm) };
+      this.figs[i] = { tipIn: 0, upInner: new Matrix4(), shadowUp, spot, inner, vrm, mixer, acts, now: 'Idle_Loop', mix: new Map([['Idle_Loop', 1]]), phase: 0, gait: 0, backing: false, was: null, ax: 0, ay: 0, bank: 0, tip: 0, turn: null, held: 1 + i / 7, springHeld: 0, fresh: false, turned: 0, pose: { ...REST }, twist: 0, step: 0, foot: 1, drawnTwist: 0, drawnStep: 0, hand: 0, point: 0, drawnHand: 0, drawnPoint: 0, lift: HAND.lift, drawnLift: HAND.lift, bones, clipped: {}, hipX: bones.hips?.position.x ?? 0, hipClip: null, flip: vrm.meta.metaVersion === '0' ? -1 : 1, springs, look, hair: findHair(vrm) };
     }
   }
 
@@ -1222,17 +1236,26 @@ export class Fig3dLayer {
         }
         // the spring bones (its own and its pieces'): stepped finely, or set at rest where it now stands when it is
         // first drawn or after a long gap (else they swing from where it last was, or from the model's origin)
-        if (!fig.fresh || fig.held > SPRING_GAP) {
+        // (small on the screen, FAR_SPRING: the springs wait, and step over all the time since)
+        fig.springHeld += fig.held;
+        const small = this.live && FAR_SPRING.on && f.index !== mine && !!at && at.ppm < FAR_SPRING.ppm;
+        if (!fig.fresh || fig.springHeld > SPRING_GAP) {
           fig.vrm.update(0);
           fig.spot.updateMatrixWorld(true);
           fig.vrm.springBoneManager?.reset();
           for (const m of fig.springs) m.reset();
+          fig.springHeld = 0;
+        } else if (small && fig.springHeld < 1 / FAR_SPRING.rate) {
+          // (the rest of the VRM's own update, which the springs' step carries: its look-at and expressions)
+          fig.vrm.humanoid?.update();
         } else {
-          let steps = Math.max(1, Math.ceil(fig.held / SPRING_STEP - 1e-6));
-          let step = fig.held / steps;
+          const held = fig.springHeld;
+          fig.springHeld = 0;
+          let steps = Math.max(1, Math.ceil(held / SPRING_STEP - 1e-6));
+          let step = held / steps;
           if (this.live && steps > LIVE_SPRING.steps) {
             steps = LIVE_SPRING.steps;
-            step = Math.min(LIVE_SPRING.most, fig.held / steps);
+            step = Math.min(LIVE_SPRING.most, held / steps);
           }
           for (let k = 0; k < steps; k++) {
             fig.vrm.update(step);

@@ -209,12 +209,15 @@ export class GroundView {
       live.syncGround();
       this.stale = true;
     }
-    // (the 3D ground grew where the view came: world3d/hybrid.ts show)
+    const now = performance.now();
+    // (the 3D ground grew where the view came: world3d/hybrid.ts show. Read again once it has stopped growing for
+    // LEAN_HOLD, not after each sector: a zoom out builds them over several frames, and each read draws the whole
+    // scene again and reads 8 MB back)
     if (live.groundRev !== this.groundRev) {
       this.groundRev = live.groundRev;
       this.stale = true;
+      this.kSince = now;
     }
-    const now = performance.now();
     if (k !== this.lastK) {
       this.lastK = k;
       this.kSince = now;

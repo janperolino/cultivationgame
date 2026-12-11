@@ -56,6 +56,25 @@ const SUN = {
   tall: 16,
 };
 
+/**
+ * Zoomed out (Jan, 2026-12-11: zoomed out "is mostly how i intend players to play anyway because of the scale").
+ * Past `on` metres across the view (and back under `off`, so it doesn't flicker at the line) the world draws less of
+ * what can't be seen at that size: the ground's small scatter (pebbles, slabs, grass, low plants) is left out, the
+ * bushes stop casting shadows, and the sun's shadow map is drawn every `shadowEvery` frames, its box held still
+ * between so the shadows don't slide (zoomed out the shadow pass draws every rock round a view several times the
+ * default's size). The duel's default view is about 70 m across. `&lod=0` turns it all off, to compare.
+ */
+export const FAR = {
+  on: 120,
+  off: 105,
+  shadowEvery: 2,
+  /** The ground's sectors built a frame once the fight runs, and how far out (metres from the middle to the view's
+   *  nearer edge) the ground is built ahead under the loading screen, so zooming out finds it built. */
+  sectors: 2,
+  ahead: 70,
+  enabled: typeof location === 'undefined' || new URLSearchParams(location.search).get('lod') !== '0',
+};
+
 /** Layers: yours and your allies' figures seen through rock, and the foes' (R5.10.34: every fighter). */
 export const GHOST = 2;
 export const GHOST_FOE = 3;
@@ -125,10 +144,16 @@ export class World3d {
   private half = 100;
   /** Timings (ms) of the last frame's draw on the page's thread. */
   lastMs = 0;
+  /** The last frame's draw calls, all its passes and the shadow map's together (the counter shows them). */
+  lastDraws = 0;
   /** Counts the times the ground drawn grew (a sector built as the view came near): its depth picture is redrawn. */
   groundRev = 0;
   /** Counts the frames the view was aimed for (`view`): what a frame's steps put in the scene is in by the next. */
   private views = 0;
+  /** Zoomed far out (FAR): less is drawn. */
+  far = false;
+  /** The ground's sectors built a frame (hybrid.ts show): all at once under the loading screen, then FAR.sectors. */
+  sectorsAFrame = Infinity;
 
   constructor(background = 0x07080b) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, stencil: true, alpha: false, powerPreference: 'high-performance' });
@@ -235,6 +260,7 @@ export class World3d {
     loadMark('ground-things');
     if (nature) {
       this.scatter = new NatureScatter(g, nature);
+      this.scatter.setFar(this.far);
       this.scene.add(this.scatter.group);
     }
     loadMark('ground-scatter');
@@ -417,16 +443,48 @@ export class World3d {
     const texel = (reach * 2.6) / SUN.res;
     c.x = Math.round(c.x / texel) * texel;
     c.z = Math.round(c.z / texel) * texel;
-    sc.left = sc.bottom = -reach * 1.3;
-    sc.right = sc.top = reach * 1.3;
-    sc.updateProjectionMatrix();
+    // Zoomed far out (FAR): less drawn, and the shadow map drawn every few frames, its box held still between (the
+    // box reaches SUN.margin past the view, so the view never outruns it in a frame or two)
+    const across = v.width / s;
+    const far = FAR.enabled && (this.far ? across > FAR.off : across > FAR.on);
+    if (far !== this.far) {
+      this.far = far;
+      this.scatter?.setFar(far);
+      this.renderer.shadowMap.autoUpdate = !far;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    const shadowNow = !far || this.views % FAR.shadowEvery === 0;
+    if (shadowNow) {
+      if (far) this.renderer.shadowMap.needsUpdate = true;
+      sc.left = sc.bottom = -reach * 1.3;
+      sc.right = sc.top = reach * 1.3;
+      sc.updateProjectionMatrix();
+    }
     // the ground's sectors round all that (the shadow's box turned any way, and what stands just past it): only those
     // are in the scene (hybrid.ts show); one built now changes the rock's depth picture
     const round = reach * 1.3 * Math.SQRT2 + SUN.tall;
-    if (this.ground?.show(c.x - round, c.z - round, c.x + round, c.z + round)) this.groundRev++;
-    this.sun.position.copy(c).addScaledVector(this.sunFrom, 500);
-    this.sun.target.position.copy(c);
-    this.sun.target.updateMatrixWorld();
+    if (this.ground?.show(c.x - round, c.z - round, c.x + round, c.z + round, this.sectorsAFrame)) this.groundRev++;
+    if (shadowNow) {
+      this.sun.position.copy(c).addScaledVector(this.sunFrom, 500);
+      this.sun.target.position.copy(c);
+      this.sun.target.updateMatrixWorld();
+    }
+  }
+
+  /** Under the loading screen: the ground built out as far as the wheel takes the view (`v`, FAR.ahead's at most),
+   *  all at once, so zooming out in the fight finds it built. The next frame's view aims the camera back. */
+  buildAhead(v: WorldView) {
+    if (FAR.enabled) this.view(v);
+  }
+
+  /** How far out (metres to the view's nearer edge) buildAhead's view may reach. */
+  get aheadReach() {
+    return FAR.ahead;
+  }
+
+  /** The fight has begun: the ground's sectors are built a few a frame from now on (FAR.sectors), not all at once. */
+  begin() {
+    if (FAR.enabled) this.sectorsAFrame = FAR.sectors;
   }
 
   private makeComposer() {
@@ -552,7 +610,12 @@ export class World3d {
       this.vfxLib.step(dt);
     }
     if (!this.composer) this.makeComposer();
+    // (counted over all the frame's passes, not only the last's)
+    const info = this.renderer.info;
+    info.autoReset = false;
+    info.reset();
     this.composer!.render(dt);
+    this.lastDraws = info.render.calls;
     this.lastMs = performance.now() - t;
   }
 
