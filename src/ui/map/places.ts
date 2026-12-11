@@ -221,7 +221,11 @@ export class PlaceLayer {
     const major = majorPoi(p);
     const t = e.compact ? 0 : pictureBlend(d.zoom, p);
     ctx.save();
-    ctx.globalAlpha = (known(d.life, p.id) === 'sketched' ? 0.76 : 1) * e.alpha;
+    const look = {
+      state: known(d.life, p.id) === 'sketched' ? ('sketched' as const) : ('seen' as const),
+      been: d.life.been.includes(p.id),
+    };
+    ctx.globalAlpha = (look.state === 'sketched' ? 0.92 : 1) * e.alpha;
     const base = ctx.globalAlpha;
     if (lit) {
       ctx.strokeStyle = active ? '#f0cf8e' : 'rgba(240,207,142,.55)';
@@ -233,11 +237,11 @@ export class PlaceLayer {
     const picture = t > 0 ? portraitOf(kind) : null;
     if (t < 1 || !picture) {
       ctx.globalAlpha = base * (picture ? 1 - t : 1);
-      drawPoiMark(ctx, kind, x, y, poiImportance(p) * (major ? 1.2 : 0.85), lit);
+      drawPoiMark(ctx, kind, x, y, poiImportance(p) * (major ? 1.2 : 0.85), lit, look);
     }
     if (picture) {
       ctx.globalAlpha = base * t;
-      drawPoiFrame(ctx, picture, x, y, w, major, lit);
+      drawPoiFrame(ctx, picture, x, y, w, major, lit, { kind, ...look });
     }
     ctx.globalAlpha = base;
     ctx.fillStyle = '#152b2d';

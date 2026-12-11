@@ -12,7 +12,7 @@
 // the part of that grid it paints, in the same pixels. A layer painted straight from guide.png
 // has the identity fit.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import sharp from 'sharp';
+import sharp, { type Sharp } from 'sharp';
 import { shipDir, workDir } from './map-paths.ts';
 
 const CHUNK = 512;
@@ -27,9 +27,19 @@ export interface StylizedTile {
   crop: { x: number; y: number; width: number; height: number };
   pyramid?: { chunk: number; W: number; H: number; levels: { cols: number; rows: number }[] };
 }
+/**
+ * A grade baked into every layer as it ships, so the painted land holds its own against the fog,
+ * the marks and the column (Jan, after WM: "the map could use more contrast"): contrast about
+ * mid-grey and saturation, as CSS's contrast() and saturate() would apply them.
+ */
+export interface StylizedGrade {
+  contrast: number;
+  saturation: number;
+}
 export interface StylizedManifest {
   region: string;
   note?: string;
+  grade?: StylizedGrade;
   space: { W: number; H: number; fit: number[] };
   overview: { source: string };
   relief?: { source: string };
@@ -50,8 +60,7 @@ async function main() {
     ['relief', manifest.relief],
   ] as const) {
     if (!layer) continue;
-    const { size } = await sharp(layer.source)
-      .removeAlpha()
+    const { size } = await graded(sharp(layer.source).removeAlpha(), manifest.grade)
       .webp({ quality: 88, effort: 6 })
       .toFile(`${out}/${name}.webp`);
     console.log(`${region}: ${name}.webp, ${(size / 1e6).toFixed(2)} MB`);
@@ -59,15 +68,25 @@ async function main() {
   const wanted = ids.length ? manifest.tiles.filter((t) => ids.includes(t.id)) : manifest.tiles;
   for (const id of ids)
     if (!manifest.tiles.some((t) => t.id === id)) throw new Error(`no tile ${id} in the manifest`);
-  for (const tile of wanted) tile.pyramid = await cut(tile, `${out}/${tile.id}`);
+  for (const tile of wanted) tile.pyramid = await cut(tile, `${out}/${tile.id}`, manifest.grade);
   writeFileSync(stylizedJson(region), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
+/** The manifest's grade applied to an image: contrast about mid-grey, then saturation. */
+function graded(img: Sharp, grade: StylizedGrade | undefined): Sharp {
+  if (!grade) return img;
+  const c = grade.contrast;
+  return img.linear(c, 128 * (1 - c)).modulate({ saturation: grade.saturation });
+}
+
 /** Feathers a tile's edges into its alpha and writes its chunk pyramid; returns the pyramid. */
-async function cut(tile: StylizedTile, dir: string): Promise<NonNullable<StylizedTile['pyramid']>> {
+async function cut(
+  tile: StylizedTile,
+  dir: string,
+  grade?: StylizedGrade,
+): Promise<NonNullable<StylizedTile['pyramid']>> {
   if (!existsSync(tile.source)) throw new Error(`${tile.id}: no ${tile.source}`);
-  const { data, info } = await sharp(tile.source)
-    .removeAlpha()
+  const { data, info } = await graded(sharp(tile.source).removeAlpha(), grade)
     .raw()
     .toBuffer({ resolveWithObject: true });
   const W = info.width;

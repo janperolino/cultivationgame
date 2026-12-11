@@ -1,8 +1,9 @@
 // The places on the stylized map (WM, from the stylized map preview; Jan's call of 2026-12-10:
 // readable symbols over literal city scale, separate from the terrain, since places grow, shrink
-// and fall). Each place is one of eight kinds: far out a small chart mark in the kind's shape,
-// close in a portrait of its kind in a diamond frame, gold for the major places and bronze for the
-// rest, its name centred below. Sizes and fades are read against the zoom level, a multiple of
+// and fall). Each place is one of eight kinds: far out a small chart mark in the kind's outline,
+// close in a portrait of its kind in a frame of that outline, gold for the major places and bronze
+// for the rest, its name centred below; what you know of it (heard of, sketched, seen, been there)
+// changes how it is drawn (PoiLook). Sizes and fades are read against the zoom level, a multiple of
 // ZOOM_1, so the preview's numbers carry over as they were tuned.
 import type { MapPlace } from '../../core/map/region.ts';
 
@@ -13,7 +14,16 @@ import type { MapPlace } from '../../core/map/region.ts';
 export const ZOOM_1 = 0.0061;
 export const zoomLevel = (k: number) => k / ZOOM_1;
 
-export const POI_KINDS = ['city', 'sect', 'village', 'ruins', 'fort', 'cave', 'shrine', 'wild'] as const;
+export const POI_KINDS = [
+  'city',
+  'sect',
+  'village',
+  'ruins',
+  'fort',
+  'cave',
+  'shrine',
+  'wild',
+] as const;
 export type PoiKind = (typeof POI_KINDS)[number];
 
 type Kinded = Pick<MapPlace, 'id' | 'name' | 'sub' | 'kind'>;
@@ -42,7 +52,9 @@ export function poiKind(place: Kinded): PoiKind {
 }
 
 /** How much larger than its kind a place is drawn: the two great cities, then the famous. */
-export function poiImportance(place: Pick<MapPlace, 'id' | 'famous'> & Partial<Pick<MapPlace, 'sub'>>): number {
+export function poiImportance(
+  place: Pick<MapPlace, 'id' | 'famous'> & Partial<Pick<MapPlace, 'sub'>>,
+): number {
   if (place.id === 'qm-shoukou-cheng') return 1.18;
   if (place.id === 'qm-hewan-cheng') return 1.1;
   return place.famous ? 1.05 : 1;
@@ -87,7 +99,158 @@ export function pictureWidth(
   return Math.max(20, Math.min(195, (size * approach * sizePercent) / 100));
 }
 
-/** The small chart marks: one stroke and palette, a silhouette for each kind. */
+/**
+ * What the map knows of a place, as its mark and frame show it (Jan, after WM: "different frames
+ * depending on the type of thing", and marks that say whether you've only heard of a place, seen
+ * it or been there). Shipped maps do the same: Witcher 3 and Biomutant keep a hearsay place a
+ * question mark until it is found, Crimson Desert and Breath of the Wild change a mark once it is
+ * visited. Here: heard of is the kind's outline in dashed ink with a question mark, in its ring
+ * (ui/map/draw.ts); sketched (off a bought map or a told route) is the frame as ink line-work over
+ * a faded sepia picture; seen is the full gilt frame in colour; been there adds a red seal.
+ */
+export type PoiState = 'seen' | 'sketched';
+export interface PoiLook {
+  kind: PoiKind;
+  state?: PoiState;
+  /** You have stood there: a small red seal, 到, at the frame's foot. */
+  been?: boolean;
+}
+
+/**
+ * Each kind's outline, one silhouette at every size, so a far-out mark grows into its frame:
+ * settlements are walled (a city's square with corner towers, a village's gable, a fort's shield),
+ * the cultivators' places are round (a sect's moon gate, a shrine's arch), the wild ones are rough
+ * (a ruin's broken diamond, a cave's stone, a wild site's leaf).
+ */
+function poiPath(g: CanvasRenderingContext2D, kind: PoiKind, x: number, y: number, r: number) {
+  g.beginPath();
+  const poly = (pts: readonly (readonly [number, number])[]) => {
+    pts.forEach(([px, py], i) =>
+      i ? g.lineTo(x + px * r, y + py * r) : g.moveTo(x + px * r, y + py * r),
+    );
+    g.closePath();
+  };
+  switch (kind) {
+    case 'city':
+      poly([
+        [-0.86, -0.86],
+        [0.86, -0.86],
+        [0.86, 0.86],
+        [-0.86, 0.86],
+      ]);
+      break;
+    case 'fort':
+      poly([
+        [-0.9, -0.92],
+        [0.9, -0.92],
+        [0.9, 0.22],
+        [0, 1.02],
+        [-0.9, 0.22],
+      ]);
+      break;
+    case 'village':
+      poly([
+        [-0.86, 0.9],
+        [0.86, 0.9],
+        [0.86, -0.28],
+        [0, -1],
+        [-0.86, -0.28],
+      ]);
+      break;
+    case 'sect':
+      g.arc(x, y, r * 0.98, 0, Math.PI * 2);
+      break;
+    case 'shrine':
+      g.moveTo(x - r * 0.78, y + r * 0.95);
+      g.lineTo(x - r * 0.78, y - r * 0.16);
+      g.arc(x, y - r * 0.16, r * 0.78, Math.PI, 0);
+      g.lineTo(x + r * 0.78, y + r * 0.95);
+      g.closePath();
+      break;
+    case 'ruins':
+      poly([
+        [0, -1.08],
+        [1.08, 0],
+        [0, 1.08],
+        [-1.08, 0],
+      ]);
+      break;
+    case 'cave':
+      poly([
+        [-0.5, -0.95],
+        [0.38, -1],
+        [0.92, -0.46],
+        [1, 0.34],
+        [0.58, 0.94],
+        [-0.42, 1],
+        [-0.98, 0.5],
+        [-0.94, -0.4],
+      ]);
+      break;
+    default:
+      g.moveTo(x, y - r * 1.06);
+      g.bezierCurveTo(
+        x + r * 0.62,
+        y - r * 0.62,
+        x + r * 1.02,
+        y - r * 0.05,
+        x + r * 0.94,
+        y + r * 0.42,
+      );
+      g.bezierCurveTo(x + r * 0.84, y + r * 0.86, x + r * 0.4, y + r * 1.02, x, y + r * 1.02);
+      g.bezierCurveTo(
+        x - r * 0.4,
+        y + r * 1.02,
+        x - r * 0.84,
+        y + r * 0.86,
+        x - r * 0.94,
+        y + r * 0.42,
+      );
+      g.bezierCurveTo(x - r * 1.02, y - r * 0.05, x - r * 0.62, y - r * 0.62, x, y - r * 1.06);
+      g.closePath();
+  }
+}
+
+/** Each kind's own colour: a mark's fill far out, and the fine line inside its frame close in. */
+const KIND_INK: Record<PoiKind, { fill: string; line: string }> = {
+  city: { fill: '#3a2f22', line: '#f3d88e' },
+  village: { fill: '#3b3122', line: '#e2c792' },
+  fort: { fill: '#3b2622', line: '#e4a77a' },
+  sect: { fill: '#1d3640', line: '#9fd6e2' },
+  shrine: { fill: '#41221f', line: '#e8907a' },
+  ruins: { fill: '#34322e', line: '#bdb4a2' },
+  cave: { fill: '#262b30', line: '#a9b4bb' },
+  wild: { fill: '#1f3a2e', line: '#9fd0aa' },
+};
+
+/** The ink a sketched place is drawn in, and the red of a seal. */
+const SKETCH_INK = '#d8c49a';
+const SEAL_RED = '#b8322a';
+
+/** A small red seal stamped at a spot: a place you have been. */
+function drawSeal(g: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(-0.08);
+  g.shadowColor = 'rgba(0,0,0,.55)';
+  g.shadowBlur = 2;
+  g.fillStyle = SEAL_RED;
+  g.fillRect(-size / 2, -size / 2, size, size);
+  g.shadowColor = 'transparent';
+  if (size >= 11) {
+    g.strokeStyle = 'rgba(255,226,206,.75)';
+    g.lineWidth = 0.8;
+    g.strokeRect(-size / 2 + 1.5, -size / 2 + 1.5, size - 3, size - 3);
+    g.fillStyle = '#ffe9dc';
+    g.font = `${Math.round(size * 0.72)}px 'Ma Shan Zheng', KaiTi, serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('到', 0, size * 0.04);
+  }
+  g.restore();
+}
+
+/** The small chart marks: the kind's outline, its colour inside, gilt or sketched round it. */
 export function drawPoiMark(
   g: CanvasRenderingContext2D,
   kind: PoiKind,
@@ -95,82 +258,60 @@ export function drawPoiMark(
   y: number,
   importance: number,
   active: boolean,
+  look: Omit<PoiLook, 'kind'> = {},
 ) {
   const r = Math.max(4.5, Math.min(8, 5 * importance));
+  const sketched = look.state === 'sketched';
   g.save();
-  g.translate(x, y - r);
-  g.strokeStyle = active ? '#fff0b9' : '#e0c18a';
-  g.fillStyle = '#233039';
-  g.lineWidth = active ? 1.7 : 1.35;
   g.shadowColor = '#111c24';
-  g.shadowBlur = 3;
-  g.beginPath();
-  if (kind === 'city') {
-    g.arc(0, 0, r, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
+  g.shadowBlur = sketched ? 0 : 3;
+  poiPath(g, kind, x, y - r, r);
+  g.fillStyle = sketched ? 'rgba(20,24,28,.55)' : KIND_INK[kind].fill;
+  g.fill();
+  g.shadowBlur = 0;
+  g.strokeStyle = active ? '#fff0b9' : sketched ? SKETCH_INK : '#e0c18a';
+  g.lineWidth = active ? 1.7 : sketched ? 1 : 1.35;
+  if (sketched) g.setLineDash([2, 1.6]);
+  g.stroke();
+  g.setLineDash([]);
+  if (!sketched) {
     g.beginPath();
-    g.arc(0, 0, r * 0.32, 0, Math.PI * 2);
-    g.fillStyle = g.strokeStyle;
+    g.arc(x, y - r, Math.max(1.2, r * 0.26), 0, Math.PI * 2);
+    g.fillStyle = KIND_INK[kind].line;
     g.fill();
-  } else if (kind === 'fort') {
-    g.rect(-r, -r, r * 2, r * 2);
-    g.fill();
-    g.stroke();
-    g.beginPath();
-    g.moveTo(-r, -r * 0.2);
-    g.lineTo(r, -r * 0.2);
-    g.stroke();
-  } else if (kind === 'sect' || kind === 'shrine') {
-    g.moveTo(0, -r * 1.2);
-    g.lineTo(r, 0);
-    g.lineTo(0, r * 1.2);
-    g.lineTo(-r, 0);
-    g.closePath();
-    g.fill();
-    g.stroke();
-    if (kind === 'shrine') {
-      g.beginPath();
-      g.arc(0, 0, 1.5, 0, Math.PI * 2);
-      g.fillStyle = g.strokeStyle;
-      g.fill();
-    }
-  } else if (kind === 'village') {
-    g.arc(0, 0, r * 0.7, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-  } else if (kind === 'ruins') {
-    g.moveTo(-r, r);
-    g.lineTo(-r, -r);
-    g.lineTo(-1, -r);
-    g.moveTo(2, -r);
-    g.lineTo(r, -r);
-    g.lineTo(r, r);
-    g.lineTo(1, r);
-    g.stroke();
-  } else if (kind === 'cave') {
-    g.moveTo(-r, r * 0.7);
-    g.lineTo(-r * 0.7, -r * 0.5);
-    g.lineTo(0, -r);
-    g.lineTo(r * 0.7, -r * 0.5);
-    g.lineTo(r, r * 0.7);
-    g.closePath();
-    g.fill();
-    g.stroke();
-  } else {
-    g.moveTo(-r, r * 0.6);
-    g.lineTo(-r * 0.15, -r);
-    g.lineTo(r * 0.4, 0);
-    g.lineTo(r * 0.75, -r * 0.45);
-    g.lineTo(r * 1.3, r * 0.6);
-    g.closePath();
-    g.fill();
-    g.stroke();
   }
+  if (look.been) drawSeal(g, x + r * 0.95, y - r * 0.15, Math.max(4, r * 0.75));
   g.restore();
 }
 
-/** A portrait in its diamond frame, standing on its anchor; gold for the major, bronze else. */
+/** A heard-of place: its kind's outline in dashed ink round a question mark (ui/map/draw.ts). */
+export function drawPoiRumor(g: CanvasRenderingContext2D, kind: PoiKind, x: number, y: number) {
+  const r = 10;
+  g.save();
+  poiPath(g, kind, x, y, r);
+  g.shadowColor = 'rgba(3,9,12,.9)';
+  g.shadowBlur = 5;
+  g.fillStyle = 'rgba(14,20,26,.82)';
+  g.fill();
+  g.shadowColor = 'transparent';
+  g.setLineDash([3, 2]);
+  g.strokeStyle = '#f0dfb4';
+  g.lineWidth = 1.4;
+  g.stroke();
+  g.setLineDash([]);
+  g.fillStyle = '#ffeec4';
+  g.font = `700 15px 'Cormorant Garamond', Georgia, serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('?', x, y + 0.5);
+  g.restore();
+}
+
+/**
+ * A portrait in its kind's frame, standing on its anchor: gold for the major places, bronze for
+ * the rest, the kind's colour in the fine line inside; sketched, the frame is ink line-work and
+ * the picture faded to sepia; been there, a red seal at its foot.
+ */
 export function drawPoiFrame(
   g: CanvasRenderingContext2D,
   image: CanvasImageSource & { width: number; height: number },
@@ -179,74 +320,115 @@ export function drawPoiFrame(
   width: number,
   major: boolean,
   active: boolean,
+  look: PoiLook,
 ) {
+  const { kind } = look;
+  const sketched = look.state === 'sketched';
   const r = width / 2,
     cy = anchorY - r - 7;
-  const diamond = (inset: number) => {
-    const q = r - inset;
-    g.beginPath();
-    g.moveTo(x, cy - q);
-    g.lineTo(x + q, cy);
-    g.lineTo(x, cy + q);
-    g.lineTo(x - q, cy);
-    g.closePath();
-  };
+  const shape = (inset: number) => poiPath(g, kind, x, cy, Math.max(1, r - inset));
   g.save();
   g.lineJoin = 'miter';
+  // The backing, its shadow cast on the land.
   g.shadowColor = 'rgba(3,9,12,.8)';
-  g.shadowBlur = major ? 7 : 3;
+  g.shadowBlur = sketched ? 2 : major ? 7 : 3;
   g.shadowOffsetY = 2;
-  diamond(0);
-  g.fillStyle = '#231f1c';
+  shape(0);
+  g.fillStyle = sketched ? 'rgba(24,26,26,.55)' : '#231f1c';
   g.fill();
   g.shadowColor = 'transparent';
   g.shadowOffsetY = 0;
+  // The picture, clipped to the frame; a sketched one faded to sepia, as off a bought map.
   g.save();
-  diamond(major ? 6 : 3);
+  shape(sketched ? 2 : major ? 6 : 3);
   g.clip();
-  const backing = g.createLinearGradient(x, cy - r, x, cy + r);
-  backing.addColorStop(0, '#af9d7c');
-  backing.addColorStop(1, '#283b40');
-  g.fillStyle = backing;
-  g.fillRect(x - r, cy - r, width, width);
+  if (!sketched) {
+    const backing = g.createLinearGradient(x, cy - r, x, cy + r);
+    backing.addColorStop(0, '#af9d7c');
+    backing.addColorStop(1, '#283b40');
+    g.fillStyle = backing;
+    g.fillRect(x - r, cy - r, width, width);
+  }
   const scale = Math.max(width / image.width, width / image.height);
   const iw = image.width * scale,
     ih = image.height * scale;
+  if (sketched) {
+    g.filter = 'grayscale(1) sepia(0.7) contrast(0.85) brightness(0.92)';
+    g.globalAlpha *= 0.72;
+  }
   g.drawImage(image, x - iw / 2, cy - ih / 2, iw, ih);
   g.restore();
-  const metal = g.createLinearGradient(x - r, cy - r, x + r, cy + r);
-  metal.addColorStop(0, major ? '#fff0b4' : '#b39b7c');
-  metal.addColorStop(0.35, major ? '#be8437' : '#685143');
-  metal.addColorStop(0.6, major ? '#f5d68a' : '#a78a65');
-  metal.addColorStop(1, major ? '#886022' : '#49382e');
-  diamond(1);
-  g.lineWidth = major ? 4 : 2;
-  g.strokeStyle = metal;
-  g.stroke();
-  diamond(major ? 6 : 4);
-  g.lineWidth = major ? 1.3 : 0.7;
-  g.strokeStyle = major ? '#f3d88e' : '#b49972';
-  g.stroke();
-  if (major) {
-    // Four small corner ornaments, set on the diamond rather than the picture.
-    for (const angle of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
-      g.save();
-      g.translate(x, cy);
-      g.rotate(angle);
+  if (sketched) {
+    // Ink line-work: a thin outline and a dashed one inside it.
+    shape(1);
+    g.lineWidth = 1.2;
+    g.strokeStyle = active ? '#fff0b9' : SKETCH_INK;
+    g.stroke();
+    shape(4);
+    g.setLineDash([3, 2.5]);
+    g.lineWidth = 0.8;
+    g.stroke();
+    g.setLineDash([]);
+  } else {
+    const metal = g.createLinearGradient(x - r, cy - r, x + r, cy + r);
+    metal.addColorStop(0, major ? '#fff0b4' : '#b39b7c');
+    metal.addColorStop(0.35, major ? '#be8437' : '#685143');
+    metal.addColorStop(0.6, major ? '#f5d68a' : '#a78a65');
+    metal.addColorStop(1, major ? '#886022' : '#49382e');
+    // A ruin's rim is broken: the stroke runs in pieces with gaps.
+    if (kind === 'ruins') g.setLineDash([r * 0.9, r * 0.14, r * 0.5, r * 0.22]);
+    shape(1);
+    g.lineWidth = major ? 4 : 2;
+    g.strokeStyle = metal;
+    g.stroke();
+    g.setLineDash([]);
+    shape(major ? 6 : 4);
+    g.lineWidth = major ? 1.3 : 0.8;
+    g.strokeStyle = KIND_INK[kind].line;
+    g.stroke();
+    if (kind === 'city') {
+      // The city's four corner towers.
+      const t = Math.max(2.5, r * 0.1);
+      for (const [sx, sy] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ] as const) {
+        const tx = x + sx * r * 0.86,
+          ty = cy + sy * r * 0.86;
+        g.fillStyle = metal;
+        g.fillRect(tx - t, ty - t, t * 2, t * 2);
+        g.lineWidth = 0.8;
+        g.strokeStyle = '#231f1c';
+        g.strokeRect(tx - t, ty - t, t * 2, t * 2);
+      }
+    }
+    if (major) {
+      // A finial at the top of the frame.
+      const top =
+        kind === 'village'
+          ? cy - r
+          : kind === 'sect'
+            ? cy - r * 0.98
+            : kind === 'ruins'
+              ? cy - r * 1.08
+              : cy - r * 0.92;
       g.beginPath();
-      g.moveTo(0, -r + 6);
-      g.lineTo(6, -r + 14);
-      g.lineTo(0, -r + 22);
-      g.lineTo(-6, -r + 14);
+      g.moveTo(x, top - 9);
+      g.lineTo(x + 5, top - 2);
+      g.lineTo(x, top + 4);
+      g.lineTo(x - 5, top - 2);
       g.closePath();
+      g.fillStyle = '#231f1c';
+      g.fill();
       g.strokeStyle = '#e8c77c';
-      g.lineWidth = 1;
+      g.lineWidth = 1.2;
       g.stroke();
-      g.restore();
     }
   }
   if (active) {
-    diamond(-2);
+    shape(-2);
     g.strokeStyle = '#fff0b4';
     g.lineWidth = 1;
     g.shadowColor = '#dfae54';
@@ -254,6 +436,7 @@ export function drawPoiFrame(
     g.stroke();
     g.shadowColor = 'transparent';
   }
+  if (look.been) drawSeal(g, x + r * 0.74, cy + r * 0.78, Math.max(12, Math.min(20, r * 0.3)));
   g.restore();
 }
 

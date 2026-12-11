@@ -16,7 +16,7 @@ import type { MapArea, MapPlace, RegionMap } from '../../core/map/region.ts';
 import type { MapLife } from '../../core/map/schema.ts';
 import { drawPainted, LAND_GAIN } from './art.ts';
 import type { PlaceLayer } from './places.ts';
-import { zoomLevel } from './poi.ts';
+import { drawPoiRumor, poiKind, zoomLevel } from './poi.ts';
 import { drawFog, fogOf } from './fog.ts';
 import {
   type CameraView,
@@ -200,7 +200,6 @@ function pathLine(ctx: CanvasRenderingContext2D, f: Frame, pts: readonly Pt[]) {
     else ctx.moveTo(x, y);
   });
 }
-
 
 /**
  * Draws the map. Returns true when the fog stood in from a moment ago (it is baked again at most
@@ -400,7 +399,7 @@ export function drawMap(f: Frame, s: Scene): boolean {
       warnTag(ctx, cx, cy + size * 1.9, `险 deadly · ${a.top ? realmWords(a.top) : ''}`);
   }
 
-  // Rumors: a dashed ring and a diamond, no outline.
+  // Rumors: a dashed ring round where it might be, no outline.
   for (const q of [...map.places, ...map.areas]) {
     if (known(life, q.id) !== 'rumored') continue;
     const ringAt =
@@ -414,7 +413,9 @@ export function drawMap(f: Frame, s: Scene): boolean {
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.setLineDash([]);
-    diamond(ctx, x, y, 8, rgba(C.accent, 0.95));
+    // A place heard of shows its kind's outline round a question mark; a land heard of, a diamond.
+    if ('x' in q) drawPoiRumor(ctx, poiKind(q), x, y);
+    else diamond(ctx, x, y, 8, rgba(C.accent, 0.95));
     ctx.font = 'italic 12px Inter, sans-serif';
     const w = ctx.measureText(q.name).width;
     queue(q.famous ? 55 : 40, x - w / 2, y + r + 3, w, 14, () => {

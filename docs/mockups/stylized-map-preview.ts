@@ -134,7 +134,7 @@ function drawSymbol(g: CanvasRenderingContext2D, id: string, x: number, y: numbe
     g.globalAlpha = opacity * t;
     if (framed()) {
       const place = placeFor(id), major = majorPoi(place);
-      drawPoiFrame(g, sprite.normal, x, y, w, major, selected.id === id || hovered === id);
+      drawPoiFrame(g, sprite.normal, x, y, w, major, selected.id === id || hovered === id, { kind: preset.kind });
     } else g.drawImage(sprite.normal, x - w / 2, y - h + 3, w, h);
     g.restore();
     return;

@@ -95,6 +95,21 @@ changing routes never become terrain pixels. A5.3's places painted into the land
 landmarks worked into the terrain are allowed in principle and deferred. Entering a city opens its own map (PM1 to
 PM4).
 
+**Frames by kind, marks by what you know** (Jan, 2026-12-11, after WM: "different frames depending on the type of
+thing", and marks that say whether you've only heard of a place, seen it or been there). Each kind has one outline at
+every size, so a chart mark grows into its frame: settlements are walled (a city's square with corner towers, a
+village's gable, a fort's shield), the cultivators' places round (a sect's moon gate, a shrine's arch), the wild ones
+rough (a ruin's broken diamond, a cave's stone, a wild site's leaf). Gold or bronze says how important; a fine line in
+the kind's own colour (qi cyan for a sect, vermilion for a shrine, jade for the wild, ash for a ruin) says what it is.
+What you know changes the drawing, as Witcher 3 and Biomutant keep a hearsay place a question mark and Breath of the
+Wild and Crimson Desert change a mark once visited: *heard of* is the kind's outline in dashed ink round a question
+mark, inside its ring of doubt; *sketched* (off a bought map or a told route) is the frame as ink line-work over the
+picture faded to sepia; *seen* is the full gilt frame in colour; *been there* adds a small red seal, 到.
+
+**Contrast.** The map's layers ship with a grade (contrast 1.3, saturation 1.1 in the manifest, baked by
+`tools/map-stylized.ts`), Jan's call after WM: "the map could use more contrast". Codex paints the layers as they
+should look; the grade is the knob for the whole map at once.
+
 **The scales share one identity.** The world map is this world seen from much higher up; the real-time ground shows
 single formations and vegetation groups; place pictures and interiors come closer to the architecture with the same
 shapes, materials, palette and light. Map scale is never an enlarged fight clearing.
