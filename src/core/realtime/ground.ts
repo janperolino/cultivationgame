@@ -23,6 +23,7 @@ import {
   type RtThingKind,
 } from '../../content/realtimeGround.ts';
 import { groundOf, layoutHybrid, propBox, propHeight, propVolume, type RtProp } from './hybrid.ts';
+import { isOnVillageRoad, planVillage, type VillagePlan } from './villagePcg.ts';
 import {
   RT_MODS,
   RT_TERRAIN,
@@ -191,6 +192,8 @@ export interface RtGround {
   props: RtProp[];
   /** R5.10.13: the rolling ground under the models, n × n as `heights` (the view draws it as the floor). */
   roll: Float32Array;
+  /** R5.10.17: deterministic village PCG layout seed (used by world3d VillageDressing to align road curbs & piers). */
+  seed?: number;
   /**
    * R5.10.17: how it looks: the kind's variant it was laid as, the modifiers over it, and the season and weather the
    * view lights it by (the shader session's hooks; unset, the view's own).
@@ -705,6 +708,7 @@ export function makeGround(
     burnt: 0,
     props: [],
     roll: new Float32Array(0),
+    seed,
     look: {
       variant: hybrid.id,
       mods,
@@ -1042,17 +1046,86 @@ function placeThings(
 ) {
   const R = g.radius;
   const lowest = g.realm - 2;
+  /** Oriented-box / circle overlap check for tight courtyard placement (walls flush against houses). */
+  const overlapsTight = (
+    ax: number,
+    ay: number,
+    aw: number,
+    ad: number,
+    aang: number,
+    ashape: 'round' | 'box',
+    o: RtThing,
+    pad: number,
+  ): boolean => {
+    const ra = Math.hypot(aw, ad) * 0.5;
+    const ro = Math.hypot(o.w, o.d) * 0.5;
+    const dx = ax - o.x;
+    const dy = ay - o.y;
+    if (dx * dx + dy * dy > (ra + ro + pad) ** 2) return false;
+    if (ashape === 'round' || o.shape === 'round') {
+      const r1 = (ashape === 'round' ? aw : Math.max(aw, ad)) * 0.5;
+      const r2 = (o.shape === 'round' ? o.w : Math.max(o.w, o.d)) * 0.5;
+      return dx * dx + dy * dy < (r1 + r2 + pad) ** 2;
+    }
+    // Separating Axis Theorem on 2D oriented boxes (exact tight abutment for courtyard walls & wings)
+    const ca = Math.cos(aang),
+      sa = Math.sin(aang);
+    const cb = Math.cos(o.ang),
+      sb = Math.sin(o.ang);
+    const axes: [number, number][] = [
+      [ca, sa],
+      [-sa, ca],
+      [cb, sb],
+      [-sb, cb],
+    ];
+    for (const [ux, uy] of axes) {
+      const dist = Math.abs(dx * ux + dy * uy);
+      const projA =
+        (aw * 0.5 + pad * 0.5) * Math.abs(ca * ux + sa * uy) +
+        (ad * 0.5 + pad * 0.5) * Math.abs(-sa * ux + ca * uy);
+      const projB =
+        (o.w * 0.5 + pad * 0.5) * Math.abs(cb * ux + sb * uy) +
+        (o.d * 0.5 + pad * 0.5) * Math.abs(-sb * ux + cb * uy);
+      if (dist >= projA + projB) return false;
+    }
+    return true;
+  };
   /** Places a thing if it fits: inside the arena, off the starts, on level ground, clear of the others. */
-  const place = (k: RtThingKind, x: number, y: number, ang = rng.next() * Math.PI): boolean => {
+  const place = (
+    k: RtThingKind,
+    x: number,
+    y: number,
+    ang = rng.next() * Math.PI,
+    tight = false,
+    customW?: number,
+    customD?: number,
+    customH?: number,
+  ): boolean => {
     const def: RtThingDef = RT_THINGS[k];
+    const w = customW ?? def.w;
+    const d = customD ?? def.d;
+    const th = customH ?? def.h;
     // (what the arena's realm no longer counts as an object stays as dressing: design § The fight map at scale)
     const dress = def.cls < lowest;
     if (dress ? g.dress.length >= RT_GROUND.dressing : g.things.length >= RT_GROUND.things)
       return false;
-    const r = Math.max(def.w, def.d) / 2;
+    const r = Math.max(w, d) / 2;
+    const boxAng = def.shape === 'box' ? ang : 0;
     if (waterAt(g, x, y)) return false;
     if (Math.hypot(x, y) + r > R * 0.95) return false;
-    for (const [sx, sy] of starts) if (Math.hypot(x - sx, y - sy) < r + 3.5) return false;
+    for (const [sx, sy] of starts) {
+      if (tight && def.shape === 'box') {
+        const dx = sx - x;
+        const dy = sy - y;
+        const c = Math.cos(boxAng);
+        const s = Math.sin(boxAng);
+        const lx = Math.abs(dx * c + dy * s);
+        const ly = Math.abs(-dx * s + dy * c);
+        if (lx < w / 2 + 3.0 && ly < d / 2 + 3.0) return false;
+      } else if (Math.hypot(x - sx, y - sy) < r + 3.5) {
+        return false;
+      }
+    }
     const h = tierAt(g, x, y);
     for (const [ox, oy] of [
       [r, 0],
@@ -1062,8 +1135,14 @@ function placeThings(
     ] as const)
       if (Math.abs(tierAt(g, x + ox, y + oy) - h) > RT_GROUND.step) return false;
     for (const o of g.things) {
-      const ro = Math.max(o.w, o.d) / 2;
-      if (Math.hypot(x - o.x, y - o.y) < r + ro + 0.5) return false;
+      if (tight) {
+        // Sealed courtyard walls butt cleanly against adjacent buildings & corner joints
+        const pad = k === 'wall' || o.kind === 'wall' ? -0.18 : 0.08;
+        if (overlapsTight(x, y, w, d, boxAng, def.shape, o, pad)) return false;
+      } else {
+        const ro = Math.max(o.w, o.d) / 2;
+        if (Math.hypot(x - o.x, y - o.y) < r + ro + 0.5) return false;
+      }
     }
     const hpMax = RT_GROUND.integrity * size(def.cls) * def.mass;
     (dress ? g.dress : g.things).push({
@@ -1071,10 +1150,10 @@ function placeThings(
       kind: k,
       x,
       y,
-      ang: def.shape === 'box' ? ang : 0,
-      w: def.w,
-      d: def.d,
-      h: def.h,
+      ang: boxAng,
+      w,
+      d,
+      h: th,
       base: h,
       shape: def.shape,
       cls: def.cls,
@@ -1095,55 +1174,36 @@ function placeThings(
     });
     return true;
   };
+  let villagePlan: VillagePlan | null = null;
   if (g.kind === 'village') {
-    // a street through the starts: well by the middle, then houses in two rows and walls behind them,
-    // expanding outward from x = 0 so large higher-realm arenas keep the village centred on the duel
-    const b = RT_THINGS.house;
-    const cap = Math.floor(RT_GROUND.things * 0.72);
-    const room = () => g.things.length < cap;
-    place('well', (rng.next() - 0.5) * 6, 2.5, 0);
-    const outX = (step: () => number, put: (x: number, side: number) => void) => {
-      for (let d = 0; d < R && room(); d += step()) {
-        const xs = d === 0 ? [0] : [d, -d];
-        for (const x of xs) {
-          for (const side of [-1, 1]) {
-            if (!room()) return;
-            put(x, side);
-          }
-        }
-      }
-    };
-    outX(
-      () => b.w + 2 + rng.next() * 3,
-      (x, side) => {
-        const y = side * (5 + b.d / 2);
-        if (rng.next() < 0.85) place('house', x + (rng.next() - 0.5) * 1.5, y + (rng.next() - 0.5), 0);
-      },
-    );
-    outX(
-      () => RT_THINGS.wall.w + 4,
-      (x, side) => {
-        if (rng.next() < 0.5) place('wall', x, side * (5 + b.d + 5), 0);
-      },
-    );
-    // a second row behind, looser
-    outX(
-      () => b.w + 5 + rng.next() * 6,
-      (x, side) => {
-        if (rng.next() < 0.6)
-          place('house', x + (rng.next() - 0.5) * 2, side * (5 + b.d * 2.4 + rng.next() * 4), 0);
-      },
-    );
+    // Road-First Multi-Variant Village PCG + Packed Rooftop Ward / Siheyuan Grammar (villagePcg.ts)
+    villagePlan = planVillage(g.seed ?? 0, R, g.look.variant);
+    for (const item of villagePlan.things) {
+      place(item.kind, item.x, item.y, item.ang, true, item.w, item.d, item.h);
+    }
   }
   const areaAll = Math.PI * R * R;
   for (const [k, per] of STANDS[g.kind as Exclude<RtGroundKind, 'none'>]) {
     if (without.includes(k)) continue;
+    // Village blocks already place coherent landmarks & street props; only sprinkle rural perimeter trees/boulders
+    if (g.kind === 'village' && k !== 'tree' && k !== 'boulder') continue;
     const want = Math.min(RT_GROUND.things, Math.round(areaAll / per));
+    const minFrac =
+      g.kind !== 'village'
+        ? 0
+        : villagePlan?.variant === 'hamlet'
+          ? 0.42
+          : villagePlan?.variant === 'town' || villagePlan?.variant === 'city'
+            ? 0.78
+            : 0.58;
     for (let i = 0; i < want; i++)
       for (let tries = 0; tries < 6; tries++) {
         const a = rng.next() * Math.PI * 2;
-        const d = Math.sqrt(rng.next()) * R * 0.92;
-        if (place(k, Math.cos(a) * d, Math.sin(a) * d)) break;
+        const d = (minFrac + Math.sqrt(rng.next()) * (0.92 - minFrac)) * R;
+        const px = Math.cos(a) * d;
+        const py = Math.sin(a) * d;
+        if (villagePlan && isOnVillageRoad(villagePlan, px, py, 2.2)) continue;
+        if (place(k, px, py)) break;
       }
   }
 }

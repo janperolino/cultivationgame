@@ -239,18 +239,20 @@ export interface RtHybrid {
   without: readonly RtThingKind[];
 }
 
-// ── Scale-separated rock asset pools ──────────────────────────────────────────────────────────────────────────────
-// 1. MEGA TIER (30m - 320m): monumental spires, twin peaks, and tiered mountain massifs (make-canyon-monoliths.py)
-//    — built with flared root buttresses, subsidiary crags & sky-shelves so they read as grand mountains at scale.
+// ── Scale-separated & region-distinct rock asset pools ────────────────────────────────────────────────────────────
+// 1. CANYON — MEGA TIER (30m - 320m): monumental spires, twin peaks, tiered massifs, wind-eroded sky-arches & hoodoos
+//    (make-canyon-monoliths.py + make-canyon-arches.py)
 const MEGA_SPIRES = ['B_mono_a', 'B_mono_b', 'B_mono_d', 'B_mono_e'];
 const MEGA_MASSIFS = ['B_mono_c', 'B_mono_f', 'B_mono_a', 'B_mono_e'];
-// 2. MEDIUM / CLIFF TIER (8m - 30m): multi-faceted stepped canyon terrace walls, buttresses & mesas (make-canyon-slabs.py)
-const CLIFF_SLABS = ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_e', 'B_slab_g'];
+const CANYON_ARCHES = ['B_arch_a', 'B_arch_b', 'B_arch_c'];
+const CANYON_HOODOO = ['B_overhang_a'];
+// 2. CANYON — MEDIUM / CLIFF TIER (8m - 30m): stepped sandstone terraces, buttresses & undercut cliff brows
+const CLIFF_SLABS = ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_e', 'B_slab_g', 'B_overhang_b'];
 // Jan's light Tripo terraces & buttes (~1,500 tris) mixed into medium cliffs & distant backdrops; the L terrace as the
 // two straight blocks it was cut into at its bend (Jan: "it looks too weird and obvious that they are corners")
 const BUTTES = ['T_butte_peak', 'T_butte_step', 'T_terrace_long', 'T_terrace_short'];
-// 3. SMALL / FLOOR TIER (1.5m - 7.5m): craggy angular arena boulder massifs & cover ledges (never stretched to cliff scale)
-const SMALL_OUTCROPS = ['B_slab_d', 'B_slab_f', 'B_slab_h'];
+// 3. CANYON — SMALL / FLOOR TIER (1.5m - 7.5m): craggy angular outcrops & wind-cut anvil rocks (floor cover only)
+const SMALL_OUTCROPS = ['B_slab_d', 'B_slab_f', 'B_slab_h', 'B_overhang_c'];
 const BOULDERS = [
   'Rock_2_E',
   'Rock_2_F',
@@ -275,6 +277,32 @@ const CHUNKS = [
 ];
 const STONES = ['Rock_3_A', 'Rock_3_B', 'Rock_3_C', 'Rock_3_D', 'Rock_3_E', 'Rock_3_F'];
 
+// 4. BROKEN HIGHLANDS — FRACTURED TILTED SLATE SLABS (make-slate-slabs.py): parallel dipping metamorphic plates
+const SLATE_MEGA = ['B_slate_a', 'B_slate_b'];
+const SLATE_CLIFFS = ['B_slate_c', 'B_slate_d'];
+const SLATE_BOULDERS = ['B_slate_e', 'B_slate_d', 'B_slate_f'];
+const SLATE_SCREE = ['B_slate_f', ...CHUNKS];
+
+// 5. MOUNTAIN PASS — CRAGGY SHEARED ALPINE GORGE WALLS (make-pass-crags.py): jagged fault-cleaved cliff fins
+const PASS_MEGA = ['B_pass_d', 'B_pass_c', 'B_pass_a'];
+const PASS_WALLS = ['B_pass_a', 'B_pass_b', 'B_pass_c'];
+const PASS_FALLEN = ['B_pass_e', 'B_fallen_a', 'B_fallen_b'];
+const PASS_BOULDERS = ['B_pass_e', 'B_pass_f'];
+const PASS_SCREE = ['B_pass_f', ...CHUNKS];
+
+// 6. FOREST / FIELD / VILLAGE — WEATHERED ROUNDED MOSS & GRANITE DOMES (make-moss-boulders.py): soft Shan-Shui forms
+const MOSS_MASSIFS = ['B_moss_a'];
+const MOSS_OUTCROPS = ['B_moss_b', 'B_moss_c'];
+const MOSS_BOULDERS = [
+  'B_moss_d',
+  'B_moss_e',
+  'B_moss_c',
+  'Q_Rock_Medium_1',
+  'Q_Rock_Medium_2',
+  'Q_Rock_Medium_3',
+];
+const MOSS_STONES = ['B_moss_f', 'Rock_2_E', 'Rock_2_F', 'Rock_3_A', 'Rock_3_B'];
+
 /**
  * How tough each kind of rock is (a placed model's integrity is its volume × the ground's rock × this; Jan: "Each one
  * will have its own hp based on size and type"): by the start of its name, the first that matches.
@@ -290,8 +318,13 @@ export const RT_PROP_TOUGH: readonly (readonly [string, number])[] = [
   ['Q_Rock_', 1.4],
   // Jan's Tripo buttes and terraces (and their light copies, T_): soft, worn rock
   ['T_', 0.8],
-  // mega monoliths, stepped canyon slabs, and pillars (tools/blender/make-canyon-monoliths.py, make-canyon-slabs.py)
+  // mega monoliths, wind-eroded arches/overhangs, stepped canyon slabs, slate, pass crags & weathered granite
   ['B_mono_', 1.25],
+  ['B_arch_', 1.15],
+  ['B_overhang_', 1.0],
+  ['B_slate_', 0.95],
+  ['B_pass_', 1.45],
+  ['B_moss_', 1.5],
   ['B_pillar_', 1],
   ['B_fallen_', 1],
   ['B_slab_', 1.1],
@@ -323,62 +356,38 @@ export const CANYON_HYBRID: RtHybrid = {
     ramp: { every: 95, wide: 10, run: 26 },
     climb: 3.5,
     cover: {
-      pieces: [
-        'B_slab_a',
-        'B_slab_b',
-        'B_slab_c',
-        'B_slab_g',
-        'T_butte_step',
-        'T_terrace_long',
-        'T_terrace_short',
-      ],
+      pieces: ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_g', 'B_overhang_b', 'T_butte_step', 'T_terrace_long', 'T_terrace_short'],
       gap: 4.5,
       rise: 1.5,
     },
     // (Jan: "its looking repetitive ... Refer to mystical terrain ... Or real life terrain but more exaggerted": the
-    // steps take the characters of the landforms xianxia draws on, from the same few pieces)
+    // steps take the characters of the landforms xianxia draws on, from distinct silhouette families)
     styles: [
-      // Danxia: long bedded walls, layer on layer (Zhangye, Mount Langshan)
+      // Danxia: long bedded walls, layer on layer with occasional wind-carved overhanging brows
       {
         name: 'bedded',
-        pieces: [
-          'B_slab_a',
-          'B_slab_b',
-          'B_slab_c',
-          'B_slab_g',
-          'T_terrace_long',
-          'T_terrace_short',
-        ],
-        top: ['B_slab_a', 'B_slab_b', 'B_slab_g', 'T_terrace_long', 'T_terrace_short'],
+        pieces: ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_g', 'B_overhang_b', 'T_terrace_long', 'T_terrace_short'],
+        top: ['B_slab_a', 'B_slab_b', 'B_slab_g', 'B_overhang_b', 'T_terrace_long', 'T_terrace_short'],
       },
-      // blocky buttresses, broad and stepped
+      // wind-carved overhanging brows & buttressed alcoves breaking vertical wall flatness
       {
         name: 'buttressed',
-        pieces: ['B_slab_e', 'B_slab_b', 'B_slab_c', 'B_slab_g', 'B_slab_a', 'T_butte_step'],
-        top: ['B_slab_e', 'B_slab_g', 'B_slab_c', 'T_butte_step'],
-        spire: { odds: 0.12, rise: [4, 9], wide: [0.7, 1] },
+        pieces: ['B_slab_e', 'B_slab_b', 'B_slab_c', 'B_slab_g', 'B_overhang_b', 'T_butte_step'],
+        top: ['B_slab_e', 'B_slab_g', 'B_overhang_b', 'T_butte_step'],
+        spire: { odds: 0.14, rise: [4, 10], wide: [0.7, 1] },
       },
-      // Zhangjiajie: a crown of spires over the wall, tall narrow towers standing out of it
+      // Zhangjiajie: a crown of spires & wind-eroded hoodoos rising out of the cliff lip
       {
         name: 'spired',
-        pieces: ['B_slab_e', 'B_slab_g', 'B_slab_c', 'T_butte_step'],
-        top: ['B_mono_a', 'B_mono_b', 'B_slab_e', 'T_butte_peak'],
-        spire: { odds: 0.35, rise: [8, 22], wide: [0.55, 0.8] },
+        pieces: ['B_slab_e', 'B_overhang_b', 'B_slab_g', 'B_slab_c', 'T_butte_step'],
+        top: ['B_mono_a', 'B_mono_b', 'B_overhang_a', 'B_slab_e', 'T_butte_peak'],
+        spire: { odds: 0.35, rise: [8, 22], wide: [0.55, 0.85] },
       },
     ],
     rows: {
-      // Medium-tier stepped sandstone cliff slabs only (small outcrops stay on the arena floor)
-      pieces: [
-        'B_slab_a',
-        'B_slab_b',
-        'B_slab_c',
-        'B_slab_e',
-        'B_slab_g',
-        'T_terrace_long',
-        'T_terrace_short',
-        'T_butte_step',
-      ],
-      top: ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_e', 'B_slab_g', 'T_butte_step'],
+      // Medium-tier stepped sandstone cliff slabs & undercut brows (small outcrops stay on the arena floor)
+      pieces: ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_e', 'B_slab_g', 'B_overhang_b', 'T_terrace_long', 'T_terrace_short', 'T_butte_step'],
+      top: ['B_slab_a', 'B_slab_b', 'B_slab_c', 'B_slab_e', 'B_slab_g', 'B_overhang_b', 'T_butte_step'],
       high: 10,
       spacing: [0.45, 0.65],
       back: 0.55,
@@ -392,9 +401,9 @@ export const CANYON_HYBRID: RtHybrid = {
   },
   layers: [
     {
-      // the landmarks (Jan: "Its the sense of scale that really matters"): monumental multi-tiered xianxia monoliths
+      // the landmarks (Jan: "Its the sense of scale that really matters"): monumental xianxia monoliths & sky-windows
       id: 'giants',
-      pieces: MEGA_SPIRES,
+      pieces: [...MEGA_SPIRES, 'B_arch_b'],
       from: 0.55,
       to: 1.0,
       per: 1,
@@ -414,9 +423,9 @@ export const CANYON_HYBRID: RtHybrid = {
       },
     },
     {
-      // past the map's far edge, the side the camera looks to: groups of monumental peaks out of the sea of cloud
+      // past the map's far edge, the side the camera looks to: monumental peaks, natural stone bridges & sky-windows
       id: 'backdrop',
-      pieces: [...MEGA_SPIRES, ...MEGA_MASSIFS],
+      pieces: [...MEGA_SPIRES, ...MEGA_MASSIFS, ...CANYON_ARCHES, ...CANYON_HOODOO],
       from: 0,
       to: 0,
       area: [-2.6, 2.6, -2.7, -1.25],
@@ -433,7 +442,7 @@ export const CANYON_HYBRID: RtHybrid = {
     {
       // and lower down either flank
       id: 'flank-w',
-      pieces: [...MEGA_SPIRES, ...MEGA_MASSIFS],
+      pieces: [...MEGA_SPIRES, ...MEGA_MASSIFS, ...CANYON_ARCHES],
       from: 0,
       to: 0,
       area: [-2.2, -1.25, -1.25, 0.5],
@@ -449,7 +458,7 @@ export const CANYON_HYBRID: RtHybrid = {
     },
     {
       id: 'flank-e',
-      pieces: [...MEGA_SPIRES, ...MEGA_MASSIFS],
+      pieces: [...MEGA_SPIRES, ...MEGA_MASSIFS, ...CANYON_ARCHES],
       from: 0,
       to: 0,
       area: [1.25, 2.2, -1.25, 0.5],
@@ -465,9 +474,9 @@ export const CANYON_HYBRID: RtHybrid = {
     },
     {
       id: 'rim',
-      pieces: [...MEGA_MASSIFS, 'B_slab_e', 'B_slab_g'],
-      from: 0.86,
-      to: 1.2,
+      pieces: [...MEGA_MASSIFS, 'B_overhang_a', 'B_arch_c', 'B_slab_e', 'B_slab_g'],
+      from: 0.95,
+      to: 1.24,
       per: 260,
       high: [35, 70],
       gap: -12,
@@ -480,12 +489,12 @@ export const CANYON_HYBRID: RtHybrid = {
         pieces: [...SMALL_OUTCROPS, ...BOULDERS],
       },
       solid: true,
-      stretch: [0.75, 1.25],
+      stretch: [0.72, 1.12],
     },
     {
-      // Mega-scale Zhangjiajie monolith spires & twin crags on the ledges and edge (built specifically for 30-75m scale)
+      // Mega-scale Zhangjiajie monolith spires, portal crags & wind-carved hoodoos on ledges and edge
       id: 'pillars',
-      pieces: MEGA_SPIRES,
+      pieces: [...MEGA_SPIRES, 'B_overhang_a', 'B_arch_c'],
       from: 0.3,
       to: 1.05,
       // (in forests, a tall one and its lesser round it, open ground between forests)
@@ -597,61 +606,79 @@ const MODEL_ROCK: readonly RtThingKind[] = ['boulder', 'stone', 'rock', 'spire']
 // R5.10.16 (Jan, 2026-12-09: "every terrain on the 3D ground, and the 2D gone"): the other kinds' first entries, from
 // the canyon's layers retuned. Their own terrains are later phases (R5.10.17 on, docs/mockups/r5-10-14-arenas.md).
 
-/** Open country: long low swells, boulder fields and screes, a stack or two; its trees and ancient trees the rules'. */
+/** Open country: long low swells, weathered rounded granite tors & mossy boulders, rolling Shan-Shui dome horizons. */
 export const FIELD_HYBRID: RtHybrid = {
   roll: { high: 3, size: 48, fine: 0.3, fineSize: 12, flatStarts: 6 },
   layers: [
-    { ...canyon('backdrop'), pieces: MEGA_MASSIFS, high: [40, 90] },
-    { ...canyon('flank-w'), pieces: MEGA_MASSIFS, high: [30, 70] },
-    { ...canyon('flank-e'), pieces: MEGA_MASSIFS, high: [30, 70] },
+    { ...canyon('backdrop'), pieces: MOSS_MASSIFS, high: [42, 88], stretch: [0.9, 1.35] },
+    { ...canyon('flank-w'), pieces: MOSS_MASSIFS, high: [32, 68], stretch: [0.9, 1.3] },
+    { ...canyon('flank-e'), pieces: MOSS_MASSIFS, high: [32, 68], stretch: [0.9, 1.3] },
     {
       ...canyon('stacks'),
-      pieces: SMALL_OUTCROPS,
+      pieces: MOSS_OUTCROPS,
       from: 0.4,
       to: 1,
       per: 1,
-      count: [1, 3],
-      high: [5, 9],
+      count: [2, 4],
+      high: [4, 7.5],
+      heap: { count: [2, 4], spread: 2, scale: [0.15, 0.3], pieces: MOSS_STONES },
     },
-    { ...canyon('boulders'), from: 0.15, to: 1, per: 2600 },
-    { ...canyon('stones'), per: 1400 },
+    {
+      ...canyon('boulders'),
+      pieces: MOSS_BOULDERS,
+      from: 0.15,
+      to: 1,
+      per: 2400,
+      high: [1.6, 4.4],
+      heap: { count: [1, 3], spread: 1.4, scale: [0.22, 0.4], pieces: MOSS_STONES },
+    },
+    { ...canyon('stones'), pieces: MOSS_STONES, per: 1400 },
   ],
   without: MODEL_ROCK,
 };
 
-/** A wood: rolling ground, a few low outcrops and boulders among its trees (the rules' trees, which fall and burn). */
+/** A wood: rolling ground, weathered rounded moss boulders, whaleback outcrops & granite tors among its trees. */
 export const FOREST_HYBRID: RtHybrid = {
   roll: { high: 3.5, size: 36, fine: 0.35, fineSize: 10, flatStarts: 6 },
   layers: [
-    { ...canyon('backdrop'), pieces: MEGA_MASSIFS, high: [50, 110] },
+    { ...canyon('backdrop'), pieces: MOSS_MASSIFS, high: [48, 105], stretch: [0.9, 1.35] },
     {
       ...canyon('stacks'),
-      pieces: SMALL_OUTCROPS,
+      pieces: MOSS_OUTCROPS,
       from: 0.3,
       to: 1,
       per: 1,
       count: [2, 4],
-      high: [4, 8],
+      high: [3.8, 7.2],
+      heap: { count: [2, 4], spread: 2, scale: [0.16, 0.32], pieces: MOSS_STONES },
     },
-    { ...canyon('boulders'), from: 0.15, to: 1, per: 2200 },
-    { ...canyon('stones'), per: 1600 },
+    {
+      ...canyon('boulders'),
+      pieces: MOSS_BOULDERS,
+      from: 0.15,
+      to: 1,
+      per: 2000,
+      high: [1.6, 4.6],
+      heap: { count: [1, 3], spread: 1.4, scale: [0.22, 0.4], pieces: MOSS_STONES },
+    },
+    { ...canyon('stones'), pieces: MOSS_STONES, per: 1600 },
   ],
   without: MODEL_ROCK,
 };
 
-/** A village street: near level (its houses stand on level ground), stones only at its edges; houses the rules'. */
+/** A village street: near level (its houses stand on level ground), rolling Shan-Shui backdrop hills & smooth stones. */
 export const VILLAGE_HYBRID: RtHybrid = {
   roll: { high: 0.5, size: 60, fine: 0.2, fineSize: 15, flatStarts: 8 },
   layers: [
-    { ...canyon('backdrop'), pieces: MEGA_MASSIFS, high: [40, 90] },
-    { ...canyon('stones'), from: 0.6, to: 1, per: 2400 },
+    { ...canyon('backdrop'), pieces: MOSS_MASSIFS, high: [40, 86], stretch: [0.9, 1.35] },
+    { ...canyon('stones'), pieces: MOSS_STONES, from: 0.6, to: 1, per: 2400 },
   ],
   without: MODEL_ROCK,
 };
 
 /**
- * A mountain pass: a narrow floor between two walls of stacked rock, two steps up on the north and one on the south;
- * peaks past the edge, and fallen rock on the floor.
+ * A mountain pass: a narrow floor between craggy fault-sheared alpine gorge walls (B_pass_a..f), serrated fang peaks
+ * past the edge, and freshly cleaved avalanche rockfall on the floor.
  */
 export const PASS_HYBRID: RtHybrid = {
   roll: { high: 1.2, size: 30, fine: 0.3, fineSize: 9, flatStarts: 6 },
@@ -669,20 +696,56 @@ export const PASS_HYBRID: RtHybrid = {
     ],
     // (no ramps: a wall this tall is climbed by a movement art or flown over, and a ramp's run ate the narrow floor)
     ramp: undefined,
+    cover: { pieces: PASS_WALLS, gap: 4.5, rise: 1.8 },
+    styles: [
+      // Steep fault-sheared alpine gorge walls with jagged sawtooth crests
+      { name: 'sheared', pieces: PASS_WALLS, top: ['B_pass_a', 'B_pass_c'] },
+      // Jutting razor cliff fins and overhanging gorge prows
+      {
+        name: 'prowed',
+        pieces: ['B_pass_b', 'B_pass_c', 'B_pass_a'],
+        top: ['B_pass_c', 'B_pass_b', 'B_pass_d'],
+        spire: { odds: 0.25, rise: [7, 16], wide: [0.65, 0.95] },
+      },
+    ],
+    rows: {
+      ...CANYON_HYBRID.walls!.rows,
+      pieces: PASS_WALLS,
+      top: ['B_pass_a', 'B_pass_b', 'B_pass_c'],
+      high: 13,
+      rise: [1.0, 4.5],
+      turn: 0.42,
+    },
   },
   layers: [
-    canyon('backdrop'),
-    canyon('flank-w'),
-    canyon('flank-e'),
-    canyon('rim'),
-    { ...canyon('fallen'), from: 0.25, per: 700 },
-    { ...canyon('boulders'), from: 0.15, per: 1200 },
-    canyon('stones'),
+    { ...canyon('backdrop'), pieces: [...PASS_MEGA, 'B_mono_b'] },
+    { ...canyon('flank-w'), pieces: PASS_MEGA },
+    { ...canyon('flank-e'), pieces: PASS_MEGA },
+    {
+      ...canyon('rim'),
+      pieces: PASS_MEGA,
+      heap: { count: [2, 4], spread: 4, scale: [0.12, 0.24], pieces: PASS_BOULDERS },
+    },
+    {
+      ...canyon('fallen'),
+      pieces: PASS_FALLEN,
+      from: 0.25,
+      per: 700,
+      heap: { count: [2, 4], spread: 3, scale: [0.15, 0.3], pieces: PASS_SCREE },
+    },
+    {
+      ...canyon('boulders'),
+      pieces: PASS_BOULDERS,
+      from: 0.15,
+      per: 1200,
+      heap: { count: [1, 4], spread: 1.5, scale: [0.2, 0.4], pieces: PASS_SCREE },
+    },
+    { ...canyon('stones'), pieces: PASS_SCREE },
   ],
   without: ['boulder', 'stone', 'rock', 'spire', 'ancient'],
 };
 
-/** Broken highlands: big swells, a step up to the north, buttes, stacks and pillars in groups, a giant or two. */
+/** Broken highlands: sweeping swells and fractured tilted tectonic slate slabs, dipping escarpments & upthrust spires. */
 export const HIGHLANDS_HYBRID: RtHybrid = {
   roll: { high: 9, size: 55, fine: 0.3, fineSize: 14, flatStarts: 7 },
   walls: {
@@ -691,38 +754,94 @@ export const HIGHLANDS_HYBRID: RtHybrid = {
     north: 1,
     south: 0,
     step: [8, 14],
+    cover: { pieces: SLATE_CLIFFS, gap: 4.5, rise: 1.5 },
+    styles: [
+      { name: 'dipping', pieces: SLATE_CLIFFS, top: ['B_slate_c', 'B_slate_d'] },
+      {
+        name: 'upthrust',
+        pieces: ['B_slate_d', 'B_slate_c'],
+        top: ['B_slate_b', 'B_slate_a', 'B_slate_d'],
+        spire: { odds: 0.28, rise: [6, 16], wide: [0.7, 1.0] },
+      },
+    ],
+    rows: {
+      ...CANYON_HYBRID.walls!.rows,
+      pieces: SLATE_CLIFFS,
+      top: ['B_slate_c', 'B_slate_d'],
+      high: 9,
+      turn: 0.38,
+    },
   },
   layers: [
-    { ...canyon('giants'), count: [1, 2], high: [70, 110] },
-    canyon('backdrop'),
-    canyon('flank-w'),
-    canyon('flank-e'),
-    canyon('rim'),
-    { ...canyon('pillars'), from: 0.25, per: 3800 },
-    { ...canyon('buttes'), from: 0.3, to: 0.95, per: 2400 },
-    { ...canyon('stacks'), from: 0.25, to: 1 },
-    canyon('boulders'),
-    canyon('stones'),
+    {
+      ...canyon('giants'),
+      pieces: SLATE_MEGA,
+      count: [1, 2],
+      high: [70, 115],
+      heap: { count: [4, 7], spread: 10, scale: [0.06, 0.14], pieces: [...SLATE_CLIFFS, 'B_slate_e'] },
+    },
+    { ...canyon('backdrop'), pieces: [...SLATE_MEGA, 'B_pass_d'] },
+    { ...canyon('flank-w'), pieces: SLATE_MEGA },
+    { ...canyon('flank-e'), pieces: SLATE_MEGA },
+    {
+      ...canyon('rim'),
+      pieces: [...SLATE_MEGA, 'B_slate_c'],
+      heap: { count: [2, 4], spread: 4, scale: [0.12, 0.25], pieces: SLATE_BOULDERS },
+    },
+    {
+      ...canyon('pillars'),
+      pieces: ['B_slate_b', 'B_slate_a', 'B_slate_d'],
+      from: 0.25,
+      per: 3800,
+      heap: { count: [2, 5], spread: 4, scale: [0.08, 0.16], pieces: SLATE_BOULDERS },
+    },
+    {
+      ...canyon('buttes'),
+      pieces: [...SLATE_CLIFFS, 'B_slate_a'],
+      from: 0.3,
+      to: 0.95,
+      per: 2400,
+      heap: { count: [3, 6], spread: 3, scale: [0.1, 0.22], pieces: SLATE_BOULDERS },
+    },
+    {
+      ...canyon('stacks'),
+      pieces: ['B_slate_d', 'B_slate_c', 'B_slate_e'],
+      from: 0.25,
+      to: 1,
+      heap: { count: [2, 4], spread: 2, scale: [0.12, 0.26], pieces: SLATE_SCREE },
+    },
+    {
+      ...canyon('boulders'),
+      pieces: SLATE_BOULDERS,
+      heap: { count: [1, 4], spread: 1.4, scale: [0.2, 0.4], pieces: SLATE_SCREE },
+    },
+    { ...canyon('stones'), pieces: SLATE_SCREE },
   ],
   without: ['boulder', 'stone', 'rock', 'spire', 'ancient'],
 };
 
 /**
  * R5.10.17: the canyon's second look, the pillar basin (Zhangjiajie's Wulingyuan, exaggerated): no terraces, a wide
- * floor of long swells ringed by forests of pillars standing shoulder to shoulder at the map's edge, more giants over
- * it, and pillar forests out on the floor with open ground between them.
+ * floor of long swells ringed by forests of pillars, pierced sky-windows, natural stone arches & cantilevered hoodoos.
  */
 export const CANYON_BASIN: RtHybrid = {
   roll: { high: 2.6, size: 42, fine: 0.3, fineSize: 11, flatStarts: 6 },
   layers: [
-    { ...canyon('giants'), from: 0.5, to: 1.05, count: [4, 6], high: [120, 180] },
+    {
+      ...canyon('giants'),
+      pieces: ['B_arch_b', 'B_mono_a', 'B_mono_b', 'B_mono_e', 'B_overhang_a'],
+      from: 0.5,
+      to: 1.05,
+      count: [4, 6],
+      high: [120, 180],
+    },
     canyon('backdrop'),
     canyon('flank-w'),
     canyon('flank-e'),
     {
-      // the ring: mega-scale xianxia monolith spires standing shoulder to shoulder round the basin's wall
+      // the ring: mega-scale spires, sky-windows, stone arches & wind-eroded hoodoos ringing the basin wall
       id: 'ring',
-      pieces: MEGA_SPIRES,
+      pieces: [...CANYON_ARCHES, ...CANYON_HOODOO, ...MEGA_SPIRES],
       // (on the arena's edge, R about 0.87 of the half width, and past it: the wall the floor is ringed by)
       from: 0.8,
       to: 1.15,
@@ -741,8 +860,21 @@ export const CANYON_BASIN: RtHybrid = {
         pieces: [...CLIFF_SLABS, ...SMALL_OUTCROPS],
       },
     },
-    { ...canyon('pillars'), from: 0.3, to: 0.78, per: 3600, high: [26, 60] },
-    { ...canyon('stacks'), from: 0.3, to: 0.85, per: 2600 },
+    {
+      ...canyon('pillars'),
+      pieces: ['B_overhang_a', 'B_arch_c', ...MEGA_SPIRES],
+      from: 0.3,
+      to: 0.78,
+      per: 3600,
+      high: [26, 60],
+    },
+    {
+      ...canyon('stacks'),
+      pieces: ['B_overhang_b', 'B_overhang_c', ...CLIFF_SLABS],
+      from: 0.3,
+      to: 0.85,
+      per: 2600,
+    },
     { ...canyon('fallen'), from: 0.25, per: 700 },
     { ...canyon('boulders'), from: 0.15 },
     canyon('stones'),
@@ -1003,6 +1135,23 @@ export const RT_TERRAIN: Record<Exclude<RtGroundKind, 'none'>, RtTerrain> = {
     ],
   },
   forest: { variants: [{ id: 'wood', weight: 1, ...FOREST_HYBRID }] },
-  village: { variants: [{ id: 'street', weight: 1, ...VILLAGE_HYBRID }] },
+  village: {
+    variants: [
+      { id: 'street', weight: 1, ...VILLAGE_HYBRID },
+      { id: 'hamlet', weight: 0.75, ...VILLAGE_HYBRID },
+      {
+        id: 'town',
+        weight: 1,
+        ...VILLAGE_HYBRID,
+        roll: { high: 0.35, size: 65, fine: 0.14, fineSize: 16, flatStarts: 8 },
+      },
+      {
+        id: 'city',
+        weight: 0.9,
+        ...VILLAGE_HYBRID,
+        roll: { high: 0.3, size: 70, fine: 0.12, fineSize: 18, flatStarts: 8 },
+      },
+    ],
+  },
   highlands: { variants: [{ id: 'broken', weight: 1, ...HIGHLANDS_HYBRID }] },
 };

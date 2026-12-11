@@ -204,7 +204,7 @@ const tau = Math.PI * 2;
  * speed?") how much further it draws back at your full rush (streaks.ts), and how slowly it eases there and back
  * (a second's rate, kept slow so the view never jerks: the camera write-ups' warning).
  */
-export const CAM = { half: 10, least: 4, reach: 0.4, speedOut: 0.2, speedEase: 1.2 };
+export const CAM = { half: 20, least: 5, reach: 0.72, speedOut: 0.2, speedEase: 1.2 };
 /** The marks at the screen's edge for the fighters off it: pixels in from the edge, and their size. */
 const EDGE = { inset: 44, size: 20, bottom: 120 };
 
