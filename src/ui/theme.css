@@ -14752,8 +14752,15 @@ p.map-above {
 }
 
 .place-screen.is-city-map .place-lore {
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   font-size: calc(13px * var(--text-scale));
+}
+
+/* The short banner has no room under the head, so Here now sits to its right. */
+.place-screen.is-city-map .place-banner .here-now {
+  left: 780px;
+  top: 92px;
+  bottom: auto;
 }
 
 .place-screen.is-city-map .place-street {
