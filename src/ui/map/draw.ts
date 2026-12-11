@@ -205,6 +205,29 @@ function pathLine(ctx: CanvasRenderingContext2D, f: Frame, pts: readonly Pt[]) {
  * Draws the map. Returns true when the fog stood in from a moment ago (it is baked again at most
  * every second and a half while you travel), so the caller draws again shortly.
  */
+/**
+ * The painting knocked back under the places, as a cartographer screens a base map so the marks
+ * on it read: part of its colour drawn out, then a thin veil over it (Jan, after WM: "wash out the
+ * main painting more, it's hard for things to stand out").
+ */
+export const WASH = { desaturate: 0.3, veil: 'rgba(14,18,22,0.2)' };
+
+function washPainting(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: number) {
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (WASH.desaturate > 0) {
+    ctx.globalCompositeOperation = 'saturation';
+    ctx.globalAlpha = WASH.desaturate;
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, W, H);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = WASH.veil;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
 export function drawMap(f: Frame, s: Scene): boolean {
   const { ctx, W, H, dpr, view } = f;
   const { map, life } = s;
@@ -249,7 +272,7 @@ export function drawMap(f: Frame, s: Scene): boolean {
     ctx.strokeStyle = 'rgba(191,255,255,0.3)'; // the coast line, lifted
     ctx.lineWidth = 1.2 / k;
     ctx.stroke(worldPath(map.land));
-  }
+  } else washPainting(ctx, W, H, dpr);
   // The dashed depth lines, under the fog: you see how deep a land runs only as far as you know it.
   ctx.save();
   inWorld();

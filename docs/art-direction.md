@@ -96,11 +96,15 @@ landmarks worked into the terrain are allowed in principle and deferred. Enterin
 PM4).
 
 **Frames by kind, marks by what you know** (Jan, 2026-12-11, after WM: "different frames depending on the type of
-thing", and marks that say whether you've only heard of a place, seen it or been there). Each kind has one outline at
-every size, so a chart mark grows into its frame: settlements are walled (a city's square with corner towers, a
-village's gable, a fort's shield), the cultivators' places round (a sect's moon gate, a shrine's arch), the wild ones
-rough (a ruin's broken diamond, a cave's stone, a wild site's leaf). Gold or bronze says how important; a fine line in
-the kind's own colour (qi cyan for a sect, vermilion for a shrine, jade for the wild, ash for a ruin) says what it is.
+thing", and marks that say whether you've only heard of a place, seen it or been there; then "the frames look ugly").
+Each kind has one outline at every size, so a chart mark grows into its frame, and the outlines are the garden windows
+of a Chinese wall (花窗): a city's square cut at the corners, a sect's moon gate, a village's fan, a fort's hexagon, a
+shrine's crabapple, a ruin's octagon with its rim broken, a cave's gourd, a wild site's leaf. Every frame is built the
+same way, flat and quiet, as Genshin and Witcher 3 keep their marks plain glyphs on dark plates: a band of dark lacquer
+round the picture between two hairlines, gilt (bronze for the lesser places) outside and the kind's own colour inside
+(qi cyan for a sect, vermilion for a shrine, jade for the wild, ash for a ruin), on a soft dark pool so it lifts off the
+land; the larger frames hang the kind's hanzi on a lacquer tab at the top (城 宗 村 寨 祠 墟 洞 野). Metal gradients,
+corner towers and finials were tried first and read as clip-art.
 What you know changes the drawing, as Witcher 3 and Biomutant keep a hearsay place a question mark and Breath of the
 Wild and Crimson Desert change a mark once visited: *heard of* is the kind's outline in dashed ink round a question
 mark, inside its ring of doubt; *sketched* (off a bought map or a told route) is the frame as ink line-work over the
@@ -108,7 +112,9 @@ picture faded to sepia; *seen* is the full gilt frame in colour; *been there* ad
 
 **Contrast.** The map's layers ship with a grade (contrast 1.3, saturation 1.1 in the manifest, baked by
 `tools/map-stylized.ts`), Jan's call after WM: "the map could use more contrast". Codex paints the layers as they
-should look; the grade is the knob for the whole map at once.
+should look; the grade is the knob for the whole map at once. Then, so the places read over it, the painting is
+knocked back the way a cartographer screens a base map (Jan: "wash out the main painting more"): 30% of its colour drawn
+out and a thin dark veil, at draw time (`WASH` in `src/ui/map/draw.ts`), so the baked layers keep their full contrast.
 
 **The scales share one identity.** The world map is this world seen from much higher up; the real-time ground shows
 single formations and vegetation groups; place pictures and interiors come closer to the architecture with the same
