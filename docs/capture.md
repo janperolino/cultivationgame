@@ -32,6 +32,14 @@ Files go to `output/capture/` (ignored by git), named from the URL or `--name`; 
 
 **Reading the page.** `--eval "<js>"` runs at the end and prints the result as JSON (a promise is awaited; a throw is printed); repeatable. `eval:` steps do the same mid-run. `--console` prints every console message, not only errors. This stands in for the pane's JavaScript and console tools.
 
+**Where a fight's load goes.** A fight marks each step of its load as a performance mark, `rt:<step>` (`ui/realtime/loadMarks.ts`: the duel built, the 3D view made, the ground's models in, its meshes built, its shaders compiled, the figures in and compiled, the first frame drawn, ready). Read them at the end, in real time, not `--step` (which holds the clock the marks read):
+
+```powershell
+npm run capture -- --url "?rt&f3d&ground=canyon&realm=core-formation" --frames 1 --seconds 0 --eval "performance.getEntriesByType('mark').filter((m) => m.name.startsWith('rt:')).map((m) => m.name.slice(3) + ' ' + Math.round(m.startTime)).join(', ')"
+```
+
+The capture's browser starts with an empty shader cache each run, so its load is a first visit's: a reload in Jan's own browser has them cached and is about a second quicker (the canyon at foundation establishment on a GTX 1650, measured 2026-12-10: 8.1 s here, 7.3 s on a reload). How long the ground alone takes to build, for every kind, variant and realm, with a hash that says whether a change left each arena as it was: `npx tsx sim/ground-time.ts`.
+
 **Real time or `--step`.** By default the frames are taken in real time, and the tool prints the page's frame rate. A heavy page draws slowly headless (the 16-fighter skirmish ~14 fps, the VFX lab ~55), and the tool says so. `--step` takes the page's clock over (Playwright's fake timers: `requestAnimationFrame`, `performance.now`, `Date`, timers; installed before the page loads) and, once watching starts, holds it and moves it on 1/30 s at a time: frames land at exact times in the page's own time, however slowly it draws (10 s of the skirmish took ~40 s). In `--step`, waits in `--do` are the page's time, and an `--eval` that awaits a timer never returns, since the clock is held.
 
 **A clip for Jan.** `--video` also makes `<name>.mp4` of the whole time (1280 wide, 30 fps, H.264, a few hundred KB to a few MB), small enough to send him with SendUserFile and watch on a phone. With `--step` it is smooth. `--clip` sets its width.
