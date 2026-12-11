@@ -21,6 +21,8 @@ import { placeIndex, setPlaces } from '../core/resolver/knows.ts';
 import { screenDot, screenIsNew } from '../core/seen.ts';
 import { useBeacons } from './useBeacons.ts';
 import { Square } from './Square.tsx';
+import { SceneBackdrop } from './SceneBackdrop.tsx';
+import { SCENIC_SCREENS } from './sceneScreens.ts';
 import { unseenEncounters, useSquare } from './square.ts';
 import { useFight } from './fight.ts';
 // The go-in store takes a scene's fight back from the Combat screen, so it loads with the shell.
@@ -283,7 +285,7 @@ export function App() {
           {phase === 'playing' && !creating && !rtOpen && <GuideLayer />}
           {!rtOpen && <ItemTipLayer />}
           <div
-            className={`shell is-${current.id}`}
+            className={`shell is-${current.id}${SCENIC_SCREENS.has(current.id) ? ' is-scenic' : ''}`}
             hidden={(fighting || going) && phase === 'playing'}
           >
             <nav id="side-menu" className="side-rail" aria-label="Screens">
@@ -328,6 +330,7 @@ export function App() {
             </nav>
 
             <div className="main-column">
+              {SCENIC_SCREENS.has(current.id) && <SceneBackdrop screen={current.id} />}
               {build[0] === '1' && <ShellHeader purse={current.id !== 'cultivate'} />}
               <main
                 className={`main${leaving ? ' is-leaving' : ''}${entering ? ' is-entering' : ''}`}

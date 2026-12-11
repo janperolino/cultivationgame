@@ -15114,3 +15114,350 @@ p.map-above {
   border-radius: 0;
   background: none;
 }
+
+/* ---------------------------------------------------------------- the rail's screens as scenes */
+/* Dwelling, Journal, Trees, Bag, Character, People, Chronicle and Settings follow Crafts
+   (docs/mockups/ui-column/): a still painting behind the whole column, the top floating over it,
+   and the page flat on the scene. Boxes go; small spaced labels and gilt hairlines part things. */
+.scene-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.scene-painting {
+  position: absolute;
+  inset: 0;
+  background: center / cover no-repeat;
+  filter: brightness(0.62) saturate(0.9);
+}
+
+.scene-backdrop.is-dwelling .scene-painting {
+  background-image: url('./art/places/pacified-fort/banner.webp');
+}
+
+.scene-backdrop.is-journal .scene-painting {
+  background-image: url('./art/places/qm-jingzhong-si/banner.webp');
+}
+
+.scene-backdrop.is-trees .scene-painting {
+  background-image: url('./art/places/qm-xingyun-jing/banner.webp');
+  filter: brightness(0.5) saturate(0.9);
+}
+
+.scene-backdrop.is-bag .scene-painting {
+  background-image: url('./art/places/grain-ford/banner.webp');
+  filter: brightness(0.7) saturate(0.9);
+}
+
+.scene-backdrop.is-people .scene-painting {
+  background-image: url('./art/places/qm-qian-shi/banner.webp');
+  filter: brightness(0.55) saturate(0.9);
+}
+
+.scene-backdrop.is-chronicle .scene-painting {
+  background-image: url('./art/places/qm-hewan-cheng/banner.webp');
+}
+
+.scene-backdrop.is-settings .scene-painting {
+  background-image: url('./art/common/sky.webp');
+  filter: brightness(0.8) saturate(0.9);
+}
+
+/* The default scrim: dark at the top under the title and on the left, where most pages read. */
+.scene-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to right, rgb(4 5 7 / 0.86), rgb(4 5 7 / 0.5) 45%, rgb(4 5 7 / 0.35) 70%),
+    linear-gradient(to bottom, rgb(4 5 7 / 0.6), rgb(4 5 7 / 0.1) 28%, rgb(4 5 7 / 0.6));
+}
+
+.shell.is-scenic .main {
+  position: relative;
+  z-index: 1;
+  padding: 16px 76px 48px 44px;
+}
+
+.shell.is-scenic .shell-top {
+  text-shadow: 0 1px 10px rgb(0 0 0 / 0.85);
+}
+
+.shell.is-scenic .screen-title {
+  margin: 0 0 22px;
+  font-size: calc(54px * var(--text-scale));
+  text-shadow: 0 1px 14px rgb(0 0 0 / 0.8);
+}
+
+.shell.is-scenic .main .panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.shell.is-scenic .main .panel::before,
+.shell.is-scenic .main .panel::after {
+  display: none;
+}
+
+.shell.is-scenic .main .panel-heading {
+  margin: 0 0 12px;
+  font-family: var(--font-ui);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--gilt) 55%, var(--muted));
+}
+
+.shell.is-scenic .main .panel-heading .hanzi {
+  margin-left: 6px;
+  font-family: var(--font-brush);
+  font-size: 1.3em;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--gilt);
+}
+
+.shell.is-scenic .main .sub-heading {
+  font-family: var(--font-ui);
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--gilt) 45%, var(--muted));
+}
+
+/* Tabs: words with a gilt underline under the one you're on, not a boxed segment. */
+.shell.is-scenic .main .seg {
+  gap: 26px;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+.shell.is-scenic .main .seg button {
+  padding: 4px 0 8px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+}
+
+.shell.is-scenic .main .seg button + button {
+  border-left: 0;
+}
+
+.shell.is-scenic .main .seg button[aria-pressed='true'] {
+  background: none;
+  color: var(--gilt-core);
+  border-bottom-color: var(--gilt);
+}
+
+/* Quiet buttons become gold text links; the one real button keeps its gilt edge. */
+.shell.is-scenic .main .button-quiet {
+  padding: 2px 0;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--gilt) 40%, transparent);
+  border-radius: 0;
+  background: none;
+  color: var(--gilt);
+}
+
+.shell.is-scenic .main .button:not(.button-quiet) {
+  background: rgb(8 8 9 / 0.55);
+  border-color: color-mix(in srgb, var(--gilt) 70%, transparent);
+  color: var(--gilt-core);
+}
+
+/* A count or a note set beside a heading stays in plain words, not the label's spaced caps. */
+.shell.is-scenic .main .panel-heading > :not(.hanzi) {
+  font-family: var(--font-ui);
+  font-size: calc(12.5px * var(--text-scale));
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--muted);
+}
+
+.shell.is-scenic .dw-cols {
+  gap: 64px;
+}
+
+.shell.is-scenic .dw-mid,
+.shell.is-scenic .dw-right-col {
+  gap: 36px;
+}
+
+/* Bag (Jan's call on the study): the goods sit on the right, over the river, not on the left. */
+.shell.is-bag .bag-screen {
+  width: 860px;
+  margin-left: auto;
+}
+
+.scene-backdrop.is-bag .scene-scrim {
+  background:
+    linear-gradient(to left, rgb(4 5 7 / 0.88), rgb(4 5 7 / 0.55) 45%, rgb(4 5 7 / 0.25) 75%),
+    linear-gradient(to bottom, rgb(4 5 7 / 0.6), rgb(4 5 7 / 0.1) 28%, rgb(4 5 7 / 0.6));
+}
+
+/* Character reads across the whole width, so the cave sits further back behind it. */
+.scene-backdrop.is-character .scene-scrim {
+  background:
+    linear-gradient(to right, rgb(4 5 7 / 0.9), rgb(4 5 7 / 0.66) 50%, rgb(4 5 7 / 0.8)),
+    linear-gradient(to bottom, rgb(4 5 7 / 0.5), rgb(4 5 7 / 0.2) 30%, rgb(4 5 7 / 0.7));
+}
+
+/* Settings: one calm column over the sky. */
+.shell.is-settings .main > * {
+  max-width: 1120px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.scene-backdrop.is-settings .scene-scrim {
+  background: radial-gradient(ellipse 50% 80% at 50% 45%, rgb(4 5 7 / 0.75), rgb(4 5 7 / 0.35));
+}
+
+/* Character: the name across the top, talents on the left, the numbers on the right. */
+.character-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+  gap: 90px;
+  margin-top: 30px;
+}
+
+.character-col {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
+.character-folds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 24px;
+}
+
+.character-manuals {
+  color: var(--gilt);
+  border-bottom: 1px solid var(--gilt-soft);
+}
+
+.shell.is-scenic .talents {
+  gap: 0;
+}
+
+.shell.is-scenic .talent {
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line-faint);
+  border-radius: 0;
+}
+
+.shell.is-scenic .realm-title {
+  font-size: calc(28px * var(--text-scale));
+}
+
+.shell.is-character .attributes {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 26px;
+}
+
+/* Parts of a scenic page breathe apart instead of being boxed apart. */
+.shell.is-scenic .main .panel + .panel {
+  margin-top: 40px;
+}
+
+/* Settings: each save slot is a row over a hairline, its actions gold words at the row's end. */
+.shell.is-settings .slots {
+  gap: 0;
+}
+
+.shell.is-settings .slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 24px;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line-faint);
+  border-radius: 0;
+}
+
+.shell.is-settings .slot > * {
+  grid-column: 1;
+}
+
+.shell.is-settings .slot > .slot-actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.shell.is-settings .slot-actions {
+  margin: 0;
+  gap: 20px;
+}
+
+.shell.is-settings .slot-actions .button {
+  padding: 2px 0;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--gilt) 40%, transparent);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--gilt);
+}
+
+/* People: the list and the person stand further apart; the one you're reading is marked by a
+   gilt rule, not a box. */
+.shell.is-people .people-split {
+  gap: 72px;
+}
+
+.shell.is-people .who.is-selected {
+  border-color: transparent;
+  border-left-color: var(--gilt);
+  border-radius: 0;
+  background: linear-gradient(to right, rgb(217 180 106 / 0.1), transparent);
+}
+
+.shell.is-scenic .character-col .panel + .panel {
+  margin-top: 0;
+}
+
+/* Journal: the list beside, the quest you're reading set large in the display face. */
+.shell.is-journal .people-split {
+  grid-template-columns: minmax(260px, 380px) minmax(0, 760px);
+  gap: 90px;
+}
+
+.shell.is-journal .who.is-selected,
+.shell.is-scenic .who.is-selected {
+  border-color: transparent;
+  border-left-color: var(--gilt);
+  border-radius: 0;
+  background: linear-gradient(to right, rgb(217 180 106 / 0.1), transparent);
+}
+
+.shell.is-journal .quest-page > .panel-heading {
+  margin-bottom: 6px;
+  font-family: var(--font-display);
+  font-size: calc(36px * var(--text-scale));
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
+}
+
+/* Trees: the tree draws straight on the painting, its well only a light veil. */
+.shell.is-trees .tree-canvas {
+  border: 0;
+  border-radius: 0;
+  background: radial-gradient(ellipse 60% 70% at 50% 60%, rgb(4 5 7 / 0.45), transparent);
+}
