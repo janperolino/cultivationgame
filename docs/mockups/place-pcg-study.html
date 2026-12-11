@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -177,7 +177,7 @@ const TERRAIN = {
   river: { name: 'River plain', hz: '川', base: 40, hills: [{ s: 30, a: 70 }, { s: 6, a: 18 }, { s: 1.2, a: 4 }], river: true },
   hills: { name: 'Hills', hz: '丘', base: 140, ridged: { s: 10, a: 420 }, hills: [{ s: 3, a: 40 }, { s: 0.8, a: 8 }], river: true },
   karst: { name: 'Karst', hz: '峰', base: 70, hills: [{ s: 18, a: 50 }, { s: 2, a: 10 }], pillars: { cell: 1.3 }, river: true },
-  peak: { name: 'Peak', hz: '岳', base: 300, ridged: { s: 24, a: 900 }, massif: 7, hills: [{ s: 2.5, a: 60 }, { s: 0.6, a: 12 }] },
+  peak: { name: 'Peak', hz: '岳', base: 300, ridged: { s: 24, a: 700 }, massif: 16, hills: [{ s: 2.5, a: 60 }, { s: 0.6, a: 12 }] },
   coast: { name: 'Coast', hz: '海', base: 50, hills: [{ s: 22, a: 120 }, { s: 3, a: 20 }], sea: 0.12 },
   marsh: { name: 'Marsh', hz: '泽', base: 14, hills: [{ s: 20, a: 10 }, { s: 2, a: 4 }], pools: 2.2, river: true },
 };
@@ -318,7 +318,7 @@ function buildTerrain() {
   const valley = Math.max(1.0, FW * 0.035), bed = Math.max(2, P.base * 0.25);
   // a massif: one great summit and a ring of lesser ones, so a sect has peaks to crown
   const bumps = [];
-  if (P.massif) { bumps.push({ x: 0, y: FH * 0.05, r: FW * 0.15, h: 1900 }); for (let q = 0; q < P.massif; q++) { const a = (q / P.massif) * Math.PI * 2 + r() * 0.6, d = range(r, 0.22, 0.4); bumps.push({ x: Math.cos(a) * FW * d * 0.9, y: Math.sin(a) * FH * d * 0.95, r: FW * range(r, 0.05, 0.1), h: range(r, 700, 1500) }); } }
+  if (P.massif) { bumps.push({ x: 0, y: FH * 0.05, r: FW * 0.11, h: 2000 }); for (let q = 0; q < P.massif; q++) { const a = (q / P.massif) * Math.PI * 2 * 2.3 + r() * 0.8, d = range(r, 0.13, 0.44); bumps.push({ x: Math.cos(a) * FW * d * 0.95, y: Math.sin(a) * FH * d, r: FW * range(r, 0.028, 0.065), h: range(r, 800, 1700) }); } }
   for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
     const x = xOf(i), y = yOf(j), k = idx(i, j);
     let v = P.base;
@@ -362,7 +362,7 @@ function buildTerrain() {
 // ============================================================== generator tools
 function newLayout() {
   return { wall: null, wards: [], districts: [], roads: [], buildings: [], specials: [], landmarks: [], debug: { lines: [], points: [] }, steps: [],
-    occ: new Uint8Array(GW * GH), farm: new Float32Array(GW * GH), terr: new Float32Array(GW * GH), terraces: [], bridges: [], spine: null, spineName: '', array: null, cloud: null, cache: new Map() };
+    occ: new Uint8Array(GW * GH), farm: new Float32Array(GW * GH), terr: new Float32Array(GW * GH), terraces: [], bridges: [], glows: [], islands: [], avenues: [], spine: null, spineName: '', array: null, cloud: null, cache: new Map() };
 }
 const inFrame = (x, y, mg = 0) => Math.abs(x) < F.FW / 2 - mg && Math.abs(y) < F.FH / 2 - mg;
 const bad = (x, y, maxSlope = 14) => !inFrame(x, y, F.cell * 2) || T.waterAt(x, y) || T.slopeAt(x, y) > maxSlope;
@@ -486,6 +486,10 @@ function genWalled(L, kind) {
     L.wards.push(w); byKey.set(`${i},${j}`, w);
   }
   L.wardAt = (i, j) => byKey.get(`${i},${j}`);
+  // the avenues, bent like the rest, for the trees that line them
+  const bend = (ax, ay, bx, by) => Array.from({ length: 49 }, (_, k) => warp(lerp(ax, bx, k / 48), lerp(ay, by, k / 48)));
+  for (let i = i0; i <= i1; i++) if (i === 0 || (i % nD === 0 && !fort && !town)) L.avenues.push({ pts: bend(site.x + i * W, site.y + j0 * Wy, site.x + i * W, site.y + j1 * Wy), w: vW(i) });
+  for (let j = j0; j <= j1; j++) if (j === 0 || (j % nD === 0 && !fort && !town)) L.avenues.push({ pts: bend(site.x + i0 * W, site.y + j * Wy, site.x + i1 * W, site.y + j * Wy), w: hW(j) });
   L.lattice = { W, Wy, nD, site, axisW, aveW, mainW, strW, i0, i1, j0, j1 };
   steps(L, '墙', `The wall: ${fort ? 'walked out from the crown till the ground drops' : 'a squared ring facing south, wobbled by the land and pulled in off cliffs'}; ${wallM} m tall`, t0);
   // roles by rule
@@ -650,75 +654,126 @@ function genVillage(L) {
 }
 function genSect(L) {
   const S = F.S, t0 = performance.now(), r = rngOf('sect', 'peaks');
+  // Immortals build big: halls are drawn larger as the sect is, a palace-city on the main summit of a
+  // great sect, so its peaks read as crowned even from far out.
+  const G = clamp(Math.sqrt(S / 25), 1, 5);
   // the summits: local highs, the highest first, kept apart
   const cand = [];
-  const rad = Math.max(3, Math.round((S * 0.06) / F.cell));
+  const rad = Math.max(3, Math.round((S * 0.035) / F.cell));
   for (let j = rad; j < GH - rad; j += 2) for (let i = rad; i < GW - rad; i += 2) {
-    const k = idx(i, j), hh = T.h[k]; if (T.water[k] || hh < T.q(0.6)) continue; let top = true;
+    const k = idx(i, j), hh = T.h[k]; if (T.water[k] || hh < T.q(0.45)) continue; let top = true;
     for (let dj = -rad; dj <= rad && top; dj += 2) for (let di = -rad; di <= rad; di += 2) if (T.h[idx(i + di, j + dj)] > hh) { top = false; break; }
     if (top) cand.push({ x: xOf(i), y: yOf(j), h: hh });
   }
   cand.sort((a, b) => b.h - a.h);
-  const K = clamp(Math.round(1 + Math.log2(S / 10) * 1.6), 1, 9), peaks = [];
-  for (const c of cand) { if (peaks.length >= K) break; if (!inFrame(c.x, c.y, Math.min(F.FW, F.FH) * 0.1)) continue; if (peaks.every((p) => Math.hypot(p.x - c.x, p.y - c.y) > S * 0.12)) peaks.push(c); }
+  const K = clamp(Math.round(3 + Math.log2(S / 10) * 3), 3, 24), peaks = [];
+  for (const c of cand) { if (peaks.length >= K) break; if (!inFrame(c.x, c.y, Math.min(F.FW, F.FH) * 0.07)) continue; if (peaks.every((p) => Math.hypot(p.x - c.x, p.y - c.y) > S * 0.065)) peaks.push(c); }
   if (!peaks.length) peaks.push({ x: 0, y: 0, h: T.H(0, 0) });
   const main = peaks[0]; L.site = main;
-  steps(L, '峰', `${peaks.length} summits found, ${Math.round(main.h)} m the highest`, t0);
+  steps(L, '峰', `${peaks.length} summits crowned, ${Math.round(main.h)} m the highest`, t0);
   // the mountain gate: the lowest dry ground some way down, leaning south
   const t1 = performance.now(); let gate = null;
-  for (let k = 0; k < 32; k++) { const a = (k / 32) * Math.PI * 2; for (const f of [0.35, 0.45, 0.55]) { const x = main.x + Math.cos(a) * S * f, y = main.y + Math.sin(a) * S * f * 0.9; if (!inFrame(x, y, F.cell * 6) || T.waterAt(x, y) || T.slopeAt(x, y) > 18) continue; const s = -T.H(x, y) + Math.sin(a) * 60 + r() * 20; if (!gate || s > gate.s) gate = { x, y, s }; } }
+  for (let k = 0; k < 32; k++) { const a = (k / 32) * Math.PI * 2; for (const f of [0.3, 0.4, 0.5]) { const x = main.x + Math.cos(a) * S * f, y = main.y + Math.sin(a) * S * f * 0.9; if (!inFrame(x, y, F.cell * 6) || T.waterAt(x, y) || T.slopeAt(x, y) > 18) continue; const s = -T.H(x, y) + Math.sin(a) * 60 + r() * 20; if (!gate || s > gate.s) gate = { x, y, s }; } }
   gate = gate || { x: main.x, y: Math.min(F.FH / 2 - F.cell * 6, main.y + S * 0.4) };
   const stair = astar(L, [gate.x, gate.y], [main.x, main.y], { slopeDeg: 30 }) || [[gate.x, gate.y], [main.x, main.y]];
-  L.roads.push({ pts: stair, w: m(10), kind: 'stair' }); occupyLine(L, stair, F.cell * 0.4, 3);
+  L.roads.push({ pts: stair, w: m(12 * G), kind: 'stair' }); occupyLine(L, stair, F.cell * 0.4, 3);
   roadOut(L, [gate.x, gate.y], [(gate.x - main.x) / Math.hypot(gate.x - main.x, gate.y - main.y), (gate.y - main.y) / Math.hypot(gate.x - main.x, gate.y - main.y)], r, m(10));
   L.spine = stair; L.spineName = 'the stair, the mountain gate to the summit';
+  // archways and pavilions all the way up the stair: the climb is the sect's first lesson
+  const nStops = clamp(Math.round(polyLen(stair) / Math.max(0.6, S * 0.02)), 4, 14);
+  for (let k = 1; k < nStops; k++) { const q = along(stair, k / nStops); addBuilding(L, { x: q.x, y: q.y, w: m(8 * G), h: m(26 * G), a: q.a, roof: k % 3 ? 'red' : 'gold' }); if (k % 3 === 0) addBuilding(L, { x: q.x + Math.cos(q.a + Math.PI / 2) * m(40 * G), y: q.y + Math.sin(q.a + Math.PI / 2) * m(40 * G), w: m(14 * G), h: m(14 * G), a: q.a, roof: 'green' }); }
   // ridge paths and sky bridges to the other summits
   const linked = [main];
   for (const p of peaks.slice(1)) {
     const near = linked.reduce((a, b) => (Math.hypot(b.x - p.x, b.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? b : a));
     const d = Math.hypot(near.x - p.x, near.y - p.y);
-    if (d < S * 0.22) L.bridges.push({ a: near, b: p }); // a sky bridge, chains of light between near summits
-    else { const path = astar(L, [near.x, near.y], [p.x, p.y], { slopeDeg: 26, high: true }); if (path) { L.roads.push({ pts: path, w: m(5), kind: 'path' }); occupyLine(L, path, F.cell * 0.3, 3); } }
+    if (d < S * 0.2) L.bridges.push({ a: near, b: p }); // a sky bridge, chains of light between near summits
+    else { const path = astar(L, [near.x, near.y], [p.x, p.y], { slopeDeg: 26, high: true }); if (path) { L.roads.push({ pts: path, w: m(6 * G), kind: 'path' }); occupyLine(L, path, F.cell * 0.3, 3); } }
     linked.push(p);
   }
-  steps(L, '阶', `The stair (${fmt(polyLen(stair))} li, ${Math.round(main.h - T.H(gate.x, gate.y))} m up), ridge paths and ${L.bridges.length} sky bridges`, t1);
-  // a hall complex on terraces below each summit, stepping down toward the way up
-  const t2 = performance.now();
-  const complex = (p, n, roof, big) => {
-    const ax = T.gx[T.cellOf(p.x, p.y)], ay = T.gy[T.cellOf(p.x, p.y)];
-    let dir = Math.atan2(gate.y - p.y, gate.x - p.x); if (p !== main) dir = Math.atan2(-ay || 1, -ax || 0.01);
+  steps(L, '阶', `The stair (${fmt(polyLen(stair))} li, ${Math.round(main.h - T.H(gate.x, gate.y))} m up, ${nStops - 1} archways), ridge paths and ${L.bridges.length} sky bridges`, t1);
+  // hall complexes: terraces stepping down from each summit along its own axis, a great hall on each,
+  // side halls and corner pavilions; on the main summit, palace courts flank the axis as well
+  const t2 = performance.now(); L.glows = [];
+  const side = (x, y, a, d) => [x + Math.cos(a + Math.PI / 2) * d, y + Math.sin(a + Math.PI / 2) * d];
+  const complex = (p, n, roof, sc, courts) => {
+    const k0 = T.cellOf(p.x, p.y), ax = T.gx[k0], ay = T.gy[k0];
+    const sq = along(stair, 0.93), dir = p === main ? Math.atan2(sq.y - p.y, sq.x - p.x) : Math.atan2(-ay || 0.4 + r(), -ax || r() - 0.5);
+    let along0 = 0;
     for (let k = 0; k < n; k++) {
-      const d = m(big ? 70 : 45) * k, x = p.x + Math.cos(dir) * d, y = p.y + Math.sin(dir) * d, w = m(big ? 150 - k * 14 : 90 - k * 10), h = m(big ? 55 : 40);
-      L.terraces.push({ x, y, w: h, h: w, a: dir, hM: T.H(x, y) });
-      addBuilding(L, { x, y, w: m(big && k === 0 ? 26 : 16), h: w * 0.62, a: dir, roof: k === 0 ? roof : 'tile' });
-      if (w > m(70)) for (const sd of [-1, 1]) addBuilding(L, { x: x + Math.cos(dir + Math.PI / 2) * sd * w * 0.4, y: y + Math.sin(dir + Math.PI / 2) * sd * w * 0.4, w: h * 0.7, h: m(10), a: dir, roof: 'tile' });
-      occupyRect(L, x - w / 2, y - w / 2, x + w / 2, y + w / 2, 1);
+      const gateCourt = k % 2 === 1, depth = m((k === 0 ? 130 : gateCourt ? 46 : 95) * sc), across = m((k === 0 ? 210 : 230 + k * 18 - (gateCourt ? 60 : 0)) * sc);
+      along0 += k === 0 ? 0 : depth / 2 + m(70 * sc) / 2; const x = p.x + Math.cos(dir) * along0, y = p.y + Math.sin(dir) * along0; along0 += depth / 2;
+      L.terraces.push({ x, y, w: depth, h: across, a: dir, hM: T.H(x, y) });
+      addBuilding(L, { x, y, w: m((k === 0 ? 48 : gateCourt ? 16 : 30) * sc), h: across * (k === 0 ? 0.62 : gateCourt ? 0.3 : 0.5), a: dir, roof: k === 0 || k % 4 === 2 ? roof : gateCourt ? 'red' : 'tile' });
+      if (!gateCourt) for (const sd of [-1, 1]) { const [hx, hy] = side(x, y, dir, sd * across * 0.38); addBuilding(L, { x: hx, y: hy, w: depth * 0.72, h: m(14 * sc), a: dir, roof: 'tile' }); for (const fw of [-0.3, 0.3]) { const [tx, ty] = side(x + Math.cos(dir) * depth * fw, y + Math.sin(dir) * depth * fw, dir, sd * across * 0.2); L.specials.push({ type: 'tree', x: tx, y: ty, s: m(7 * sc), t: 'tree-pine' }); } }
+      if (k % 2 === 0) for (const sd of [-1, 1]) for (const fw of [-1, 1]) { const [hx, hy] = side(x + Math.cos(dir) * depth * 0.38 * fw, y + Math.sin(dir) * depth * 0.38 * fw, dir, sd * across * 0.45); addBuilding(L, { x: hx, y: hy, w: m(11 * sc), h: m(11 * sc), a: dir, roof: 'green' }); }
+      if (courts && k > 0) for (const sd of [-1, 1]) for (let c = 1; c <= courts; c++) { // palace courts beside the axis, each a small terrace with two halls
+        const [cx, cy] = side(x, y, dir, sd * (across / 2 + m(95 * sc) * c - m(30 * sc))); if (T.slopeAt(cx, cy) > 48 || !inFrame(cx, cy)) continue;
+        L.terraces.push({ x: cx, y: cy, w: depth * 0.9, h: m(150 * sc), a: dir, hM: T.H(cx, cy) });
+        for (const fw of [-0.25, 0.25]) addBuilding(L, { x: cx + Math.cos(dir) * depth * fw, y: cy + Math.sin(dir) * depth * fw, w: m(16 * sc), h: m(100 * sc), a: dir, roof: (c + k) % 4 === 0 ? 'green' : 'tile' });
+        if (r() < 0.35) L.specials.push({ type: 'tree', x: cx, y: cy, s: m(12 * sc), t: 'tree-pine' });
+      }
+      occupyRect(L, x - across / 2, y - across / 2, x + across / 2, y + across / 2, 1);
     }
+    L.roads.push({ pts: [[p.x, p.y], [p.x + Math.cos(dir) * along0, p.y + Math.sin(dir) * along0]], w: m(9 * sc), kind: 'stair' });
+    if (p !== main && r() < 0.45) { const [px2, py2] = side(p.x, p.y, dir, m(150 * sc)); L.specials.push({ type: 'pagoda', x: px2, y: py2, s: m(34 * sc) }); }
+    L.glows.push({ x: p.x + Math.cos(dir) * along0 * 0.4, y: p.y + Math.sin(dir) * along0 * 0.4, R: Math.max(along0, m(300 * sc)), main: p === main });
   };
-  complex(main, 5, 'gold', true);
+  complex(main, clamp(Math.round(5 + G * 1.5), 6, 12), 'gold', G * 1.15, clamp(Math.round(G), 1, 4));
   const [sn, sh] = pick(rngOf('sect', 'name'), SECT_NAMES);
-  landmark(L, { name: 'the Hall of Heaven’s Sword', hz: '天剑殿', seal: '殿', x: main.x, y: main.y, rank: 3, why: `The highest summit (${Math.round(main.h)} m): the main hall stands at the top.` });
-  const pn = [...PEAKS].sort(() => r() - 0.5);
-  peaks.slice(1).forEach((p, k) => { complex(p, 3, 'green', false); const [en, hz, seal] = pn[k % pn.length]; landmark(L, { name: en, hz, seal, x: p.x, y: p.y, rank: 2, tone: QI, why: `A summit of ${Math.round(p.h)} m: each peak of the sect is crowned with its own halls.` }); });
-  // the mountain gate and the outer court on gentler ground, the disciples' quarters round it
-  addBuilding(L, { x: gate.x, y: gate.y, w: m(30), h: m(10), a: 0, roof: 'tile' });
+  landmark(L, { name: 'the Hall of Heaven’s Sword', hz: '天剑殿', seal: '殿', x: main.x, y: main.y, rank: 3, why: `The highest summit (${Math.round(main.h)} m): the sect master’s palace climbs its last slope, terrace on terrace.` });
+  const pn = [...PEAKS].sort(() => r() - 0.5), roofs = ['green', 'red', 'gold', 'green', 'red'];
+  peaks.slice(1).forEach((p, k) => {
+    complex(p, 3 + Math.floor(r() * 3) + (k < 4 ? 1 : 0), roofs[k % roofs.length], G * (k < 4 ? 0.85 : 0.65), k < 3 ? 1 : 0);
+    const [en, hz, seal] = k < pn.length ? pn[k] : [`the ${['Lesser', 'Outer', 'Far', 'Hidden'][k % 4]} ${pn[k % pn.length][0].replace(' Peak', '')} Peak`, pn[k % pn.length][1], pn[k % pn.length][2]];
+    landmark(L, { name: en, hz, seal, x: p.x, y: p.y, rank: k < 4 ? 3 : 2, tone: QI, why: `A summit of ${Math.round(p.h)} m: each peak of the sect is crowned with its own halls and keeps its own art.` });
+  });
+  // the mountain gate: a great archway and its gatehouse; the outer court on gentler ground above it,
+  // a town of disciples' courtyards laid along the contours
+  addBuilding(L, { x: gate.x, y: gate.y, w: m(14 * G), h: m(70 * G), a: along(stair, 0).a, roof: 'gold' });
   landmark(L, { name: 'the Mountain Gate', hz: '山门', seal: '门', x: gate.x, y: gate.y, rank: 3, why: `The lowest dry ground below the summit, leaning south (${Math.round(T.H(gate.x, gate.y))} m).` });
-  const oc = along(stair, 0.12), qr = rngOf('sect', 'quarters');
-  L.terraces.push({ x: oc.x, y: oc.y, w: m(160), h: m(120), a: oc.a, hM: T.H(oc.x, oc.y) });
-  addBuilding(L, { x: oc.x, y: oc.y, w: m(22), h: m(60), a: oc.a, roof: 'tile' });
-  for (let k = 0; k < 40 + state.size * 30; k++) { const an = qr() * Math.PI * 2, d = m(range(qr, 80, 320)), b = { x: oc.x + Math.cos(an) * d, y: oc.y + Math.sin(an) * d, w: m(range(qr, 12, 18)), h: m(8), a: oc.a, roof: 'tile' }; if (freeFor(L, b, 24)) addBuilding(L, b); }
-  landmark(L, { name: 'the Outer Court', hz: '外门', seal: '外', x: oc.x, y: oc.y, rank: 2, tone: QI, why: 'Just up the stair from the gate: outer disciples live nearest the world.' });
+  const oc = along(stair, 0.1), qr = rngOf('sect', 'quarters');
+  L.terraces.push({ x: oc.x, y: oc.y, w: m(200 * G), h: m(160 * G), a: oc.a, hM: T.H(oc.x, oc.y) });
+  addBuilding(L, { x: oc.x, y: oc.y, w: m(30 * G), h: m(80 * G), a: oc.a, roof: 'green' });
+  let nq = 0;
+  for (let k = 0; k < 300 + state.size * 220 && nq < 80 + S * 3; k++) {
+    const an = qr() * Math.PI * 2, d = m(range(qr, 120, 520) * G), x = oc.x + Math.cos(an) * d, y = oc.y + Math.sin(an) * d; if (!inFrame(x, y, F.cell * 2)) continue;
+    const k0 = T.cellOf(x, y), ca = Math.atan2(T.gy[k0], T.gx[k0]) + Math.PI / 2, b = { x, y, w: m(range(qr, 18, 30)), h: m(range(qr, 9, 12)), a: ca, roof: qr() < 0.15 ? 'green' : 'tile' };
+    if (freeFor(L, b, 26)) { addBuilding(L, b); nq++; if (qr() < 0.5) addBuilding(L, { ...b, x: x + Math.cos(ca + Math.PI / 2) * m(16), y: y + Math.sin(ca + Math.PI / 2) * m(16), w: b.w * 0.8 }); }
+  }
+  L.glows.push({ x: oc.x, y: oc.y, R: m(500 * G), main: false });
+  landmark(L, { name: 'the Outer Court', hz: '外门', seal: '外', x: oc.x, y: oc.y, rank: 2, tone: QI, why: `Just up the stair from the gate: ${nq} courtyards of outer disciples, nearest the world.` });
   // spirit fields terraced on the slopes round the outer court, cave abodes in the cliffs by the summit
-  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const k = idx(i, j), x = xOf(i), y = yOf(j), d = Math.hypot(x - oc.x, y - oc.y); if (d < S * 0.12 && T.slope[k] > 6 && T.slope[k] < 30 && !L.occ[k] && !T.water[k]) L.terr[k] = 1; }
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const k = idx(i, j), x = xOf(i), y = yOf(j), d = Math.hypot(x - oc.x, y - oc.y); if (d < S * 0.14 && T.slope[k] > 6 && T.slope[k] < 32 && !L.occ[k] && !T.water[k]) L.terr[k] = 1; }
   L.spiritTerraces = true;
-  let cliff = null; for (let k = 0; k < 300; k++) { const an = r() * Math.PI * 2, d = S * range(r, 0.04, 0.15), x = main.x + Math.cos(an) * d, y = main.y + Math.sin(an) * d; if (!inFrame(x, y, F.cell * 3) || occAt(L, x, y)) continue; const s = T.slopeAt(x, y); if (!cliff || s > cliff.s) cliff = { x, y, s }; }
-  if (cliff) { const k0 = T.cellOf(cliff.x, cliff.y), ga = Math.atan2(T.gy[k0], T.gx[k0]); for (let k = -3; k <= 3; k++) L.specials.push({ type: 'cave', x: cliff.x + Math.cos(ga + Math.PI / 2) * k * m(28), y: cliff.y + Math.sin(ga + Math.PI / 2) * k * m(28), s: m(16), a: ga + Math.PI / 2 }); landmark(L, { name: 'the Cave Abodes', hz: '洞府', seal: '洞', x: cliff.x, y: cliff.y, rank: 1, tone: '#7d84d6', why: `The steepest cliff near the summit (${Math.round(cliff.s)}°): elders cut their abodes into rock.` }); }
-  steps(L, '殿', `Halls on terraces under ${peaks.length} summits; the outer court, its quarters and spirit terraces`, t2);
+  let cliff = null; for (let k = 0; k < 300; k++) { const an = r() * Math.PI * 2, d = S * range(r, 0.03, 0.12), x = main.x + Math.cos(an) * d, y = main.y + Math.sin(an) * d; if (!inFrame(x, y, F.cell * 3) || occAt(L, x, y)) continue; const s = T.slopeAt(x, y); if (!cliff || s > cliff.s) cliff = { x, y, s }; }
+  if (cliff) { const k0 = T.cellOf(cliff.x, cliff.y), ga = Math.atan2(T.gy[k0], T.gx[k0]); for (let k = -5; k <= 5; k++) L.specials.push({ type: 'cave', x: cliff.x + Math.cos(ga + Math.PI / 2) * k * m(30 * G), y: cliff.y + Math.sin(ga + Math.PI / 2) * k * m(30 * G), s: m(18 * G), a: ga + Math.PI / 2 }); landmark(L, { name: 'the Cave Abodes', hz: '洞府', seal: '洞', x: cliff.x, y: cliff.y, rank: 1, tone: '#7d84d6', why: `The steepest cliff near the summit (${Math.round(cliff.s)}°): elders cut their abodes into rock.` }); }
+  steps(L, '殿', `Halls on terraces under ${peaks.length} summits, a palace on the highest; the outer court, ${nq} disciples’ courtyards, spirit terraces`, t2);
+  // islands adrift over the sea of cloud, held up by the array and chained to the summits
+  const t3 = performance.now(), ir = rngOf('sect', 'isles'); L.islands = [];
+  const nI = clamp(Math.round(S / 25), 2, 7), isleNames = [['the Drifting Isle', '浮岛'], ['Moon-Rest Isle', '栖月岛'], ['the Isle of Listening Wind', '听风岛'], ['Crane-Return Isle', '归鹤岛'], ['the Lotus Raft', '莲筏'], ['Star-Anchor Isle', '锚星岛'], ['the Jade Hulk', '玉舟']];
+  for (let q = 0; q < nI; q++) {
+    let best = null;
+    for (let tries = 0; tries < 40; tries++) { const an = ir() * Math.PI * 2, d = S * range(ir, 0.1, 0.32), x = main.x + Math.cos(an) * d, y = main.y + Math.sin(an) * d; if (!inFrame(x, y, S * 0.06)) continue; const sep = Math.min(...L.islands.map((s) => Math.hypot(s.x - x, s.y - y)), ...peaks.map((p) => Math.hypot(p.x - x, p.y - y) * 1.6)); if (!best || sep > best.sep) best = { x, y, sep }; }
+    if (!best) continue;
+    const R = clamp(S * 0.02, 0.4, 8) * range(ir, 0.7, 1.3), n = 18, pts = [];
+    for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2, rr = R * (0.75 + ir() * 0.4) * (k % 2 ? 1 : 0.92); pts.push([best.x + Math.cos(a) * rr * 1.15, best.y + Math.sin(a) * rr]); }
+    const isle = { x: best.x, y: best.y, R, pts: chaikin([...pts, pts[0]], 2), lift: R * range(ir, 1.6, 2.4), halls: [] };
+    const ia = ir() * Math.PI; isle.halls.push({ x: best.x, y: best.y, w: m(40 * G), h: R * 0.9, a: ia, roof: q % 2 ? 'gold' : 'green' });
+    for (const sd of [-1, 1]) isle.halls.push({ x: best.x + Math.cos(ia) * sd * R * 0.45, y: best.y + Math.sin(ia) * sd * R * 0.45, w: m(18 * G), h: R * 0.4, a: ia, roof: 'tile' });
+    isle.trees = Array.from({ length: 10 }, () => { const a = ir() * Math.PI * 2, d = R * range(ir, 0.5, 0.85); return { x: best.x + Math.cos(a) * d, y: best.y + Math.sin(a) * d, s: m(14 * G), t: ir() < 0.6 ? 'tree-pine' : 'tree-broadleaf' }; });
+    L.islands.push(isle);
+    const near = peaks.reduce((a, b) => (Math.hypot(b.x - isle.x, b.y - isle.y) < Math.hypot(a.x - isle.x, a.y - isle.y) ? b : a));
+    L.bridges.push({ a: near, b: { x: isle.x, y: isle.y } });
+    const [en, hz] = isleNames[q % isleNames.length];
+    landmark(L, { name: en, hz, seal: '岛', x: isle.x, y: isle.y, rank: q < 2 ? 3 : 2, tone: '#c4a3f0', why: `Adrift ${Math.round(isle.lift * 500)} m over the sea of cloud, chained by light to ${near === main ? 'the main summit' : 'the nearest summit'}.` });
+  }
+  steps(L, '岛', `${L.islands.length} isles adrift over the cloud, each chained to a summit`, t3);
   // the array round everything the sect holds; the sea of cloud below the halls
-  const pts = [...peaks.map((p) => [p.x, p.y]), [gate.x, gate.y]]; let cx = 0, cy = 0; for (const [x, y] of pts) { cx += x; cy += y; } cx /= pts.length; cy /= pts.length;
+  const pts = [...peaks.map((p) => [p.x, p.y]), [gate.x, gate.y], ...L.islands.map((s) => [s.x, s.y])]; let cx = 0, cy = 0; for (const [x, y] of pts) { cx += x; cy += y; } cx /= pts.length; cy /= pts.length;
   let rx = S * 0.12, ry = S * 0.12; for (const [x, y] of pts) { rx = Math.max(rx, Math.abs(x - cx) + S * 0.08); ry = Math.max(ry, Math.abs(y - cy) + S * 0.08); }
   L.array = { x: cx, y: cy, rx, ry }; landmark(L, { name: `the ${sn.split(' ')[0]} Array`, hz: '护山大阵', seal: '阵', x: cx + rx, y: cy, rank: 2, tone: QI, why: 'Rings everything the sect holds; its rating is the vein’s.' });
-  L.cloud = T.q(0.42);
+  L.cloud = T.q(0.4);
   L.sectName = [sn, sh];
 }
 function genRuins(L) {
@@ -755,6 +810,7 @@ function wardDetail(w) {
           B(X((lx + lr) / 2), Y(ty + 4.5), lr - lx, 8, rich ? 'grey' : 'dark');
           const wh = by2 - ty - 16; if (wh > 4) { B(X(lx + 2.8), Y(ty + 10 + wh / 2), 5, wh, rich ? 'grey' : 'dark'); B(X(lr - 2.8), Y(ty + 10 + wh / 2), 5, wh, rich ? 'grey' : 'dark'); }
           B(X(lr - 4), Y(by2 - 2.5), 6, 4, 'dark');
+          if (r() < 0.5 && wh > 6) D.s.push({ type: 'tree', x: X((lx + lr) / 2 + range(r, -3, 3)), y: Y(ty + 10 + wh / 2), s: m(range(r, 3.5, 5.5)), t: r() < 0.3 ? 'tree-pine' : 'tree-broadleaf' });
           if (rich && lw > 36 && depth > 40) B(X((lx + lr) / 2), Y(ty + depth * 0.5), (lr - lx) * 0.7, 8, 'grey');
         } else { B(X((lx + lr) / 2), Y(ty + 4.5), lr - lx, 8, 'dark'); if (r() < 0.5) B(X(lx + 3), Y(by2 - 3), 5, 5, 'dark'); }
         x += lw;
@@ -807,6 +863,7 @@ function wardDetail(w) {
   }
   if (w.ruin) { D.b = D.b.filter(() => r() < 0.35).map((b) => ({ ...b, ruin: true })); D.s = D.s.filter((s) => s.type === 'tree' || s.type === 'pagoda'); trees(cx, cy, 60, Math.min(x1 - x0, y1 - y0) * 0.9); D.st = []; }
   // laid out square, then bent with the streets: every house turns with the lane it stands on
+  D.raw = { b: D.b, s: D.s, st: D.st, yd: D.yd, lots: D.lots };
   const wp = M.warp, wa = M.warpA, quad = (a, b, c2, d) => [wp(a, b), wp(c2, b), wp(c2, d), wp(a, d)];
   D.b = D.b.map((b) => { const [x, y] = wp(b.x, b.y); return { ...b, x, y, a: (b.a || 0) + wa(b.x, b.y) }; });
   D.s = D.s.map((s) => { const [x, y] = wp(s.x, s.y); return { ...s, x, y, a: (s.a || 0) + wa(s.x, s.y) }; });
@@ -840,7 +897,7 @@ function generate() {
     if (f > 0.98) { const n = f > 1.1 ? 2 : 1; for (let q = 0; q < n; q++) if (tr() < 0.8) L.forest.push({ x: xOf(i) + (tr() - 0.5) * F.cell, y: yOf(j) + (tr() - 0.5) * F.cell, s: Math.max(m(9), F.cell * range(tr, 0.4, 0.7)), t: T.slope[k] > 14 || T.h[k] > T.q(0.7) ? 'tree-pine' : T.wet[k] > 0.62 ? 'tree-bamboo' : 'tree-broadleaf' }); }
   }
   steps(L, '林', `${L.forest.length.toLocaleString('en')} trees where it is wet or steep and empty`, t1);
-  const t2 = performance.now(); detail = null; ground = paintGround(); steps(L, '绘', 'Painted: tint by height, light from the north-west, lit contours, hachures', t2);
+  const t2 = performance.now(); detail = null; wardBmp.clear(); ground = paintGround(); steps(L, '绘', 'Painted: tint by height, light from the north-west, lit contours, hachures', t2);
   selected = null; view.cx = L.site ? L.site.x : 0; view.cy = L.site ? L.site.y : 0;
   view.z = +(params.get('z') || 1); if (!params.get('z')) { view.cx = 0; view.cy = 0; }
   dirty = true;
@@ -921,7 +978,7 @@ function paintGround(rx0 = -F.FW / 2, ry0 = -F.FH / 2, rw = F.FW, rh = F.FH, PX 
       if (sl < 16 || T.water[k] || (cloud != null && T.h[k] < cloud - 40)) continue;
       if (hr() > clamp((sl - 12) / 22)) continue; // sparser on the gentler slopes
       const gm = Math.hypot(T.gx[k], T.gy[k]), dx = -T.gx[k] / gm, dy = -T.gy[k] / gm, asp = dx * 0.7 + dy * 0.7, len = sp * (sl > 38 ? 1.7 : 1.1) * range(hr, 0.7, 1);
-      if (asp < 0 && sl < 26) continue; const p = asp < 0 ? lit : sl > 38 ? darkB : dark; p.moveTo(ox, oy); p.lineTo(ox + dx * len, oy + dy * len);
+      if (asp < -0.2) continue; const p = sl > 38 ? darkB : dark; p.moveTo(ox, oy); p.lineTo(ox + dx * len, oy + dy * len);
     }
     g.lineCap = 'round'; g.strokeStyle = 'rgba(240,236,222,0.2)'; g.lineWidth = 1; g.stroke(lit);
     g.strokeStyle = 'rgba(20,18,14,0.38)'; g.lineWidth = 1; g.stroke(dark); g.strokeStyle = 'rgba(16,14,10,0.6)'; g.lineWidth = 1.5; g.stroke(darkB);
@@ -943,7 +1000,13 @@ function paintGround(rx0 = -F.FW / 2, ry0 = -F.FH / 2, rw = F.FW, rh = F.FH, PX 
     g.drawImage(TEX.pillar, p.x - p.r * 1.1, p.y - p.r * 1.1, p.r * 2.2, p.r * 2.2);
   }
   // trees, each the tree texture at its size
-  if (state.layers.forest) for (const t of L.forest) if (t.x + t.s > rx0 && t.x - t.s < rx0 + rw && t.y + t.s > ry0 && t.y - t.s < ry0 + rh) g.drawImage(TEX[t.t], t.x - t.s, t.y - t.s, t.s * 2, t.s * 2);
+  const fine = m(7) * PX > 3; // close in, a forest point becomes a stand of trees each its own size
+  if (state.layers.forest) L.forest.forEach((t, n) => {
+    if (!(t.x + t.s > rx0 && t.x - t.s < rx0 + rw && t.y + t.s > ry0 && t.y - t.s < ry0 + rh)) return;
+    if (!fine) { g.drawImage(TEX[t.t], t.x - t.s, t.y - t.s, t.s * 2, t.s * 2); return; }
+    const tr = mulberry32(hash(`${state.seed}|stand|${n}`)), k = Math.min(60, Math.round(((t.s / m(7)) ** 2) * 0.9));
+    for (let q = 0; q < k; q++) { const a = tr() * 6.283, d = Math.sqrt(tr()) * t.s, sz = m(range(tr, 4, 8)); g.drawImage(TEX[t.t], t.x + Math.cos(a) * d - sz, t.y + Math.sin(a) * d - sz, sz * 2, sz * 2); }
+  });
   g.restore();
   return { cv, PX, x0: rx0, y0: ry0, w: rw, h: rh };
 }
@@ -979,6 +1042,70 @@ function drawSpecial(s, px, t) {
   }
 }
 const visible = (x0, y0, x1, y1) => sx(x1) > MAP_X0 - 300 && sx(x0) < 1920 && sy(y1) > 0 && sy(y0) < 1080;
+// The city's palette: a few tones only, light streets between darker blocks, one roof family (after
+// Watabou's city maps, which hold to seven colours: ground, light, medium, dark, roof, water, green).
+const PAL = { street: '#b3a37c', lane: '#9c8c68', yard: '#8d7f60', ink: '#3b3226', roof: '#4a5058', roofDark: '#3c4148', ridge: '#727a80', green: '#4f6b45' };
+const WARD_BASE = { mass: '#6f6452', common: '#6f6452', rich: '#756955', market: '#7f6a4c', yamen: '#86704a', command: '#86704a', temple: '#7c5a48', garrison: '#736650', yard: '#8a7a5c', granary: '#7a7150', wharf: '#636a67', garden: '#56654a', grove: '#4b5a3f', fields: '#837a52' };
+const wardTone = (w) => { const [r0, g0, b0] = hexc(WARD_BASE[w.role] || WARD_BASE.mass), v = 0.93 + ((hash(w.id) % 1000) / 1000) * 0.14; return `rgb(${r0 * v | 0},${g0 * v | 0},${b0 * v | 0})`; };
+const ROOF_COL = { tile: PAL.roof, grey: PAL.roof, dark: PAL.roofDark, gold: '#b08a3c', green: '#3f6a56', red: '#7a3a2c', thatch: '#7d6a48', stone: '#5a564e' };
+// A ward's own picture at the middle zoom: its courtyards, painted small from the same layout the
+// close view draws, so nothing changes but the detail as you zoom in. A few are painted each frame.
+const wardBmp = new Map(); let bmpBudget = 0;
+function wardBitmap(w) {
+  if (wardBmp.has(w.id)) return wardBmp.get(w.id);
+  if (performance.now() > bmpBudget) return null;
+  const D = wardDetail(w).raw, Wl = w.x1 - w.x0, Hl = w.y1 - w.y0, s = 300 / Wl;
+  const cv = document.createElement('canvas'); cv.width = 300; cv.height = Math.max(1, Math.round(Hl * s)); const g = cv.getContext('2d');
+  g.scale(s, s); g.translate(-w.x0, -w.y0); g.lineCap = 'round';
+  g.fillStyle = w.ruin ? '#6a6254' : (WARD_BASE[w.role] === WARD_BASE.mass ? '#7a6d55' : WARD_BASE[w.role]); g.fillRect(w.x0, w.y0, Wl, Hl);
+  for (const y of D.yd) { if (TEX[y.t]) { const p = g.createPattern(TEX[y.t], 'repeat'); p.setTransform(new DOMMatrix().translate(y.x0, y.y0).scale(m(24) / 32)); g.fillStyle = p; } else g.fillStyle = '#7c6f52'; g.fillRect(y.x0, y.y0, y.x1 - y.x0, y.y1 - y.y0); if (y.wall) { g.strokeStyle = y.wall; g.lineWidth = m(4); g.strokeRect(y.x0, y.y0, y.x1 - y.x0, y.y1 - y.y0); } }
+  if (!w.ruin) { g.fillStyle = PAL.yard; for (const [a, b, c2, d] of D.lots) g.fillRect(a, b, c2 - a, d - b); }
+  for (const st of D.st) { g.beginPath(); st.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.strokeStyle = st.kind === 'lane' ? PAL.lane : PAL.street; g.lineWidth = st.w; g.stroke(); }
+  // all the shadows in one path, the roofs one path per colour, the ridges one path: thousands of houses cost a few fills
+  const sh = m(3.5), shadow = new Path2D(), roofs = {}, ridges = new Path2D(), gold = new Path2D(), rot = [];
+  for (const b of D.b) {
+    if (b.a) { rot.push(b); continue; }
+    const x0 = b.x - b.w / 2, y0 = b.y - b.h / 2; if (!b.ruin) shadow.rect(x0 + sh, y0 + sh, b.w, b.h);
+    (roofs[b.ruin ? 'ruin' : b.roof] ||= new Path2D()).rect(x0, y0, b.w, b.h);
+    const rp = b.roof === 'gold' ? gold : ridges; if (b.w >= b.h) { rp.moveTo(x0 + b.h / 2, b.y); rp.lineTo(x0 + b.w - b.h / 2, b.y); } else { rp.moveTo(b.x, y0 + b.w / 2); rp.lineTo(b.x, y0 + b.h - b.w / 2); }
+  }
+  g.fillStyle = 'rgba(16,14,10,0.45)'; g.fill(shadow);
+  for (const [k, p] of Object.entries(roofs)) { g.fillStyle = k === 'ruin' ? 'rgba(74,80,88,0.4)' : ROOF_COL[k] || PAL.roof; g.fill(p); }
+  g.lineWidth = m(1.6); g.strokeStyle = PAL.ridge; g.stroke(ridges); g.strokeStyle = '#f0d68a'; g.stroke(gold);
+  for (const b of rot) { g.save(); g.translate(b.x, b.y); g.rotate(b.a); g.fillStyle = 'rgba(16,14,10,0.45)'; g.fillRect(-b.w / 2 + sh, -b.h / 2 + sh, b.w, b.h); g.fillStyle = ROOF_COL[b.roof] || PAL.roof; g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); g.restore(); }
+  for (const sp of D.s) {
+    const S2 = sp.s || m(8);
+    if (sp.type === 'tree') g.drawImage(TEX[sp.t || 'tree-broadleaf'], sp.x - S2, sp.y - S2, S2 * 2, S2 * 2);
+    else if (sp.type === 'pond') { g.fillStyle = '#25505b'; g.beginPath(); g.ellipse(sp.x, sp.y, sp.rx, sp.ry, 0.3, 0, 7); g.fill(); }
+    else if (TEX[sp.type]) g.drawImage(TEX[sp.type], sp.x - S2 / 2, sp.y - S2 / 2, S2, S2);
+  }
+  wardBmp.set(w.id, cv); return cv;
+}
+// The sect's halls glow with gathered qi, so its summits read as crowned even from far out.
+function drawGlows(px, t) {
+  for (const g of M.glows || []) {
+    const R = Math.max(g.R * 1.3, (g.main ? 46 : 26) / px), a = (g.main ? 0.42 : 0.28) * (0.85 + 0.15 * Math.sin(t * 1.1 + g.x)), gg = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, R);
+    gg.addColorStop(0, `rgba(255,226,150,${a})`); gg.addColorStop(0.45, `rgba(240,200,120,${a * 0.35})`); gg.addColorStop(1, 'rgba(240,200,120,0)');
+    ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = gg; ctx.fillRect(g.x - R, g.y - R, R * 2, R * 2); ctx.globalCompositeOperation = 'source-over';
+  }
+}
+// Isles adrift over the sea of cloud: the shadow they cast far below, a skirt of cloud, the rock seen
+// from above with its thickness showing, and the halls and pines on top.
+function drawIslands(px, t) {
+  for (const s of M.islands || []) {
+    const path = (dx = 0, dy = 0, k = 1) => { ctx.beginPath(); s.pts.forEach(([x, y], i) => { const X = s.x + (x - s.x) * k + dx, Y = s.y + (y - s.y) * k + dy; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); }); ctx.closePath(); };
+    const bob = Math.sin(t * 0.6 + s.x) * s.R * 0.02;
+    path(s.lift * 0.75, s.lift * 0.75, 1.05); ctx.fillStyle = 'rgba(12,16,22,0.3)'; ctx.fill();
+    for (let k = 0; k < 5; k++) { const a = k * 1.3 + s.x, cx = s.x + Math.cos(a) * s.R * 0.9, cy = s.y + s.R * 0.35 + Math.sin(a) * s.R * 0.5; const gg = ctx.createRadialGradient(cx, cy, 0, cx, cy, s.R * 0.9); gg.addColorStop(0, 'rgba(236,238,240,0.55)'); gg.addColorStop(1, 'rgba(236,238,240,0)'); ctx.fillStyle = gg; ctx.fillRect(cx - s.R, cy - s.R, s.R * 2, s.R * 2); }
+    path(s.R * 0.1, s.R * 0.22 + bob, 1); ctx.fillStyle = '#2a2d29'; ctx.fill();
+    path(0, bob); const gr = ctx.createLinearGradient(s.x - s.R, s.y - s.R, s.x + s.R, s.y + s.R); gr.addColorStop(0, '#8a8f86'); gr.addColorStop(1, '#4a4f48'); ctx.fillStyle = gr; ctx.fill();
+    path(-s.R * 0.03, bob - s.R * 0.04, 0.82); ctx.fillStyle = '#56704a'; ctx.fill();
+    ctx.save(); ctx.translate(0, bob);
+    for (const tr of s.trees) ctx.drawImage(TEX[tr.t], tr.x - tr.s, tr.y - tr.s, tr.s * 2, tr.s * 2);
+    for (const h of s.halls) drawBuilding(h, px);
+    ctx.restore();
+  }
+}
 const quadPath = (q, o = 0) => { ctx.beginPath(); q.forEach(([x, y], i) => (i ? ctx.lineTo(x + o, y + o) : ctx.moveTo(x + o, y + o))); ctx.closePath(); };
 const qBox = (q) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of q) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } return [x0, y0, x1, y1]; };
 // The ground nests like the wards: once you zoom in past the painting of the whole frame, the part on
@@ -1012,20 +1139,27 @@ function draw(t = 0) {
   const W = M.wall;
   let opened = 0;
   if (W) { ctx.save(); strokePath(W.poly, true); ctx.clip(); }
-  if (W && state.layers.wards) { strokePath(W.poly, true); ctx.fillStyle = W.broken ? 'rgba(120,108,84,0.25)' : '#9d8e6a'; ctx.fill(); }
-  // wards: a textured block from far, terraced on slopes, opened into courtyards when big on screen
+  if (W && state.layers.wards) { strokePath(W.poly, true); ctx.fillStyle = W.broken ? 'rgba(120,108,84,0.25)' : PAL.street; ctx.fill(); }
+  // Wards in three steps of zoom, as map tiles nest (and as the Pingjiang stele draws Suzhou: blocks
+  // plain, landmarks pictured): far out, plain blocks in a small palette with the streets light between
+  // them; in the middle, each ward's own picture, painted once from its courtyards and kept; close in,
+  // the courtyards themselves, house by house.
   if (state.layers.wards && M.wards.length) {
-    const wsz = M.lattice ? M.lattice.W * px : 0;
-    if (wsz < 3 && W) { const p = patternFor('ward-res', ctx); p.setTransform(new DOMMatrix().scale(0.8 / 96)); ctx.fillStyle = p; ctx.globalAlpha = W.broken ? 0.3 : 0.9; ctx.fillRect(-F.FW / 2, -F.FH / 2, F.FW, F.FH); ctx.globalAlpha = 1; }
+    const wsz = M.lattice ? M.lattice.W * px : 0; bmpBudget = performance.now() + 35;
+    if (wsz < 3 && W) { ctx.fillStyle = W.broken ? 'rgba(90,84,70,0.35)' : WARD_BASE.mass; ctx.fillRect(-F.FW / 2, -F.FH / 2, F.FW, F.FH); }
     else for (const w of M.wards) {
       const [bx0, by0, bx1, by1] = qBox(w.q); if (!visible(bx0, by0, bx1, by1)) continue;
-      const big = (w.x1 - w.x0) * px > 240 && state.layers.buildings;
+      const wpx = (w.x1 - w.x0) * px, big = wpx > 240 && state.layers.buildings;
       if (w.terrace) { ctx.fillStyle = 'rgba(6,6,6,0.35)'; quadPath(w.q, Math.max(m(6), minW(1.2))); ctx.fill(); }
       quadPath(w.q);
-      if (big) { ctx.fillStyle = w.ruin ? 'rgba(92,86,70,0.25)' : '#6c6249'; ctx.fill(); }
-      else { const p = patternFor(WARD_TEX[w.role] || 'ward-res', ctx); p.setTransform(new DOMMatrix().translate(w.q[0][0], w.q[0][1]).rotate((M.warpA(w.x0, w.y0) * 180) / Math.PI).scale((w.role === 'yamen' || w.role === 'temple' || w.role === 'command' ? (w.x1 - w.x0) : 0.6) / 96)); ctx.fillStyle = p; ctx.globalAlpha = w.ruin ? 0.22 : 1; ctx.fill(); ctx.globalAlpha = 1; }
-      if (!w.ruin) { const a = clamp(1.8 - view.z, 0, 1) * 0.3; if (a > 0) { ctx.fillStyle = rgba(ROLE[w.role].tone, a); ctx.fill(); } }
-      if (w.terrace && (w.x1 - w.x0) * px > 14) { // the retaining walls on the sides that drop to a lower neighbour
+      ctx.fillStyle = wardTone(w); ctx.globalAlpha = w.ruin ? 0.3 : 1; ctx.fill(); ctx.globalAlpha = 1;
+      if (!big && wpx > 60 && state.layers.buildings) { // the ward's own picture, laid on its bent quad
+        const bm = wardBitmap(w);
+        if (bm) { const [q0, q1, , q3] = w.q; ctx.save(); quadPath(w.q); ctx.clip(); ctx.transform((q1[0] - q0[0]) / bm.width, (q1[1] - q0[1]) / bm.width, (q3[0] - q0[0]) / bm.height, (q3[1] - q0[1]) / bm.height, q0[0], q0[1]); ctx.globalAlpha = w.ruin ? 0.35 : 1; ctx.drawImage(bm, 0, 0); ctx.restore(); ctx.globalAlpha = 1; }
+        else dirty = true;
+      }
+      if (!big) { quadPath(w.q); ctx.strokeStyle = 'rgba(40,33,24,0.55)'; ctx.lineWidth = minW(wpx > 60 ? 1 : 0.6); ctx.stroke(); }
+      if (w.terrace && wpx > 14) { // the retaining walls on the sides that drop to a lower neighbour
         for (const [di, dj, a, b] of [[0, 1, 3, 2], [1, 0, 1, 2], [0, -1, 0, 1], [-1, 0, 0, 3]]) {
           const [ex0, ey0] = w.q[a], [ex1, ey1] = w.q[b], nb = M.wardAt(w.i + di, w.j + dj), drop = w.elev - (nb ? nb.elev : T.H((ex0 + ex1) / 2 + di * m(30), (ey0 + ey1) / 2 + dj * m(30)));
           if (drop > 6) { ctx.strokeStyle = '#4a4134'; ctx.lineWidth = Math.max(m(Math.min(14, drop * 0.25)), minW(1.6)); ctx.beginPath(); ctx.moveTo(ex0, ey0); ctx.lineTo(ex1, ey1); ctx.stroke(); ctx.strokeStyle = 'rgba(240,230,200,0.3)'; ctx.lineWidth = minW(0.8); ctx.stroke(); }
@@ -1035,11 +1169,18 @@ function draw(t = 0) {
         const D = wardDetail(w); opened++;
         for (const y of D.yd) { quadPath(y.q); ctx.fillStyle = TEX[y.t] ? patternFor(y.t, ctx) : '#7c6f52'; if (TEX[y.t]) patterns[y.t].setTransform(new DOMMatrix().translate(y.q[0][0], y.q[0][1]).scale(m(24) / 32)); ctx.fill(); if (y.wall) { ctx.strokeStyle = y.wall; ctx.lineWidth = Math.max(m(3), minW(1)); ctx.stroke(); } }
         // each courtyard lot: a paler yard inside its own wall
-        if (!w.ruin) for (const q of D.lots) { quadPath(q); ctx.fillStyle = '#857858'; ctx.fill(); ctx.strokeStyle = '#4a4134'; ctx.lineWidth = Math.max(m(1.2), minW(0.7)); ctx.stroke(); }
-        for (const st of D.st) { strokePath(st.pts); ctx.strokeStyle = st.kind === 'lane' ? '#8c7e5f' : '#9d8e6a'; ctx.lineWidth = st.w; ctx.stroke(); }
+        if (!w.ruin) for (const q of D.lots) { quadPath(q); ctx.fillStyle = PAL.yard; ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = Math.max(m(1.2), minW(0.7)); ctx.stroke(); }
+        for (const st of D.st) { strokePath(st.pts); ctx.strokeStyle = st.kind === 'lane' ? PAL.lane : PAL.street; ctx.lineWidth = st.w; ctx.stroke(); }
         for (const b of D.b) drawBuilding(b, px);
         for (const s of D.s) drawSpecial(s, px, t);
       }
+    }
+    // the avenues are lined with trees (Chang'an planted its avenues with pagoda trees)
+    if (!W.broken && state.layers.forest && wsz > 60) for (const av of M.avenues) for (const sd of [-1, 1]) {
+      const off = av.w / 2 - m(5), pts = av.pts.map(([x, y], k) => { const [ax, ay] = av.pts[Math.max(0, k - 1)], [bx, by] = av.pts[Math.min(av.pts.length - 1, k + 1)], l = Math.hypot(bx - ax, by - ay) || 1; return [x - ((by - ay) / l) * off * sd, y + ((bx - ax) / l) * off * sd]; });
+      strokePath(pts); const tw = Math.max(m(9), minW(1.4));
+      if (m(9) * px > 4) { ctx.setLineDash([0, m(13)]); ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(10,14,8,0.45)'; ctx.lineWidth = tw; ctx.save(); ctx.translate(m(2), m(2)); ctx.stroke(); ctx.restore(); ctx.strokeStyle = PAL.green; ctx.stroke(); ctx.setLineDash([]); }
+      else { ctx.strokeStyle = rgba(PAL.green, 0.85); ctx.lineWidth = tw; ctx.stroke(); }
     }
   }
   if (W && T.river && !W.broken) { // the river runs through the city over everything in its way
@@ -1052,6 +1193,7 @@ function draw(t = 0) {
   if (state.fog) for (const w of M.wards) if (!w.known) { ctx.fillStyle = 'rgba(6,8,11,0.88)'; quadPath(w.q); ctx.fill(); ctx.strokeStyle = 'rgba(6,8,11,0.88)'; ctx.lineWidth = m(24); ctx.stroke(); }
   if (W) ctx.restore();
   // terraces of the sect, buildings outside the wards, special things
+  drawGlows(px, t);
   for (const tr of M.terraces) { ctx.save(); ctx.translate(tr.x, tr.y); ctx.rotate(tr.a); const o = Math.max(m(8), minW(1.5)); ctx.fillStyle = 'rgba(10,10,10,0.45)'; ctx.fillRect(-tr.w / 2 + o, -tr.h / 2 + o, tr.w, tr.h); const p = patternFor('paving', ctx); p.setTransform(new DOMMatrix().scale(m(24) / 32)); ctx.fillStyle = p; ctx.fillRect(-tr.w / 2, -tr.h / 2, tr.w, tr.h); ctx.strokeStyle = 'rgba(40,36,30,0.8)'; ctx.lineWidth = minW(1); ctx.strokeRect(-tr.w / 2, -tr.h / 2, tr.w, tr.h); ctx.restore(); }
   if (state.layers.buildings) { for (const b of M.buildings) if (visible(b.x - b.w, b.y - b.w, b.x + b.w, b.y + b.w)) drawBuilding(b, px); for (const s of M.specials) if (s.type !== 'beacon') drawSpecial(s, px, t); }
   // walls as tall as cliffs: their shadow falls south-east by their height
@@ -1069,6 +1211,7 @@ function draw(t = 0) {
     }
   }
   for (const s of M.specials) if (s.type === 'beacon') drawSpecial(s, px, t);
+  drawIslands(px, t);
   if (M.array && state.layers.landmarks) { const a = M.array; ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(t * 0.02); ctx.strokeStyle = 'rgba(127,199,217,0.55)'; ctx.lineWidth = minW(1.6); ctx.setLineDash([minW(14), minW(8), minW(2), minW(8)]); ctx.beginPath(); ctx.ellipse(0, 0, a.rx, a.ry, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.restore(); }
   if (state.debug) drawDebug(px);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1209,9 +1352,9 @@ await document.fonts.load("20px 'Ma Shan Zheng'"); await document.fonts.load("60
 buildTextures();
 generate(); renderColumn();
 let last = 0;
-const loop = (ms) => { wantDetail(); if (dirty || ms - last > 120) { draw(ms / 1000); dirty = false; last = ms; } requestAnimationFrame(loop); };
+const loop = (ms) => { wantDetail(); if (dirty || ms - last > 120) { dirty = false; draw(ms / 1000); last = ms; } requestAnimationFrame(loop); };
 requestAnimationFrame(loop);
-window.pcg = { view, get M() { return M; }, state, focus(z, fx = 0, fy = 0) { view.cx = (M.site ? M.site.x : 0) + fx; view.cy = (M.site ? M.site.y : 0) + fy; view.z = z; lastMove = 0; dirty = true; }, get detail() { return detail; }, ppl: () => ppl() };
+window.pcg = { view, get M() { return M; }, state, focus(z, fx = 0, fy = 0) { view.cx = (M.site ? M.site.x : 0) + fx; view.cy = (M.site ? M.site.y : 0) + fy; view.z = z; lastMove = 0; dirty = true; }, get detail() { return detail; }, get bmps() { return wardBmp.size; }, perf() { const ws = M.wards.filter((w) => w.role === 'common').slice(0, 5); let t = performance.now(); for (const w of ws) wardDetail(w); const td = (performance.now() - t) / 5; t = performance.now(); bmpBudget = 1e15; for (const w of ws) { wardBmp.delete(w.id); wardBitmap(w); } const tb = (performance.now() - t) / 5; t = performance.now(); draw(0); return { detailMs: td.toFixed(1), bitmapMs: tb.toFixed(1), drawMs: (performance.now() - t).toFixed(1), bitmaps: wardBmp.size }; }, ppl: () => ppl() };
 window.mocksReady = true;
 </script>
 </body>
