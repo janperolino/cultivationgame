@@ -1,5 +1,5 @@
 // The Map 舆图 (design § The world, The travel map): the painted Border Wilds under the fog, full
-// bleed (A5.1), a click to set a course and the clock carrying you along it, a right-click for
+// bleed (A5.1), a double-click to set a course and the clock carrying you along it, a right-click for
 // choices. One column on the left (A5.1, take P of docs/mockups/map-layout-study.html) says where you
 // stand and how deep, and shows one thing at a time under Routine's tabs: Journey (the road wheel,
 // its routine, the ways of going, the stance and the course card with what's ahead) or Card, the
@@ -9,7 +9,7 @@
 // WM: it handles like the stylized map preview. One camera (ui/map/camera.ts) moves it: the wheel
 // eases about the pointer, a drag glides on when let go, the buttons and the keys fly. A click on a
 // place reads it (it lights, its card stays pinned and the map slides it clear); a double-click
-// sets your course there and flies in. A click on open ground still sets a course.
+// sets your course there and flies in. Only a double-click sets a course, on a place or on open ground (Jan).
 import { gatheringTitle, gatheringWhere, heardOf } from '../core/gatherings.ts';
 import { following } from '../core/journal.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -486,13 +486,20 @@ function MapView({
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (e.ctrlKey || e.metaKey || e.altKey || menu) return;
-      if (t && (t.closest('input, textarea, select, [contenteditable], .map-column') || t.isContentEditable))
+      if (
+        t &&
+        (t.closest('input, textarea, select, [contenteditable], .map-column') ||
+          t.isContentEditable)
+      )
         return;
       const step = 0.22;
       const rest = camera.target;
       const by = (dx: number, dy: number) => {
         e.preventDefault();
-        flyTo([rest.x + (dx * openW * step) / rest.scale, rest.y + (dy * openH * step) / rest.scale], rest.scale);
+        flyTo(
+          [rest.x + (dx * openW * step) / rest.scale, rest.y + (dy * openH * step) / rest.scale],
+          rest.scale,
+        );
       };
       if (e.key === 'ArrowLeft') by(-1, 0);
       else if (e.key === 'ArrowRight') by(1, 0);
@@ -974,7 +981,7 @@ function MapView({
     if (d.caught) return;
     const [sx, sy] = local(e);
     const q = pick(sx, sy);
-    // A known place is read, not gone to: a double-click goes.
+    // A click reads; only a double-click goes (Jan: "double click to path towards something").
     if (q && 'x' in q && known(life, q.id) !== 'rumored') {
       picked.current = { id: q.id, t: e.timeStamp };
       setSelected(q.id);
@@ -983,9 +990,6 @@ function MapView({
     }
     picked.current = null;
     setSelected(null);
-    if (q && 'x' in q) goTo(placeFor(q), q.id);
-    else if (q) goTo(placeFor(q), null);
-    else goTo(toWorld(v, size.W, size.H, sx, sy), null);
   };
   const onDouble = (e: React.MouseEvent) => {
     const was = picked.current;
@@ -997,9 +1001,12 @@ function MapView({
         : hit && 'x' in hit && known(life, hit.id) !== 'rumored'
           ? hit
           : undefined;
-    if (!q) return;
-    goTo([q.x, q.y], q.id);
-    flyToPlace(q);
+    if (q) {
+      goTo([q.x, q.y], q.id);
+      flyToPlace(q);
+    } else if (hit && 'x' in hit) goTo(placeFor(hit), hit.id);
+    else if (hit) goTo(placeFor(hit), null);
+    else goTo(toWorld(v, size.W, size.H, sx, sy), null);
   };
   const onContext = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -1178,18 +1185,10 @@ function MapView({
           );
         })}
         <div className="map-float map-zoom">
-          <button
-            type="button"
-            aria-label="Zoom in"
-            onClick={() => zoomBy(1.6)}
-          >
+          <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.6)}>
             +
           </button>
-          <button
-            type="button"
-            aria-label="Zoom out"
-            onClick={() => zoomBy(1 / 1.6)}
-          >
+          <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.6)}>
             −
           </button>
           <button
@@ -1688,8 +1687,8 @@ function CourseCard({
       <section className="map-card">
         <span className="map-label">Where to</span>
         <p>
-          Click anywhere on the map to set a course, or a place you know. Right-click for what you
-          can do there.
+          Double-click anywhere on the map to set a course; a click reads a place. Right-click for
+          what you can do there.
         </p>
         <dl className="map-rows">
           <dt>Places known</dt>

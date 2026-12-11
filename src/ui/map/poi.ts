@@ -60,6 +60,22 @@ export function poiImportance(
   return place.famous ? 1.05 : 1;
 }
 
+/**
+ * How much a place matters on the map, 3 to 1, and so from how far out it shows (Jan after WM:
+ * "some small things shouldn't be showing, and some big things should"): 3 the atlas's own places
+ * (its cities, powers, landmarks and realms), the famous and the Pacified Fort, shown from the
+ * whole region; 2 the towns and villages and the atlas's hand-written sites; 1 the seeded sites
+ * (a yurt camp, a wolf den, a spring), which show only once you come in.
+ */
+export function poiRank(place: Pick<MapPlace, 'kind' | 'famous' | 'id' | 'pinyin'>): 1 | 2 | 3 {
+  if (majorPoi(place)) return 3;
+  if (place.kind === 'town' || place.pinyin !== '') return 2;
+  return 1;
+}
+
+/** The zoom level from which each rank shows: the whole region shows only rank 3. */
+export const RANK_FROM: Record<1 | 2 | 3, number> = { 3: 0, 2: 1.8, 1: 3 };
+
 const smooth = (lo: number, hi: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
   return t * t * (3 - 2 * t);

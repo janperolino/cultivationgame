@@ -18,6 +18,8 @@ import {
   poiImportance,
   poiKind,
   poiLabel,
+  poiRank,
+  RANK_FROM,
   type PoiKind,
 } from './poi.ts';
 
@@ -121,20 +123,17 @@ export class PlaceLayer {
   draw(ctx: CanvasRenderingContext2D, d: PlaceDraw): Box[] {
     const fadeStep = Math.min(50, this.last ? d.now - this.last : 50) / FADE_MS;
     this.last = d.now;
+    // The greater place wins the room: the selected one, then by rank and importance, yours only
+    // breaking a tie, since your own mark already shows where you stand.
     const priority = (p: MapPlace) =>
       p.id === d.selected
         ? 1000
-        : p.id === d.here
-          ? 900
-          : majorPoi(p)
-            ? 100 + poiImportance(p)
-            : p.kind === 'town'
-              ? 70
-              : 10;
+        : poiRank(p) * 100 + poiImportance(p) * 10 + (p.id === d.here ? 0.5 : 0);
     const candidates = d.places
       .filter((p) => {
         const st = known(d.life, p.id);
-        return st === 'seen' || st === 'sketched';
+        if (st !== 'seen' && st !== 'sketched') return false;
+        return p.id === d.selected || p.id === d.here || d.zoom >= RANK_FROM[poiRank(p)];
       })
       .sort((p, q) => priority(q) - priority(p) || p.id.localeCompare(q.id));
 
