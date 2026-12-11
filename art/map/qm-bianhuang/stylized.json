@@ -1,0 +1,88 @@
+{
+  "region": "qm-bianhuang",
+  "note": "Stand-in until Codex repaints the layers from the atlas guide (WM): the preview's study art, laid on the old painting's fit as the preview lays it.",
+  "grade": {
+    "contrast": 1.3,
+    "saturation": 1.1
+  },
+  "space": {
+    "W": 1024,
+    "H": 1536,
+    "fit": [
+      0.82687,
+      0,
+      0,
+      0.75,
+      -1.36,
+      108
+    ]
+  },
+  "overview": {
+    "source": "art/map/stylized-study/09-full-border-wilds-small-symbols.png"
+  },
+  "relief": {
+    "source": "art/map/stylized-study/06-full-border-wilds-regional-scale.png"
+  },
+  "tiles": [
+    {
+      "id": "march",
+      "level": 2,
+      "source": "art/map/stylized-study/11-march-detail.png",
+      "crop": {
+        "x": 288,
+        "y": 576,
+        "width": 384,
+        "height": 288
+      },
+      "pyramid": {
+        "chunk": 512,
+        "W": 1448,
+        "H": 1086,
+        "levels": [
+          {
+            "cols": 3,
+            "rows": 3
+          },
+          {
+            "cols": 2,
+            "rows": 2
+          },
+          {
+            "cols": 1,
+            "rows": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "river-bend",
+      "level": 3,
+      "source": "art/map/stylized-study/12-riverbend-close.png",
+      "crop": {
+        "x": 383.4696132596685,
+        "y": 671.4696132596684,
+        "width": 144.26519337016575,
+        "height": 108.1988950276243
+      },
+      "pyramid": {
+        "chunk": 512,
+        "W": 1448,
+        "H": 1086,
+        "levels": [
+          {
+            "cols": 3,
+            "rows": 3
+          },
+          {
+            "cols": 2,
+            "rows": 2
+          },
+          {
+            "cols": 1,
+            "rows": 1
+          }
+        ]
+      }
+    }
+  ]
+}

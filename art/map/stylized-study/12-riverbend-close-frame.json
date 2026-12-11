@@ -1,0 +1,17 @@
+{
+  "source": "11-march-detail.png",
+  "reference": "12-riverbend-close-reference.png",
+  "parentCrop": {
+    "left": 360,
+    "top": 360,
+    "width": 544,
+    "height": 408
+  },
+  "frame": {
+    "x": 383.4696132596685,
+    "y": 671.4696132596684,
+    "width": 144.26519337016575,
+    "height": 108.1988950276243
+  },
+  "space": "1024 x 1536 full painting pixels"
+}

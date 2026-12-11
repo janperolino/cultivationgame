@@ -1,0 +1,28 @@
+Use case: style-transfer.
+Output ONE full Border Wilds REGIONAL BASE PAINTING, portrait 2:3, same complete frame, orientation and geographic extent as IMAGE 1. This is a full-region style repaint, not a new map and not an enlargement of the sample section.
+INPUT ROLES:
+IMAGE 1 = EDIT TARGET and absolute GEOGRAPHY, COMPOSITION and MAP COVERAGE authority: original full Border Wilds base painting.
+IMAGE 2 = chosen STYLE AND ATMOSPHERE reference only: latest mysterious stylized northwest sample. Copy its sculptural hand-painted finish, selective warm light, cool local shadows, mist and shape variety. Do not copy its landscape framing, coastline outline, or placement of a ridge on the right: those belong to just a subsection, while IMAGE 1 controls the FULL map.
+
+GEOGRAPHY MUST STAY FIXED:
+Retain exactly the original full painting's land-sea footprint and coastline shape: ocean on the LEFT and across LOWER LEFT / BOTTOM, continuous mainland occupying centre and right, land continues off right edge. Do not turn the region into an island or move sea to the east.
+Preserve the original northern river, including all its bends, tributary traces and position across the UPPER part of image from near upper-left coastal mouth toward right edge. Do not erase, straighten, shift or invent river systems.
+Retain the main diagonal mountain spine's position and branching relief, from upper centre-left through middle toward lower centre-right. Preserve its major summits, valleys, passes, junctions and subsidiary ridges at their same relative coordinates.
+Keep the distinctive cool misty limestone/karst lowlands down the WESTERN / LOWER-LEFT side of the spine, the northern coastal pale dry foothill belt, the UPPER-CENTRAL green inland plain, and the original dense forest masses on the EASTERN / RIGHT side of the central and lower map. Follow actual original locations, coverage and negative spaces.
+Retain the southern coastal indentations, headlands, lower estuary/shallows where visible, offshore rocks and small islands in EXACT relative positions. Preserve any source watercourses through the lower ground; do not reinterpret mist as a new lake.
+Keep region edge lands, dark adjoining terrain and original northern/eastern frame context. No new landmass, lake, ocean inlet, biome, road, town, temple or landmark. No rotate, reframe, zoom, stretch, missing source corners or cropped north/south.
+Major formations should remain spatially registered to input 1. Reshape surface expression to match chosen style without relocating geographic anchors.
+
+CHOSEN ART DIRECTION:
+The world is stylized, ancient and mysterious. Sculptural chunky rock masses with broad clean planes, soft painted transitions, controlled texture, warm selective highlights, rich cool shadows. Image 2 is the precise rendering/mood reference. No gritty photorealistic original texture, charcoal scratches, stippled individual leaves, surface engraving, high-frequency rubble noise or same-size foliage dots. Not cartoony outlines, flat vector atlas, plastic low-poly geometry or miniature diorama base.
+
+REGIONAL SCALE:
+Far above a vast land. Forests read as varied CANOPY MASSES and connected stands, ridges as connected ranges, karst groups as uneven geological families. No person-scale trees, grass clumps, characters or combat clearings. A coherent full painting, not repeated landscape vignettes or a tiled grid.
+Regional variety through actual source topography: mountain ranges have broad heavy shoulders, broken crowns, sharp ridges and recessed saddles; karst has thick towers with subsidiary buttresses, shorter weathered stumps and occasional slender needles; open foothills mix low bedrock shelves and irregular rounded knolls. Do not repeat the same cones or straight columns everywhere. Forest patches vary in outline, height, crown scale and density, with dark pine stands and mixed broad-crown masses, not uniform olive puffballs. Keep distributions grounded in source.
+
+MYSTERY / SELECTIVE LIGHT — match image 2:
+Preserve warm readable sunlit coastal slopes, some open plain patches and upper-left-facing stone planes. Keep water deep ink/slate blue with restrained turquoise shallows and simple broken foam along actual coast.
+Deepen localized ravines and woodland interiors into cool ink-blue, slate and restrained violet shadows, retaining ambient fill. Let a few broad cast shadows fall across existing valleys, with bright surfaces beside them. Do NOT darken the whole map, apply a global blue filter or make it night. Do not give every mountain identical bright lighting.
+Silver-blue mist follows existing low valleys, particularly the long western karst basin and a few east-side forest/ridge passages. Vary opacity and width; partially conceal formation BASES and narrow routes while upper silhouettes and clear ground remain visible. Layer local mist pockets with irregular breaks, no repeated parallel stripes, opaque cloud blanket or global haze. Mysterious but readable.
+Use original large colour zones with controlled differentiation: pearl/slate limestone, charcoal/violet-grey main ridge, jade and pine-green woodland, pale buff and muted ochre coastal ground. No blanket golden wash, rainbow biomes, snowcaps, neon magic, giant symbols, buildings, roads, labels, compass, parchment, frames, panels, before/after layout or watermark.
+ONE full portrait base image only. Preserve image 1's full geography and coverage; apply image 2's chosen stylized shape language and selective mysterious atmosphere.

@@ -1,0 +1,19 @@
+Use case: precise-object-edit / stylized-concept.
+IMAGE 1 is the EXACT EDIT TARGET: a 544x408 pixel crop from the already-liked March detail painting. Create ONE additional CLOSE DETAIL LEVEL for the interactive Border Wilds map, ideally 1536x1152 or larger, SAME 4:3 aspect ratio. This is the third authored art level, nested within the March tile. Preserve the exact source camera, coverage and major terrain anchors. Do not make a new scene.
+
+TOP PRIORITY — ALIGNMENT:
+Keep EVERY major peak, jagged ridgeline, broad rock shoulder, ravine mouth, warm meadow opening and existing vegetation footprint at exactly the same relative screen position as image 1. No camera motion, new view, crop, rotation, composition change or new giant landform. The input crop already contains a diagonal family of interlocking rock ridges and open stepped valleys. Those are authoritative.
+Keep a border band approximately 8% of the short side especially close to the source's colour, geometry, lighting and feature placement so it can feather into its parent. No vignette, dark frame or cliffs framing an arena.
+
+WHAT THIRD-LEVEL DETAIL MEANS:
+Within the existing ridge faces, reveal smaller coherent systems of stepped beds, fractured broad ledges, short buttresses and secondary gullies. The source's large rock planes remain dominant but now contain clusters of clearly readable smaller formations with their own simple painted planes. Some exposed faces have broad geological bedding, others weather-rounded breaks or deeper joints; do not outline every polygon or cover rock with engraved scratches.
+At the feet of the SAME existing ridges, reveal occasional contained talus fans made of several larger angular fragments and smaller subordinate fragments, in pockets rather than all-over gravel.
+Resolve existing green vegetation bands into varied terrain-following groups: short hardy pines and occasional broad-crown trees where source already has taller foliage, low olive shrubs and sage/ochre grass patches, uneven small glades, sheltered cool mossy seams. Tree groups have varied heights and canopy shapes, no cloned broccoli clumps. Make many features SMALL relative to the whole image, maintaining regional-map scale. Do not populate the source's bare rock faces with forests.
+Within existing warm valley floors, reveal quiet eroded earth shelves, smaller rocky knolls, subdued meadow strips and fine dry gullies following slope. These are natural drainage relief, NOT a new painted road or river network. Leave calm areas between richer groups.
+The image should contain genuinely NEW READABLE SMALL-SCALE FORMS, not merely sharper old pixels or extra gritty texture. There is a hierarchy: original big shapes, secondary forms, restrained tertiary clusters. Increase useful spatial information while preserving the stylized shape economy.
+
+STYLE:
+Retain the source's sculptural hand-painted xianxia game-art finish, substantial angular stone masses, soft painted transitions, subdued slate-grey rock with selective amber sunlight, dark olive/jade vegetation and cool ink-blue shadows. More detailed, but NOT photorealistic, noisy, low-poly, etched, cartoony outlined or over-sharpened. No fine grass hair, individual leaves everywhere or high-frequency material noise. Broad quiet surfaces survive.
+Preserve warm exposed ledges, deep but readable ravines and restrained source mist in sheltered low areas. Mystery through selective concealment and light contrast; no global darkening or new thick fog blanket.
+Keep the same high regional-map viewing angle, no horizon or sky, no close-up foreground hero boulders. No people, buildings, roads, city symbols, labels, UI, border, panels, snow, glowing runes or new landmarks. Map overlays are separate.
+ONE full-frame close-detail tile only. SAME geography and source footprint, richer smaller formations and vegetation groups for deeper zoom.

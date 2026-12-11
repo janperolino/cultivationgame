@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>WM frame mocks 2: the gilded void, mystical</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&family=Ma+Shan+Zheng&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; background: #040507; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script type="module">
+// The second round of place-frame mocks (Jan after the first: "more mystical, more cultivationy,
+// matching our ui even"). The UI is the gilded void (theme.css; art/concepts/shell-1.webp):
+// obsidian, gilt hairlines, round gilt-ringed glyph badges, gilt cloud filigree in the corners, and
+// the crack light (#7fc7d9) that is qi. Everything here moves a little: arrays turn, qi breathes,
+// motes rise. Six cells: four frames for the great places, the badge for the small ones, and the
+// two together on the map.
+import city from '/src/ui/art/map/poi/city.webp?url';
+import sect from '/src/ui/art/map/poi/sect.webp?url';
+import wild from '/src/ui/art/map/poi/wild.webp?url';
+import shrine from '/src/ui/art/map/poi/shrine.webp?url';
+import ruins from '/src/ui/art/map/poi/ruins.webp?url';
+import cave from '/src/ui/art/map/poi/cave.webp?url';
+import fort from '/src/ui/art/map/poi/fort.webp?url';
+import village from '/src/ui/art/map/poi/village.webp?url';
+
+const c = document.getElementById('c');
+const g = c.getContext('2d');
+const load = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+const img = {};
+for (const [k, u] of Object.entries({ city, sect, wild, shrine, ruins, cave, fort, village })) img[k] = await load(u);
+const tile = await load('/map/qm-bianhuang/stylized/march/L1/0-0.webp');
+await document.fonts.load("20px 'Ma Shan Zheng'");
+await document.fonts.load("600 16px 'Cormorant Garamond'");
+
+const HANZI = { city: '城', sect: '宗', village: '村', fort: '寨', shrine: '祠', ruins: '墟', cave: '洞', wild: '野' };
+// The kinds' tones, from the UI's own palette (theme.css): qi crack light, gilt, the elements.
+const TONE = { city: '#d9b46a', fort: '#ee9670', village: '#dcb359', sect: '#7fc7d9', shrine: '#c4a3f0', ruins: '#8d949d', cave: '#7d84d6', wild: '#86d19a' };
+const GILT = '#d9b46a', GILT_CORE = '#fff1c9', QI = '127,199,217', OBSIDIAN = '#07080b', SEAL = '#b8432f';
+const RUNES = '天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏';
+const TRIGRAMS = '乾兑离震巽坎艮坤';
+
+// ---------------------------------------------------------------- helpers
+const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+function circle(x, y, r) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); }
+function glow(color, blur) { g.shadowColor = color; g.shadowBlur = blur; }
+function noGlow() { g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0; }
+function brush(ch, x, y, size, color) {
+  g.fillStyle = color; g.font = `${size}px 'Ma Shan Zheng', KaiTi, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(ch, x, y + size * 0.05);
+}
+function pic(kind, x, y, r) {
+  const i = img[kind]; if (!i) return;
+  const s = Math.max((r * 2) / i.width, (r * 2) / i.height) * 1.14;
+  g.drawImage(i, x - (i.width * s) / 2, y - (i.height * s) / 2, i.width * s, i.height * s);
+}
+/** The picture sunk into obsidian: clipped round, its edge darkening into the frame. */
+function sunkPicture(kind, x, y, r) {
+  g.save(); circle(x, y, r); g.clip(); pic(kind, x, y, r);
+  const v = g.createRadialGradient(x, y, r * 0.55, x, y, r);
+  v.addColorStop(0, 'rgba(7,8,11,0)'); v.addColorStop(1, 'rgba(7,8,11,.75)');
+  g.fillStyle = v; g.fillRect(x - r, y - r, r * 2, r * 2); g.restore();
+}
+function pool(x, y, rx, ry, a = 0.55) {
+  const p = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  p.addColorStop(0, `rgba(4,5,7,${a})`); p.addColorStop(0.6, `rgba(4,5,7,${a * 0.5})`); p.addColorStop(1, 'rgba(4,5,7,0)');
+  g.save(); g.translate(x, y); g.scale(rx, ry); g.fillStyle = p; circle(0, 0, 1); g.fill(); g.restore();
+}
+/** Qi breathing round a place: a soft crack-light aura that swells and ebbs. */
+function aura(x, y, r, t, tone = `rgba(${QI},`) {
+  const b = 0.5 + 0.5 * Math.sin(t * 1.4);
+  const a = g.createRadialGradient(x, y, r * 0.8, x, y, r * (1.45 + 0.08 * b));
+  a.addColorStop(0, `${tone}${0.22 + 0.1 * b})`); a.addColorStop(1, `${tone}0)`);
+  g.fillStyle = a; circle(x, y, r * 1.6); g.fill();
+}
+/** Gilt filigree as on the UI's card corner: a stem along the rim ending in a cloud spiral. */
+function filigree(x, y, s, flip, t) {
+  g.save(); g.translate(x, y); g.scale(flip, 1);
+  g.strokeStyle = GILT; g.lineWidth = 1.1; g.lineCap = 'round'; glow('rgba(217,180,106,.55)', 4);
+  const spiral = (cx, cy, rr, turns, dir = 1) => {
+    g.beginPath();
+    for (let i = 0; i <= 60; i++) {
+      const th = (i / 60) * turns * Math.PI * 2, rad = rr * (1 - i / 66);
+      const px = cx + Math.cos(th * dir) * rad, py = cy + Math.sin(th * dir) * rad;
+      i ? g.lineTo(px, py) : g.moveTo(px, py);
+    }
+    g.stroke();
+  };
+  g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(s * 0.5, s * 0.35, s * 1.0, s * 0.45, s * 1.35, s * 0.2); g.stroke();
+  spiral(s * 1.55, s * 0.05, s * 0.32, 1.6, -1);
+  g.beginPath(); g.moveTo(s * 0.55, s * 0.36); g.bezierCurveTo(s * 0.7, s * 0.75, s * 0.4, s * 0.95, s * 0.2, s * 0.85); g.stroke();
+  spiral(s * 0.12, s * 0.72, s * 0.18, 1.3, 1);
+  // a bead of light running along it
+  const k = (t * 0.35) % 1;
+  const bx = s * 1.35 * k, by = s * (0.35 * Math.sin(Math.PI * k));
+  g.fillStyle = GILT_CORE; glow(GILT_CORE, 6); circle(bx, by, 1.2); g.fill();
+  g.restore();
+}
+/** The UI's round badge: obsidian, a gilt ring, the glyph in brush, the tone glowing inside. */
+function badge(kind, x, y, r, opts = {}) {
+  const tone = TONE[kind];
+  g.save();
+  glow('rgba(0,0,0,.8)', 6); circle(x, y, r); g.fillStyle = OBSIDIAN; g.fill(); noGlow();
+  const inner = g.createRadialGradient(x - r * 0.3, y - r * 0.35, 0, x, y, r);
+  inner.addColorStop(0, rgba(tone, 0.32)); inner.addColorStop(1, rgba(tone, 0));
+  g.fillStyle = inner; circle(x, y, r); g.fill();
+  if (opts.sketched) g.setLineDash([2.5, 2]);
+  g.lineWidth = r > 10 ? 1.3 : 1; g.strokeStyle = opts.sketched ? 'rgba(217,180,106,.6)' : GILT; circle(x, y, r); g.stroke();
+  g.setLineDash([]);
+  if (!opts.sketched && r > 10) { g.lineWidth = 0.6; g.strokeStyle = rgba(tone, 0.55); circle(x, y, r - 2.5); g.stroke(); }
+  brush(opts.glyph ?? HANZI[kind], x, y, r * 1.15, opts.sketched ? 'rgba(233,229,218,.6)' : opts.glyph ? GILT_CORE : '#f3e2b4');
+  if (opts.been) { g.save(); g.translate(x + r * 0.8, y + r * 0.75); g.rotate(-0.08); g.fillStyle = SEAL; g.fillRect(-r * 0.32, -r * 0.32, r * 0.64, r * 0.64); g.restore(); }
+  g.restore();
+}
+function label(text, x, y, major) {
+  g.font = `${major ? 600 : 500} ${major ? 15 : 13}px 'Cormorant Garamond', Georgia, serif`;
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  const w = g.measureText(text).width + 18;
+  if (major) {
+    g.fillStyle = 'rgba(7,8,11,.9)'; g.fillRect(x - w / 2, y, w, 21);
+    g.strokeStyle = 'rgba(217,180,106,.55)'; g.lineWidth = 1; g.strokeRect(x - w / 2 + 0.5, y + 0.5, w - 1, 20);
+    g.fillStyle = '#f2dca0'; g.fillText(text, x, y + 3);
+  } else {
+    g.lineJoin = 'round'; g.lineWidth = 3.4; g.strokeStyle = 'rgba(3,4,6,.95)'; g.strokeText(text, x, y + 2);
+    g.fillStyle = '#e9e5da'; g.fillText(text, x, y + 2);
+  }
+}
+/** Motes of qi rising from a spot, the same ones every loop. */
+function motes(x, y, spread, rise, t, n = 10, color = QI) {
+  for (let i = 0; i < n; i++) {
+    const seed = Math.sin(i * 91.7 + x * 0.13) * 43758.5453, f = seed - Math.floor(seed);
+    const k = (t * (0.18 + f * 0.12) + f) % 1;
+    const px = x + (f - 0.5) * spread + Math.sin(t * 1.3 + i) * 3, py = y - k * rise;
+    const a = Math.sin(Math.PI * k) * 0.9;
+    g.fillStyle = `rgba(${color},${a})`; glow(`rgba(${color},${a})`, 5); circle(px, py, 1 + f); g.fill();
+  }
+  noGlow();
+}
+
+// ---------------------------------------------------------------- the frames for great places
+/** A · 玄镜 Obsidian mirror: the place sunk in a black mirror, gilt rims, filigree, crack light. */
+function mirror(kind, x, foot, r, t) {
+  const cy = foot - r - 8;
+  pool(x, cy, r * 1.7, r * 1.5);
+  aura(x, cy, r, t);
+  glow('rgba(0,0,0,.85)', 10); circle(x, cy, r); g.fillStyle = OBSIDIAN; g.fill(); noGlow();
+  sunkPicture(kind, x, cy, r * 0.84);
+  g.lineWidth = 1.3; g.strokeStyle = GILT; circle(x, cy, r - 0.5); g.stroke();
+  g.lineWidth = 0.7; g.strokeStyle = 'rgba(217,180,106,.7)'; circle(x, cy, r * 0.84 + 1.5); g.stroke();
+  // the crack light catching the rim, drifting round it
+  const a0 = t * 0.4;
+  g.save(); glow(`rgba(${QI},.9)`, 10); g.strokeStyle = `rgba(${QI},.95)`; g.lineWidth = 1.6; g.lineCap = 'round';
+  g.beginPath(); g.arc(x, cy, r - 0.5, a0 + 3.4, a0 + 4.2); g.stroke();
+  g.lineWidth = 1; g.beginPath(); g.arc(x, cy, r - 0.5, a0 + 0.4, a0 + 0.75); g.stroke(); g.restore();
+  filigree(x - r * 0.22, cy + r * 0.98, r * 0.42, -1, t);
+  filigree(x + r * 0.22, cy + r * 0.98, r * 0.42, 1, t + 1.3);
+  badge(kind, x, cy - r, Math.max(10, r * 0.2));
+}
+
+/** B · 阵 Formation array: the place floats over a turning array, its light rising. */
+function array(kind, x, foot, r, t, withPicture = true) {
+  const R = r * 1.45;
+  g.save(); g.translate(x, foot - 4); g.scale(1, 0.34);
+  // the array's glow on the ground
+  const ground = g.createRadialGradient(0, 0, 0, 0, 0, R * 1.1);
+  ground.addColorStop(0, `rgba(${QI},.28)`); ground.addColorStop(1, `rgba(${QI},0)`);
+  g.fillStyle = ground; circle(0, 0, R * 1.1); g.fill();
+  g.rotate(t * 0.25);
+  g.strokeStyle = 'rgba(217,180,106,.85)'; glow('rgba(217,180,106,.8)', 6);
+  g.lineWidth = 1.6; circle(0, 0, R); g.stroke();
+  g.lineWidth = 1; circle(0, 0, R * 0.8); g.stroke();
+  g.lineWidth = 0.8; circle(0, 0, R * 0.5); g.stroke();
+  // two squares, an eight-pointed star
+  for (const off of [0, Math.PI / 4]) {
+    g.beginPath();
+    for (let i = 0; i < 4; i++) { const a = off + (i * Math.PI) / 2; i ? g.lineTo(Math.cos(a) * R * 0.8, Math.sin(a) * R * 0.8) : g.moveTo(Math.cos(a) * R * 0.8, Math.sin(a) * R * 0.8); }
+    g.closePath(); g.stroke();
+  }
+  noGlow();
+  // the trigram names round the ring
+  [...TRIGRAMS].forEach((ch, i) => {
+    const a = (i / 8) * Math.PI * 2;
+    g.save(); g.translate(Math.cos(a) * R * 0.9, Math.sin(a) * R * 0.9); g.rotate(a + Math.PI / 2);
+    brush(ch, 0, 0, R * 0.16, 'rgba(255,241,201,.9)'); g.restore();
+  });
+  g.rotate(-t * 0.6);
+  g.strokeStyle = `rgba(${QI},.7)`; g.setLineDash([R * 0.06, R * 0.05]); g.lineWidth = 1; circle(0, 0, R * 0.62); g.stroke(); g.setLineDash([]);
+  g.restore();
+  // a column of light rising from it
+  g.save(); g.translate(x, foot - 4); g.scale(r * 0.55, r * 2.4);
+  const col = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  col.addColorStop(0, `rgba(${QI},.3)`); col.addColorStop(0.5, `rgba(${QI},.1)`); col.addColorStop(1, `rgba(${QI},0)`);
+  g.fillStyle = col; g.beginPath(); g.arc(0, 0, 1, Math.PI, 0); g.fill(); g.restore();
+  motes(x, foot - 4, R * 1.4, r * 2.4, t, 14);
+  if (!withPicture) return;
+  const bob = Math.sin(t * 1.1) * 2.5, pr = r * 0.78, cy = foot - r * 1.55 + bob;
+  glow('rgba(0,0,0,.8)', 10); circle(x, cy, pr + 3); g.fillStyle = OBSIDIAN; g.fill(); noGlow();
+  sunkPicture(kind, x, cy, pr);
+  g.lineWidth = 1.3; g.strokeStyle = GILT; circle(x, cy, pr + 1.5); g.stroke();
+  badge(kind, x, cy - pr - 2, Math.max(10, r * 0.19));
+}
+
+/** C · 裂天 Heaven shard: a shard of the severed sky, its cracks lit with qi. */
+function shard(kind, x, foot, r, t) {
+  const cy = foot - r - 8 + Math.sin(t * 0.9) * 2;
+  const P = [[-0.78, -0.95], [0.2, -1.05], [0.92, -0.55], [0.84, 0.35], [0.38, 1.0], [-0.55, 0.9], [-0.98, 0.05]];
+  const path = (s) => { g.beginPath(); P.forEach(([px, py], i) => (i ? g.lineTo(x + px * r * s, cy + py * r * s) : g.moveTo(x + px * r * s, cy + py * r * s))); g.closePath(); };
+  pool(x, foot - r, r * 1.6, r * 1.4);
+  aura(x, cy, r, t);
+  glow('rgba(0,0,0,.85)', 10); path(1); g.fillStyle = OBSIDIAN; g.fill(); noGlow();
+  g.save(); path(0.9); g.clip(); pic(kind, x, cy, r * 0.9);
+  const v = g.createRadialGradient(x, cy, r * 0.4, x, cy, r); v.addColorStop(0, 'rgba(7,8,11,0)'); v.addColorStop(1, 'rgba(7,8,11,.7)');
+  g.fillStyle = v; g.fillRect(x - r, cy - r, r * 2, r * 2);
+  // cracks across the picture
+  g.strokeStyle = `rgba(${QI},.55)`; g.lineWidth = 0.8; glow(`rgba(${QI},.9)`, 5);
+  g.beginPath(); g.moveTo(x + r * 0.2, cy - r); g.lineTo(x + r * 0.05, cy - r * 0.4); g.lineTo(x + r * 0.3, cy - r * 0.1); g.lineTo(x + r * 0.15, cy + r * 0.3); g.stroke();
+  g.restore();
+  g.lineWidth = 1.2; g.strokeStyle = GILT; path(1); g.stroke();
+  // the lit edges, pulsing
+  const b = 0.6 + 0.4 * Math.sin(t * 2);
+  g.save(); glow(`rgba(${QI},1)`, 12); g.strokeStyle = `rgba(${QI},${b})`; g.lineWidth = 1.6;
+  for (const [i, j] of [[0, 1], [3, 4], [6, 0]]) { g.beginPath(); g.moveTo(x + P[i][0] * r, cy + P[i][1] * r); g.lineTo(x + P[j][0] * r, cy + P[j][1] * r); g.stroke(); }
+  g.restore();
+  // splinters drifting off
+  for (let i = 0; i < 3; i++) {
+    const a = t * 0.3 + i * 2.1, sx = x + Math.cos(a) * r * 1.25, sy = cy + Math.sin(a) * r * 0.5 - r * 0.2;
+    g.save(); g.translate(sx, sy); g.rotate(a * 2); g.beginPath(); g.moveTo(0, -4); g.lineTo(3, 2); g.lineTo(-2, 3); g.closePath();
+    g.fillStyle = OBSIDIAN; g.fill(); g.strokeStyle = `rgba(${QI},.8)`; g.lineWidth = 0.8; g.stroke(); g.restore();
+  }
+  badge(kind, x - r * 0.62, cy - r * 0.92, Math.max(10, r * 0.2));
+}
+
+/** D · 法轮 Rune halo: a slow wheel of characters round the place, a second turning against it. */
+function halo(kind, x, foot, r, t) {
+  const cy = foot - r - 10, pr = r * 0.8;
+  pool(x, cy, r * 1.7, r * 1.5);
+  aura(x, cy, r * 1.05, t, 'rgba(217,180,106,');
+  g.save(); g.translate(x, cy); g.rotate(t * 0.12);
+  g.strokeStyle = 'rgba(217,180,106,.7)'; g.lineWidth = 0.8; circle(0, 0, r * 1.12); g.stroke(); circle(0, 0, r * 1.36); g.stroke();
+  [...RUNES].forEach((ch, i) => {
+    const a = (i / RUNES.length) * Math.PI * 2;
+    g.save(); g.rotate(a); g.translate(0, -r * 1.24); brush(ch, 0, 0, r * 0.17, 'rgba(255,241,201,.85)'); g.restore();
+  });
+  g.rotate(-t * 0.3);
+  g.fillStyle = `rgba(${QI},.9)`; glow(`rgba(${QI},.9)`, 4);
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; circle(Math.cos(a) * r * 0.98, Math.sin(a) * r * 0.98, 1.2); g.fill(); }
+  g.restore(); noGlow();
+  glow('rgba(0,0,0,.85)', 10); circle(x, cy, pr + 3); g.fillStyle = OBSIDIAN; g.fill(); noGlow();
+  sunkPicture(kind, x, cy, pr);
+  g.lineWidth = 1.4; g.strokeStyle = GILT; circle(x, cy, pr + 1.5); g.stroke();
+  badge(kind, x, cy + pr + 2, Math.max(10, r * 0.19));
+}
+
+// ---------------------------------------------------------------- the sheet
+function backdrop() {
+  g.fillStyle = '#1a1e22'; g.fillRect(0, 0, 1920, 1080);
+  if (tile) { const s = Math.max(1920 / tile.width, 1080 / tile.height) * 1.15; g.drawImage(tile, (1920 - tile.width * s) / 2, (1080 - tile.height * s) / 2, tile.width * s, tile.height * s); }
+  g.save(); g.globalCompositeOperation = 'saturation'; g.globalAlpha = 0.3; g.fillStyle = '#808080'; g.fillRect(0, 0, 1920, 1080); g.restore();
+  g.fillStyle = 'rgba(14,18,22,0.2)'; g.fillRect(0, 0, 1920, 1080);
+}
+function title(ox, oy, w, name, note) {
+  g.fillStyle = 'rgba(7,8,11,.82)'; g.fillRect(ox + 12, oy + 12, w - 24, 46);
+  g.strokeStyle = 'rgba(217,180,106,.4)'; g.lineWidth = 1; g.strokeRect(ox + 12.5, oy + 12.5, w - 25, 45);
+  g.fillStyle = '#f2d595'; g.font = "600 22px 'Cormorant Garamond', Georgia, serif"; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillText(name, ox + 26, oy + 30);
+  g.fillStyle = 'rgba(233,229,218,.75)'; g.font = '500 12px Inter, sans-serif'; g.fillText(note, ox + 26, oy + 47);
+}
+
+const CW = 640, CH = 540;
+function frame(t) {
+  backdrop();
+  const cells = [
+    ['A · 玄镜 Obsidian mirror', 'sunk in black glass, gilt rims and filigree, crack light running round', mirror],
+    ['B · 阵 Formation array', 'floating over a turning array, its light and qi rising', array],
+    ['C · 裂天 Heaven shard', 'a shard of the severed sky, its cracks lit with qi', shard],
+    ['D · 法轮 Rune halo', 'a slow wheel of characters, a ring of qi turning against it', halo],
+  ];
+  const at = [[0, 0], [1, 0], [2, 0], [0, 1]];
+  cells.forEach(([name, note, draw], i) => {
+    const ox = at[i][0] * CW, oy = at[i][1] * CH;
+    title(ox, oy, CW, name, note);
+    draw('city', ox + 190, oy + 360, 72, t); label('River-Bend City', ox + 190, oy + 368, true);
+    draw('sect', ox + 470, oy + 350, 60, t + 2); label('Hundred Reins Sect', ox + 470, oy + 358, true);
+  });
+  // E · the badge, for every place that isn't great
+  { const ox = CW, oy = CH;
+    title(ox, oy, CW, 'E · 印 Gilt badge', 'the UI\'s own round badge for the small places: kind in brush, tone glowing inside');
+    const kinds = Object.keys(HANZI);
+    kinds.forEach((k, i) => { const x = ox + 70 + i * 71; badge(k, x, oy + 150, 16); label(k, x, oy + 172, false); });
+    kinds.forEach((k, i) => { const x = ox + 70 + i * 71; badge(k, x, oy + 240, 10); });
+    g.fillStyle = 'rgba(233,229,218,.7)'; g.font = '500 12px Inter, sans-serif'; g.textAlign = 'left';
+    g.fillText('close in', ox + 26, oy + 125); g.fillText('far out', ox + 26, oy + 222);
+    g.fillText('what you know:', ox + 26, oy + 300);
+    badge('cave', ox + 90, oy + 350, 16, { glyph: '?' }); label('heard of', ox + 90, oy + 372, false);
+    badge('cave', ox + 200, oy + 350, 16, { sketched: true }); label('sketched', ox + 200, oy + 372, false);
+    badge('cave', ox + 310, oy + 350, 16); label('seen', ox + 310, oy + 372, false);
+    badge('cave', ox + 420, oy + 350, 16, { been: true }); label('been there', ox + 420, oy + 372, false);
+    g.fillText('a selected place gets the array under it (B) at any size:', ox + 26, oy + 430);
+    array('wild', ox + 460, oy + 500, 18, t, false); badge('wild', ox + 460, oy + 482, 16); }
+  // F · together
+  { const ox = CW * 2, oy = CH;
+    title(ox, oy, CW, 'F · Together', 'great places in the mirror (A), sects on their array (B), the rest as badges (E)');
+    mirror('city', ox + 170, oy + 330, 62, t); label('River-Bend City', ox + 170, oy + 338, true);
+    array('sect', ox + 450, oy + 320, 52, t + 1); label('Hundred Reins Sect', ox + 450, oy + 328, true);
+    const minors = [['village', 'a goatherds’ hamlet', 70, 430], ['wild', 'the old camphor', 220, 470], ['shrine', 'a tree shrine', 360, 420], ['ruins', 'barrow mounds', 500, 470], ['cave', 'Lower Caves', 590, 400]];
+    minors.forEach(([k, n, dx, dy]) => { badge(k, ox + dx, oy + dy, 13); label(n, ox + dx, oy + dy + 16, false); }); }
+}
+
+const start = performance.now();
+const loop = (now) => { frame((now - start) / 1000); requestAnimationFrame(loop); };
+frame(0);
+window.mocksReady = true;
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "source": "06-full-border-wilds-regional-scale.png",
+  "reference": "11-march-detail-reference.png",
+  "frame": {
+    "x": 288,
+    "y": 576,
+    "width": 384,
+    "height": 288
+  },
+  "space": "1024 x 1536 full painting pixels",
+  "note": "River-Bend City centred within source March region; exact crop placement retained in preview."
+}
