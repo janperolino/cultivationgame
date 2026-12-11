@@ -2,12 +2,16 @@
 // ui/map/art.ts; plain land for a region not painted yet), the dashed depth lines, the fog (ui/map/
 // fog.ts), the regions and seas next door, the roads, the sites as seals, rumors in their rings, the
 // labels placed by priority, your course, your pins and you.
+import { ENTER_LI } from '../../content/map/places.ts';
 import { regionData } from '../../content/map/index.ts';
 import { RUMOR_RING_LI } from '../../content/map/travel.ts';
 import { fieldFrom, heartBand, peopleLi, pullsIn, warped } from '../../core/map/depth.ts';
 import { known, sightAt } from '../../core/map/fog.ts';
-import { footprintLi, pieceLi } from '../../core/map/footprint.ts';
+import { pieceLi } from '../../core/map/footprint.ts';
 import { type Multi, type Pt, ringCentroid, smoothstep } from '../../core/map/geometry.ts';
+import { worldLandmarkOf } from '../../core/map/landmarks.ts';
+import { prosperityOf } from '../../core/markets.ts';
+import type { World } from '../../core/resolver/world.ts';
 import { parseHex, rgba } from '../colors.ts';
 import { band } from '../../core/map/depth.ts';
 import type { MapArea, MapPlace, RegionMap } from '../../core/map/region.ts';
@@ -15,13 +19,18 @@ import type { MapLife } from '../../core/map/schema.ts';
 import { hashSeed } from '../../core/rng.ts';
 import { artArrived, drawPainted, LAND_GAIN } from './art.ts';
 import { drawFog, fogOf } from './fog.ts';
+import { drawWorldLandmark, landmarkScreenRadius } from './landmarks.ts';
+import {
+  type CameraView,
+  type LabelCandidate,
+  placeLabels,
+  roundRect,
+  toScreen,
+  toWorld,
+} from './viewport.ts';
 
-export interface View {
-  x: number;
-  y: number;
-  /** Pixels a li. */
-  k: number;
-}
+export type View = CameraView;
+export { toScreen, toWorld };
 
 export interface Frame {
   ctx: CanvasRenderingContext2D;
@@ -36,6 +45,8 @@ export interface Scene {
   life: MapLife;
   yourBand: number;
   hover: string | null;
+  world?: World;
+  day?: number;
   /** Hide the fog (for looking at the land). */
   noFog?: boolean;
   /** What lies on the ground today (core/map/ground.ts), each pile marked where it fell. */
@@ -55,15 +66,6 @@ const C = {
   road: '#c2ae8c',
   depth: '208,122,150',
 };
-
-export const toScreen = (v: View, W: number, H: number, p: Pt): [number, number] => [
-  (p[0] - v.x) * v.k + W / 2,
-  (p[1] - v.y) * v.k + H / 2,
-];
-export const toWorld = (v: View, W: number, H: number, x: number, y: number): [number, number] => [
-  (x - W / 2) / v.k + v.x,
-  (y - H / 2) / v.k + v.y,
-];
 
 /** A color lifted by the land's gain (art.ts, LAND_GAIN), as the pictures are. */
 const lift = (hex: string) => {
@@ -322,15 +324,6 @@ function pathLine(ctx: CanvasRenderingContext2D, f: Frame, pts: readonly Pt[]) {
   });
 }
 
-interface Label {
-  pri: number;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  draw: () => void;
-}
-
 /** Whether a place's mark is a minor one, a dot until you zoom in. */
 const minor = (p: MapPlace) => p.kind === 'site' && p.sub !== 'checkpoint' && p.sub !== 'ferry';
 
@@ -466,7 +459,7 @@ export function drawMap(f: Frame, s: Scene): boolean {
   }
 
   // ---- over the fog
-  const labels: Label[] = [];
+  const labels: LabelCandidate[] = [];
   const queue = (pri: number, x: number, y: number, w: number, h: number, draw: () => void) =>
     labels.push({ pri, x, y, w, h, draw });
 
@@ -584,6 +577,7 @@ export function drawMap(f: Frame, s: Scene): boolean {
   inWorld();
   ctx.globalCompositeOperation = 'screen';
   for (const q of map.places) {
+    if (worldLandmarkOf(map, q, { life }).prominent) continue;
     const p = PAINTED.get(q.id);
     if (!p) continue;
     const st = known(life, q.id);
@@ -601,15 +595,45 @@ export function drawMap(f: Frame, s: Scene): boolean {
   ctx.globalCompositeOperation = 'source-over';
   onScreen();
 
-  // Sites as seals; the small ones dots until you come close. A seal gives way to its place's piece,
-  // or to the place painted in.
+  // Sites as seals & prominent places as modular world landmarks separate from terrain.
   const showNames = k > 0.03;
   for (const q of map.places) {
     const st = known(life, q.id);
     if (st !== 'seen' && st !== 'sketched') continue;
     const [x, y] = at([q.x, q.y]);
-    if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
+    if (x < -80 || y < -80 || x > W + 80 || y > H + 80) continue;
     const dim = st === 'seen' ? 1 : 0.55;
+    const prosperity =
+      s.world && s.day !== undefined && q.shops.length > 0
+        ? prosperityOf(s.world, q.id, s.day)
+        : null;
+    const lm = worldLandmarkOf(map, q, { life, prosperity });
+
+    if (lm.prominent) {
+      const isHere = Math.hypot(q.x - life.at[0], q.y - life.at[1]) < ENTER_LI;
+      drawWorldLandmark(ctx, lm, x, y, k, { dim, hover: s.hover === q.id, isHere });
+      const r = landmarkScreenRadius(lm, k);
+      const major = q.kind === 'atlas';
+      if (major || q.sub === 'town' || showNames || s.hover === q.id) {
+        const font = `${major ? '600 13px' : '500 11.5px'} 'Cormorant Garamond', Georgia, serif`;
+        ctx.font = font;
+        const w = ctx.measureText(q.name).width;
+        const ly = y + r * 0.42 + 13;
+        const pri =
+          s.hover === q.id ? 100 : major ? 82 : q.sub === 'town' ? 72 : q.sub === 'village' ? 48 : 34;
+        queue(pri, x - w / 2, ly - 11, w, 15, () => {
+          ctx.font = font;
+          ctx.textAlign = 'center';
+          ctx.lineWidth = 3.2;
+          ctx.strokeStyle = 'rgba(4,5,7,0.86)';
+          ctx.strokeText(q.name, x, ly);
+          ctx.fillStyle = st === 'seen' ? 'rgba(233,229,218,0.94)' : 'rgba(233,229,218,0.6)';
+          ctx.fillText(q.name, x, ly);
+        });
+      }
+      continue;
+    }
+
     // Close in, the seal goes, box and all, where a piece or the painted place stands for it.
     const fade = PAINTED.has(q.id) || pieceOf(q) ? 1 - pieceIn : 1;
     const major = q.kind === 'atlas';
@@ -734,18 +758,7 @@ export function drawMap(f: Frame, s: Scene): boolean {
   });
 
   // Labels by priority, none over another unless it must show.
-  labels.sort((a, b) => b.pri - a.pri);
-  const taken: [number, number, number, number][] = [];
-  for (const l of labels) {
-    const box: [number, number, number, number] = [l.x - 2, l.y - 2, l.x + l.w + 2, l.y + l.h + 2];
-    if (
-      l.pri < 90 &&
-      taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])
-    )
-      continue;
-    taken.push(box);
-    l.draw();
-  }
+  placeLabels(labels);
 
   // Your course and you.
   const course = life.course;
@@ -847,23 +860,6 @@ function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, s: number,
   ctx.restore();
 }
 
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
 function seal(ctx: CanvasRenderingContext2D, q: MapPlace, x: number, y: number, dim: number) {
   const major = q.kind === 'atlas';
   const ink = q.sub === 'checkpoint' ? C.road : q.sub === 'heart' ? '#e6b3c3' : C.text;
@@ -902,12 +898,15 @@ export function pickAt(f: Pick, s: Scene, sx: number, sy: number): MapPlace | Ma
         : [(q as MapPlace).x, (q as MapPlace).y];
     const [x, y] = toScreen(f.view, f.W, f.H, p);
     const d = Math.hypot(x - sx, y - sy);
-    // A big place (a city, a power, the Wall) answers across much of its drawing, not just its
-    // seal (Jan's playtest after S1); a seal nearer the click still wins, by distance.
-    const reach =
-      st === 'rumored' || !('x' in q)
-        ? PICK_PX
-        : Math.min(PICK_BIG_PX, Math.max(PICK_PX, footprintLi(q) * f.view.k * 0.6));
+    // A big place (a city, a power, the Wall) answers across its modular landmark silhouette;
+    // a closer seal still wins by distance.
+    let reach = PICK_PX;
+    if (st !== 'rumored' && 'x' in q) {
+      const lm = worldLandmarkOf(map, q, { life });
+      reach = lm.prominent
+        ? Math.min(PICK_BIG_PX, Math.max(16, landmarkScreenRadius(lm, f.view.k) * 1.15))
+        : PICK_PX;
+    }
     if (d < reach && d < bd) {
       bd = d;
       best = q;

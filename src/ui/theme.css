@@ -14721,3 +14721,150 @@ p.map-above {
 .place-head.is-power .place-lore {
   -webkit-line-clamp: 2;
 }
+
+/* River-Bend / nested City Map layout */
+.place-crumb-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.place-screen.is-city-map .place-painting {
+  height: 220px;
+}
+
+.place-screen.is-city-map .place-banner {
+  height: 220px;
+  padding: 28px 44px 0 48px;
+}
+
+.place-screen.is-city-map .place-crumbs {
+  margin-bottom: 8px;
+}
+
+.place-screen.is-city-map .place-head {
+  gap: 4px;
+}
+
+.place-screen.is-city-map .place-head h2 {
+  font-size: calc(32px * var(--text-scale));
+}
+
+.place-screen.is-city-map .place-lore {
+  -webkit-line-clamp: 2;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.place-screen.is-city-map .place-street {
+  top: 220px;
+}
+
+.city-map-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--gilt) 24%, transparent);
+  border-radius: 4px;
+  background: #0d0c0a;
+  touch-action: none;
+}
+
+.city-map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+
+.city-map-canvas:active {
+  cursor: grabbing;
+}
+
+.city-map-canvas.is-hit {
+  cursor: pointer;
+}
+
+.city-map-bar {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 140px);
+}
+
+.city-map-pill {
+  border: 1px solid var(--edge-strong);
+  background: rgb(8 9 12 / 0.88);
+  color: var(--text);
+  border-radius: 3px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: calc(12.5px * var(--text-scale));
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.city-map-pill .hanzi {
+  color: var(--accent);
+  margin-left: 4px;
+  font-size: 0.95em;
+}
+
+.city-map-pill:hover,
+.city-map-pill.is-active {
+  border-color: var(--accent-edge);
+  background: rgb(26 22 15 / 0.94);
+}
+
+.city-map-pill.is-active {
+  color: var(--gilt);
+}
+
+.city-map-found {
+  padding: 4px 8px;
+  font-size: calc(12px * var(--text-scale));
+  background: rgb(8 9 12 / 0.78);
+  border-radius: 3px;
+}
+
+.city-map-zoom {
+  right: 14px;
+  bottom: 14px;
+}
+
+.city-map-hint {
+  position: absolute;
+  left: 16px;
+  top: 12px;
+  z-index: 2;
+  font-size: calc(12px * var(--text-scale));
+  padding: 4px 10px;
+  border-radius: 3px;
+  background: rgb(8 9 12 / 0.72);
+  pointer-events: none;
+}
+
+.city-map-tip {
+  pointer-events: none;
+  z-index: 5;
+  max-width: 270px;
+}
+
+.city-map-tip-npc {
+  color: var(--qi);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.city-map-tip-act {
+  color: var(--gilt);
+  font-size: calc(12px * var(--text-scale));
+  margin-top: 4px;
+}
