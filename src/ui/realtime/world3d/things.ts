@@ -13,6 +13,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RtGround, RtThing } from '../../../core/realtime/ground.ts';
 import { fallSeconds, leanSeconds } from '../../../core/realtime/ground.ts';
 import type { NaturePack, NatureTreeProto } from './nature.ts';
+import { isVillageGateWall, type VillagePack, type VillageProto } from './village.ts';
 
 type Shape = 'rock' | 'pillar' | 'tree' | 'rubble' | 'length' | 'block';
 
@@ -263,6 +264,7 @@ export class Things3d {
   constructor(
     private readonly material: THREE.Material,
     private readonly nature: NaturePack | null = null,
+    private readonly village: VillagePack | null = null,
   ) {
     this.group.name = 'things';
   }
@@ -280,7 +282,7 @@ export class Things3d {
         let p = this.pieces.get(t.id);
         if (!p || p.key !== key) {
           if (p) this.group.remove(p.obj);
-          p = this.make(t, key, g.kind);
+          p = this.make(t, key, g);
           this.pieces.set(t.id, p);
           this.group.add(p.obj);
         }
@@ -300,7 +302,8 @@ export class Things3d {
       }
   }
 
-  private make(t: RtThing, key: string, groundKind = 'canyon'): Piece {
+  private make(t: RtThing, key: string, g: RtGround): Piece {
+    const groundKind = g.kind;
     const s = this.shapes;
     const v = Math.floor(hash(t.id, 7) * 5);
     const mat = t.charred ? this.charMaterial() : this.material;
@@ -317,7 +320,68 @@ export class Things3d {
       lean.add(m);
       return m;
     };
+    const addVillage = (proto: VillageProto, sx: number, sy: number, sz: number, yaw: number) => {
+      for (const part of proto.parts) {
+        const m = new THREE.Mesh(part.geometry, t.charred ? part.charMaterial : part.material);
+        m.scale.set(sx, sy, sz);
+        m.rotation.y = yaw;
+        m.castShadow = m.receiveShadow = true;
+        lean.add(m);
+      }
+    };
     const turn = hash(t.id, 3) * Math.PI * 2;
+    // Sculpted Chinese village architecture & street props (village.ts): exact collision-footprint scaling
+    if (this.village) {
+      const vPack = this.village;
+      if (t.kind === 'house' && vPack.houses.length) {
+        // Tall 2-story buildings (h >= 6.4m) always render as the 2-Story Balcony Inn (V_house_2);
+        // 1-story buildings mix organically across porch shops, hipped dwellings, awning tea-houses & stepped halls.
+        const oneStory = [0, 2, 3, 4].filter((i) => i < vPack.houses.length);
+        let idx =
+          t.h >= 6.4 && vPack.houses.length > 1
+            ? 1
+            : oneStory.length
+              ? oneStory[Math.floor(hash(t.id, 17) * oneStory.length)]!
+              : Math.floor(hash(t.id, 17) * vPack.houses.length);
+        if (Math.hypot(t.x + 16.8, t.y + 15.4) < 2.6 && vPack.houses.length > 3) idx = 3; // Street NW Awning Tea-House
+        else if (Math.hypot(t.x - 17.0, t.y + 15.6) < 2.6 && vPack.houses.length > 4) idx = 4; // Street NE Stepped Artisan Hall
+        const proto = vPack.houses[idx]!;
+        addVillage(proto, t.w / 7.0, t.h / 5.0, t.d / 5.5, -t.ang);
+        return { obj, key, lean };
+      }
+      if (t.kind === 'wall' && vPack.walls.length) {
+        // Visual overlap (+0.38m) embeds wall ends seamlessly into neighboring houses & 90-deg stone corner piers!
+        const gate = vPack.walls.length > 1 && isVillageGateWall(t, g);
+        if (gate) {
+          addVillage(vPack.walls[1]!, (t.w + 0.38) / 9.0, t.h / 2.4, t.d / 0.7, -t.ang);
+        } else if (t.w <= 4.8 && vPack.wallShort) {
+          addVillage(vPack.wallShort, (t.w + 0.38) / 3.0, t.h / 2.4, t.d / 0.7, -t.ang);
+        } else {
+          addVillage(vPack.walls[0]!, (t.w + 0.38) / 9.0, t.h / 2.4, t.d / 0.7, -t.ang);
+        }
+        return { obj, key, lean };
+      }
+      if (t.kind === 'well' && vPack.well) {
+        addVillage(vPack.well, t.w / 2.0, t.h / 1.0, t.d / 2.0, turn);
+        return { obj, key, lean };
+      }
+      if (t.kind === 'cart' && vPack.cart) {
+        addVillage(vPack.cart, t.w / 3.0, t.h / 1.5, t.d / 1.8, -t.ang);
+        return { obj, key, lean };
+      }
+      if (t.kind === 'tower' && vPack.tower) {
+        addVillage(vPack.tower, t.w / 4.0, t.h / 16.0, t.d / 4.0, -t.ang);
+        return { obj, key, lean };
+      }
+      if (t.kind === 'hall' && vPack.hall) {
+        addVillage(vPack.hall, t.w / 26.0, t.h / 14.0, t.d / 18.0, -t.ang);
+        return { obj, key, lean };
+      }
+      if (t.kind === 'pagoda' && vPack.pagoda) {
+        addVillage(vPack.pagoda, t.w / 7.0, t.h / 26.0, t.d / 7.0, -t.ang);
+        return { obj, key, lean };
+      }
+    }
     switch (shapeOf(t)) {
       case 'rock':
         add(s.rock[v]!, t.w, t.h, t.d, 0, turn);

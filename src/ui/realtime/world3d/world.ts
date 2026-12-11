@@ -19,10 +19,11 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BEFORE, BEFORE_ON, DEV_DAY, lightAt, type LightRig, rockGain, setRamp, setSky, SKY, sunHeight } from './light.ts';
-import { clayMaterial, GRADE_SHADER, LIGHT_K, RAMP } from './look.ts';
+import { clayMaterial, GRADE_SHADER, LIGHT_K, RAMP, setVillageGround } from './look.ts';
 import { setWorldRegion, setWorldStyle, STYLE_U, styleRig, WORLD_STYLE } from './style.ts';
 import { Things3d } from './things.ts';
 import { loadNaturePack, NatureScatter } from './nature.ts';
+import { buildVillageZoneTexture, getVillagePlan, loadVillagePack, VillageDressing } from './village.ts';
 import { MARKS, Marks3d } from './marks.ts';
 import { Flames3d } from './flames.ts';
 import { Arts3d, IN_3D } from './arts.ts';
@@ -101,6 +102,10 @@ export class World3d {
   private things: Things3d | null = null;
   /** Instanced floor pebbles, rock-base grass tufts and low canyon scrub (nature.ts). */
   private scatter: NatureScatter | null = null;
+  /** Instanced courtyard corner piers, market stalls, lantern posts & alley garlands (village.ts). */
+  private villageDress: VillageDressing | null = null;
+  /** Seamless 256x256 terrain ground-zoning DataTexture for Village Street roads & courtyards. */
+  private villageZoneTex: THREE.DataTexture | null = null;
   /** R5.11: the ground's marks and the fire on it, for the ground they were made for. */
   private marks: { ground: RtGround; marks: Marks3d; flames: Flames3d; arts: Arts3d } | null = null;
   /** The ground: its rolling floor and its models (hybrid.ts). */
@@ -208,19 +213,28 @@ export class World3d {
       if (dir) byDir.set(dir, [...(byDir.get(dir) ?? []), nm]);
     }
     const models = new Map<string, Piece>();
-    const [nature] = await Promise.all([
+    const [nature, village] = await Promise.all([
       loadNaturePack(),
+      g.kind === 'village' ? loadVillagePack() : Promise.resolve(null),
       ...Array.from(byDir).map(async ([dir, names]) => {
         for (const [nm, p] of await loadPieces(dir, names)) models.set(nm, p);
       }),
     ]);
     const { Hybrid3d } = await import('./hybrid.ts');
     if (this.ground) return;
-    this.things = new Things3d(material, nature);
+    this.things = new Things3d(material, nature, village);
     this.scene.add(this.things.group);
     if (nature) {
       this.scatter = new NatureScatter(g, nature);
       this.scene.add(this.scatter.group);
+    }
+    if (village) {
+      this.villageZoneTex = buildVillageZoneTexture(g, getVillagePlan(g));
+      setVillageGround(this.villageZoneTex, g.half);
+      this.villageDress = new VillageDressing(g, village);
+      this.scene.add(this.villageDress.group);
+    } else {
+      setVillageGround(null, g.half);
     }
     this.ground = new Hybrid3d(g, material, models);
     this.rocks.add(this.ground.group);
@@ -523,8 +537,10 @@ export class World3d {
     r.shadowMap.enabled = false;
     const figs = this.figures.visible;
     const scat = this.scatter?.group.visible ?? false;
+    const vdress = this.villageDress?.group.visible ?? false;
     const fire = this.marks?.flames.group.visible ?? false;
     if (this.scatter) this.scatter.group.visible = false;
+    if (this.villageDress) this.villageDress.group.visible = false;
     if (this.marks) this.marks.flames.group.visible = false;
     if (this.vfxLib) this.vfxLib.group.visible = false;
     this.figures.visible = false;
@@ -540,6 +556,7 @@ export class World3d {
     this.scene.overrideMaterial = null;
     this.figures.visible = figs;
     if (this.scatter) this.scatter.group.visible = scat;
+    if (this.villageDress) this.villageDress.group.visible = vdress;
     if (this.marks) this.marks.flames.group.visible = fire;
     if (this.vfxLib) this.vfxLib.group.visible = true;
     r.shadowMap.enabled = shadows;
@@ -562,6 +579,12 @@ export class World3d {
     this.depthMaterial.dispose();
     this.things?.dispose();
     this.scatter?.dispose();
+    this.villageDress?.dispose();
+    if (this.villageZoneTex) {
+      setVillageGround(null);
+      this.villageZoneTex.dispose();
+      this.villageZoneTex = null;
+    }
     this.marks?.marks.dispose();
     this.marks?.flames.dispose();
     this.vfxLib?.dispose();

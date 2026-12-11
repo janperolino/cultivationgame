@@ -149,6 +149,42 @@ export const PAINT_TEX = {
   tGroundMeadow: { value: neutralTex(132) as THREE.Texture },
 };
 
+/** Village Street ground-zoning shader uniforms (roads, mossy courtyards, curbs, rural meadow edge). */
+export const VILLAGE_GROUND_U = {
+  tVillageZone: { value: neutralTex(0) as THREE.Texture },
+  tVillageCobble: { value: neutralTex(140) as THREE.Texture },
+  tVillageCourtyard: { value: neutralTex(140) as THREE.Texture },
+  uVillageOn: { value: 0 },
+  uVillageHalf: { value: 100 },
+};
+
+let villageGroundTexLoaded = false;
+export function setVillageGround(zoneTex: THREE.Texture | null, half = 100) {
+  VILLAGE_GROUND_U.uVillageOn.value = zoneTex ? 1 : 0;
+  VILLAGE_GROUND_U.uVillageHalf.value = half;
+  VILLAGE_GROUND_U.tVillageZone.value = zoneTex ?? neutralTex(0);
+  if (!zoneTex || villageGroundTexLoaded || typeof window === 'undefined' || typeof document === 'undefined') return;
+  villageGroundTexLoaded = true;
+  const loader = new THREE.TextureLoader();
+  const base = `${import.meta.env.BASE_URL}village/`;
+  const load = (file: string, slot: { value: THREE.Texture }) => {
+    loader.load(
+      `${base}${file}`,
+      (tex) => {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        tex.needsUpdate = true;
+        slot.value = tex;
+      },
+      undefined,
+      () => {},
+    );
+  };
+  load('V_road_cobble.png', VILLAGE_GROUND_U.tVillageCobble);
+  load('V_courtyard_pave.png', VILLAGE_GROUND_U.tVillageCourtyard);
+}
+
 let paintTexLoaded = false;
 export function loadPaintTextures() {
   if (paintTexLoaded || typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -192,6 +228,8 @@ const STYLE_GLSL = /* glsl */ `
         uniform vec3 uRegFloorA, uRegFloorB, uRegTop, uRegFaceWarm, uRegFaceDark, uRegFaceAccent;
         uniform vec3 uRegMeadowTint, uRegSunTint, uRegShadeTint;
         uniform sampler2D tWashStone, tWashDirt, tPaintStrata, tRockTop, tRockChisel, tGroundEarth, tGroundMeadow;
+        uniform sampler2D tVillageZone, tVillageCobble, tVillageCourtyard;
+        uniform float uVillageOn, uVillageHalf;
         varying vec3 vBary;
         varying vec3 vEdge;
         varying vec4 vCue;
@@ -269,14 +307,70 @@ const STYLE_GLSL = /* glsl */ `
               gGrad.y += washSlope * smoothstep(0.15, 0.85, abs(washFlow));
             }
             // Carved sunken footpath rim bank where worn dirt trail cuts into raised meadow turf or rocky scree
-            if (uRegPathWidth > 0.01) {
+            if (uRegPathWidth > 0.01 && uVillageOn < 0.5) {
               float meander = sin(wpXZ.x * 0.048) * 6.5 + (sn(wpXZ * 0.032 + vec2(4.2, 1.7)) - 0.5) * 14.0;
               float dSigned = wpXZ.y - meander;
               float halfW = uRegPathWidth * 32.0 + (sn(wpXZ * 0.065 + vec2(9.1, 2.4)) - 0.5) * 9.0;
               float rimBand = smoothstep(halfW * 0.36, halfW * 0.78, abs(dSigned)) * (1.0 - smoothstep(halfW * 0.78, halfW * 1.24, abs(dSigned)));
               gGrad.y -= sign(dSigned) * rimBand * mix(0.24, 0.44, uRegMeadow);
             }
-            dNW = clamp(vec3(-gGrad.x, 0.0, -gGrad.y), vec3(-0.56), vec3(0.56));
+            // Village Street 3D sculptural ground relief: beveled cobblestones, raised limestone courtyard slabs,
+            // stepped street curbs / gutter edges, and tactile swept-earth ripples in the open Market Square
+            if (uVillageOn > 0.5) {
+              vec2 wobN = vec2(sn(wpXZ * 0.26 + vec2(1.3, 4.7)) - 0.5, sn(wpXZ * 0.26 + vec2(8.1, 2.9)) - 0.5) * 1.15;
+              vec2 zUvN = clamp((wpXZ + wobN) / (2.0 * uVillageHalf) + 0.5, 0.004, 0.996);
+              float zStep = 1.0 / 256.0;
+              vec4 z0 = texture2D(tVillageZone, zUvN);
+              vec4 zx = texture2D(tVillageZone, zUvN + vec2(zStep, 0.0));
+              vec4 zz = texture2D(tVillageZone, zUvN + vec2(0.0, zStep));
+
+              // Individual rounded sandstone cobblestone bevel relief (dual-scale anti-tiling blend!)
+              if (z0.r > 0.05) {
+                float epsC = 0.013;
+                float cBlend = smoothstep(0.28, 0.72, sn(wpXZ * 0.042 + vec2(2.1, 6.3)));
+                vec2 cUvA = wpXZ * 0.125;
+                float c0A = dot(texture2D(tVillageCobble, cUvA).rgb, vec3(0.3, 0.55, 0.15));
+                float cxA = dot(texture2D(tVillageCobble, cUvA + vec2(epsC, 0.0)).rgb, vec3(0.3, 0.55, 0.15));
+                float czA = dot(texture2D(tVillageCobble, cUvA + vec2(0.0, epsC)).rgb, vec3(0.3, 0.55, 0.15));
+                vec2 cUvB = vec2(wpXZ.x * 0.78 - wpXZ.y * 0.62, wpXZ.x * 0.62 + wpXZ.y * 0.78) * 0.098 + vec2(0.37, 0.61);
+                float c0B = dot(texture2D(tVillageCobble, cUvB).rgb, vec3(0.3, 0.55, 0.15));
+                float cxB = dot(texture2D(tVillageCobble, cUvB + vec2(epsC, 0.0)).rgb, vec3(0.3, 0.55, 0.15));
+                float czB = dot(texture2D(tVillageCobble, cUvB + vec2(0.0, epsC)).rgb, vec3(0.3, 0.55, 0.15));
+                vec2 gB = vec2(cxB - c0B, czB - c0B);
+                vec2 gBWorld = vec2(gB.x * 0.78 + gB.y * 0.62, -gB.x * 0.62 + gB.y * 0.78);
+                vec2 cobGrad = clamp(mix(vec2(cxA - c0A, czA - c0A), gBWorld, cBlend) * 6.2, vec2(-0.62), vec2(0.62));
+                gGrad = mix(gGrad, gGrad * 0.55 + cobGrad, clamp(z0.r * 0.92, 0.0, 0.92));
+              }
+              // Beveled irregular ashlar limestone slab relief rotated to match each angled siheyuan parcel (z0.a)!
+              if (z0.g > 0.05) {
+                float epsY = 0.013;
+                float yAng = z0.a - 0.5;
+                float yc = cos(yAng), ys = sin(yAng);
+                vec2 yUv = vec2(wpXZ.x * yc + wpXZ.y * ys, -wpXZ.x * ys + wpXZ.y * yc) * 0.125;
+                float y0 = dot(texture2D(tVillageCourtyard, yUv).rgb, vec3(0.3, 0.55, 0.15));
+                float yx = dot(texture2D(tVillageCourtyard, yUv + vec2(epsY, 0.0)).rgb, vec3(0.3, 0.55, 0.15));
+                float yz = dot(texture2D(tVillageCourtyard, yUv + vec2(0.0, epsY)).rgb, vec3(0.3, 0.55, 0.15));
+                vec2 yG = vec2(yx - y0, yz - y0);
+                vec2 yWorld = vec2(yG.x * yc - yG.y * ys, yG.x * ys + yG.y * yc);
+                vec2 yGrad = clamp(yWorld * 6.8, vec2(-0.64), vec2(0.64));
+                gGrad = mix(gGrad, gGrad * 0.45 + yGrad, clamp(z0.g * 0.94, 0.0, 0.94));
+              }
+              // Gentle natural elevation transition between slightly recessed cobblestone lanes & courtyard grounds (no straight curbs)
+              float hZ0 = z0.g * 0.25 - z0.r * 0.14;
+              float hZx = zx.g * 0.25 - zx.r * 0.14;
+              float hZz = zz.g * 0.25 - zz.r * 0.14;
+              gGrad += clamp(vec2(hZx - hZ0, hZz - hZ0) * 1.15, vec2(-0.22), vec2(0.22));
+
+              // Subtle swept-earth micro-ripples across open dirt plaza center (gentle, never bumpy potholes)
+              float openEarth = (1.0 - max(z0.r, z0.g)) * z0.b;
+              if (openEarth > 0.05) {
+                float r0 = sn(wpXZ * 0.42 + vec2(2.7, 8.3));
+                float rx = sn((wpXZ + vec2(0.45, 0.0)) * 0.42 + vec2(2.7, 8.3));
+                float rz = sn((wpXZ + vec2(0.0, 0.45)) * 0.42 + vec2(2.7, 8.3));
+                gGrad += vec2(rx - r0, rz - r0) * 0.75 * openEarth;
+              }
+            }
+            dNW = clamp(vec3(-gGrad.x, 0.0, -gGrad.y), vec3(-0.72), vec3(0.72));
           } else {
             // 3D Rocks & Cliff Walls: chiseled gouache fracture relief + stepped horizontal strata ledges + faceted granite sub-planes
             float topMask = smoothstep(0.58, 0.86, wn.y);
@@ -453,7 +547,50 @@ const STYLE_GLSL = /* glsl */ `
             // Embedded flat bedrock / gravel scree patches emerging naturally on rocky floors & clearing edges
             float stonePatch = smoothstep(0.14, 0.48, sn(wpXZ * 0.14 + vec2(3.1, 7.4)) - 0.5 + wash * 0.30 - swell * 0.24);
             float stoneAmt = mix(0.36, 0.14, uRegMeadow) * (1.0 - pathMask * 0.45);
-            floorCol = mix(floorCol, topTex * 0.76, stonePatch * stoneAmt);
+            floorCol = mix(floorCol, topTex * 0.76, stonePatch * stoneAmt * (1.0 - uVillageOn * 0.85));
+
+            // Seamless gouache Village Street ground zoning (roads, plaza cobble paths, mossy private courtyards, curbs & rural meadow)
+            if (isFloorMesh > 0.5 && uVillageOn > 0.5) {
+              vec2 wob = vec2(sn(wpXZ * 0.26 + vec2(1.3, 4.7)) - 0.5, sn(wpXZ * 0.26 + vec2(8.1, 2.9)) - 0.5) * 1.15;
+              vec2 zUv = clamp((wpXZ + wob) / (2.0 * uVillageHalf) + 0.5, 0.002, 0.998);
+              vec4 zone = texture2D(tVillageZone, zUv);
+              float roadM = zone.r;
+              float yardM = zone.g;
+              float townM = zone.b;
+
+              // Warm hand-painted village cobblestones (dual-scale rotated anti-tiling blend, zero 4x4 repeat!)
+              vec2 cUvA = wpXZ * 0.125;
+              vec2 cUvB = vec2(wpXZ.x * 0.78 - wpXZ.y * 0.62, wpXZ.x * 0.62 + wpXZ.y * 0.78) * 0.098 + vec2(0.37, 0.61);
+              vec3 cobRaw = mix(texture2D(tVillageCobble, cUvA).rgb, texture2D(tVillageCobble, cUvB).rgb, tileBlend);
+              float cobLum = dot(cobRaw, vec3(0.3, 0.55, 0.15));
+              float cobGroove = 1.0 - smoothstep(0.18, 0.42, cobLum);
+              float cobWear = smoothstep(0.08, 0.86, roadM * (0.76 + 0.42 * (wash + 0.5)));
+              vec3 cobCol = cobRaw * mix(vec3(0.95, 0.89, 0.79), vec3(1.10, 1.02, 0.90), smoothstep(-0.2, 0.3, wash + macro * 0.45));
+              cobCol = mix(cobCol, cobCol * vec3(0.68, 0.64, 0.72), cobGroove * 0.42);
+              // Subtle warm sunlit golden earth across the town interior with sculptural swell contrast
+              vec3 townEarth = earthCol * (1.04 + wash * 0.16) * mix(vec3(0.90, 0.89, 0.96), vec3(1.08, 1.04, 0.96), smoothstep(-0.35, 0.35, swell));
+              floorCol = mix(townEarth, cobCol, clamp(cobWear * 0.86, 0.0, 0.88));
+
+              // Irregular ashlar limestone courtyard paving rotated to match each angled compound (zone.a) + unique world-space moss!
+              float yAng = zone.a - 0.5;
+              float yc = cos(yAng), ys = sin(yAng);
+              vec2 yUvRot = vec2(wpXZ.x * yc + wpXZ.y * ys, -wpXZ.x * ys + wpXZ.y * yc) * 0.125;
+              vec3 yardRaw = texture2D(tVillageCourtyard, yUvRot).rgb;
+              float yardLum = dot(yardRaw, vec3(0.3, 0.55, 0.15));
+              float yardGroove = 1.0 - smoothstep(0.22, 0.46, yardLum);
+              float yardBlend = smoothstep(0.10, 0.85, yardM * (0.82 + 0.34 * (wash + 0.5)));
+              // Non-repeating world-space stone warmth & organic sage-olive moss creeping through courtyard mortar seams
+              float yardTone = sn(wpXZ * 0.21 + vec2(3.1, 7.4)) * 0.6 + sn(wpXZ * 0.53 + vec2(9.2, 1.8)) * 0.4;
+              vec3 yardCol = yardRaw * mix(vec3(0.88, 0.88, 0.94), vec3(1.12, 1.05, 0.94), yardTone);
+              float mossPatchY = smoothstep(0.42, 0.76, sn(wpXZ * 0.16 + vec2(5.7, 2.3)) * 0.65 + sn(wpXZ * 0.44 - vec2(1.4, 6.2)) * 0.35);
+              vec3 seamCol = mix(yardCol * vec3(0.70, 0.68, 0.76), vec3(0.32, 0.38, 0.20), mossPatchY * 0.78);
+              yardCol = mix(yardCol, seamCol, yardGroove * (0.38 + 0.42 * mossPatchY));
+              floorCol = mix(floorCol, yardCol, clamp(yardBlend * 0.88, 0.0, 0.90));
+
+              // Rural countryside meadow grass blooming smoothly outside the village perimeter
+              float rural = (1.0 - townM) * smoothstep(0.12, 0.72, 0.68 + macro * 0.42 + wash * 0.25);
+              floorCol = mix(floorCol, meadowTex, clamp(rural * 0.88, 0.0, 0.90));
+            }
             // Broad sunlit gouache rock top planes in open areas; crisp chiseled stone cracks blooming in focal zones
             vec3 topBase = uRegTop * (1.0 + wash * 0.36 + macro * 0.14) * planeTemp;
             float topTexMix = mix(0.76, (openK + 0.18) + (0.88 - (openK + 0.18)) * focal, uDetailFocus) * (1.0 - isPlainBlock * 0.55);
@@ -616,11 +753,11 @@ const SHAFTS_GLSL = /* glsl */ `
 export function clayMaterial(): THREE.MeshLambertMaterial {
   loadPaintTextures();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  mat.customProgramCacheKey = () => 'clay-lit-styled-v9';
+  mat.customProgramCacheKey = () => 'clay-lit-styled-v12';
   // (the builders mark each geometry's sharp edges for it before it is first drawn: edges.ts markEdges)
   mat.userData.edges = true;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, SKY, STYLE_U, PAINT_TEX, MARKS);
+    Object.assign(sh.uniforms, SKY, STYLE_U, PAINT_TEX, VILLAGE_GROUND_U, MARKS);
     sh.uniforms.uLitGain = LIGHT_K.gain;
     sh.uniforms.uMistK = LIGHT_K.mist;
     sh.uniforms.uDeep = { value: RAMP.deep };
@@ -726,6 +863,10 @@ export function painterlyNatureMaterial(opts: {
   neutralLeaf?: boolean;
   /** Preserves soft ivory-pink courtyard blossom hues instead of olive leaf tinting. */
   blossom?: boolean;
+  /** Architectural painterly mode: world-space gouache wash variation + sunlit roof/eave rim lift. */
+  arch?: boolean;
+  /** Subtle warm interior glow in shadow (for village lattice paper windows). */
+  warmGlow?: number;
   sway?: number;
   rootAO?: number;
   snowable?: boolean;
@@ -745,9 +886,11 @@ export function painterlyNatureMaterial(opts: {
   const hasRecolor = opts.recolor !== undefined ? 1 : 0;
   const neutralLeaf = opts.neutralLeaf ? 1 : 0;
   const blossom = opts.blossom ? 1 : 0;
+  const arch = opts.arch ? 1 : 0;
+  const warmGlow = opts.warmGlow ?? 0;
   const recolorCol = new THREE.Color(opts.recolor ?? 0xffffff);
   mat.customProgramCacheKey = () =>
-    `painterly-nature-v6-${foliage}-${sway > 0 ? 1 : 0}-${hasRecolor}-${neutralLeaf}-${blossom}-${opts.vertexColors ? 1 : 0}`;
+    `painterly-nature-v7-${foliage}-${sway > 0 ? 1 : 0}-${hasRecolor}-${neutralLeaf}-${blossom}-${arch}-${warmGlow > 0 ? 1 : 0}-${opts.vertexColors ? 1 : 0}`;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, SKY, STYLE_U);
     sh.uniforms.uLitGain = LIGHT_K.gain;
@@ -763,6 +906,8 @@ export function painterlyNatureMaterial(opts: {
     sh.uniforms.uRecolor = { value: recolorCol };
     sh.uniforms.uNeutralLeaf = { value: neutralLeaf };
     sh.uniforms.uBlossom = { value: blossom };
+    sh.uniforms.uArch = { value: arch };
+    sh.uniforms.uWarmGlow = { value: warmGlow };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uSway, uStyleTime;\nvarying vec3 vWP;\nvarying vec3 vWN;\nvarying float vLocalY;')
       .replace(
@@ -799,7 +944,7 @@ export function painterlyNatureMaterial(opts: {
         '#include <common>',
         /* glsl */ `#include <common>
         uniform vec3 uDeep, uShade, uHalf, uSun, uRecolor, uRegStoneTint, uRegSunTint, uRegShadeTint;
-        uniform float uLitGain, uPaint, uSnow, uRootAO, uFoliage, uSnowable, uRecolorOn, uNeutralLeaf, uBlossom;
+        uniform float uLitGain, uPaint, uSnow, uRootAO, uFoliage, uSnowable, uRecolorOn, uNeutralLeaf, uBlossom, uArch, uWarmGlow;
         varying vec3 vWP;
         varying vec3 vWN;
         varying float vLocalY;
@@ -847,8 +992,14 @@ export function painterlyNatureMaterial(opts: {
               base *= 0.84 + 0.34 * clump;
             }
           }
-          // Ground contact AO near base (roots, grass stems; subtle on pebbles)
-          float root = 1.0 - smoothstep(0.0, 0.5, vLocalY);
+          // Architectural painterly variation: broad world-space gouache wash so neighboring buildings
+          // feel individually hand-painted rather than cloned, plus subtle height-based roof dust/warmth
+          if (uArch > 0.5) {
+            float washA = fn2(vWP.xz * 0.24 + vec2(vWP.y * 0.32, 1.7)) * 0.65 + fn2(vWP.xz * 0.72 - vec2(vWP.y * 0.54, 4.1)) * 0.35;
+            base *= 0.90 + 0.20 * washA;
+          }
+          // Ground contact AO near base (roots, grass stems, stone plinths; subtle on pebbles)
+          float root = 1.0 - smoothstep(0.0, uArch > 0.5 ? 0.75 : 0.5, vLocalY);
           base *= 1.0 - root * uRootAO;
           // Sacred wilderness snow: sits crisply on upward-facing pine bough tops over dark spruce needles,
           // and softly blankets stones without dark border artifacts
@@ -867,7 +1018,17 @@ export function painterlyNatureMaterial(opts: {
           if (uFoliage > 0.5) l = l * 0.80 + 0.22;
           vec3 rl = rampOf(max(l, 0.0));
           if (uPaint > 0.5) rl *= mix(uRegShadeTint, uRegSunTint, smoothstep(0.15, 0.88, max(l, 0.0)));
+          if (uArch > 0.5) {
+            // Crisp sunlit gouache catch-light on upturned curved roof ridges & stone coping tops
+            float ridgeLift = smoothstep(0.58, 1.18, l) * smoothstep(0.35, 0.90, wn.y);
+            rl *= 1.0 + ridgeLift * 0.14;
+          }
           outgoingLight = base * rl + base * fxLit;
+          if (uWarmGlow > 0.01) {
+            // Gentle warm parchment lantern light inside village lattice windows (strongest in shadow)
+            float paper = smoothstep(0.28, 0.62, dot(base, vec3(0.35, 0.50, 0.15)));
+            outgoingLight += vec3(0.95, 0.68, 0.30) * paper * uWarmGlow * (1.0 - 0.55 * clamp(l, 0.0, 1.0));
+          }
         }
         ${SHAFTS_GLSL}
         #include <opaque_fragment>`,

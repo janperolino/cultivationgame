@@ -823,6 +823,23 @@ export const RT_TERRAIN: Record<Exclude<RtGroundKind, 'none'>, RtTerrain> = {
     ],
   },
   forest: { variants: [{ id: 'wood', weight: 1, ...FOREST_HYBRID }] },
-  village: { variants: [{ id: 'street', weight: 1, ...VILLAGE_HYBRID }] },
+  village: {
+    variants: [
+      { id: 'street', weight: 1, ...VILLAGE_HYBRID },
+      { id: 'hamlet', weight: 0.75, ...VILLAGE_HYBRID },
+      {
+        id: 'town',
+        weight: 1,
+        ...VILLAGE_HYBRID,
+        roll: { high: 0.35, size: 65, fine: 0.14, fineSize: 16, flatStarts: 8 },
+      },
+      {
+        id: 'city',
+        weight: 0.9,
+        ...VILLAGE_HYBRID,
+        roll: { high: 0.3, size: 70, fine: 0.12, fineSize: 18, flatStarts: 8 },
+      },
+    ],
+  },
   highlands: { variants: [{ id: 'broken', weight: 1, ...HIGHLANDS_HYBRID }] },
 };

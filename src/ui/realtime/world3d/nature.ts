@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { RtGround } from '../../../core/realtime/ground.ts';
-import { groundAt, waterAt } from '../../../core/realtime/ground.ts';
+import { groundAt, inThing, waterAt } from '../../../core/realtime/ground.ts';
 import { hashSeed, mulberry32 } from '../../../core/rng.ts';
 import { painterlyNatureMaterial } from './look.ts';
 
@@ -280,9 +280,23 @@ export class NatureScatter {
       const gy = Math.abs(groundAt(g, x, y + d) - groundAt(g, x, y - d)) / (2 * d);
       return { h: h0, slope: Math.hypot(gx, gy) };
     };
+    const archThings = village
+      ? g.things.filter(
+          (t) =>
+            t.kind === 'house' ||
+            t.kind === 'wall' ||
+            t.kind === 'well' ||
+            t.kind === 'cart' ||
+            t.kind === 'tower' ||
+            t.kind === 'hall' ||
+            t.kind === 'pagoda',
+        )
+      : [];
+    const onArch = (x: number, y: number) => archThings.some((t) => inThing(t, x, y, 0.55));
     const isFloor = (x: number, y: number, maxSlope = 0.36) => {
       if (Math.hypot(x, y) > R) return null;
       if (waterAt(g, x, y)) return null;
+      if (archThings.length && onArch(x, y)) return null;
       const s = slopeAt(x, y);
       if (s.slope > maxSlope) return null;
       return s.h;
@@ -398,7 +412,7 @@ export class NatureScatter {
       const dist = (0.06 + Math.sqrt(rnd()) * 0.92) * maxD;
       const cx = Math.cos(a) * dist;
       const cy = Math.sin(a) * dist;
-      if (village && dist < 14) continue;
+      if (village && dist < 24) continue;
       const pieces = (rocky ? 3 : 2) + Math.floor(rnd() * 4);
       for (let k = 0; k < pieces; k++) {
         const oa = rnd() * Math.PI * 2;
@@ -430,7 +444,7 @@ export class NatureScatter {
       const cx = Math.cos(a) * dist;
       const cy = Math.sin(a) * dist;
       if (isFloor(cx, cy) === null) continue;
-      if (village && dist < 13) continue;
+      if (village && dist < 24) continue;
       // Main anchor pebble(s) casting grounded crisp micro-shadows across the floor
       if (!lush || rnd() < 0.68) {
         addPebble(cx, cy, rocky ? 1.25 : 1.05, rocky ? 2.55 : 2.15, true);
@@ -547,6 +561,39 @@ export class NatureScatter {
         const a = rnd() * Math.PI * 2;
         const d = t.w * 1.1 + 0.55 + rnd() * 0.6;
         addBush(t.x + Math.cos(a) * d, t.y + Math.sin(a) * d, 0.45, 0.85);
+      }
+    }
+
+    // 4b. Village wall-base & courtyard-corner 3D micro-relief: delicate grass wisps, ferns & small curb stones
+    //     tucked right where stone foundations & plaster walls meet the ground (breaks flat floor plane cleanly!)
+    if (village) {
+      const wallAndHouse = archThings
+        .filter((t) => (t.kind === 'wall' || t.kind === 'house') && Math.hypot(t.x, t.y) < R * 0.92)
+        .slice(0, 95);
+      for (const t of wallAndHouse) {
+        const fx = -Math.sin(t.ang);
+        const fy = Math.cos(t.ang);
+        const rx = Math.cos(t.ang);
+        const ry = Math.sin(t.ang);
+        const tufts = t.kind === 'wall' ? 4 : 3;
+        for (let k = 0; k < tufts; k++) {
+          const side = rnd() < 0.5 ? 1 : -1;
+          const along = (rnd() - 0.5) * t.w * 0.88;
+          const out = t.d * 0.5 + 0.62 + rnd() * 0.55;
+          const gx = t.x + fx * side * out + rx * along;
+          const gy = t.y + fy * side * out + ry * along;
+          addGrass(gx, gy, rnd() < 0.25, 0.46, 0.82);
+          if (rnd() < 0.42) addPebble(gx + (rnd() - 0.5) * 0.5, gy + (rnd() - 0.5) * 0.5, 0.48, 0.95, true);
+          if (rnd() < 0.28) addPlant(gx + (rnd() - 0.5) * 0.4, gy + (rnd() - 0.5) * 0.4, 0.44, 0.78);
+        }
+        // Occasional lush garden shrub tucked at a courtyard wall corner
+        if (t.kind === 'wall' && rnd() < 0.35) {
+          const end = rnd() < 0.5 ? -1 : 1;
+          const side = rnd() < 0.5 ? 1 : -1;
+          const bx = t.x + fx * side * (t.d * 0.5 + 0.95) + rx * (end * (t.w * 0.5 - 0.5));
+          const by = t.y + fy * side * (t.d * 0.5 + 0.95) + ry * (end * (t.w * 0.5 - 0.5));
+          addBush(bx, by, 0.42, 0.74);
+        }
       }
     }
 
