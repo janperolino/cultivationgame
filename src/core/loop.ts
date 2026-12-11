@@ -11,6 +11,7 @@ import {
   SPEEDS,
 } from '../content/time.ts';
 import type { Seat } from './attention.ts';
+import { payUpkeep, seclusionStop, stopSeclusion } from './seclusion.ts';
 import { DAYS_PER_YEAR, lifespanEdgeDay, realmOf, type GameState } from './state.ts';
 
 export const TICKS_PER_SECOND = 4;
@@ -127,7 +128,7 @@ export function advance(s: GameState, realMs: number, opts: AdvanceOptions = {})
   let remaining = Math.max(0, realMs);
   let days = 0;
   let steps = 0;
-  const stopped: string | undefined = undefined;
+  let stopped: string | undefined;
 
   while (remaining > 0 && steps < (opts.maxSteps ?? Infinity)) {
     // A life that has ended stands still until a new one begins, and a fight holds the clock
@@ -141,6 +142,14 @@ export function advance(s: GameState, realMs: number, opts: AdvanceOptions = {})
         remaining = 0;
       }
       break;
+    }
+    // Seclusion ends before a step it can't take: no stones, a course set, the gate reached.
+    if (!offline && state.time.secluded) {
+      const why = seclusionStop(state, state);
+      if (why) {
+        state = stopSeclusion(state);
+        stopped = why;
+      }
     }
     const edge = lifespanEdgeDay(state.player);
     const room = edge - state.calendar.day;
@@ -157,7 +166,17 @@ export function advance(s: GameState, realMs: number, opts: AdvanceOptions = {})
       : secluded
         ? { offline, secluded, upkeep: true }
         : { offline, seat: opts.seat, upkeep: opts.upkeep ?? false };
+    const before = state;
     state = step({ ...state, calendar: { ...state.calendar, day } }, chunkDays, ctx);
+    // A month in seclusion, or at the seat, drinks its stones a day at a time.
+    if (ctx.upkeep) state = payUpkeep(state, chunkDays);
+    if (secluded && state.time.secluded) {
+      const why = seclusionStop(before, state);
+      if (why) {
+        state = stopSeclusion(state);
+        stopped = why;
+      }
+    }
     days += chunkDays;
     steps += 1;
     remaining -= chunkMs;

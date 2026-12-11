@@ -59,6 +59,9 @@ import {
   warnThenStart,
 } from './scene.ts';
 import { catchNow, figureOnScreen, startSeatInput, tickSeat } from './seat.ts';
+import { AWAY } from '../core/attention.ts';
+import { deckHeld } from '../core/cards.ts';
+import { canPayUpkeep, startSeclusion, stopSeclusion, whyNotSeclude } from '../core/seclusion.ts';
 import { loadSettings, saveSettings } from './settings.ts';
 import { technique } from '../content/techniques.ts';
 import { intentRisen, stageName as intentName } from '../core/intent.ts';
@@ -107,6 +110,8 @@ export type PauseWhy = 'you' | 'card';
 /** Offline time applied on return, with the state it started from, for the coming-back card. */
 export interface AwaySummary extends OfflineResult {
   before: GameState;
+  /** A seclusion's card rather than the dev console's time away; `stopped` says why it ended. */
+  secluded?: boolean;
 }
 
 /** What a resolved card said happened, shown until dismissed. */
@@ -218,6 +223,10 @@ export interface GameStore {
   catchOrb(x: number, y: number, inPlace: boolean): void;
   /** Pauses the clock, or plays it on. */
   togglePause(): void;
+  /** Goes into seclusion, the clock's top speed, when it can (core/seclusion.ts). */
+  seclude(): void;
+  /** Ends seclusion by your own hand: its card tells what passed. */
+  openEyes(): void;
   /** Picks the map's speed among those the life has opened; saved with the slot. */
   pickSpeed(x: number): void;
   /** Sets a map day's real length at normal speed; saved with the slot. */
@@ -287,6 +296,8 @@ let autosaveTimer: ReturnType<typeof setInterval> | null = null;
 let lastTick = 0;
 /** A long time away is being caught up, a slice at a time: the ticks wait for it. */
 let catching = false;
+/** The seclusion running: the life as it went in and the real time it has run, for its card. */
+let seclusionFrom: { before: GameState; ms: number } | null = null;
 /** Lets the page draw between a catch-up's slices. */
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 let releaseLock: (() => void) | null = null;
@@ -385,11 +396,51 @@ export const useGame = create<GameStore>()((set, get) => {
     // At Cultivate's figure the seat keeps its own pace, a year an hour; elsewhere the map's clock
     // runs at its day length and speed. Street time: on a place's screens it runs ×12 slower
     // (P3.9b), never stronger.
-    const pace = figureOnScreen() && seat.attended ? 'seat' : 'map';
-    const r = advance(state, (ms * speed) / streetSlow(), { step: playDay, seat, pace });
+    // The seat's months drink stones as seclusion's do (Jan's call), free through the opening while
+    // the first lesson is out; a pouch that can't pay a day sits at the plain rate on the map's clock.
+    const secluded = !!state.time.secluded;
+    const atSeat = !secluded && figureOnScreen() && seat.attended;
+    const free = deckHeld(state);
+    const paid = atSeat && (free || canPayUpkeep(state));
+    const pace = secluded ? 'secluded' : paid ? 'seat' : 'map';
+    const realMs = (ms * speed) / streetSlow();
+    const r = advance(state, realMs, {
+      step: playDay,
+      seat: secluded ? undefined : atSeat && !paid ? AWAY : seat,
+      pace,
+      upkeep: paid && !free,
+    });
     update(r.state);
-    pauseForCards(state, r.state);
+    if (secluded) {
+      seclusionFrom ??= { before: state, ms: 0 };
+      seclusionFrom.ms += r.usedMs;
+      if (r.stopped) endSeclusion(r.state, r.stopped);
+    } else seclusionFrom = null;
+    // In seclusion what can wait queues for its card; the clock stops only once it ends.
+    if (!r.state.time.secluded) pauseForCards(state, r.state);
     playScene(seat);
+  }
+
+  /** Seclusion has ended: its card tells what passed, and why it stopped. */
+  function endSeclusion(after: GameState, why: string) {
+    const from = seclusionFrom;
+    seclusionFrom = null;
+    if (!from) return;
+    const days = after.calendar.day - from.before.calendar.day;
+    set({
+      away: {
+        before: from.before,
+        state: after,
+        days,
+        usedMs: from.ms,
+        awayMs: from.ms,
+        countedMs: from.ms,
+        atEdge: false,
+        stopped: why,
+        secluded: true,
+      },
+    });
+    void get().saveNow();
   }
 
   /** A card that comes in while you play stops the clock until you play it on (jan-notes). */
@@ -483,7 +534,8 @@ export const useGame = create<GameStore>()((set, get) => {
     set({
       phase: 'playing',
       slot,
-      game: loaded.save.state,
+      // A seclusion saved as it ran ends there: it needs you at the screen.
+      game: stopSeclusion(loaded.save.state),
       savedAt: loaded.save.savedAt,
       away: null,
       paused: null,
@@ -847,11 +899,30 @@ export const useGame = create<GameStore>()((set, get) => {
       set((s) => ({ paused: s.paused ? null : 'you' }));
     },
 
+    seclude() {
+      const { game } = get();
+      if (!game || !holdsLock || whyNotSeclude(game)) return;
+      seclusionFrom = { before: game, ms: 0 };
+      set({ game: startSeclusion(game), paused: null, away: null });
+      void get().saveNow();
+    },
+
+    openEyes() {
+      const { game } = get();
+      if (!game?.time.secluded) return;
+      const next = stopSeclusion(game);
+      set({ game: next });
+      endSeclusion(next, 'You open your eyes.');
+    },
+
     pickSpeed(x) {
       const { game } = get();
       if (!game || !holdsLock) return;
-      const next = setMapSpeed(game, x);
-      if (next === game) return;
+      // A speed picked in seclusion ends it, back to the map's clock at that speed.
+      if (game.time.secluded) get().openEyes();
+      const now = get().game!;
+      const next = setMapSpeed(now, x);
+      if (next === now && !game.time.secluded) return;
       // Picking a speed plays the clock on, as in a map game's speed buttons.
       set({ game: next, paused: null });
       void get().saveNow();

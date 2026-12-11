@@ -5,6 +5,8 @@ import { eventKind, KIND_WORDS } from '../content/chronicle.ts';
 import { comingBackStory, type StorySection } from '../core/comingBack.ts';
 import { barSize, ladderOpen, stonesQi } from '../core/cultivation.ts';
 import { daysPerRealMs } from '../core/loop.ts';
+import { deckHeld } from '../core/cards.ts';
+import { canPayUpkeep, seclusionMonthCost } from '../core/seclusion.ts';
 import { ageYears, lifespanYears, type GameState } from '../core/state.ts';
 import { CardFeed } from './CardFeed.tsx';
 import { effectiveWheel } from '../core/wheel.ts';
@@ -66,11 +68,12 @@ function AwayCard({ away, onRead }: { away: AwaySummary; onRead: () => void }) {
       <p className="band-kicker">
         <span>While you were in seclusion</span>
         <span>
-          {formatDuration(away.countedMs)} away
+          {formatDuration(away.countedMs)} {away.secluded ? 'of real time' : 'away'}
           {away.awayMs > away.countedMs && ` of ${formatDuration(away.awayMs)}`}
         </span>
       </p>
       <h3 id="away-heading">{story.opening}</h3>
+      {away.secluded && away.stopped && <p className="away-stopped">{away.stopped}</p>}
       {story.growth.length > 0 && <p className="away-growth">{story.growth.join(' ')}</p>}
       {story.waiting && <p className="away-waiting">{story.waiting}</p>}
       {away.atEdge && <p className="warn">You woke at the edge of your lifespan.</p>}
@@ -138,6 +141,10 @@ function QiWhy({ game }: { game: GameState }) {
         : Number.isFinite(days)
           ? `Full in about ${formatDays(days)}, ${formatDuration(days / daysPerRealMs(game, 'seat'))} at the seat.`
           : 'Nothing fills it today.'}{' '}
+      {!deckHeld(game) &&
+        (canPayUpkeep(game)
+          ? `The seat drinks ${Math.ceil(seclusionMonthCost(game))} low-grade stones a month. `
+          : `The seat drinks ${Math.ceil(seclusionMonthCost(game))} low-grade stones a month and your pouch can't pay a day, so qi comes at the plain rate, on the map's clock. `)}
       <StepNeeds game={game} which="qi" />
     </>
   );
