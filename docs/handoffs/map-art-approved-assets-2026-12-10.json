@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-10",
+  "scope": "Approved visual-direction references, not production-registered terrain or symbol approval",
+  "files": [
+    {
+      "path": "output/imagegen/map-style-study-2026-12-10/09-full-border-wilds-small-symbols.png",
+      "bytes": 2037265,
+      "sha256": "cfd86da89254ecc363d91eb08aa2d48265160da83e66513047197c75bda7d459"
+    },
+    {
+      "path": "output/imagegen/map-style-study-2026-12-10/06-full-border-wilds-regional-scale.png",
+      "bytes": 2686315,
+      "sha256": "219b08026bc8a45bb503a1e57654ea0845285f9a9cb9724b2c8c7752b9b29611"
+    },
+    {
+      "path": "output/imagegen/map-style-study-2026-12-10/11-march-detail.png",
+      "bytes": 2866294,
+      "sha256": "9b352060244b461f6f71ec7c83114562ae4bd086ba81978fe2ea661458253222"
+    },
+    {
+      "path": "output/imagegen/map-style-study-2026-12-10/12-riverbend-close.png",
+      "bytes": 2969765,
+      "sha256": "b469ede708374c454e76599cfceae89fa8758d843ce1219af9671b9221b5e0b8"
+    },
+    {
+      "path": "output/imagegen/terrain-study-2026-12-09/01-core-grounds.png",
+      "bytes": 2997716,
+      "sha256": "1cbacf706700ebcaede09e37a486f0da3d86149bddf9bf73378c91c76dcf58c5"
+    },
+    {
+      "path": "output/imagegen/terrain-study-2026-12-09/02-wet-grounds.png",
+      "bytes": 2652835,
+      "sha256": "7beb6bb8bd0edf4500724960af16ec25dd9c44a011b317067f650fe0841fa1c6"
+    }
+  ]
+}

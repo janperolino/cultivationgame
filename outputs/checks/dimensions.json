@@ -1,0 +1,50 @@
+[
+  {
+    "name": "rock-face",
+    "sourceWidth": 1254,
+    "sourceHeight": 1254,
+    "width": 2048,
+    "height": 2048,
+    "resampled": true
+  },
+  {
+    "name": "rock-top",
+    "sourceWidth": 1254,
+    "sourceHeight": 1254,
+    "width": 1024,
+    "height": 1024,
+    "resampled": true
+  },
+  {
+    "name": "floor",
+    "sourceWidth": 1254,
+    "sourceHeight": 1254,
+    "width": 1024,
+    "height": 1024,
+    "resampled": true
+  },
+  {
+    "name": "floor-edge",
+    "sourceWidth": 1254,
+    "sourceHeight": 1254,
+    "width": 1024,
+    "height": 1024,
+    "resampled": true
+  },
+  {
+    "name": "leaves",
+    "sourceWidth": 1254,
+    "sourceHeight": 1254,
+    "width": 1024,
+    "height": 1024,
+    "resampled": true
+  },
+  {
+    "name": "bark",
+    "sourceWidth": 887,
+    "sourceHeight": 1774,
+    "width": 512,
+    "height": 1024,
+    "resampled": true
+  }
+]

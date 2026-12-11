@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>River-Bend · Painted relief</title><link rel="stylesheet" href="./riverbend-painted-3d.css" /></head>
+<body>
+<canvas id="surface" aria-label="Painted River-Bend terrain on an interactive three-dimensional relief surface"></canvas>
+<header><div class="brand">断天 <span>SEVERED HEAVEN</span></div><a href="./riverbend-hybrid.html">Previous terrain study ↗</a></header>
+<div class="title"><span>河湾城 · THE BORDER WILDS</span><h1>River-Bend.</h1><p>Three million lives along the water.</p></div>
+<div id="labels" aria-hidden="true"><div class="city-label">河湾城<span>RIVER-BEND CITY</span></div></div>
+<div class="controls"><nav aria-label="Map framing"><button data-view="valley" class="active">The valley</button><button data-view="city">The city</button><button data-view="ridges">The ridges</button></nav><div class="divider"></div><div class="modes" aria-label="Surface display"><button id="relief-mode" class="active" aria-pressed="true">Painted relief</button><button id="flat-mode" aria-pressed="false">Flat artwork</button></div></div>
+<details class="settings"><summary>View settings</summary><label for="depth">Relief depth <output id="depth-value">35%</output></label><input id="depth" type="range" min="0" max="70" value="35" /><label class="check"><input id="mesh" type="checkbox" /> Inspect 3D mesh</label><label class="check"><input id="names" type="checkbox" checked /> City label</label><button id="reset">Reset camera</button></details>
+<footer><span>Drag to pan <i>·</i> Scroll to zoom <i>·</i> Right-drag to tilt gently</span><span id="status">Loading the painting…</span></footer>
+<script type="module" src="./riverbend-painted-3d.ts"></script>
+</body></html>

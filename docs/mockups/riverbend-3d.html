@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>River-Bend · A valley in miniature</title>
+  <link rel="stylesheet" href="./riverbend-3d.css" />
+</head>
+<body>
+  <canvas id="valley" aria-label="Interactive three-dimensional River-Bend valley"></canvas>
+  <header><a href="./stylized-map-preview.html#riverbend">断天 <span>SEVERED HEAVEN</span></a><span class="edition">WORLD STUDIES / 002</span></header>
+  <div id="labels" aria-hidden="true"></div>
+  <section class="intro"><div class="eyebrow">THE BORDER WILDS · 河湾</div><h1>A valley<br />worth arriving in.</h1><p>River-Bend City, between the mountain passes<br />and the slow water of the March.</p><div class="rule"></div><div class="caption">A WORLD IN MINIATURE</div><p class="small">A 3D regional art study. Explore the valley,<br />the market roofs, and the road into the hills.</p></section>
+  <nav aria-label="Camera views"><button data-view="valley" class="active">The valley</button><button data-view="city">River-Bend</button><button data-view="sect">Mountain sect</button><button data-view="above">Atlas view</button></nav>
+  <div class="tools"><button id="labels-toggle" aria-pressed="true">Place names</button><button id="light-toggle" aria-pressed="false">Evening light</button><button id="reset">Reset view ↗</button></div>
+  <footer><span><b>↔</b> Drag to orbit <i>·</i> Right-drag to pan <i>·</i> Scroll to zoom</span><span id="status">Shaping the valley…</span></footer>
+  <script type="module" src="./riverbend-3d.ts"></script>
+</body>
+</html>

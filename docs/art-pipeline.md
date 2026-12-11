@@ -1,5 +1,7 @@
 # Art pipeline: GPT draws, Claude builds
 
+**Current visual direction (Jan, December 10, 2026):** [Unified art direction](art-direction.md) is the appearance authority. The chosen painted, sculptural style applies across the regional map, real-time environments and future place-illustration/UI reviews. Older realistic map and place paintings are provisional visual references, not a fidelity target for real-time terrain. Existing pipeline and asset constraints below remain; older conflicting appearance descriptions are historical.
+
 Severed Heaven keeps its look, the black void, gilt gold, qi cyan and a quiet cosmic sky, and grows richer in it. GPT (image generation in ChatGPT or Codex) paints concept screens and the still art inside them. Claude writes all the code. GPT writes none.
 
 What comes from the Jade Sanctuary prototype (Jan's Codex test, 2026-10-16, kept outside the repo) is its structure, not its jade colors: solid carved panels with real ornament at their corners instead of thin outline boxes, one painted scene at the heart of a screen, and one bright card for the thing that waits on you. The prototype also showed what to avoid: it stretched each panel image to fill its box, so the gold corners and the parchment's mountains warp whenever a panel is not the 3:4 GPT drew. Frames here are 9-slice, and paintings never stretch.

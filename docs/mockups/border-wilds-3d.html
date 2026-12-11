@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>The Border Wilds · A sea of stone</title><link rel="stylesheet" href="./riverbend-hybrid.css" /><style>aside{width:285px}.map-label.major{font-size:20px}.map-label.area{font-style:italic;color:#eadfbb}.map-label.sea{font-style:italic;font-size:23px;letter-spacing:4px;color:#b8d2d0}.map-label.sea:after,.map-label.area:after{display:none}.map-label button{padding:0;font:inherit;color:inherit;text-shadow:inherit;pointer-events:auto}.north{position:absolute;left:32px;top:103px;font:12px Georgia,serif;line-height:1.8;text-align:center;color:#e7d9b6}.north span{display:block;font-size:24px}.legend{position:absolute;right:27px;bottom:116px;padding:15px;background:#172d36d9;font-size:9px;line-height:2.2;color:#bbc8bb;border:1px solid #d4d7b320}.legend b{color:#dac08c;margin-right:8px}.note{max-width:245px}@media(max-width:1000px){aside{width:225px}.legend{display:none}}@media(max-width:650px){aside{width:185px}.north{top:180px;left:20px}}</style></head>
+<body>
+<canvas id="valley" aria-label="Three-dimensional overview of the Border Wilds, with atlas settlement locations"></canvas>
+<header><div class="brand">断天 <span>SEVERED HEAVEN</span></div><div class="study">THE BORDER WILDS / WORLD STUDY</div><a href="./riverbend-hybrid.html">Enter River-Bend valley ↗</a></header>
+<div id="labels"></div><div class="north"><span>↑</span>N</div>
+<aside><div class="eyebrow" id="eyebrow">边荒 · SIXTY THOUSAND LI</div><h1 id="title">A sea<br />of stone.</h1><p id="description">Three settled territories.<br />A wilderness between them.</p><div class="divider"></div><span class="scale-note" id="card-caption">THE BORDER WILDS</span><p class="note" id="card-note">Karst ranges and forested ravines, coastal marshes, and the crossings toward beast country.</p></aside>
+<nav aria-label="Camera views"><button data-view="region" class="active">Border Wilds</button><button data-view="march">The March</button><button data-view="stone">Stone Eyes</button><button data-view="coast">Coast & strait</button></nav>
+<div class="tools"><button id="names" aria-pressed="true">Names on</button><button id="boundaries" aria-pressed="true">Region edge on</button><button id="reset">Reset view</button></div>
+<div class="legend"><div><b>●</b> Settlements & strongholds</div><div><b>┄</b> Border Wilds boundary</div><div><b>━</b> Wall of Piled Bones</div><div><b>↗</b> Select River-Bend to enter the valley</div></div>
+<footer><span>Drag to orbit <i>·</i> Right-drag to pan <i>·</i> Scroll to zoom</span><span id="status">Building the wider world…</span></footer>
+<script type="module" src="./border-wilds-3d.ts"></script>
+</body></html>

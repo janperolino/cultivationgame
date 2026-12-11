@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>River-Bend · Separate city layer</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family:
+          Segoe UI,
+          sans-serif;
+        color: #eee5d1;
+        background: #10171b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        touch-action: none;
+        cursor: grab;
+      }
+      canvas.dragging {
+        cursor: grabbing;
+      }
+      header {
+        position: fixed;
+        left: 24px;
+        top: 22px;
+        padding: 16px 20px;
+        background: #101719e8;
+        border: 1px solid #b3995a66;
+        border-radius: 6px;
+        max-width: 350px;
+      }
+      h1 {
+        font:
+          24px Georgia,
+          serif;
+        margin: 0 0 9px;
+      }
+      p {
+        font-size: 12px;
+        color: #c6c6b9;
+        line-height: 1.5;
+        margin: 8px 0;
+      }
+      label {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        font-size: 14px;
+      }
+      input {
+        accent-color: #d1b26d;
+      }
+      button {
+        background: #182427;
+        color: #e9dbb7;
+        border: 1px solid #9d895b80;
+        padding: 7px 12px;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      nav {
+        display: flex;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      footer {
+        position: fixed;
+        bottom: 16px;
+        left: 24px;
+        padding: 8px 12px;
+        background: #101719df;
+        border-radius: 4px;
+        font-size: 12px;
+        color: #d7d6c8;
+      }
+      @media (max-width: 600px) {
+        header {
+          left: 12px;
+          top: 12px;
+          max-width: 270px;
+          padding: 12px;
+        }
+        h1 {
+          font-size: 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas
+      id="map"
+      aria-label="River-Bend local map study. Drag to pan and scroll to zoom."
+    ></canvas>
+    <header>
+      <h1>River-Bend City</h1>
+      <label><input type="checkbox" id="city" checked /> Show city layer</label>
+      <p>3 million residents · fifty-li city concept</p>
+      <p>
+        The river and landscape are one image. The city is a separate transparent layer fitted along
+        the inside bank.
+      </p>
+      <nav>
+        <button id="minus" aria-label="Zoom out">−</button
+        ><button id="plus" aria-label="Zoom in">+</button><button id="reset">Reset view</button>
+      </nav>
+      <p>Drag to pan · scroll to zoom</p>
+    </header>
+    <footer id="status" role="status">Loading river-bend study…</footer>
+    <script type="module" src="./riverbend-city-overlay.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,68 @@
+[
+  {
+    "name": "rock-face",
+    "leftRightEdgeMeanDifference": 4.088867187499996,
+    "topBottomEdgeMeanDifference": 4.265787760416662,
+    "interiorHorizontalNeighborDifference": 0.9863548278809329,
+    "interiorVerticalNeighborDifference": 1.2697041829427271,
+    "meanR": 175.94266891479492,
+    "meanG": 100.23802947998047,
+    "meanB": 44.06801223754883,
+    "luminanceStdDev": 7.857457653611392
+  },
+  {
+    "name": "rock-top",
+    "leftRightEdgeMeanDifference": 4.0950520833333295,
+    "topBottomEdgeMeanDifference": 4.525390625,
+    "interiorHorizontalNeighborDifference": 1.8118489583333486,
+    "interiorVerticalNeighborDifference": 2.5981343587239727,
+    "meanR": 191.1060333251953,
+    "meanG": 130.6497802734375,
+    "meanB": 82.72561645507812,
+    "luminanceStdDev": 9.444957261238915
+  },
+  {
+    "name": "floor",
+    "leftRightEdgeMeanDifference": 2.4602864583333375,
+    "topBottomEdgeMeanDifference": 2.3834635416666656,
+    "interiorHorizontalNeighborDifference": 0.8732757568359334,
+    "interiorVerticalNeighborDifference": 1.1131490071614445,
+    "meanR": 128.87106323242188,
+    "meanG": 91.68621826171875,
+    "meanB": 67.06913757324219,
+    "luminanceStdDev": 3.458870298502292
+  },
+  {
+    "name": "floor-edge",
+    "leftRightEdgeMeanDifference": 3.042968749999996,
+    "topBottomEdgeMeanDifference": 2.8017578124999996,
+    "interiorHorizontalNeighborDifference": 1.5280659993489711,
+    "interiorVerticalNeighborDifference": 1.9058685302734646,
+    "meanR": 123.06500244140625,
+    "meanG": 85.98373413085938,
+    "meanB": 61.39930725097656,
+    "luminanceStdDev": 6.6950501759859815
+  },
+  {
+    "name": "leaves",
+    "leftRightEdgeMeanDifference": 5.113281249999996,
+    "topBottomEdgeMeanDifference": 4.280273437499997,
+    "interiorHorizontalNeighborDifference": 1.867004394531246,
+    "interiorVerticalNeighborDifference": 2.124354044596374,
+    "meanR": 100.80487060546875,
+    "meanG": 97.03291320800781,
+    "meanB": 42.95965576171875,
+    "luminanceStdDev": 18.43533544380409
+  },
+  {
+    "name": "bark",
+    "leftRightEdgeMeanDifference": 6.547526041666669,
+    "topBottomEdgeMeanDifference": 6.140625000000003,
+    "interiorHorizontalNeighborDifference": 5.351694742838564,
+    "interiorVerticalNeighborDifference": 3.13710530598958,
+    "meanR": 95.81890869140625,
+    "meanG": 62.172119140625,
+    "meanB": 43.660400390625,
+    "luminanceStdDev": 17.018394049933896
+  }
+]
