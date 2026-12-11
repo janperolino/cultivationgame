@@ -1092,6 +1092,21 @@ function FeelSwitches(props: { setup: Setup; onChange(s: Setup): void }) {
   );
 }
 
+/**
+ * The fight for a screen's first render, built once. React's strict mode (the dev build's) asks for a state's first
+ * value twice in the one render and keeps one of them, and a fight's ground is the slow part of opening it (a second
+ * or more at Core Formation): the second asking is given the first's. The note of it is dropped as the render ends,
+ * so a screen opened later with the same settings builds its own.
+ */
+let justMade: { setup: Setup; mode: Mode; fight: RtFight } | null = null;
+function makeFightOnce(setup: Setup, mode: Mode): RtFight {
+  if (justMade?.setup === setup && justMade.mode === mode) return justMade.fight;
+  const fight = makeFight(setup, mode);
+  justMade = { setup, mode, fight };
+  queueMicrotask(() => (justMade = null));
+  return fight;
+}
+
 function makeFight(setup: Setup, mode: Mode): RtFight {
   if (mode.kind === 'stress') {
     const half = Math.floor(mode.count / 2);
@@ -1229,7 +1244,7 @@ function FightCanvas(props: { setup: Setup; mode: Mode; onBack(): void; onAgain(
   );
   // the loadout as the fight began (it can't change mid-fight)
   const [{ hotbar, moves }] = useState(() => ({ hotbar: setup.hotbar, moves: setup.moves }));
-  const [fight] = useState(() => makeFight(setup, mode));
+  const [fight] = useState(() => makeFightOnce(setup, mode));
   // the VFX library's lab over the fight (&vfx; vfx/VfxLab.tsx), and the 3D scene it plays in once it is made
   const [vfxLab] = useState(() => new URLSearchParams(location.search).has('vfx'));
   const world3dRef = useRef<World3d | null>(null);
