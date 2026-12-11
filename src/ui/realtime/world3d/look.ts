@@ -899,8 +899,10 @@ export function painterlyNatureMaterial(opts: {
   const arch = opts.arch ? 1 : 0;
   const warmGlow = opts.warmGlow ?? 0;
   const recolorCol = new THREE.Color(opts.recolor ?? 0xffffff);
-  mat.customProgramCacheKey = () =>
-    `painterly-nature-v7-${foliage}-${sway > 0 ? 1 : 0}-${hasRecolor}-${neutralLeaf}-${blossom}-${arch}-${warmGlow > 0 ? 1 : 0}-${opts.vertexColors ? 1 : 0}`;
+  // (one key for them all: what tells a leaf from a roof here is uniforms, not the shader's text, so every material
+  // that three itself would give the same program shares it. A key a kind made a village compile some twenty copies
+  // of the one shader, a fifth of a second each, where it needs six.)
+  mat.customProgramCacheKey = () => 'painterly-nature-v8';
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, SKY, STYLE_U);
     sh.uniforms.uLitGain = LIGHT_K.gain;
