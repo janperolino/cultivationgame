@@ -20,7 +20,7 @@ What every screen follows:
 | Dwelling | pacified-fort banner |
 | Journal | qm-jingzhong-si banner |
 | Trees | qm-xingyun-jing banner |
-| Bag | cultivate scene, left side, gear slots around the seated figure |
+| Bag | grain-ford banner, with everything on the right |
 | Character | cultivate scene, centre |
 | People | qm-qian-shi banner |
 | Chronicle | qm-hewan-cheng banner (the river) |
