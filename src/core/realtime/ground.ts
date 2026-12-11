@@ -796,11 +796,13 @@ export function makeGround(
       const chips = Array.from({ length: 7 }, (_, i) => chippedEdge(i < 2 ? 3.4 : 4.2));
       const n0 = (x: number) => Math.max(6, north(x) - bend(x) + teethN(x) + chips[0]!(x));
       const s0 = (x: number) => Math.max(6, south(x) + bend(x) + teethS(x) + chips[1]!(x));
-      const n1 = (x: number) => n0(x) + Math.max(0.8, 4 + a1(x) + chips[2]!(x));
-      const n2 = (x: number) => Math.max(n1(x) + 0.8, n0(x) + 14 + a2(x) + chips[3]!(x));
-      const n3 = (x: number) => Math.max(n2(x) + 1, n0(x) + 28 + a3(x) + chips[4]!(x));
-      const s1 = (x: number) => s0(x) + Math.max(0.8, 5 + b1(x) + chips[5]!(x));
-      const s2 = (x: number) => Math.max(s1(x) + 1, s0(x) + 17 + b2(x) + chips[6]!(x));
+      // Keep the beds close enough to read as one massive fractured cliff.
+      // Wide setbacks made a staircase of flat patios instead of a canyon wall.
+      const n1 = (x: number) => n0(x) + Math.max(1, 2 + a1(x) * .25 + chips[2]!(x) * .35);
+      const n2 = (x: number) => Math.max(n1(x) + 1.2, n0(x) + 6 + a2(x) * .22 + chips[3]!(x) * .35);
+      const n3 = (x: number) => Math.max(n2(x) + 1.2, n0(x) + 11 + a3(x) * .2 + chips[4]!(x) * .35);
+      const s1 = (x: number) => s0(x) + Math.max(1, 2 + b1(x) * .25 + chips[5]!(x) * .35);
+      const s2 = (x: number) => Math.max(s1(x) + 1.5, s0(x) + 7 + b2(x) * .2 + chips[6]!(x) * .35);
       // Modest relief belongs to the shelf itself, not a row of extra rocks on top.
       // Broad two-dimensional rises and dips vary the lip elevation and the top plane.
       const relief = (x: number, y: number, base: number) => {
@@ -814,19 +816,47 @@ export function makeGround(
         const b = value(ix, iy + 1) * (1 - sx) + value(ix + 1, iy + 1) * sx;
         return base + ((a * (1 - sy) + b * sy) * 2 - 1) * Math.min(4, base * 0.3);
       };
+      const slabRng = new Rng(hashSeed(`canyon/slabs/${seed >>> 0}`));
       const shelf = (side: number, edge: (x: number) => number, base: number, lower: number) => {
         plans.push({ top: base + Math.min(4, base * 0.3), at: (x, y) => side * y >= edge(x) ? relief(x, y, base) : NaN });
-        if (base < 9) return;
-        // Discontinuous shoulders BELOW the existing lip break a sheer extrusion
-        // into overlapping slabs. They never add a crown above the shelf.
-        plans.push({
-          top: (base + lower) / 2 + 4,
-          at: (x, y) => {
-            const [a, b] = jitter(Math.floor(x / 7), Math.round(base), salt + 431);
-            if (a < 0.4 || side * y < edge(x) - (0.5 + b * 2.8)) return NaN;
-            return (relief(x, y, base) + relief(x, y, lower)) / 2;
-          },
-        });
+        // Large rectangular blocks intersect the bank, with independent widths,
+        // projections and flat tops. Stagger two courses so the face has broad
+        // steps and corners rather than one extrusion with a noisy outline.
+        for (let course = 0; course < 2; course++) {
+          const slabs: { x0: number; x1: number; front: number; back: number; h: number; skew: number; bevel: number; tilt: number }[] = [];
+          for (let x = -E - 12 + slabRng.next() * 8; x < E + 8;) {
+            const width = 5 + slabRng.next() * 11;
+            const x0 = x;
+            x += width + 1 + slabRng.next() * 5;
+            if (slabRng.next() < 0.18) continue;
+            const x1 = x0 + width;
+            // Sample the whole attachment so a block does not float beside a bend.
+            const bank = Math.min(edge(x0), edge((x0 + x1) / 2), edge(x1));
+            const front = Math.max(4.5, bank - (course === 0 ? 3 : 1.5) - slabRng.next() * 4);
+            const back = Math.max(edge(x0), edge((x0 + x1) / 2), edge(x1)) + 4;
+            const h = lower + (base - lower) * (course === 0 ? 0.25 + slabRng.next() * 0.2 : 0.65 + slabRng.next() * 0.25);
+            if (starts.some(([sx, sy]) => sx > x0 - 3 && sx < x1 + 3 && side * sy > front - 3 && side * sy < back + 3)) continue;
+            slabs.push({ x0, x1, front, back, h, skew: (slabRng.next()-.5)*.5, bevel: .6+slabRng.next()*1.4, tilt: (slabRng.next()-.5)*.1 });
+          }
+          plans.push({
+            top: base,
+            at: (x, y) => {
+              let height = NaN;
+              for (const slab of slabs) {
+                const dx=x-(slab.x0+slab.x1)/2;
+                const across=side*y-slab.skew*dx;
+                const end=Math.min(x-slab.x0,slab.x1-x);
+                // Cut the front corners on oblique fracture planes. A small tilt
+                // varies the top plane without turning every slab into a hill.
+                if (end>=0 && across>=slab.front+Math.max(0,slab.bevel-end) && across<=slab.back) {
+                  const h=slab.h+dx*slab.tilt;
+                  height=Number.isNaN(height)?h:Math.max(height,h);
+                }
+              }
+              return height;
+            },
+          });
+        }
       };
       const wayUp = (x0: number, y0: number, x1: number, y1: number, w: number, h0: number, h1: number) =>
         plans.push(ramp(x0, y0, x1, y1, w, relief(x0, y0, h0), relief(x1, y1, h1)));

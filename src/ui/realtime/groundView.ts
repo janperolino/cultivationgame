@@ -8,7 +8,7 @@
 // to the left (R3's sun) with cast shadows, the seams between chunks drawn in, a worn chunk cracked and a fallen one
 // rubble; only the columns of a chunk that changed are redrawn. Painted materials replace the flat tones as they
 // land (docs/terrain-materials).
-import { Graphics, Sprite, Texture } from 'pixi.js';
+import { CanvasSource, Graphics, Sprite, Texture } from 'pixi.js';
 import type { RtGroundKind } from '../../content/realtimeGround.ts';
 import {
   fallSeconds,
@@ -22,6 +22,7 @@ import { hashSeed, mulberry32 } from '../../core/rng.ts';
 import { SUN } from './view.ts';
 import { ROCK_PX, rockDepth } from './depth.ts';
 import { groundDamage } from './groundDamage.ts';
+import { CanyonView } from './canyonView.ts';
 import { rtWear, type RtChunk } from '../../core/realtime/ground.ts';
 
 /** A ground's colours: the floor and the heights (low to high), a cliff's face, rock freshly bared, grain. */
@@ -149,6 +150,7 @@ export class GroundView {
   version = 0;
   /** R5.2: metres a stratum of a cliff's face is, by the map's size (2 m on Qi Condensation's). */
   private readonly stratum: number;
+  private canyonView: CanyonView | null = null;
 
   constructor(
     private readonly g: RtGround,
@@ -156,13 +158,16 @@ export class GroundView {
   ) {
     this.pal = PALETTES[g.kind as Exclude<RtGroundKind, 'none'>] ?? PALETTES.field;
     this.stratum = 2 * Math.max(1, g.half / 45) ** 0.6;
-    this.canvas.width = this.canvas.height = PX;
+    const resolution = g.kind === 'canyon' && !original ? 2 : 1;
+    this.canvas.width = this.canvas.height = PX * resolution;
     this.ctx = this.canvas.getContext('2d')!;
     this.img = this.ctx.createImageData(PX, PX);
     this.fill(0, FN - 1, 0, FN - 1);
     const rnd = mulberry32(hashSeed(`ground-view/${g.kind}/${g.radius}`));
     this.noise = new Float32Array(64 * 64).map(() => rnd());
-    this.sprite = new Sprite(Texture.from(this.canvas));
+    this.sprite = new Sprite(resolution===1?Texture.from(this.canvas):new Texture({
+      source:new CanvasSource({resource:this.canvas,width:PX,height:PX,resolution}),
+    }));
     this.sprite.position.set(-g.half, -g.half);
     this.sprite.width = this.sprite.height = g.half * 2;
     for (const m of MATERIALS) {
@@ -383,6 +388,14 @@ export class GroundView {
   /** Brings the texture up to the chunks cracked or broken since the last call, and to the view's lean (k). */
   sync(k: number) {
     const g = this.g;
+    if (g.kind === 'canyon' && !this.original && !this.plain) {
+      this.canyonView ??= new CanyonView(g, PX);
+      if (this.canyonView.render(k, this.ctx, this.depth, rockDepth().data)) {
+        this.k = k;
+        this.uploaded();
+      }
+      return;
+    }
     if (g.kind === 'canyon' && !this.original && this.damageRevision !== g.changed.length) {
       this.damage = groundDamage(g);
       this.damageRevision = g.changed.length;
@@ -488,7 +501,9 @@ export class GroundView {
     this.plain = true;
     this.k = Math.tan(rad);
     this.render(0, PX - 1);
-    this.ctx.putImageData(this.img, 0, 0);
+    const source=document.createElement('canvas');
+    source.width=source.height=PX;
+    source.getContext('2d')!.putImageData(this.img,0,0);
     this.plain = false;
     const canvas = document.createElement('canvas');
     canvas.width = w;
@@ -504,9 +519,10 @@ export class GroundView {
       h: Math.round(PX * Math.cos(rad) * s),
     };
     c.imageSmoothingQuality = 'high';
-    c.drawImage(this.canvas, rect.x, rect.y, rect.w, rect.h);
+    c.drawImage(source, rect.x, rect.y, rect.w, rect.h);
     // (the next sync() draws the ground again, at the view's own tilt)
     this.k = -1;
+    this.canyonView?.invalidate();
     return { canvas, rect, kind: this.g.kind };
   }
 
@@ -754,6 +770,7 @@ export class GroundView {
 
   destroy() {
     this.dead = true;
+    this.canyonView?.destroy();
     this.sprite.destroy({ texture: true, textureSource: true });
   }
 }

@@ -39,3 +39,27 @@ The raised lip rocks were rejected and removed. The shelves themselves now have 
 
 All procedural details are anchored in world coordinates and retain the local damage-crack behavior. The 30 terrain/stress tests pass after the shoulder and edge changes. The preview omits the game's existing props and fighters, as its caption states.
 
+## Rectangular cliff slabs
+
+The narrow contour-following shoulders are replaced by two staggered courses of large rectangular slabs along every shelf. Seeded blocks vary independently in width (5–16 m), outward projection and flat top height. Each block extends back into the bank; lower and upper courses overlap to produce substantial ledges and corners. A central floor corridor and the fighter starts stay clear. These are physical, destructible terrain layers. The existing preview uses the revised layout when reloaded.
+
+## Continuous cliff mesh study
+
+The canyon now uses `canyonGeometry.ts` and `canyonView.ts` through GroundView. The geometry extractor solves the procedural layer boundaries between simulation samples, so angled slab edges are not extruded square grid cells. Exposed walls are split into sediment-height bands and displaced in world space: staggered fracture blocks, broader bulges/recesses and finer bedding relief. Top and bottom joins stay fixed. Wider bed setbacks were reduced so the walls read as one tall rock mass rather than a staircase of flat platforms.
+
+Three renders the mesh offscreen with directional shadows, sandstone variation, sediment beds, fracture patches, surface relief and contact occlusion. Its image and world-y depth feed the existing Pixi terrain sprite and fighter occlusion mask. Intact hits refresh the stress material; broken chunks rebuild the geometry from the live terrain. This displacement is a visual rock skin around the collision field, not an overhang collision system.
+
+The requested scope is cliff shape and texture. Additional grass and loose-rock generation has been saved in `canyonDressing.ts` for later; it is not imported or rendered. Existing game props are separate. The preview offers close/whole-canyon views and the previous renderer for comparison. Its old crop assumed a 720 px texture; that has been corrected for the actual texture size.
+
+Browser iterations were inspected on seeds 42 and 43, and the renderer was smoke-tested with fighters at multiple camera tilts. Focused tests cover connected starts, deterministic layouts, destruction, exact oblique mesh contours and GPU-to-game depth orientation.
+
+Final checks: production build passed and all 37 focused terrain, stress and mesh tests passed. Broader face displacement was increased after the close-up review so the cliff bulges are easier to read; the surface remains a prototype rather than a match for the painted reference.
+
+## Fractured sandstone reference pass
+
+The later close-up reference calls for angular upper masses, recessed lower faces, deep vertical faults and chipped caps. `canyonRock.ts` defines that sandstone cross-section separately from mesh extraction. Unevenly spaced fracture columns continue through multiple sediment beds; the material uses the same columns for weathering and fissures. Wall faces now have long planar sections below a projecting shoulder instead of repeated smooth bulges. Cap bevels and small cuts change the silhouette, while staying joined to the top and floor meshes. Unsculpted extraction remains available for checking the underlying collision contour.
+
+Colour now renders at 2880 px with Pixi texture resolution 2. Its logical size remains 1440 px, so the existing depth mask and fighter UV mapping stay aligned. The plain blockout renders to a separate canvas. No scene dressing is enabled.
+
+A continuous eroded core sits behind the sculpted skin, keeping deep joints backed by rock. The core follows the live height field and also rebuilds after destruction. Browser checks covered two seeds and the in-game 50-degree camera; the new fracture shaping and lip bounds have dedicated tests.
+
