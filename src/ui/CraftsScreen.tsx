@@ -74,6 +74,7 @@ import { capitalize } from '../content/words.ts';
 import { formatPercent } from './format.ts';
 import { sitDown, standUp, useFurnace } from './furnace.ts';
 import { addThing, countThing, type Tossed } from './experiment.ts';
+import { CaveBackdrop } from './CaveBackdrop.tsx';
 import { Mouth, Reads, Shelf } from './ExperimentPanels.tsx';
 import { FarmingPage } from './FarmingPage.tsx';
 import { ForgeScene } from './ForgeScene.tsx';
@@ -292,226 +293,244 @@ export function CraftsScreen() {
 
   return (
     <div className="crafts">
-      <nav className="crafts-pages" aria-label="Crafts">
-        {CRAFT_IDS.map((k) => (
-          <button
-            key={k}
-            type="button"
-            className={`crafts-page${k === page ? ' is-current' : ''}`}
-            disabled={!BUILT.includes(k)}
-            title={BUILT.includes(k) ? undefined : 'Opens with its own phase.'}
-            onClick={() => {
-              // Another page leaves the bench's scene: the hand stops with it (review 2026-10-21).
-              if (k !== page) standUp();
-              setPage(k);
-              setTossed([]);
-              setWhy(null);
-            }}
-          >
-            {CRAFTS[k].page} <span className="hanzi">{CRAFTS[k].hanzi}</span>
-            {lit.has(k) && <i className="crafts-dot" aria-label="a card waits" />}
-          </button>
-        ))}
-        <span className="crafts-hours">
-          {/* The bench waits on the road (core/life.ts), whatever the wheel says (review 2026-10-21). */}
-          {game.map?.course && hours > 0
-            ? 'Travelling: the bench waits for you to stop'
-            : hours > 0
-              ? `${hours} craft hour${hours === 1 ? '' : 's'} a day`
-              : 'No craft hours on the wheel'}
-          {' · '}
-          <button type="button" className="link-button" onClick={() => go('routine')}>
-            set on Routine
-          </button>
-        </span>
-      </nav>
-      {page === 'farming' ? (
-        <FarmingPage game={game} families={<Families c={c} craft="farming" />} />
-      ) : (
-        <div className="crafts-columns">
-          <section className="panel crafts-left">
-            {experiments(page) && (
-              <div className="exp-tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={!experimenting}
-                  className={!experimenting ? 'is-current' : ''}
-                  onClick={() => setTab('recipes')}
-                >
-                  Recipes
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={experimenting}
-                  className={experimenting ? 'is-current' : ''}
-                  onClick={() => {
-                    setTab('experiment');
+      {/* The cave behind, dimmed, as on Routine: the page floats on the scene with no boxes. */}
+      <div className="crafts-scene" aria-hidden="true">
+        <CaveBackdrop />
+        <div className="crafts-scrim" />
+      </div>
+      <div className="crafts-body">
+        <nav className="crafts-pages" aria-label="Crafts">
+          {CRAFT_IDS.map((k) => (
+            <button
+              key={k}
+              type="button"
+              className={`crafts-page${k === page ? ' is-current' : ''}`}
+              disabled={!BUILT.includes(k)}
+              title={BUILT.includes(k) ? undefined : 'Opens with its own phase.'}
+              onClick={() => {
+                // Another page leaves the bench's scene: the hand stops with it (review 2026-10-21).
+                if (k !== page) standUp();
+                setPage(k);
+                setTossed([]);
+                setWhy(null);
+              }}
+            >
+              {CRAFTS[k].page} <span className="hanzi">{CRAFTS[k].hanzi}</span>
+              {lit.has(k) && <i className="crafts-dot" aria-label="a card waits" />}
+            </button>
+          ))}
+          <span className="crafts-hours">
+            {/* The bench waits on the road (core/life.ts), whatever the wheel says (review 2026-10-21). */}
+            {game.map?.course && hours > 0
+              ? 'Travelling: the bench waits for you to stop'
+              : hours > 0
+                ? `${hours} craft hour${hours === 1 ? '' : 's'} a day`
+                : 'No craft hours on the wheel'}
+            {' · '}
+            <button type="button" className="link-button" onClick={() => go('routine')}>
+              set on Routine
+            </button>
+          </span>
+        </nav>
+        {page === 'farming' ? (
+          <FarmingPage game={game} families={<Families c={c} craft="farming" />} />
+        ) : (
+          <div className="crafts-columns">
+            <section className="panel crafts-left">
+              {experiments(page) && (
+                <div className="exp-tabs" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={!experimenting}
+                    className={!experimenting ? 'is-current' : ''}
+                    onClick={() => setTab('recipes')}
+                  >
+                    Recipes
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={experimenting}
+                    className={experimenting ? 'is-current' : ''}
+                    onClick={() => {
+                      setTab('experiment');
+                      setWhy(null);
+                    }}
+                  >
+                    Experiment <span className="hanzi">试</span>
+                  </button>
+                </div>
+              )}
+              {experimenting && experiments(page) ? (
+                <Shelf
+                  c={c}
+                  craft={page}
+                  tossed={tossed}
+                  onAdd={(thing) => {
+                    setTossed((t) => addThing(t, page, thing));
                     setWhy(null);
                   }}
-                >
-                  Experiment <span className="hanzi">试</span>
-                </button>
+                />
+              ) : (
+                <>
+                  <h2 className="panel-heading">The {CRAFTS[page].tool}</h2>
+                  <Tools c={c} craft={page} />
+                  <h2 className="panel-heading">Recipes known</h2>
+                  <Recipes c={c} craft={page} pick={pick} onPick={setPick} />
+                  {pick && <RecipeCard c={c} r={recipe(pick)} spot={spot} onQueue={queue} />}
+                  {why && <p className="warn">{why}</p>}
+                  {QUEUED_ONLY.includes(page) && <p className="muted">{words(page).line}</p>}
+                </>
+              )}
+              {!experimenting && page === 'refining' && (
+                <>
+                  <h2 className="panel-heading">To mend</h2>
+                  <Mends
+                    c={c}
+                    onMend={(thing) => {
+                      let reason: string | null = null;
+                      change((p) => {
+                        const r = queueMend(p, thing);
+                        reason = r.reason;
+                        return r.cultivator;
+                      });
+                      setWhy(reason);
+                    }}
+                  />
+                </>
+              )}
+              {sitting && (
+                <>
+                  <h2 className="panel-heading">The bench</h2>
+                  <Bench c={c} onChange={change} />
+                  <Tray c={c} onTake={() => change(takeTray)} />
+                </>
+              )}
+            </section>
+            {sitting && (atCraft === 'refining' || playing) ? (
+              <section className="panel crafts-furnace">
+                <div className="crafts-furnace-top">
+                  <h2 className="panel-heading">
+                    {words(atCraft).at} <span className="hanzi">{words(atCraft).hanzi}</span>
+                  </h2>
+                  <button type="button" className="button button-quiet" onClick={standUp}>
+                    Stand up
+                  </button>
+                </div>
+                {/* Sitting at an empty bench is allowed (the crafts play checkpoint: sit before you
+                  queue), but it says so plainly, so a round never seems to make nothing silently
+                  (Jan's playtest after S1). */}
+                {!c.crafts.front && c.crafts.bench.length === 0 && (
+                  <p className="crafts-warming">
+                    <b>Warming your hand.</b> Nothing is on the bench, so these rounds make nothing:
+                    queue a batch and it starts at the hand you hold.
+                  </p>
+                )}
+                {atCraft === 'refining' ? (
+                  <ForgeScene key="forge" game={game} family={family} />
+                ) : atCraft === 'talismans' ? (
+                  <TalismanScene key="desk" game={game} family={family} />
+                ) : (
+                  playRecipe && <FurnaceScene key="furnace" game={game} recipe={playRecipe} />
+                )}
+                <p className="crafts-furnace-line muted">{words(atCraft).line}</p>
+                <BatchHand c={c} />
+              </section>
+            ) : (
+              <div className="crafts-middle">
+                {experimenting && experiments(page) && (
+                  <section className="panel">
+                    <h2 className="panel-heading">{MOUTH_HEADS[page][0]}</h2>
+                    <Mouth
+                      c={c}
+                      craft={page}
+                      tossed={tossed}
+                      sets={sets}
+                      onSets={setSets}
+                      onCount={(thing, by) => {
+                        setTossed((t) => countThing(t, thing, by));
+                        setWhy(null);
+                      }}
+                      onEmpty={() => {
+                        setTossed([]);
+                        setWhy(null);
+                      }}
+                      onQueue={() => throwNow(false)}
+                      onSit={() => throwNow(true)}
+                      why={why}
+                    />
+                  </section>
+                )}
+                <section className="panel crafts-bench">
+                  <div className="crafts-furnace-top">
+                    <h2 className="panel-heading">The bench</h2>
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={!sitOn || QUEUED_ONLY.includes(sitOn.craft)}
+                      title={
+                        !sitOn
+                          ? `A ${CRAFTS[page].tool} and a recipe in hand, and you can sit at it.`
+                          : QUEUED_ONLY.includes(sitOn.craft)
+                            ? words(sitOn.craft).line
+                            : undefined
+                      }
+                      onClick={() =>
+                        sitOn &&
+                        !QUEUED_ONLY.includes(sitOn.craft) &&
+                        sitDown(sitOn.recipe, sitOn.craft)
+                      }
+                    >
+                      {words(headCraft ?? page).sit}
+                    </button>
+                  </div>
+                  <Bench c={c} onChange={change} />
+                  <Tray c={c} onTake={() => change(takeTray)} />
+                  <Recent c={c} />
+                </section>
               </div>
             )}
             {experimenting && experiments(page) ? (
-              <Shelf
-                c={c}
-                craft={page}
-                tossed={tossed}
-                onAdd={(thing) => {
-                  setTossed((t) => addThing(t, page, thing));
-                  setWhy(null);
-                }}
-              />
-            ) : (
-              <>
-                <h2 className="panel-heading">The {CRAFTS[page].tool}</h2>
-                <Tools c={c} craft={page} />
-                <h2 className="panel-heading">Recipes known</h2>
-                <Recipes c={c} craft={page} pick={pick} onPick={setPick} />
-                {pick && <RecipeCard c={c} r={recipe(pick)} spot={spot} onQueue={queue} />}
-                {why && <p className="warn">{why}</p>}
-                {QUEUED_ONLY.includes(page) && <p className="muted">{words(page).line}</p>}
-              </>
-            )}
-            {!experimenting && page === 'refining' && (
-              <>
-                <h2 className="panel-heading">To mend</h2>
-                <Mends
-                  c={c}
-                  onMend={(thing) => {
-                    let reason: string | null = null;
-                    change((p) => {
-                      const r = queueMend(p, thing);
-                      reason = r.reason;
-                      return r.cultivator;
-                    });
-                    setWhy(reason);
-                  }}
-                />
-              </>
-            )}
-            {sitting && (
-              <>
-                <h2 className="panel-heading">The bench</h2>
-                <Bench c={c} onChange={change} />
-                <Tray c={c} onTake={() => change(takeTray)} />
-              </>
-            )}
-          </section>
-          {sitting && (atCraft === 'refining' || playing) ? (
-            <section className="panel crafts-furnace">
-              <div className="crafts-furnace-top">
-                <h2 className="panel-heading">
-                  {words(atCraft).at} <span className="hanzi">{words(atCraft).hanzi}</span>
-                </h2>
-                <button type="button" className="button button-quiet" onClick={standUp}>
-                  Stand up
-                </button>
-              </div>
-              {/* Sitting at an empty bench is allowed (the crafts play checkpoint: sit before you
-                  queue), but it says so plainly, so a round never seems to make nothing silently
-                  (Jan's playtest after S1). */}
-              {!c.crafts.front && c.crafts.bench.length === 0 && (
-                <p className="crafts-warming">
-                  <b>Warming your hand.</b> Nothing is on the bench, so these rounds make nothing:
-                  queue a batch and it starts at the hand you hold.
-                </p>
-              )}
-              {atCraft === 'refining' ? (
-                <ForgeScene key="forge" game={game} family={family} />
-              ) : atCraft === 'talismans' ? (
-                <TalismanScene key="desk" game={game} family={family} />
-              ) : (
-                playRecipe && <FurnaceScene key="furnace" game={game} recipe={playRecipe} />
-              )}
-              <p className="crafts-furnace-line muted">{words(atCraft).line}</p>
-              <BatchHand c={c} />
-            </section>
-          ) : (
-            <div className="crafts-middle">
-              {experimenting && experiments(page) && (
-                <section className="panel">
-                  <h2 className="panel-heading">{MOUTH_HEADS[page][0]}</h2>
-                  <Mouth
-                    c={c}
-                    craft={page}
-                    tossed={tossed}
-                    sets={sets}
-                    onSets={setSets}
-                    onCount={(thing, by) => {
-                      setTossed((t) => countThing(t, thing, by));
-                      setWhy(null);
-                    }}
-                    onEmpty={() => {
-                      setTossed([]);
-                      setWhy(null);
-                    }}
-                    onQueue={() => throwNow(false)}
-                    onSit={() => throwNow(true)}
-                    why={why}
-                  />
-                </section>
-              )}
-              <section className="panel crafts-bench">
-                <div className="crafts-furnace-top">
-                  <h2 className="panel-heading">The bench</h2>
-                  <button
-                    type="button"
-                    className="button"
-                    disabled={!sitOn || QUEUED_ONLY.includes(sitOn.craft)}
-                    title={
-                      !sitOn
-                        ? `A ${CRAFTS[page].tool} and a recipe in hand, and you can sit at it.`
-                        : QUEUED_ONLY.includes(sitOn.craft)
-                          ? words(sitOn.craft).line
-                          : undefined
-                    }
-                    onClick={() =>
-                      sitOn &&
-                      !QUEUED_ONLY.includes(sitOn.craft) &&
-                      sitDown(sitOn.recipe, sitOn.craft)
-                    }
-                  >
-                    {words(headCraft ?? page).sit}
-                  </button>
-                </div>
-                <Bench c={c} onChange={change} />
-                <Tray c={c} onTake={() => change(takeTray)} />
-                <Recent c={c} />
+              <section className="panel crafts-right">
+                <h2 className="panel-heading">{MOUTH_HEADS[page][1]}</h2>
+                <Reads craft={page} />
+                <h2 className="panel-heading">Mastery by family</h2>
+                <Families c={c} craft={page} />
+                {sitting && <Recent c={c} />}
               </section>
-            </div>
-          )}
-          {experimenting && experiments(page) ? (
-            <section className="panel crafts-right">
-              <h2 className="panel-heading">{MOUTH_HEADS[page][1]}</h2>
-              <Reads craft={page} />
-              <h2 className="panel-heading">Mastery by family</h2>
-              <Families c={c} craft={page} />
-              {sitting && <Recent c={c} />}
-            </section>
-          ) : (
-            <section className="panel crafts-right">
-              <Commissions game={game} craft={page} />
-              <h2 className="panel-heading">
-                Grade and name <span className="hanzi">品 · 名</span>
-              </h2>
-              <GradeAndName game={game} craft={page} />
-              <h2 className="panel-heading">Mastery by family</h2>
-              <Families c={c} craft={page} />
-              <h2 className="panel-heading">The soul gate</h2>
-              <SoulGate c={c} />
-              <h2 className="panel-heading">Steady hands 稳手</h2>
-              <SteadyHands c={c} craft={page} />
-              <h2 className="panel-heading">The land</h2>
-              <Land c={c} craft={page} spot={spot} />
-              {sitting && <Recent c={c} />}
-            </section>
-          )}
-        </div>
-      )}
+            ) : (
+              <section className="panel crafts-right">
+                <Commissions game={game} craft={page} />
+                <h2 className="panel-heading">
+                  Grade and name <span className="hanzi">品 · 名</span>
+                </h2>
+                <GradeAndName game={game} craft={page} />
+                <h2 className="panel-heading">Mastery by family</h2>
+                <Families c={c} craft={page} />
+                {/* Read now and then, so folded to a line each until opened. */}
+                <div className="crafts-folds">
+                  <details className="crafts-fold">
+                    <summary>The soul gate</summary>
+                    <SoulGate c={c} />
+                  </details>
+                  <details className="crafts-fold">
+                    <summary>
+                      Steady hands <span className="hanzi">稳手</span>
+                    </summary>
+                    <SteadyHands c={c} craft={page} />
+                  </details>
+                  <details className="crafts-fold">
+                    <summary>The land</summary>
+                    <Land c={c} craft={page} spot={spot} />
+                  </details>
+                </div>
+                {sitting && <Recent c={c} />}
+              </section>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

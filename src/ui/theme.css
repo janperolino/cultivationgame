@@ -14816,7 +14816,9 @@ p.map-above {
   font: inherit;
   font-size: calc(12.5px * var(--text-scale));
   cursor: pointer;
-  transition: border-color 0.12s ease, background-color 0.12s ease;
+  transition:
+    border-color 0.12s ease,
+    background-color 0.12s ease;
 }
 
 .city-map-pill .hanzi {
@@ -14874,4 +14876,241 @@ p.map-above {
   color: var(--gilt);
   font-size: calc(12px * var(--text-scale));
   margin-top: 4px;
+}
+
+/* ---------------------------------------------------------------- Crafts as a scene */
+/* Crafts carries the Cultivate and Routine look down the rail (docs/mockups/ui-column/crafts.html):
+   the cave behind, dimmed under still scrims, the top floating over it, and the page flat on the
+   scene with hairlines between its parts and no boxes. The page scrolls; the scene stays put. */
+.shell.is-crafts .main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.shell.is-crafts .shell-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  text-shadow: 0 1px 10px rgb(0 0 0 / 0.85);
+}
+
+.shell.is-crafts .screen-title {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  margin: 92px 76px 10px 44px;
+  font-size: calc(54px * var(--text-scale));
+  text-shadow: 0 1px 14px rgb(0 0 0 / 0.8);
+}
+
+.crafts {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.crafts-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Darker at the sides, where the recipes and the mastery sit; the middle keeps the painting. */
+.crafts-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      to right,
+      rgb(4 5 7 / 0.9) 0%,
+      rgb(4 5 7 / 0.62) 30%,
+      rgb(4 5 7 / 0.4) 50%,
+      rgb(4 5 7 / 0.62) 70%,
+      rgb(4 5 7 / 0.9) 100%
+    ),
+    linear-gradient(to bottom, rgb(4 5 7 / 0.55), rgb(4 5 7 / 0.15) 30%, rgb(4 5 7 / 0.7));
+}
+
+.crafts-body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 76px 40px 44px;
+}
+
+.crafts .panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* Headings go small and spaced, in the face of the page's labels, with the brush hanzi beside. */
+.crafts .panel-heading {
+  margin: 30px 0 8px;
+  font-family: var(--font-ui);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--gilt) 55%, var(--muted));
+}
+
+.crafts .panel-heading:first-child,
+.crafts .exp-tabs + .panel-heading {
+  margin-top: 0;
+}
+
+.crafts .panel-heading .hanzi {
+  margin-left: 6px;
+  font-family: var(--font-brush);
+  font-size: 1.3em;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--gilt);
+}
+
+.crafts .crafts-pages {
+  gap: 30px;
+  margin-bottom: 34px;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.crafts .crafts-page {
+  padding: 4px 0 10px;
+  border-bottom-width: 1px;
+}
+
+.crafts .crafts-page.is-current {
+  color: var(--gilt-core);
+  border-bottom-color: var(--gilt);
+}
+
+.crafts .crafts-columns {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 0.95fr);
+  gap: 64px;
+}
+
+.crafts .crafts-list > li {
+  padding: 10px 0;
+}
+
+.crafts .crafts-recipe {
+  align-items: baseline;
+  font-family: var(--font-display);
+  font-size: calc(21px * var(--text-scale));
+}
+
+.crafts .crafts-recipe .muted {
+  font-family: var(--font-ui);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.crafts .crafts-recipe.is-selected {
+  color: var(--gilt-core);
+}
+
+.crafts .crafts-card {
+  margin: 4px 0 14px;
+  padding: 12px 0 0;
+  border: 0;
+  border-radius: 0;
+}
+
+/* The bench is the page's heart: its call to sit centred under a still glow of the fire. */
+.crafts .crafts-middle {
+  position: relative;
+}
+
+.crafts .crafts-middle::before {
+  content: '';
+  position: absolute;
+  top: -80px;
+  left: -10%;
+  width: 120%;
+  height: 520px;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    closest-side,
+    rgb(255 150 60 / 0.2),
+    rgb(214 120 50 / 0.07) 55%,
+    transparent
+  );
+}
+
+.crafts .crafts-bench > .crafts-furnace-top {
+  flex-direction: column;
+  gap: 16px;
+  padding: 120px 0 34px;
+  text-align: center;
+}
+
+.crafts .crafts-bench > .crafts-furnace-top .panel-heading {
+  margin: 0;
+}
+
+.crafts .crafts-bar,
+.crafts .crafts-bar > div {
+  height: 3px;
+  border-radius: 0;
+}
+
+.crafts .crafts-bar > div {
+  background: var(--gilt);
+}
+
+/* The soul gate, the steady hand and the land: a line each, opened when wanted. */
+.crafts-folds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-top: 26px;
+}
+
+.crafts-fold {
+  flex-basis: auto;
+}
+
+.crafts-fold[open] {
+  flex-basis: 100%;
+}
+
+.crafts-fold summary {
+  display: inline-block;
+  color: var(--gilt);
+  border-bottom: 1px solid var(--gilt-soft);
+  cursor: pointer;
+  list-style: none;
+}
+
+.crafts-fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.crafts-fold summary .hanzi {
+  margin-left: 4px;
+  font-family: var(--font-brush);
+}
+
+.crafts-fold > p {
+  margin: 8px 0 4px;
+}
+
+/* The warming note reads as a line of the scene, not a boxed callout. */
+.crafts .crafts-warming {
+  padding: 2px 0 2px 14px;
+  border: 0;
+  border-left: 2px solid var(--gilt);
+  border-radius: 0;
+  background: none;
 }
