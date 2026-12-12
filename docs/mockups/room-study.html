@@ -82,7 +82,8 @@
   .bust.ink svg { filter: brightness(0) blur(1px); }
   .doorlight { position: absolute; left: 0; top: 520px; width: 420px; height: 560px; z-index: 3; pointer-events: none; opacity: 0; transition: opacity .7s; background: radial-gradient(ellipse at 0% 72%, rgb(255 207 138 / .42), transparent 68%); }
   .doorlight.on { opacity: 1; }
-  .street { position: absolute; left: -559px; top: -342px; width: 1920px; height: 1080px; border: 0; transform-origin: 0 0; transform: scale(1.3); pointer-events: none; }
+  .streetshade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgb(4 5 7 / .82) 0%, rgb(4 5 7 / .35) 22%, rgb(4 5 7 / .16) 40%, rgb(4 5 7 / .16) 100%); }
+  .street { position: absolute; left: -555px; top: 0; width: 1920px; height: 1080px; border: 0; transform-origin: 0 0; transform: scale(1.29); pointer-events: none; }
   .p .plate { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -4px) scale(var(--un, 1)); transform-origin: 50% 100%; white-space: nowrap; display: flex; gap: 7px; align-items: center; background: rgb(6 7 10 / .82); border: 1px solid var(--line-faint); border-radius: 3px; padding: 3px 9px 3px 4px; font-size: 13.5px; }
   .p .plate .rl { width: 22px; height: 22px; display: grid; place-items: center; font-family: var(--font-brush); font-size: 16px; color: #f0dcae; background: color-mix(in srgb, var(--seal) 70%, #000); border-radius: 2px; }
   .p.face .plate { color: #b9b2a2; font-style: italic; }
@@ -515,18 +516,21 @@ function renderHud() {
 }
 // The market street is not a painting of its own: it is the district's street in the panorama,
 // the same one you clicked, with the mats laid in front of it.
+// It is seen from street level, at the figures' own scale: the shop fronts and stalls fill the wall
+// behind the mats, and the street's crowd, in ink, passes in one lane between them.
+const STREET = { dist: .29, foot: 600 };
 let streetEl;
 function street() {
   if (!streetEl) {
-    streetEl = document.createElement('iframe'); streetEl.className = 'street'; streetEl.src = 'place-scale-study.html?mode=pano&place=city&d=2&focus=1&bare=1';
-    streetEl.onload = () => { const w = streetEl.contentWindow, t = setInterval(() => { if (!w.studyReady) return; clearInterval(t); w.study.pano({ place: 'city', d: w.study.dn('the West Market'), focus: true }); window.streetReady = true; }, 200); };
+    streetEl = document.createElement('iframe'); streetEl.className = 'street'; streetEl.src = 'place-scale-study.html?mode=pano&place=city&bare=1';
+    streetEl.onload = () => { const w = streetEl.contentWindow, t = setInterval(() => { if (!w.studyReady) return; clearInterval(t); w.study.pano({ place: 'city' }); w.study.close(w.study.dn('the West Market'), STREET.dist, STREET.foot / 1.29); window.streetReady = true; }, 200); };
   }
   return streetEl;
 }
 function renderHead() {
   const rm = room();
   $('paint').innerHTML = PAINT[S.room]();
-  if (rm.outdoors) $('paint').prepend(street());
+  if (rm.outdoors) { const sh = document.createElement('div'); sh.className = 'streetshade'; $('paint').prepend(street(), sh); }
   document.querySelectorAll('[data-tier]').forEach((b) => b.classList.toggle('on', +b.dataset.tier === S.tier));
   $('back').textContent = '‹ ' + rm.back; $('place').textContent = rm.place;
   $('nm').innerHTML = `${esc(rm.name)}<span class="hz">${rm.hz}</span>`; $('flavor').textContent = rm.flavor; $('hint').textContent = rm.hint;

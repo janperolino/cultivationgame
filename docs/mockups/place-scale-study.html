@@ -330,6 +330,7 @@ function drawWillow(g, x, y, s) {
   g.stroke();
 }
 function drawPerson(g, x, y, s, col) {
+  if (BARE) { g.fillStyle = '#090a0d'; g.beginPath(); g.moveTo(x - s * 0.24, y); g.lineTo(x + s * 0.24, y); g.lineTo(x + s * 0.08, y - s * 0.78); g.lineTo(x - s * 0.08, y - s * 0.78); g.fill(); g.beginPath(); g.arc(x, y - s * 0.9, s * 0.14, 0, 7); g.fill(); return; } // the crowd nobody has engaged is ink (room study)
   g.fillStyle = col; g.beginPath(); g.moveTo(x - s * 0.24, y); g.lineTo(x + s * 0.24, y); g.lineTo(x + s * 0.08, y - s * 0.78); g.lineTo(x - s * 0.08, y - s * 0.78); g.fill();
   g.fillStyle = night() ? '#c9b9a0' : '#e8d5b5'; g.beginPath(); g.arc(x, y - s * 0.9, s * 0.13, 0, 7); g.fill();
   g.fillStyle = '#111'; g.beginPath(); g.arc(x, y - s * 0.96, s * 0.08, 0, 7); g.fill();
@@ -1990,17 +1991,33 @@ function promenade(g,p,d,t,alpha) {
     g.strokeStyle=P.gold;g.lineWidth=2;g.strokeRect(sx-23,-165,46,76);
     g.fillStyle=P.goldHi;g.font="32px 'Ma Shan Zheng'";g.textAlign='center';g.fillText(s.hz,sx,-115);
   }
+  // At street level (room study) a trading street is a row of stalls along the shop fronts: poles, a
+  // cloth awning, a table of goods and its keeper in ink. The crowd passes in front of them.
+  if(BARE && shops) for(let k=Math.ceil(-width/236);k<width/236;k++) {
+    const sx=k*118+16*Math.sin(k*1.7);
+    if(Math.abs(sx+d.x-V.camX)>z*900) continue;
+    const q=mulberry32(hash(d.key+'stall'+k)), w=range(q,78,98), cloth=[P.roofRed,P.azure,P.mal,P.ochre][Math.floor(q()*4)];
+    drawPerson(g,sx+range(q,-14,14),-12,42,P.ink);
+    g.fillStyle=P.ink; g.fillRect(sx-w/2,-64,3,66); g.fillRect(sx+w/2-3,-64,3,66);
+    g.fillStyle=cloth; g.beginPath(); g.moveTo(sx-w/2-9,-56); g.lineTo(sx+w/2+9,-56); g.lineTo(sx+w/2+2,-72); g.lineTo(sx-w/2-2,-72); g.fill();
+    for(let j=0;j<Math.floor((w+18)/9);j++) { g.fillStyle=j%2?cloth:shade(cloth,-.3); g.fillRect(sx-w/2-9+j*9,-56,9,5); }
+    g.fillStyle=shade(P.ochre,-.25); g.fillRect(sx-w/2+1,-24,w-2,5);
+    g.fillStyle=shade(P.ochre,-.5); g.fillRect(sx-w/2+5,-19,w-10,21);
+    for(let j=0;j<6;j++) { g.fillStyle=[P.red,P.goldHi,P.malLight,P.azure][Math.floor(q()*4)]; const gx=sx-w/2+8+j*(w-16)/6; if(q()<.5) g.fillRect(gx,-31,8,7); else { g.beginPath(); g.arc(gx+4,-28,4,0,7); g.fill(); } }
+    if(q()<.6) { const lx=sx+(q()<.5?-1:1)*(w/2-8); g.fillStyle='#bd462a'; g.beginPath(); g.ellipse(lx,-46,5,7,0,0,7); g.fill(); glow(g,lx,-46,22,.35); }
+  }
   // Traffic follows the street. Slow walkers and vendors occupy the far curb.
   const r=mulberry32(hash(d.key+'crowd'));
   for(let i=0;i<width/(rural?230:formal?88:d.count?Math.max(18,49-3.6*Math.sqrt(d.count)):shops?28:54);i++) {
-    const yy=range(r,15,152), speed=i%3 ? (i%2?1:-1)*range(r,9,27) : 0;
+    const yy=BARE?range(r,4,16):range(r,15,152), speed=i%3 ? (i%2?1:-1)*range(r,9,27) : 0;
     const px=((r()*width+speed*t)%width+width)%width-width/2;
     const col=P.people[Math.floor(r()*P.people.length)];
-    if(Math.abs(px+d.x-V.camX)>z*820) continue;
+    if(Math.abs(px+d.x-V.camX)>z*820 || (BARE && i%3)) continue;
     g.fillStyle=inkA(.3);g.beginPath();g.ellipse(px,yy,17,3,0,0,7);g.fill();
     drawPerson(g,px,yy,39+yy*.12,col);
   }
   // A faster foreground plane frames the scroll at the near curb.
+  if(BARE) { g.restore(); return; } // no foreground plane when a room stands in front of the street
   g.translate((d.x-V.camX)*.23,0);
   for(let xx=-width;xx<width;xx+=485+108*Math.cos(xx)) {
     if(Math.abs(xx+(d.x-V.camX)*1.23)>z*900) continue;
@@ -2588,6 +2605,8 @@ window.T = T; window.V = V;
 // Panorama: study.pano({ place, x }) stands the camera there; study.goD(n) crosses to district n and goes in.
 Object.assign(window.study, {
   pano(o = {}) { view.mode = 'pano'; if (o.place) view.place = o.place; if (o.stand !== undefined) T.standing = o.stand; V.chain = ['region', 'pano']; V.anim = null; V.travel = null; V.hcam = 1; V.camZ = 0; V.focus = null; V.sub = null; const Pn = pano(view.place); if(o.d!==undefined && (!Pn.ds[o.d] || unseen(Pn.ds[o.d]))) o.d=0; V.camX = o.x !== undefined ? o.x : o.d !== undefined ? Pn.ds[o.d].x : Pn.ds[0].x; V.hcam = V.hb = overviewHeight(Pn.pid); if (o.focus && o.d !== undefined && !blocked(Pn.ds[o.d])) { V.focus = Pn.ds[o.d]; V.camZ = focusZ(V.focus, Pn); V.hcam = V.hb = arrivalHeight(V.focus,null); } ui(); },
+  // Stand at street level in front of district n: dist from its row, its foot at canvas y by (room study).
+  close(n, dist, by) { const Pn = pano(view.place), d = Pn.ds[n], s = grade(view.place); V.travel = null; V.focus = d; V.sub = null; V.camX = d.x; V.camZ = Pn.bands[d.band].z - dist; V.hcam = V.hb = ((by - PHY + s) * dist - s * 1.19) / (PYB - PHY); ui(); },
   psub(n) { if (V.focus) pSub(V.focus, V.focus.subs[n]); },
   goD(n) { pGo(pano(view.place).ds[n]); }, pclick(x, y) { pClick(x, y); }, pback() { pBack(); },
   dn(name) { return pano(view.place).ds.findIndex((d) => d.en === name); }, pn() { return pano(view.place); },
