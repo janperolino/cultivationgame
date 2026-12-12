@@ -34,7 +34,7 @@ Every feature a player can touch in the game today (built in code, not only desi
 | The first-hour cards (the refusal's method, the first technique, the errand's copy, the lamp-keeper's art, the Foundation exam) | Cultivate's tray | By days lived (about minutes 8, 20, 45, 100) | origin and path | Card text | codex |
 | The seclusion deck (50 cards) | Cultivate's tray | After the first-hour cards | days lived, season, ties | Card text | codex |
 | Today and the recent chronicle lines | Cultivate's band | When no card waits | nothing | Row links | codex |
-| The coming-back story (up to 12 hours away counts) | Cultivate's band | On reopening | time away | The card itself | codex |
+| Seclusion, the top speed, and its card | The clock bar | A button | stones for a day | Its card on Cultivate | codex |
 | Lifespan's edge, a last breakthrough, letting go, the next life | Cultivate's rise card | Near the lifespan | age | Card text | codex |
 | Weather and season on the glass | The background | Always | nothing | nothing | codex |
 
@@ -232,7 +232,7 @@ Every feature a player can touch in the game today (built in code, not only desi
 | The Character screen: talents, attributes, the sheet, growth, grades, memberships, manuals held | Character | Open from the start | nothing | Why | codex |
 | Toasts for gifts, the new-screen glow, dots, beacons | Everywhere | Corner toasts | gaining things | Themselves | codex |
 | Settings: eight slots, a new life, export, import, delete, rewind (gentle) | Settings | The rail | nothing | Dialog text | codex |
-| The clock speeding with your realm; the cap on time away | Settings | A panel | a realm reached | Caption | codex |
+| The live clock: pause, speeds and the length of a day | Settings | A panel | from the start | Caption | codex |
 | Look: the accent, rarity colors, glass, text size, motion, fullscreen | Settings | A panel | nothing | Why | codex |
 | Hints on or off, replaying them | Settings | A panel | nothing | hint:hints-off (day 30) | codex |
 | One tab a slot (take over) | A dialog | A second tab | nothing | The dialog | codex |

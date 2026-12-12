@@ -1,16 +1,17 @@
 // The places on the travel map (WM, the stylized map preview's treatment; ui/map/poi.ts for the
-// marks, frames and sizes): each place you know, as a chart mark far out and its framed portrait
-// close in, its name centred below. They are laid out by priority, a place and its name reserving
-// room together so neither jumps aside, and they fade in and out over FADE_MS as room opens and
-// closes, running off past the screen's edge rather than blinking out. One layer per map view: it
+// marks and sizes): each place you know, as a chart mark far out and its painting in an ink and
+// cloud cradle close in (ui/map/cradle.ts), its name centred below on an ink brush stroke. They
+// are laid out by priority, a place and its name reserving room together so neither jumps aside,
+// and they fade in and out over FADE_MS as room opens and closes, running off past the screen's
+// edge rather than blinking out. One layer per map view: it
 // keeps what is showing from frame to frame, and the boxes a click or a hover reads.
 import { known } from '../../core/map/fog.ts';
 import type { Pt } from '../../core/map/geometry.ts';
 import type { MapPlace } from '../../core/map/region.ts';
 import type { MapLife } from '../../core/map/schema.ts';
 import { artArrived } from './art.ts';
+import { bannerOf, drawCradle, drawInkName, SEAL_ROOM } from './cradle.ts';
 import {
-  drawPoiFrame,
   drawPoiMark,
   majorPoi,
   pictureBlend,
@@ -142,6 +143,12 @@ export class PlaceLayer {
       const w = t > 0 ? MARK + (pictureWidth(p, d.zoom) - MARK) * t : MARK;
       const h = t > 0 ? w + 9 : MARK;
       ctx.font = font(majorPoi(p));
+      const label = poiLabel(p.name, x, y, majorPoi(p), (s) => ctx.measureText(s).width);
+      // A major place's seal sits at its stroke's right end: its box grows evenly to hold it.
+      if (majorPoi(p) && p.hanzi) {
+        label.x -= SEAL_ROOM / 2;
+        label.w += SEAL_ROOM;
+      }
       return {
         p,
         x,
@@ -150,7 +157,7 @@ export class PlaceLayer {
         compact: compact || t === 0,
         alpha: 1,
         box: { x: x - w / 2 - 3, y: y - h - 1, w: w + 6, h: h + 9 },
-        label: poiLabel(p.name, x, y, majorPoi(p), (s) => ctx.measureText(s).width),
+        label,
       };
     };
     const entries: Entry[] = [];
@@ -226,6 +233,20 @@ export class PlaceLayer {
     };
     ctx.globalAlpha = (look.state === 'sketched' ? 0.92 : 1) * e.alpha;
     const base = ctx.globalAlpha;
+    // The place's own banner painting, or its kind's portrait until it has one.
+    const picture = t > 0 ? (bannerOf(p.id) ?? portraitOf(kind)) : null;
+    if (t < 1 || !picture) {
+      ctx.globalAlpha = base * (picture ? 1 - t : 1);
+      drawPoiMark(ctx, kind, x, y, poiImportance(p) * (major ? 1.2 : 0.85), lit, look);
+    }
+    if (picture) {
+      ctx.globalAlpha = base * t;
+      drawCradle(ctx, p.id, picture, x, y, w, major, lit, {
+        sketched: look.state === 'sketched',
+        been: look.been,
+      });
+    }
+    ctx.globalAlpha = base;
     if (lit) {
       ctx.strokeStyle = active ? '#f0cf8e' : 'rgba(240,207,142,.55)';
       ctx.lineWidth = active ? 1.4 : 1;
@@ -233,16 +254,6 @@ export class PlaceLayer {
       ctx.ellipse(x, y + 3, Math.max(14, w * 0.32), 5, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
-    const picture = t > 0 ? portraitOf(kind) : null;
-    if (t < 1 || !picture) {
-      ctx.globalAlpha = base * (picture ? 1 - t : 1);
-      drawPoiMark(ctx, kind, x, y, poiImportance(p) * (major ? 1.2 : 0.85), lit, look);
-    }
-    if (picture) {
-      ctx.globalAlpha = base * t;
-      drawPoiFrame(ctx, picture, x, y, w, major, lit, { kind, ...look });
-    }
-    ctx.globalAlpha = base;
     ctx.fillStyle = '#152b2d';
     ctx.strokeStyle = active ? '#ffe3a0' : '#c7b68a';
     ctx.lineWidth = 1;
@@ -263,21 +274,23 @@ export class PlaceLayer {
     ctx.font = font(major);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    const ribbon = major && !e.compact && pictureBlend(d.zoom, p) > 0.65;
-    if (ribbon) {
-      ctx.fillStyle = '#17242a';
-      ctx.strokeStyle = lit ? '#f5dd9f' : '#ba995c';
-      ctx.lineWidth = 1;
-      ctx.fillRect(label.x, label.y, label.w, label.h);
-      ctx.strokeRect(label.x, label.y, label.w, label.h);
+    const fill = lit ? '#fff0cc' : major ? '#f5dd9f' : '#e1dfcf';
+    // Close in, the name sits on a dry ink stroke (with a major place's seal); far out, it is
+    // outlined text by its mark.
+    if (!e.compact && pictureBlend(d.zoom, p) > 0.65) {
+      const textW = Math.max(...label.lines.map((l) => ctx.measureText(l).width), 1);
+      const seal = major && p.hanzi ? p.hanzi : null;
+      drawInkName(ctx, label.lines, x, label.y, textW, font(major), fill, seal);
+      ctx.restore();
+      return;
     }
     ctx.lineJoin = 'round';
     ctx.lineWidth = 3.4;
     ctx.strokeStyle = 'rgba(3,8,12,.95)';
-    ctx.fillStyle = lit ? '#fff0cc' : major ? '#f5dd9f' : '#e1dfcf';
+    ctx.fillStyle = fill;
     label.lines.forEach((line, i) => {
       const ly = label.y + 4 + i * 14;
-      if (!ribbon) ctx.strokeText(line, x, ly);
+      ctx.strokeText(line, x, ly);
       ctx.fillText(line, x, ly);
     });
     ctx.restore();

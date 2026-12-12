@@ -58,7 +58,7 @@ const enter = (s: GameState, id: string): GameState => {
 };
 
 const run = (s: GameState, days: number): GameState =>
-  advance(s, days * 10_000, { step: cultivate }).state;
+  advance(s, days * 30_000, { step: cultivate }).state;
 
 describe('the gate and the watch', () => {
   it('knows each kind of place', () => {

@@ -71,7 +71,7 @@ function frameOf(
   const state = figureState(game, a);
   const seat = a ? seatOf(a, c) : undefined;
   const qiPerDay = ratesHere(game, seat).qi;
-  const barPerSecond = (qiPerDay * daysPerRealMs(game) * 1000 * speed) / barSize(c.qi);
+  const barPerSecond = (qiPerDay * daysPerRealMs(game, 'seat') * 1000 * speed) / barSize(c.qi);
   const motes = state === 'dormant' ? 3 : Math.min(12, Math.max(0.6, barPerSecond * MOTES_PER_BAR));
   return {
     state,

@@ -269,7 +269,71 @@ const GL = {
  * drawn (u), how far round it its look reaches, its y (with its margin) and the ground it stands over; each piece
  * of a look takes the depth of the nearest mark it falls within, and a piece near none is never hidden.
  */
-const anchors = { n: 0, a: new Float32Array(6 * 64) };
+const anchors = { n: 0, a: new Float32Array(6 * 64), v: 0 };
+/** 2026-12-11, close-up fights: `&lod=0` turns this file's savings off (the marks' grid, the particles' budget), to
+ *  compare. */
+const LOD = typeof location === 'undefined' || new URLSearchParams(location.search).get('lod') !== '0';
+/**
+ * 2026-12-11: the marks bucketed on a grid, so a piece of a look asks only the marks near it. Every quad and every
+ * triangle of a ring or a column asked every mark (each fighter and each shot): a brawl's thousands of pieces times its
+ * dozens of marks, each frame. The grid's cell is the widest mark's reach, a mark is listed in every cell its reach
+ * touches, in the order it was marked, so a piece finds the same mark it did (the nearest, the first on a tie).
+ */
+const grid = { v: -1, cell: 1, x0: 0, y0: 0, cols: 0, rows: 0, start: new Int32Array(1), list: new Int32Array(0) };
+/** Fewer marks than this are asked one by one (the grid costs more than it saves). */
+const GRID_FROM = 32;
+function buildGrid() {
+  const a = anchors.a;
+  const n = anchors.n;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  let widest = 0;
+  for (let i = 0, o = 0; i < n; i++, o += 6) {
+    const r = 1 / Math.sqrt(a[o + 2]!);
+    if (!(r >= 0) || r === Infinity) {
+      // (a mark of no edge reaches everything: asked one by one, as before)
+      grid.v = anchors.v;
+      grid.cols = -1;
+      return;
+    }
+    x0 = Math.min(x0, a[o]! - r);
+    y0 = Math.min(y0, a[o + 1]! - r);
+    x1 = Math.max(x1, a[o]! + r);
+    y1 = Math.max(y1, a[o + 1]! + r);
+    widest = Math.max(widest, r);
+  }
+  grid.v = anchors.v;
+  if (!(x1 >= x0)) {
+    grid.cols = grid.rows = 0;
+    return;
+  }
+  let cell = Math.max(widest, 1e-3);
+  // (at most 64 × 64 cells: marks spread over the whole arena share bigger ones)
+  cell = Math.max(cell, (x1 - x0) / 64, (y1 - y0) / 64);
+  const cols = Math.floor((x1 - x0) / cell) + 1;
+  const rows = Math.floor((y1 - y0) / cell) + 1;
+  Object.assign(grid, { cell, x0, y0, cols, rows });
+  if (grid.start.length < cols * rows + 1) grid.start = new Int32Array(cols * rows + 1);
+  const start = grid.start;
+  start.fill(0, 0, cols * rows + 1);
+  const span = (i: number, put: (c: number) => void) => {
+    const o = i * 6;
+    const r = 1 / Math.sqrt(a[o + 2]!);
+    if (!(r >= 0) || r === Infinity) return;
+    const ca = Math.floor((a[o]! - r - x0) / cell);
+    const cb = Math.min(cols - 1, Math.floor((a[o]! + r - x0) / cell));
+    const ra = Math.floor((a[o + 1]! - r - y0) / cell);
+    const rb = Math.min(rows - 1, Math.floor((a[o + 1]! + r - y0) / cell));
+    for (let row = Math.max(0, ra); row <= rb; row++) for (let col = Math.max(0, ca); col <= cb; col++) put(row * cols + col);
+  };
+  for (let i = 0; i < n; i++) span(i, (c) => start[c + 1]!++);
+  for (let c = 0; c < cols * rows; c++) start[c + 1]! += start[c]!;
+  if (grid.list.length < start[cols * rows]!) grid.list = new Int32Array(start[cols * rows]! * 2);
+  const fill = start.slice(0, cols * rows);
+  for (let i = 0; i < n; i++) span(i, (c) => (grid.list[fill[c]!++] = i));
+}
 /**
  * Volume under a tilted view (Jan: "make projectiles look 3d and have depth"). The looks' layers lie in the ground's
  * plane, squashed on y by the tilt, which is right for a ring on the ground and wrong for anything with a body: a
@@ -290,6 +354,7 @@ const FLAT = new Set<Region>(['white', 'rune_ring']);
 export const DEPTH = {
   clear() {
     anchors.n = 0;
+    anchors.v++;
   },
   /** A mark at (x, y) u, reaching `reach` u round it, its y `depthY` m (its margin added), over ground `floor` m. */
   add(x: number, y: number, reach: number, depthY: number, floor: number, stands = false) {
@@ -299,6 +364,7 @@ export const DEPTH = {
       anchors.a = bigger;
     }
     const o = anchors.n++ * 6;
+    anchors.v++;
     const a = anchors.a;
     a[o] = x;
     a[o + 1] = y;
@@ -445,6 +511,28 @@ export class Batch {
     this.dy = NEVER;
     this.dz = 0;
     this.sr = 0;
+    if (LOD && anchors.n >= GRID_FROM) {
+      if (grid.v !== anchors.v) buildGrid();
+    }
+    if (LOD && anchors.n >= GRID_FROM && grid.cols >= 0) {
+      const col = Math.floor((x - grid.x0) / grid.cell);
+      const row = Math.floor((y - grid.y0) / grid.cell);
+      if (!(col >= 0 && col < grid.cols && row >= 0 && row < grid.rows)) return;
+      const c = row * grid.cols + col;
+      for (let j = grid.start[c]!, end = grid.start[c + 1]!; j < end; j++) {
+        const o = grid.list[j]! * 6;
+        const d = ((x - a[o]!) ** 2 + (y - a[o + 1]!) ** 2) * a[o + 2]!;
+        if (d < best) {
+          best = d;
+          this.dy = a[o + 3]!;
+          this.dz = a[o + 4]!;
+          this.sx = a[o]!;
+          this.sy = a[o + 1]!;
+          this.sr = a[o + 5]! ? a[o + 2]! : 0;
+        }
+      }
+      return;
+    }
     for (let i = 0, o = 0; i < anchors.n; i++, o += 6) {
       const d = ((x - a[o]!) ** 2 + (y - a[o + 1]!) ** 2) * a[o + 2]!;
       if (d < best) {
@@ -745,11 +833,20 @@ export interface Vec {
 }
 const ZERO: Vec = { x: 0, y: 0 };
 
+/**
+ * 2026-12-11, close-up fights: how many particles may be alive before new ones are thinned. A brawl's looks kept 1000 to
+ * 2500 alive (R5.10.15), each one or two quads a frame, each asking for its depth; past this many a spark more is lost
+ * in the others. Thinned evenly, as a crowd's are (DETAIL), never cut off: at twice the budget every other one is made.
+ * `&lod=0` turns it off.
+ */
+export const PARTICLE_BUDGET = 1200;
+
 export class Particles {
   private readonly pool: Particle[] = [];
   private n = 0;
   private wrap = 0;
   private seq = 0;
+  private over = 0;
   constructor(private readonly max = 6000) {}
   get count() {
     return this.n;
@@ -790,6 +887,11 @@ export class Particles {
     if (DETAIL.k < 1) {
       this.seq = (this.seq + 0.618034) % 1;
       if (this.seq > DETAIL.k) return;
+    }
+    // (2026-12-11, PARTICLE_BUDGET: past the budget alive, new ones are thinned evenly in proportion)
+    if (LOD && this.n > PARTICLE_BUDGET) {
+      this.over = (this.over + 0.618034) % 1;
+      if (this.over > PARTICLE_BUDGET / this.n) return;
     }
     const p = this.take();
     p.drag = drag;

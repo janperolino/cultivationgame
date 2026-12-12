@@ -284,7 +284,7 @@ describe('who acts: the save', () => {
   it('keeps a cast member’s purse and held items (v57), and an old save starts them empty', () => {
     const s = giveTo(withLan(life(), { purse: 12.5 }), LAN, ALLOWANCE_PILL, 3);
     const back = loadSave(JSON.parse(JSON.stringify(makeSave(s, 0))));
-    expect(back.version).toBe(59);
+    expect(back.version).toBe(60);
     expect(back.state.world.kept[LAN]?.purse).toBe(12.5);
     expect(back.state.world.kept[LAN]?.held).toEqual({ [ALLOWANCE_PILL]: 3 });
     const old = { ...makeSave(withLan(life()), 0), version: 56 };

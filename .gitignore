@@ -63,3 +63,6 @@ __pycache__/
 
 # The capture tool's clips and stills (tools/capture.mjs), sent to Jan, not kept.
 output/
+
+# Local Blender scratch and imported third-party models (.blend saves, the Arcana VRM/PMX), kept per machine.
+artifacts/

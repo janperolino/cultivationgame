@@ -79,7 +79,7 @@ const ok = (r: { ok: true; state: GameState } | { ok: false; reason: string }): 
 
 /** Real days at Qi Condensation's clock, cultivating and travelling, the quests noted. */
 const run = (s: GameState, days: number): GameState =>
-  noteQuests(advance(s, days * 10_000, { step: cultivate }).state);
+  noteQuests(advance(s, days * 30_000, { step: cultivate }).state);
 
 /** Runs until a test holds, a day at a time, at most so many days. */
 function until(s: GameState, test: (s: GameState) => boolean, most = 2000): GameState {

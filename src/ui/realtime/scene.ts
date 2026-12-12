@@ -376,6 +376,30 @@ export class RtScene implements LookWorld {
       height: this.app.screen.height,
     };
   }
+  /**
+   * 2026-12-11 (Jan: zoomed out is how the fight is meant to be played): the view as far out as the wheel takes it
+   * (CAM.reach, with the draw-back at full speed), its nearer edge at most `cap` metres from you, for the 3D world to
+   * build the ground under ahead, under the loading screen (world3d/world.ts FAR.ahead).
+   */
+  widestView(cap: number) {
+    const fight = this.fight;
+    if (!fight) return null;
+    const W = this.app.screen.width;
+    const H = this.app.screen.height;
+    const me = fight.fighters[this.focus];
+    let half = fight.radius + 2;
+    let tx = 0;
+    let ty = 0;
+    if (me) {
+      half = Math.min(fight.radius + 2, Math.max(CAM.half, CAM.reach * rtArenaRadius([me.size], fight.feel.maps ?? 1)));
+      half *= 1 + CAM.speedOut;
+      tx = me.x;
+      ty = me.y;
+    }
+    const scale = Math.min(W, H) / (2 * Math.min(cap, half));
+    const squash = Math.cos(Math.atan(this.lean));
+    return { x: W / 2 - tx * scale, y: H / 2 - ty * scale * squash, scale, lean: this.lean, width: W, height: H };
+  }
   /** R5.10: the fight's 3D scene (world3d/world.ts), when the fight is drawn in 3D: set before load(). */
   world3d: World3d | null = null;
 

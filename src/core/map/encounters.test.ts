@@ -61,7 +61,7 @@ const atLayer = (s: GameState, stage: number): GameState => {
 };
 
 const run = (s: GameState, days: number): GameState =>
-  advance(s, days * 10_000, { step: cultivate }).state;
+  advance(s, days * 30_000, { step: cultivate }).state;
 
 const enc = (template: string, band: number, extra: Partial<Encounter> = {}): Encounter => ({
   id: 'e-test',

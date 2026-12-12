@@ -69,7 +69,7 @@ const ok = (r: { ok: true; state: GameState } | { ok: false; reason: string }): 
 
 /** Real days at Qi Condensation's clock, the quests noted. */
 const run = (s: GameState, days: number): GameState =>
-  noteQuests(advance(s, days * 10_000, { step: cultivate }).state);
+  noteQuests(advance(s, days * 30_000, { step: cultivate }).state);
 
 const atHome = (s: GameState): GameState => {
   const h = homeOf(s, mapOf(s)!);

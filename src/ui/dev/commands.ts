@@ -284,7 +284,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   away: {
     usage: 'away <time>',
-    help: 'Leaves and comes back after that much real time (offline, capped at 12h): the coming-back card.',
+    help: 'Runs that much real time unattended, on the decks\' old calendar: the coming-back card.',
     run([t], store) {
       const s = needGame(store);
       const ms = parseTime(t, s);
