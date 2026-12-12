@@ -1,0 +1,1361 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Place maps by rule: a PCG study</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600&family=Ma+Shan+Zheng&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; background: #040507; color: #e9e5da; font: 13px/1.45 Inter, sans-serif; overflow: hidden; }
+  #stage { position: relative; width: 1920px; height: 1080px; }
+  #map { position: absolute; inset: 0; width: 1920px; height: 1080px; cursor: grab; }
+  #map.drag { cursor: grabbing; }
+  #col { position: absolute; left: 0; top: 0; width: 440px; height: 1080px; box-sizing: border-box; padding: 22px 26px 20px 32px;
+    background: linear-gradient(90deg, rgba(4,5,7,.97) 0%, rgba(4,5,7,.95) 85%, rgba(4,5,7,0) 100%); overflow-y: auto; scrollbar-width: thin; }
+  .eyebrow { color: #8d949d; letter-spacing: .14em; font-size: 11px; text-transform: uppercase; }
+  .eyebrow b { font-family: 'Ma Shan Zheng'; color: #d9b46a; font-weight: 400; font-size: 14px; letter-spacing: 0; }
+  h1 { font: 600 28px/1.1 'Cormorant Garamond', serif; margin: 8px 0 2px; }
+  h1 .hz { font-family: 'Ma Shan Zheng'; color: #d9b46a; font-size: 22px; margin-left: 6px; font-weight: 400; }
+  .sub { color: #8d949d; margin-bottom: 6px; }
+  .truesize { color: #c9c4b8; margin-bottom: 8px; }
+  .truesize b { color: #fff1c9; font-weight: 500; }
+  .row { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; align-items: center; }
+  .lab { width: 100%; color: #8d949d; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; margin-top: 8px; }
+  button.k { background: rgba(10,12,16,.8); color: #e9e5da; border: 1px solid rgba(255,255,255,.1); border-radius: 5px; padding: 4px 9px;
+    font: 500 12.5px Inter, sans-serif; cursor: pointer; }
+  button.k .hz { font-family: 'Ma Shan Zheng'; color: #d9b46a; margin-left: 4px; }
+  button.k.on { border-color: #d9b46a; background: rgba(217,180,106,.12); color: #fff1c9; }
+  input[type=text] { width: 70px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.14); color: #e9e5da; border-radius: 5px; padding: 4px 8px; font: 13px Inter; }
+  input[type=range] { width: 130px; accent-color: #d9b46a; }
+  label.cb { display: inline-flex; gap: 4px; align-items: center; color: #c9c4b8; margin-right: 6px; cursor: pointer; }
+  label.cb input { accent-color: #d9b46a; }
+  .steps { margin: 4px 0 0; padding: 0; list-style: none; }
+  .steps li { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.05); color: #c9c4b8; font-size: 12.5px; }
+  .steps li i { font-style: normal; color: #d9b46a; font-family: 'Ma Shan Zheng'; }
+  .steps li span.ms { color: #59606b; font-size: 11px; }
+  #profile { width: 380px; height: 104px; display: block; margin-top: 4px; }
+  #sel { margin-top: 10px; padding: 10px 12px; border: 1px solid rgba(217,180,106,.35); border-radius: 6px; background: rgba(7,8,11,.9); min-height: 60px; }
+  #sel .nm { font: 600 19px 'Cormorant Garamond', serif; }
+  #sel .nm .hz { font-family: 'Ma Shan Zheng'; color: #d9b46a; margin-left: 6px; font-weight: 400; }
+  #sel .why { color: #7fc7d9; margin-top: 4px; }
+  #sel .muted { color: #8d949d; }
+  #texs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  #texs canvas { width: 30px; height: 30px; background: #12110e; border: 1px solid rgba(255,255,255,.08); border-radius: 3px; image-rendering: auto; }
+  .hint { color: #59606b; margin-top: 10px; font-size: 12px; }
+  .stats { color: #8d949d; margin-top: 4px; font-size: 12.5px; }
+  .stats b { color: #e9e5da; font-weight: 500; }
+  #zoomtag { position: absolute; right: 24px; bottom: 14px; color: #8d949d; font-size: 12px; text-align: right; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="map" width="1920" height="1080"></canvas>
+  <div id="col">
+    <div class="eyebrow"><b>规</b> &nbsp;Place maps by rule · a study</div>
+    <h1 id="title">—</h1>
+    <div class="sub" id="subtitle"></div>
+    <div class="truesize" id="truesize"></div>
+
+    <div class="lab">Kind of place</div>
+    <div class="row" id="kinds"></div>
+    <div class="lab">The land under it</div>
+    <div class="row" id="terrains"></div>
+    <div class="lab">True size and seed</div>
+    <div class="row">
+      <input type="range" id="size" min="1" max="5" step="1" />
+      <span id="sizeval" style="width:72px;color:#fff1c9"></span>
+      <input type="text" id="seed" />
+      <button class="k" id="reroll">Reroll ⟳</button>
+    </div>
+    <div class="lab">Layers</div>
+    <div class="row" id="layers"></div>
+    <div class="row">
+      <label class="cb"><input type="checkbox" id="fog" />As known (fog)</label>
+      <label class="cb"><input type="checkbox" id="debug" />The generator's guides</label>
+    </div>
+
+    <div class="lab">The height along <span id="spinename">the spine</span></div>
+    <canvas id="profile" width="760" height="208"></canvas>
+
+    <div class="lab">How this kind is made</div>
+    <ul class="steps" id="steps"></ul>
+    <div class="stats" id="stats"></div>
+
+    <div id="sel"><span class="muted">Click a landmark or a ward.</span></div>
+    <div class="lab">Tiny textures it draws with (<span id="texn"></span>)</div>
+    <div id="texs"></div>
+    <div class="hint">Scroll to zoom · drag to pan · double-click to zoom in · R rerolls. Everything is at its true size: zoom in and a city's districts open into wards, and the wards into courtyards. Each texture is painted in code for now; a painted one by the same name replaces it.</div>
+  </div>
+  <div id="zoomtag"></div>
+</div>
+<script type="module">
+// Place maps by rule, round two: true scale and elevation (Jan: "the scale should be worked on. As
+// well as elevation and stuff like that").
+//
+// Scale. A place is drawn at its true size in li (design.md, The world at its true size): River-Bend is
+// 50 li long, cities run 20 to 400 li, a sect may hold a ridge of summits. Buildings stay person-sized,
+// so a big city has hundreds of thousands of courtyards. It nests like the world map: the walls,
+// avenues and districts are laid at once; a ward is a textured block until it is big on screen, and only
+// then is it filled, from a seed keyed by the ward (seeded by position and generated only when seen, as
+// Greuter et al. do for endless cities), so zooming opens districts into wards into courtyards.
+//
+// Elevation. The land is in metres. It is shaded from the north-west, tinted by height, and drawn with
+// ink contours lit on the light side and dark on the shadow side (Tanaka's illuminated contours), and
+// hachure strokes down the steep slopes (the old cartographers' hachures, close to the cun strokes of
+// a Chinese landscape). Layout reads the height: city wards on a slope become terraces with retaining
+// walls, walls pull in off cliffs and climb hills, roads pay for slope, villages terrace their rice
+// fields along the contours, sects put a hall complex on each summit with a sea of cloud below.
+//
+// Every small thing is drawn from a registry of tiny textures (roofs, trees, crops, granaries…), each
+// painted in code for now; a painted texture of the same name can replace it.
+
+// ============================================================== constants and helpers
+const GW = 240, GH = 150; // the land grid, over whatever the frame's size in li
+const MAP_X0 = 440, MAP_W = 1920 - MAP_X0, MAP_H = 1080;
+const MLI = 0.002, m = (v) => v * MLI; // 1 li = 500 m
+const GILT = '#d9b46a', GILT_CORE = '#fff1c9', QI = '#7fc7d9', OBS = 'rgba(7,8,11,0.92)', SEAL = '#b8432f';
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const hexc = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const rgba = (h, a) => { const [r, g, b] = hexc(h); return `rgba(${r},${g},${b},${a})`; };
+function hash(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h; }
+function mulberry32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const rngOf = (...k) => mulberry32(hash(`${state.seed}|${k.join('|')}`));
+const pick = (r, a) => a[Math.floor(r() * a.length)];
+const range = (r, a, b) => a + (b - a) * r();
+const ih = (a, b) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+function makeNoise(r) {
+  const P = new Float32Array(512 * 512); for (let i = 0; i < P.length; i++) P[i] = r();
+  return (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const A = (u, v) => P[((u & 511) << 9) | (v & 511)];
+    const a = A(xi, yi), b = A(xi + 1, yi), c = A(xi, yi + 1), d = A(xi + 1, yi + 1);
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+}
+function fbm(n, x, y, o = 5) { let s = 0, a = 0.5, f = 1, t = 0; for (let i = 0; i < o; i++) { s += a * n(x * f, y * f); t += a; a *= 0.5; f *= 2.03; } return s / t; }
+function ridged(n, x, y, o = 5) { let s = 0, a = 0.5, f = 1, t = 0; for (let i = 0; i < o; i++) { const v = 1 - Math.abs(2 * n(x * f, y * f) - 1); s += a * v * v; t += a; a *= 0.5; f *= 2.1; } return s / t; }
+function chaikin(p, it = 2) { for (let k = 0; k < it; k++) { const o = [p[0]]; for (let i = 0; i < p.length - 1; i++) { const a = p[i], b = p[i + 1]; o.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); } o.push(p[p.length - 1]); p = o; } return p; }
+function segDist(px, py, ax, ay, bx, by) { const dx = bx - ax, dy = by - ay; const l = dx * dx + dy * dy; let t = l ? ((px - ax) * dx + (py - ay) * dy) / l : 0; t = clamp(t); return Math.hypot(px - ax - t * dx, py - ay - t * dy); }
+function polyLen(pl) { let L = 0; for (let i = 1; i < pl.length; i++) L += Math.hypot(pl[i][0] - pl[i - 1][0], pl[i][1] - pl[i - 1][1]); return L; }
+function along(pl, f) {
+  const L = polyLen(pl) * clamp(f); let acc = 0;
+  for (let i = 1; i < pl.length; i++) {
+    const s = Math.hypot(pl[i][0] - pl[i - 1][0], pl[i][1] - pl[i - 1][1]);
+    if (acc + s >= L || i === pl.length - 1) { const t = s ? (L - acc) / s : 0; return { x: lerp(pl[i - 1][0], pl[i][0], clamp(t)), y: lerp(pl[i - 1][1], pl[i][1], clamp(t)), a: Math.atan2(pl[i][1] - pl[i - 1][1], pl[i][0] - pl[i - 1][0]) }; }
+    acc += s;
+  }
+  return { x: pl[0][0], y: pl[0][1], a: 0 };
+}
+function inPoly(x, y, poly) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; }
+function rectCorners(b) { const c = Math.cos(b.a || 0), s = Math.sin(b.a || 0), w = b.w / 2, h = b.h / 2; return [[-w, -h], [w, -h], [w, h], [-w, h]].map(([u, v]) => [b.x + u * c - v * s, b.y + u * s + v * c]); }
+function lineCrossings(poly, x0, y0, x1, y1) { // where a straight line crosses a polygon, as fractions along it
+  const out = [];
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[j], [bx, by] = poly[i], dx = x1 - x0, dy = y1 - y0, ex = bx - ax, ey = by - ay, den = dx * ey - dy * ex;
+    if (Math.abs(den) < 1e-12) continue;
+    const t = ((ax - x0) * ey - (ay - y0) * ex) / den, u = ((ax - x0) * dy - (ay - y0) * dx) / den;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) out.push(t);
+  }
+  return out.sort((a, b) => a - b);
+}
+const niceStep = (v, steps = [1, 2, 2.5, 5]) => { const p = Math.pow(10, Math.floor(Math.log10(v))); for (const s of steps) if (s * p >= v) return s * p; return 10 * p; };
+const fmt = (v) => (v >= 100 ? Math.round(v).toLocaleString('en') : v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1).replace(/\.0$/, '') : v.toFixed(2).replace(/0$/, ''));
+
+// ============================================================== the kinds, sizes, land and names (data)
+const KINDS = {
+  city: { name: 'City', hz: '城', terrain: 'river', sizes: [20, 50, 120, 250, 400], margin: 1.55 },
+  town: { name: 'Town', hz: '镇', terrain: 'hills', sizes: [6, 10, 15, 22, 30], margin: 2.1 },
+  fort: { name: 'Fort', hz: '寨', terrain: 'hills', sizes: [4, 8, 15, 25, 40], margin: 2.4 },
+  sect: { name: 'Sect', hz: '宗', terrain: 'peak', sizes: [15, 40, 100, 300, 1000], margin: 1.35 },
+  village: { name: 'Village', hz: '村', terrain: 'river', sizes: [1, 2, 3, 5, 8], margin: 3 },
+  ruins: { name: 'Ruins', hz: '墟', terrain: 'karst', sizes: [10, 25, 60, 120, 200], margin: 1.7 },
+};
+// Heights are metres, feature sizes li, so a village sees part of one slope and a great city many hills.
+const TERRAIN = {
+  river: { name: 'River plain', hz: '川', base: 40, hills: [{ s: 30, a: 70 }, { s: 6, a: 18 }, { s: 1.2, a: 4 }], river: true },
+  hills: { name: 'Hills', hz: '丘', base: 140, ridged: { s: 10, a: 420 }, hills: [{ s: 3, a: 40 }, { s: 0.8, a: 8 }], river: true },
+  karst: { name: 'Karst', hz: '峰', base: 70, hills: [{ s: 18, a: 50 }, { s: 2, a: 10 }], pillars: { cell: 1.3 }, river: true },
+  peak: { name: 'Peak', hz: '岳', base: 300, ridged: { s: 24, a: 700 }, massif: 16, hills: [{ s: 2.5, a: 60 }, { s: 0.6, a: 12 }] },
+  coast: { name: 'Coast', hz: '海', base: 50, hills: [{ s: 22, a: 120 }, { s: 3, a: 20 }], sea: 0.12 },
+  marsh: { name: 'Marsh', hz: '泽', base: 14, hills: [{ s: 20, a: 10 }, { s: 2, a: 4 }], pools: 2.2, river: true },
+};
+const WARD_CH = [['Peace', '安'], ['Joy', '乐'], ['Virtue', '德'], ['Willow', '柳'], ['Moon', '月'], ['Harmony', '和'], ['Rising', '兴'], ['Clear', '清'], ['Pine', '松'],
+  ['Plenty', '丰'], ['Kind', '仁'], ['Long', '长'], ['Light', '光'], ['Orchid', '兰'], ['Jade', '玉'], ['Spring', '泉'], ['Still', '静'], ['Golden', '金'], ['Crane', '鹤'],
+  ['Lotus', '莲'], ['Breeze', '风'], ['Bamboo', '竹'], ['Lantern', '灯'], ['Plum', '梅'], ['Silk', '锦'], ['Lasting', '永'], ['Great', '太'], ['Rain', '雨'], ['Iron', '铁'], ['Kingfisher', '翠']];
+const PLACE_NAMES = [['River-Bend', '河湾'], ['Iron Ford', '铁渡'], ['Jade Gate', '玉门'], ['Cold Spring', '寒泉'], ['Red Cliff', '赤壁'], ['Willow Bank', '柳岸'], ['Nine Wells', '九井'], ['Black Water', '黑水'], ['White Crane', '白鹤'], ['Stone Drum', '石鼓']];
+const SECT_NAMES = [['Cloud-Piercing Sword Sect', '穿云剑宗'], ['Azure Pine Sect', '青松宗'], ['Nine Furnaces Sect', '九炉宗'], ['Moon-Washing Pavilion', '洗月阁'], ['Thunder Peak Sect', '雷峰宗']];
+const PEAKS = [['Sword-Washing Peak', '洗剑峰', '剑'], ['Pill Cauldron Peak', '丹鼎峰', '丹'], ['Scripture Peak', '藏经峰', '经'], ['Beast-Taming Peak', '驯兽峰', '兽'], ['Thunder-Listening Peak', '听雷峰', '雷'], ['Lotus Peak', '莲花峰', '莲'], ['Jade Maiden Peak', '玉女峰', '玉'], ['Cloud Gate Peak', '云门峰', '云'], ['Star-Plucking Peak', '摘星峰', '星']];
+const ROLE = {
+  yamen: { name: 'the Commandery Yamen', hz: '郡衙', tone: '#d9b46a', why: 'At the head of the central axis, facing south down it.' },
+  market: { name: 'Market', hz: '市', tone: '#e0a35a', why: 'East and west of the axis, one district out, as Chang’an had them.' },
+  temple: { name: 'Temple', hz: '寺', tone: '#c46a4a', why: 'The highest ward inside the walls: temples take the hills.' },
+  garrison: { name: 'the Muster Yards', hz: '校场', tone: '#b98a6e', why: 'The north-west corner, toward the frontier.' },
+  granary: { name: 'the Granaries', hz: '仓', tone: '#a9b97f', why: 'Beside the wharves, for the barges.' },
+  wharf: { name: 'the Wharves', hz: '渡', tone: '#7fc7d9', why: 'Wards the river touches: warehouses and piers.' },
+  garden: { name: 'Garden', hz: '园', tone: '#86d19a', why: 'A ward rolled for a garden: a pond, pavilions, trees.' },
+  grove: { name: 'Grove', hz: '林', tone: '#86d19a', why: 'Too steep to build on: left wooded inside the walls.' },
+  fields: { name: 'Fields', hz: '田', tone: '#a9b97f', why: 'Great cities keep fields inside their walls, as Chang’an’s south did.' },
+  rich: { name: 'Ward', hz: '坊', tone: '#9fb3c9', why: 'Near the axis and the yamen: courtyard houses on big lots.' },
+  common: { name: 'Ward', hz: '坊', tone: '#8d949d', why: 'A cross street splits it in four, hutongs run east–west, courtyard houses face south between them.' },
+  command: { name: 'the Command', hz: '帅府', tone: '#d9b46a', why: 'The crown of the hill, round the beacon.' },
+  yard: { name: 'Drill Yard', hz: '演武场', tone: '#b98a6e', why: 'Open ground for a thousand men to drill.' },
+};
+const ROOF_OF = { tile: 'roof-grey', dark: 'roof-dark', gold: 'roof-gold', green: 'roof-green', red: 'roof-red', thatch: 'roof-thatch', stone: 'roof-stone' };
+
+// ============================================================== state
+const params = new URLSearchParams(location.search);
+const state = {
+  kind: KINDS[params.get('kind')] ? params.get('kind') : 'city',
+  terrain: TERRAIN[params.get('terrain')] ? params.get('terrain') : '',
+  size: clamp(+(params.get('size') || 2), 1, 5),
+  seed: params.get('seed') || '7',
+  fog: params.get('fog') === '1',
+  debug: params.get('debug') === '1',
+  layers: { relief: true, contours: true, fields: true, forest: true, roads: true, walls: true, wards: true, buildings: true, landmarks: true, labels: true },
+};
+for (const l of (params.get('hide') || '').split(',')) if (l in state.layers) state.layers[l] = false;
+const view = { cx: 0, cy: 0, z: +(params.get('z') || 1) };
+let F = null, T = null, M = null, ground = null, selected = null, hover = null, dirty = true;
+const terrainKey = () => state.terrain || KINDS[state.kind].terrain;
+const sizeLi = () => KINDS[state.kind].sizes[state.size - 1];
+
+// ============================================================== tiny textures
+// Every small thing on the map is one of these, drawn at its true size. They are painted in code here;
+// a painted texture of the same name replaces one.
+const TEX = {};
+function tex(name, w, h, paint) { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); paint(g, w, h); TEX[name] = c; }
+function speck(g, w, h, n, col, r, seed) { const rr = mulberry32(seed); g.fillStyle = col; for (let i = 0; i < n; i++) { g.beginPath(); g.arc(rr() * w, rr() * h, r * (0.5 + rr()), 0, 7); g.fill(); } }
+function roofTex(name, base, ridge, kind) {
+  tex(name, 48, 24, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    if (kind === 'thatch') speck(g, w, h, 140, 'rgba(60,46,26,0.35)', 0.7, hash(name));
+    else { g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 1; for (let x = 1.5; x < w; x += 3) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } }
+    const half = (w - h) / 2;
+    g.fillStyle = 'rgba(255,255,255,0.13)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, 0); g.lineTo(w / 2 + half, h / 2); g.lineTo(w / 2 - half, h / 2); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(0,0,0,0.2)'; g.beginPath(); g.moveTo(0, h); g.lineTo(w, h); g.lineTo(w / 2 + half, h / 2); g.lineTo(w / 2 - half, h / 2); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(0,0,0,0.12)'; g.beginPath(); g.moveTo(w, 0); g.lineTo(w, h); g.lineTo(w / 2 + half, h / 2); g.closePath(); g.fill();
+    g.strokeStyle = ridge; g.lineWidth = 2.2; g.beginPath(); g.moveTo(w / 2 - half, h / 2); g.lineTo(w / 2 + half, h / 2); g.stroke();
+    g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, 0); g.lineTo(w / 2 - half, h / 2); g.lineTo(0, h); g.moveTo(w, 0); g.lineTo(w / 2 + half, h / 2); g.lineTo(w, h); g.stroke();
+    if (kind !== 'thatch') { g.fillStyle = ridge; for (const x of [w / 2 - half, w / 2 + half]) { g.beginPath(); g.arc(x, h / 2, 1.6, 0, 7); g.fill(); } }
+    g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 1; g.strokeRect(0.5, 0.5, w - 1, h - 1);
+  });
+}
+function treeTex(name, cols, kind) {
+  tex(name, 24, 24, (g, w, h) => {
+    const rr = mulberry32(hash(name));
+    g.fillStyle = 'rgba(8,12,8,0.45)'; g.beginPath(); g.ellipse(14, 14, 9, 8, 0, 0, 7); g.fill();
+    if (kind === 'pine') { g.fillStyle = cols[0]; g.beginPath(); for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2, r = i % 2 ? 5 : 10; g.lineTo(12 + Math.cos(a) * r, 12 + Math.sin(a) * r); } g.closePath(); g.fill(); g.fillStyle = cols[1]; g.beginPath(); g.arc(10, 10, 3.5, 0, 7); g.fill(); return; }
+    if (kind === 'bamboo') { for (let i = 0; i < 26; i++) { g.fillStyle = cols[i % 2]; g.beginPath(); g.ellipse(4 + rr() * 16, 4 + rr() * 16, 2.6, 1.1, rr() * 3, 0, 7); g.fill(); } return; }
+    if (kind === 'willow') { g.strokeStyle = cols[0]; g.lineWidth = 1.3; for (let i = 0; i < 22; i++) { const a = rr() * Math.PI * 2; g.beginPath(); g.moveTo(12, 12); g.quadraticCurveTo(12 + Math.cos(a) * 6, 12 + Math.sin(a) * 6 - 2, 12 + Math.cos(a) * 10, 12 + Math.sin(a) * 10 + 2); g.stroke(); } g.fillStyle = cols[1]; g.beginPath(); g.arc(10, 10, 3, 0, 7); g.fill(); return; }
+    for (let i = 0; i < 6; i++) { g.fillStyle = cols[0]; g.beginPath(); g.arc(8 + rr() * 8, 8 + rr() * 8, 4 + rr() * 2.5, 0, 7); g.fill(); }
+    g.fillStyle = cols[1]; for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(7 + rr() * 5, 7 + rr() * 5, 2.2, 0, 7); g.fill(); }
+  });
+}
+function cropTex(name, base, line, paddy) {
+  tex(name, 32, 32, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h); speck(g, w, h, 60, 'rgba(0,0,0,0.08)', 0.8, hash(name));
+    g.strokeStyle = line; g.lineWidth = 1; for (let y = 2; y < h; y += 3) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    if (paddy) { g.fillStyle = 'rgba(170,215,220,0.18)'; g.fillRect(0, 0, w, h); }
+  });
+}
+function buildTextures() {
+  roofTex('roof-grey', '#454b52', '#6b737a'); roofTex('roof-dark', '#33383e', '#4f565d'); roofTex('roof-gold', '#a9853a', '#f0d68a');
+  roofTex('roof-green', '#36614f', '#6aa088'); roofTex('roof-red', '#6e3328', '#b0644a'); roofTex('roof-thatch', '#7a6847', '#a8936a', 'thatch'); roofTex('roof-stone', '#56524b', '#847e74');
+  treeTex('tree-broadleaf', ['#34502f', '#6b8f58']); treeTex('tree-pine', ['#26402f', '#4c6e55'], 'pine'); treeTex('tree-bamboo', ['#5c8a4a', '#86b06a'], 'bamboo'); treeTex('tree-willow', ['#7c9a5a', '#a6c27c'], 'willow');
+  cropTex('crop-millet', '#a08f5a', 'rgba(70,58,30,0.3)'); cropTex('crop-wheat', '#ad9b60', 'rgba(90,70,30,0.3)'); cropTex('crop-greens', '#72804f', 'rgba(40,52,26,0.3)');
+  cropTex('crop-fallow', '#7d6c4e', 'rgba(50,40,26,0.3)'); cropTex('crop-paddy', '#667c62', 'rgba(30,50,40,0.3)', true); cropTex('crop-spirit', '#5f8a7c', 'rgba(150,230,220,0.35)', true);
+  tex('granary', 24, 24, (g) => { g.fillStyle = 'rgba(0,0,0,0.4)'; g.beginPath(); g.arc(13.5, 13.5, 10, 0, 7); g.fill(); g.fillStyle = '#7a6847'; g.beginPath(); g.arc(12, 12, 10, 0, 7); g.fill(); g.strokeStyle = '#a8936a'; g.lineWidth = 1; g.beginPath(); for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; g.moveTo(12, 12); g.lineTo(12 + Math.cos(a) * 10, 12 + Math.sin(a) * 10); } g.stroke(); g.fillStyle = '#4a3c26'; g.beginPath(); g.arc(12, 12, 2, 0, 7); g.fill(); });
+  tex('pagoda', 32, 32, (g) => { for (let k = 0; k < 5; k++) { const r = 14 * (1 - k * 0.17); g.fillStyle = k % 2 ? '#a0553f' : '#6b3126'; g.beginPath(); for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; g.lineTo(16 + Math.cos(a) * r, 16 + Math.sin(a) * r); } g.closePath(); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.4)'; g.stroke(); } g.fillStyle = GILT; g.beginPath(); g.arc(16, 16, 2, 0, 7); g.fill(); });
+  tex('well', 12, 12, (g) => { g.fillStyle = '#8a7d5d'; g.fillRect(1, 1, 10, 10); g.fillStyle = '#163640'; g.fillRect(3.5, 3.5, 5, 5); });
+  tex('stall', 12, 12, (g) => { for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#e0c9a0' : '#9a4a34'; g.fillRect(i * 3, 0, 3, 12); } g.strokeStyle = 'rgba(0,0,0,0.5)'; g.strokeRect(0.5, 0.5, 11, 11); });
+  tex('boat', 24, 10, (g) => { g.fillStyle = '#5a4630'; g.beginPath(); g.ellipse(12, 5, 11, 4, 0, 0, 7); g.fill(); g.fillStyle = '#8a7550'; g.fillRect(8, 3, 8, 4); });
+  tex('pier', 32, 8, (g) => { g.fillStyle = '#6b5a40'; g.fillRect(0, 1, 32, 6); g.strokeStyle = 'rgba(0,0,0,0.35)'; for (let x = 3; x < 32; x += 3) { g.beginPath(); g.moveTo(x, 1); g.lineTo(x, 7); g.stroke(); } });
+  tex('cave', 16, 12, (g) => { g.fillStyle = '#121418'; g.beginPath(); g.ellipse(8, 10, 7, 8, 0, Math.PI, 0); g.fill(); g.fillStyle = GILT; g.fillRect(7, 5, 2, 2); });
+  tex('furnace', 16, 16, (g) => { const gg = g.createRadialGradient(8, 8, 0, 8, 8, 8); gg.addColorStop(0, 'rgba(255,180,100,0.9)'); gg.addColorStop(1, 'rgba(255,170,90,0)'); g.fillStyle = gg; g.fillRect(0, 0, 16, 16); g.fillStyle = '#3a2a20'; g.beginPath(); g.arc(8, 8, 3.5, 0, 7); g.fill(); });
+  tex('beacon', 16, 16, (g) => { g.fillStyle = '#4b4438'; g.fillRect(2, 2, 12, 12); g.fillStyle = '#ffcf8a'; g.beginPath(); g.arc(8, 8, 3.5, 0, 7); g.fill(); });
+  tex('flag', 12, 12, (g) => { g.fillStyle = '#2a2420'; g.fillRect(2, 1, 1.4, 11); g.fillStyle = SEAL; g.fillRect(3.4, 1, 7, 4.5); });
+  tex('paving', 32, 32, (g, w, h) => { g.fillStyle = '#8f8a7c'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(40,36,30,0.35)'; for (let y = 0; y < h; y += 4) for (let x = (y / 4) % 2 ? 0 : 4; x < w; x += 8) g.strokeRect(x + 0.5, y + 0.5, 8, 4); });
+  tex('earth', 32, 32, (g, w, h) => { g.fillStyle = '#86765a'; g.fillRect(0, 0, w, h); speck(g, w, h, 80, 'rgba(50,40,26,0.2)', 0.8, 9); });
+  tex('stair', 16, 32, (g, w, h) => { g.fillStyle = '#b5ad98'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(60,54,44,0.6)'; for (let y = 1; y < h; y += 2.5) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); } });
+  tex('pillar', 32, 32, (g) => { const rr = mulberry32(77); g.fillStyle = '#3c4339'; g.beginPath(); for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2, r = 13 + rr() * 2.5; g.lineTo(16 + Math.cos(a) * r, 16 + Math.sin(a) * r); } g.closePath(); g.fill(); g.strokeStyle = 'rgba(190,196,186,0.45)'; g.lineWidth = 1.2; g.beginPath(); g.arc(16, 16, 13.5, Math.PI * 0.95, Math.PI * 1.6); g.stroke(); for (let i = 0; i < 40; i++) { const a = rr() * Math.PI * 2, d = Math.sqrt(rr()) * 11; g.fillStyle = rr() < 0.5 ? '#4d6b44' : '#647f50'; g.beginPath(); g.arc(16 + Math.cos(a) * d, 16 + Math.sin(a) * d, 1.4 + rr() * 1.8, 0, 7); g.fill(); } });
+  // ward textures at the middle zoom: tiles of the small textures above, repeated
+  const ward = (name, fill, paint) => tex(name, 96, 96, (g, w, h) => { g.fillStyle = fill; g.fillRect(0, 0, w, h); paint(g, mulberry32(hash(name))); });
+  ward('ward-res', '#6c6249', (g, r) => { for (let y = 2; y < 96; y += 12) for (let x = 2; x < 96;) { const lw = 8 + r() * 10; g.drawImage(TEX[r() < 0.5 ? 'roof-grey' : 'roof-dark'], x, y, lw - 1.5, 5.5); if (lw > 13) { g.drawImage(TEX['roof-dark'], x, y + 6.5, 3, 4); g.drawImage(TEX['roof-dark'], x + lw - 4.5, y + 6.5, 3, 4); } x += lw; } });
+  ward('ward-market', '#7a6c4e', (g, r) => { for (let y = 1; y < 96; y += 7) for (let x = 1; x < 96; x += 6) if (r() < 0.8) g.drawImage(TEX[r() < 0.2 ? 'stall' : 'roof-grey'], x, y, 5, 5); });
+  ward('ward-granary', '#76694c', (g) => { for (let y = 3; y < 96; y += 16) for (let x = 3; x < 96; x += 16) g.drawImage(TEX.granary, x, y, 12, 12); });
+  ward('ward-barracks', '#7a6c50', (g) => { for (let y = 3; y < 96; y += 9) g.drawImage(TEX['roof-dark'], 4, y, 40, 5); for (let y = 3; y < 96; y += 9) g.drawImage(TEX['roof-dark'], 52, y, 40, 5); });
+  ward('ward-green', '#4d5b3c', (g, r) => { for (let i = 0; i < 40; i++) g.drawImage(TEX[r() < 0.5 ? 'tree-broadleaf' : 'tree-pine'], r() * 88, r() * 88, 12, 12); });
+  ward('ward-fields', '#7d7150', (g, r) => { for (let y = 0; y < 96; y += 16) for (let x = 0; x < 96; x += 32) g.drawImage(TEX[pick(r, ['crop-millet', 'crop-wheat', 'crop-greens', 'crop-fallow'])], x + 0.5, y + 0.5, 31, 15); });
+  ward('ward-yamen', '#7c6f52', (g) => { g.drawImage(TEX['roof-gold'], 28, 30, 40, 12); g.drawImage(TEX['roof-grey'], 32, 52, 32, 9); g.drawImage(TEX['roof-grey'], 32, 12, 32, 8); for (let y = 10; y < 86; y += 12) { g.drawImage(TEX['roof-grey'], 8, y, 8, 9); g.drawImage(TEX['roof-grey'], 80, y, 8, 9); } });
+  ward('ward-temple', '#6c6249', (g) => { g.drawImage(TEX.pagoda, 34, 34, 28, 28); g.drawImage(TEX['roof-red'], 30, 66, 36, 10); g.drawImage(TEX['roof-red'], 30, 18, 36, 10); for (let i = 0; i < 8; i++) g.drawImage(TEX['tree-pine'], 4 + (i % 2) * 76, 6 + i * 11, 12, 12); });
+  ward('ward-wharf', '#6b6450', (g) => { for (let y = 4; y < 96; y += 14) for (let x = 4; x < 96; x += 30) g.drawImage(TEX['roof-stone'], x, y, 26, 10); });
+}
+const WARD_TEX = { common: 'ward-res', rich: 'ward-res', market: 'ward-market', granary: 'ward-granary', garrison: 'ward-barracks', yard: 'earth', command: 'ward-yamen', garden: 'ward-green', grove: 'ward-green', fields: 'ward-fields', yamen: 'ward-yamen', temple: 'ward-temple', wharf: 'ward-wharf' };
+const patterns = {};
+function patternFor(name, ctx) { if (!patterns[name]) patterns[name] = ctx.createPattern(TEX[name], 'repeat'); return patterns[name]; }
+
+// ============================================================== the land, in metres over li
+function frameFor() { const S = sizeLi(), FW = S * KINDS[state.kind].margin, cell = FW / (GW - 1); return { S, FW, FH: cell * (GH - 1), cell }; }
+const xOf = (i) => -F.FW / 2 + i * F.cell, yOf = (j) => -F.FH / 2 + j * F.cell;
+const idx = (i, j) => j * GW + i;
+function buildTerrain() {
+  const tk = terrainKey(), P = TERRAIN[tk], r = mulberry32(hash(`${state.seed}|${tk}|terrain`));
+  const n1 = makeNoise(r), n2 = makeNoise(r), n3 = makeNoise(r), n4 = makeNoise(r);
+  const N = GW * GH, h = new Float32Array(N), wet = new Float32Array(N), water = new Uint8Array(N), rd = new Float32Array(N).fill(1e9);
+  const { FW, FH, cell } = F;
+  let river = null;
+  if (P.river) {
+    const A = Math.min(FH * 0.24, 26), B = Math.min(FH * 0.06, 4.5), mw = range(r, 6, 10), ph = r() * 6.3, yOff = FH * range(r, 0.08, 0.2);
+    const yr = (x) => yOff + (fbm(n4, x / 55 + 3.7, 0.5, 3) - 0.5) * 2 * A + B * Math.sin(x / mw + ph);
+    const line = []; for (let x = -FW / 2 - cell * 6; x <= FW / 2 + cell * 6; x += cell * 0.5) line.push([x, yr(x)]);
+    river = { line, w: Math.max(0.32, FW * 0.0055), yr };
+  }
+  const pillars = [];
+  const pcell = P.pillars ? Math.max(P.pillars.cell, cell * 3) : 0;
+  const pillarAt = (cx, cy) => { const rr = mulberry32(hash(`${state.seed}|pil|${cx}|${cy}`)); if (rr() > 0.62) return null; return { x: (cx + 0.15 + rr() * 0.7) * pcell, y: (cy + 0.15 + rr() * 0.7) * pcell, r: pcell * range(rr, 0.14, 0.3), h: range(rr, 110, 300) }; };
+  const valley = Math.max(1.0, FW * 0.035), bed = Math.max(2, P.base * 0.25);
+  // a massif: one great summit and a ring of lesser ones, so a sect has peaks to crown
+  const bumps = [];
+  if (P.massif) { bumps.push({ x: 0, y: FH * 0.05, r: FW * 0.11, h: 2000 }); for (let q = 0; q < P.massif; q++) { const a = (q / P.massif) * Math.PI * 2 * 2.3 + r() * 0.8, d = range(r, 0.13, 0.44); bumps.push({ x: Math.cos(a) * FW * d * 0.95, y: Math.sin(a) * FH * d, r: FW * range(r, 0.028, 0.065), h: range(r, 800, 1700) }); } }
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+    const x = xOf(i), y = yOf(j), k = idx(i, j);
+    let v = P.base;
+    for (const o of P.hills) v += (fbm(n1, x / o.s + o.s * 3.1, y / o.s, 4) - 0.5) * 2 * o.a;
+    if (P.ridged) v += (ridged(n2, x / P.ridged.s + 11, y / P.ridged.s) - 0.25) * P.ridged.a;
+    for (const b of bumps) { const d = Math.hypot(x - b.x, y - b.y) / b.r; if (d < 6) v += b.h * Math.exp(-Math.pow(d, 1.3)); }
+    if (pcell) { const gx = Math.floor(x / pcell), gy = Math.floor(y / pcell); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const p = pillarAt(gx + dx, gy + dy); if (p) { const d = Math.hypot(x - p.x, y - p.y) / p.r; if (d < 2.5) v += p.h * Math.exp(-Math.pow(d, 4)); } } }
+    if (P.sea) v -= smooth(FH * P.sea, FH * (P.sea + 0.25), y + (fbm(n3, x / (FW * 0.25) + 5, 0.5, 3) - 0.5) * FH * 0.5) * (P.base + 160);
+    if (P.pools && fbm(n3, x / P.pools + 9, y / P.pools, 3) > 0.6) v -= 30;
+    if (!P.sea && !P.pools) v = Math.max(v, 4 + Math.abs(v) * 0.05); // only the coast and the marsh go under water
+    h[k] = v; wet[k] = fbm(n3, x / 6 + 40, y / 6, 3);
+  }
+  const hs = h.slice(); // the shading reads the land before the river cuts it, so the banks don't step
+  if (river) for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+    const x = xOf(i), y = yOf(j), k = idx(i, j), dydx = (river.yr(x + 0.05) - river.yr(x - 0.05)) / 0.1;
+    const d = Math.abs(y - river.yr(x)) / Math.sqrt(1 + dydx * dydx); rd[k] = d;
+    h[k] = Math.min(h[k], bed + (h[k] - bed) * smooth(river.w * 0.5, river.w * 0.5 + valley, d));
+    if (d < river.w / 2) water[k] = 1;
+  }
+  for (let k = 0; k < N; k++) if (hs[k] < 0) water[k] = 1;
+  if (pcell) { const x0 = Math.floor(-FW / 2 / pcell), x1 = Math.ceil(FW / 2 / pcell), y0 = Math.floor(-FH / 2 / pcell), y1 = Math.ceil(FH / 2 / pcell); for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) { const p = pillarAt(cx, cy); if (p) pillars.push(p); } }
+  // slope in degrees and the gradient in metres per li, for layout and for the ink
+  const slope = new Float32Array(N), gx = new Float32Array(N), gy = new Float32Array(N);
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+    const k = idx(i, j), a = hs[idx(Math.max(0, i - 1), j)], b = hs[idx(Math.min(GW - 1, i + 1), j)], c = hs[idx(i, Math.max(0, j - 1))], d = hs[idx(i, Math.min(GH - 1, j + 1))];
+    gx[k] = (b - a) / (2 * cell); gy[k] = (d - c) / (2 * cell);
+    slope[k] = (Math.atan(Math.hypot(gx[k], gy[k]) / 500) * 180) / Math.PI;
+  }
+  const land = [...h].filter((v, k) => !water[k]).sort((a, b) => a - b);
+  const q = (f) => land[Math.floor(clamp(f, 0, 0.999) * land.length)] ?? 0;
+  const sl = [...slope].sort((a, b) => a - b), tanP90 = Math.tan((sl[Math.floor(sl.length * 0.9)] * Math.PI) / 180);
+  const cellOf = (x, y) => idx(clamp(Math.round((x + FW / 2) / cell), 0, GW - 1), clamp(Math.round((y + FH / 2) / cell), 0, GH - 1));
+  const bil = (arr, x, y) => { const fx = clamp((x + FW / 2) / cell, 0, GW - 1.001), fy = clamp((y + FH / 2) / cell, 0, GH - 1.001), i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j; return lerp(lerp(arr[idx(i, j)], arr[idx(i + 1, j)], u), lerp(arr[idx(i, j + 1)], arr[idx(i + 1, j + 1)], u), v); };
+  return {
+    tk, P, h, hs, wet, water, slope, gx, gy, rd, river, pillars, n3,
+    hmin: q(0), hmax: q(1), q, VE: clamp(0.3 / Math.max(0.01, tanP90), 1, 9),
+    cellOf, H: (x, y) => bil(h, x, y), slopeAt: (x, y) => slope[cellOf(x, y)], waterAt: (x, y) => !!water[cellOf(x, y)],
+  };
+}
+
+// ============================================================== generator tools
+function newLayout() {
+  return { wall: null, wards: [], districts: [], roads: [], buildings: [], specials: [], landmarks: [], debug: { lines: [], points: [] }, steps: [],
+    occ: new Uint8Array(GW * GH), farm: new Float32Array(GW * GH), terr: new Float32Array(GW * GH), terraces: [], bridges: [], glows: [], islands: [], avenues: [], spine: null, spineName: '', array: null, cloud: null, cache: new Map() };
+}
+const inFrame = (x, y, mg = 0) => Math.abs(x) < F.FW / 2 - mg && Math.abs(y) < F.FH / 2 - mg;
+const bad = (x, y, maxSlope = 14) => !inFrame(x, y, F.cell * 2) || T.waterAt(x, y) || T.slopeAt(x, y) > maxSlope;
+const occAt = (L, x, y) => L.occ[T.cellOf(x, y)];
+function occupyRect(L, x0, y0, x1, y1, v = 1) { const c = F.cell; for (let j = Math.round((y0 + F.FH / 2) / c); j <= Math.round((y1 + F.FH / 2) / c); j++) for (let i = Math.round((x0 + F.FW / 2) / c); i <= Math.round((x1 + F.FW / 2) / c); i++) if (i >= 0 && j >= 0 && i < GW && j < GH) L.occ[idx(i, j)] = Math.max(L.occ[idx(i, j)], v); }
+function occupyLine(L, pl, w, v = 3) { for (let i = 1; i < pl.length; i++) { const [ax, ay] = pl[i - 1], [bx, by] = pl[i]; const n = Math.ceil(Math.hypot(bx - ax, by - ay) / (F.cell * 0.5)); for (let s = 0; s <= n; s++) { const x = lerp(ax, bx, s / n), y = lerp(ay, by, s / n); occupyRect(L, x - w / 2, y - w / 2, x + w / 2, y + w / 2, v); } } }
+function freeFor(L, b, maxSlope = 15) { for (const [x, y] of rectCorners(b).concat([[b.x, b.y]])) { if (bad(x, y, maxSlope) || occAt(L, x, y) === 1 || occAt(L, x, y) === 3) return false; } return true; }
+function addBuilding(L, b) { L.buildings.push(b); return b; }
+function landmark(L, def) { L.landmarks.push({ rank: 2, tone: GILT, ...def }); }
+const steps = (L, hz, name, t0) => L.steps.push({ hz, name, ms: performance.now() - t0 });
+
+// A* over the land grid: slope is dear, water dearer (a bridge), the walls shut but for their gates.
+function astar(L, from, to, opts = {}) {
+  const N = GW * GH, gs = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+  const s = T.cellOf(from[0], from[1]), t = T.cellOf(to[0], to[1]), ti = t % GW, tj = Math.floor(t / GW);
+  const heap = []; const push = (f, k) => { heap.push([f, k]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let mm = i; if (l < heap.length && heap[l][0] < heap[mm][0]) mm = l; if (r < heap.length && heap[r][0] < heap[mm][0]) mm = r; if (mm === i) break; [heap[mm], heap[i]] = [heap[i], heap[mm]]; i = mm; } } return top; };
+  const sd = opts.slopeDeg ?? 9, high = opts.high ? T.hmax : 0;
+  gs[s] = 0; push(0, s);
+  while (heap.length) {
+    const [, k] = pop(); if (k === t) break; if (closed[k]) continue; closed[k] = 1;
+    const i = k % GW, j = Math.floor(k / GW);
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue; const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= GW || nj >= GH) continue;
+      const nk = idx(ni, nj); if (closed[nk]) continue;
+      const o = L.occ[nk]; if (o === 1 && nk !== t && nk !== s) continue;
+      const sl = T.slope[nk] / sd;
+      let c = (di && dj ? 1.414 : 1) * (1 + sl * sl + (T.water[nk] ? 25 : 0) + (o === 3 ? -0.5 : 0) + (high ? ((high - T.h[nk]) / (high - T.hmin + 1)) * 6 : 0));
+      const ng = gs[k] + c; if (ng < gs[nk]) { gs[nk] = ng; came[nk] = k; push(ng + Math.hypot(ni - ti, nj - tj) * 0.9, nk); }
+    }
+  }
+  if (came[t] < 0 && s !== t) return null;
+  const path = []; for (let k = t; k >= 0; k = came[k]) { path.push([xOf(k % GW), yOf(Math.floor(k / GW))]); if (k === s) break; }
+  path.reverse(); path[0] = [from[0], from[1]]; path[path.length - 1] = [to[0], to[1]];
+  return chaikin(path.filter((_, i) => i % 2 === 0 || i === path.length - 1), 2);
+}
+function edgePoint(x, y, dx, dy, r, spread = 0.5) {
+  const a = Math.atan2(dy, dx) + (r() - 0.5) * spread, ex = Math.cos(a), ey = Math.sin(a), mg = F.cell * 2;
+  let t = 1e9; if (ex > 0) t = Math.min(t, (F.FW / 2 - mg - x) / ex); if (ex < 0) t = Math.min(t, (-F.FW / 2 + mg - x) / ex); if (ey > 0) t = Math.min(t, (F.FH / 2 - mg - y) / ey); if (ey < 0) t = Math.min(t, (-F.FH / 2 + mg - y) / ey);
+  return [x + ex * t, y + ey * t];
+}
+function roadOut(L, from, dir, r, w) {
+  const to = edgePoint(from[0], from[1], dir[0], dir[1], r);
+  const p = astar(L, [from[0] + dir[0] * F.cell * 2, from[1] + dir[1] * F.cell * 2], to);
+  if (p) { p.unshift(from); L.roads.push({ pts: p, w, kind: 'road' }); occupyLine(L, p, Math.max(w, F.cell * 0.5), 3); }
+  return p;
+}
+function pickSite(kind, R) {
+  const r = rngOf(state.kind, 'site'); let best = null, bestS = -Infinity;
+  const ring = (x, y, rad) => { let s = 0, w = 0; for (let a = 0; a < 8; a++) { const px = x + Math.cos(a * 0.785) * rad, py = y + Math.sin(a * 0.785) * rad; s += T.slopeAt(px, py); w += T.waterAt(px, py) ? 1 : 0; } return { s: s / 8, w: w / 8 }; };
+  const span = T.hmax - T.hmin + 1;
+  for (let j = 12; j < GH - 12; j += 2) for (let i = 12; i < GW - 12; i += 2) {
+    const k = idx(i, j); if (T.water[k]) continue;
+    const x = xOf(i), y = yOf(j), dc = Math.hypot(x / F.FW, y / F.FH), hn = (T.h[k] - T.hmin) / span;
+    let s;
+    if (kind === 'sect') s = hn * 2 - dc * 1.4;
+    else if (kind === 'fort') { const g = ring(x, y, R * 0.6); s = hn * 1.6 - T.slope[k] / 12 - g.s / 25 - dc * 2.4 - g.w * 3; }
+    else { const g = ring(x, y, R * 0.55), g2 = ring(x, y, R * 0.25); s = -T.slope[k] / 8 - (g.s + g2.s) / 14 - hn * 0.6 - dc * 2 - g2.w * 4 - g.w * (kind === 'city' && F.S >= 50 ? 0.6 : 3); const rdk = T.rd[k]; if (rdk < R * 1.2 && rdk > (T.river?.w || 0)) s += 0.5; }
+    s += r() * 0.03; if (s > bestS) { bestS = s; best = { x, y }; }
+  }
+  return best;
+}
+
+// ============================================================== walled places: wall, ward lattice, roles
+function genWalled(L, kind) {
+  const S = F.S, t0 = performance.now();
+  const town = kind === 'town', fort = kind === 'fort';
+  const site = pickSite(kind === 'ruins' ? 'city' : kind, S / 2); L.site = site; L.debug.points.push({ ...site, c: '#e08a6a' });
+  const siteH = T.H(site.x, site.y);
+  // the wall: a south-facing rectangle that pulls in off cliffs and the frame's edge, or for a fort
+  // a ring walked out from the crown until the ground drops away
+  let poly = [];
+  if (fort) {
+    const n = 56, R0 = S / 2, drop = Math.max(12, (T.hmax - T.hmin) * 0.1);
+    for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; let d = R0 * 0.35; for (; d < R0 * 1.5; d += F.cell * 0.5) { const x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d; if (T.H(x, y) < siteH - drop || T.slopeAt(x, y) > 32 || !inFrame(x, y, F.cell * 3) || T.waterAt(x, y)) break; } poly.push([site.x + Math.cos(a) * d, site.y + Math.sin(a) * d]); L.debug.lines.push({ pts: [[site.x, site.y], poly[k]], c: 'rgba(89,96,107,0.6)' }); }
+  } else {
+    // a squared ring (a superellipse: squarer for a planned capital, rounder for a town that grew),
+    // wobbled by the land, pulled in off cliffs, and drawn out along the low ground the city spills into
+    const hw = S / 2, hh = S * (town ? 0.4 : 0.36), n = 160, wr = rngOf(kind, 'wallshape'), wn = makeNoise(wr);
+    const p = town ? 2.6 : kind === 'ruins' ? 3 : S >= 120 ? 5 : 3.6, wob = town ? 0.12 : 0.08, ph = wr() * 50;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      let rr = 1 / Math.pow(Math.pow(Math.abs(ca) / hw, p) + Math.pow(Math.abs(sa) / hh, p), 1 / p);
+      rr *= 1 + (fbm(wn, Math.cos(a) * 1.3 + ph, Math.sin(a) * 1.3, 3) - 0.5) * 2 * wob + (fbm(wn, Math.cos(a) * 4 + ph, Math.sin(a) * 4 + 9, 2) - 0.5) * wob * 0.5;
+      const lo = T.H(site.x + ca * rr * 1.1, site.y + sa * rr * 1.1) - siteH; rr *= 1 - clamp(lo / 200, -0.08, 0.1); // reach down toward the low ground, shy of the high
+      let x = site.x + ca * rr, y = site.y + sa * rr;
+      for (let s = 0; s < 80; s++) { const ok = inFrame(x, y, F.cell * 3) && T.slopeAt(x, y) < 26 && T.H(x, y) >= 0; if (ok) break; x = lerp(x, site.x, 0.025); y = lerp(y, site.y, 0.025); }
+      poly.push([x, y]);
+    }
+  }
+  for (let p = 0; p < 2; p++) poly = poly.map((pt, i) => { const a = poly[(i + poly.length - 1) % poly.length], b = poly[(i + 1) % poly.length]; const lin = Math.abs((b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0])) < 1e-6; return lin ? pt : [(a[0] + pt[0] * 2 + b[0]) / 4, (a[1] + pt[1] * 2 + b[1]) / 4]; });
+  const wallM = fort ? 40 : town ? 30 : Math.min(120, 30 + S * 0.4); // walls as tall as cliffs, raised by formation
+  L.wall = { poly, w: Math.max(m(fort ? 18 : 24), S * 0.0012), hM: wallM, gates: [], towers: [], waterGates: [] };
+  // the ward lattice: the axis is a lattice line through the site, avenues every few wards
+  const W = fort ? clamp(S / 10, 0.35, 2) : town ? clamp(S / 7, 0.6, 1.4) : clamp(S / 26, 0.9, 1.8), Wy = W * 0.82;
+  const nD = fort || town ? 99 : clamp(Math.round(clamp(S / 6, 4, 14) / W), 3, 8);
+  const axisW = fort ? m(30) : town ? m(40) : Math.min(m(150), m(50) + S * 0.0012), aveW = town ? m(24) : m(60), mainW = town ? m(40) : m(90), strW = m(16);
+  const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
+  const i0 = Math.floor((Math.min(...xs) - site.x) / W) - 1, i1 = Math.ceil((Math.max(...xs) - site.x) / W) + 1, j0 = Math.floor((Math.min(...ys) - site.y) / Wy) - 1, j1 = Math.ceil((Math.max(...ys) - site.y) / Wy) + 1;
+  const vW = (i) => (i === 0 ? axisW : i % nD === 0 ? aveW : strW), hW = (j) => (j === 0 ? mainW : j % nD === 0 ? aveW : strW);
+  // The lattice bends: a smooth warp, a little within a few wards and a little across the whole city, so
+  // streets drift with the land as an old city's do. The axis stays true, and so does the ground by it.
+  const wnA = makeNoise(rngOf(kind, 'warp')), wnB = makeNoise(rngOf(kind, 'warp2')), wa = W * (fort ? 0.2 : 0.3), ws = W * 2.6, wb = S * 0.035, wsb = S * 0.5;
+  const warp = (x, y) => {
+    const ax = smooth(0, W * 1.6, Math.abs(x - site.x)), ay = smooth(0, Wy * 0.8, Math.abs(y - site.y));
+    const dx = ((fbm(wnA, x / ws, y / ws, 3) - 0.5) * 2 * wa + (fbm(wnB, x / wsb + 5, y / wsb, 2) - 0.5) * 2 * wb) * ax;
+    const dy = ((fbm(wnA, x / ws + 17, y / ws + 3, 3) - 0.5) * 2 * wa + (fbm(wnB, x / wsb + 11, y / wsb + 7, 2) - 0.5) * 2 * wb) * Math.max(ay, 0.35);
+    return [x + dx, y + dy];
+  };
+  const warpA = (x, y) => { const a = warp(x, y), b = warp(x + W * 0.05, y); return Math.atan2(b[1] - a[1], b[0] - a[0]); };
+  L.warp = warp; L.warpA = warpA;
+  const byKey = new Map();
+  for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+    const x0 = site.x + i * W + vW(i) / 2, x1 = site.x + (i + 1) * W - vW(i + 1) / 2, y0 = site.y + j * Wy + hW(j) / 2, y1 = site.y + (j + 1) * Wy - hW(j + 1) / 2;
+    const q = [warp(x0, y0), warp(x1, y0), warp(x1, y1), warp(x0, y1)], c = warp((x0 + x1) / 2, (y0 + y1) / 2), inside = q.filter(([x, y]) => inPoly(x, y, poly)).length;
+    if (inside < 2 || !inPoly(c[0], c[1], poly)) continue; // edge wards are kept and cut by the wall
+    let wetN = 0, sum = 0, sl = 0, hmn = Infinity, hmx = -Infinity, nIn = 0;
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) { const [x, y] = warp(lerp(x0, x1, (a + 0.5) / 3), lerp(y0, y1, (b + 0.5) / 3)); if (!inPoly(x, y, poly)) continue; nIn++; const hh = T.H(x, y); if (T.waterAt(x, y)) wetN++; sum += hh; sl += T.slopeAt(x, y); hmn = Math.min(hmn, hh); hmx = Math.max(hmx, hh); }
+    if (!nIn || wetN >= nIn * 0.55) continue; // the river runs through here
+    const w = { id: `w${i}_${j}`, i, j, x0, y0, x1, y1, q, c, edge: inside < 4, elev: sum / nIn, slope: sl / nIn, relief: hmx - hmn, wet: wetN, role: 'common', di: Math.floor(i / nD), dj: Math.floor(j / nD) };
+    L.wards.push(w); byKey.set(`${i},${j}`, w);
+  }
+  L.wardAt = (i, j) => byKey.get(`${i},${j}`);
+  // the avenues, bent like the rest, for the trees that line them
+  const bend = (ax, ay, bx, by) => Array.from({ length: 49 }, (_, k) => warp(lerp(ax, bx, k / 48), lerp(ay, by, k / 48)));
+  for (let i = i0; i <= i1; i++) if (i === 0 || (i % nD === 0 && !fort && !town)) L.avenues.push({ pts: bend(site.x + i * W, site.y + j0 * Wy, site.x + i * W, site.y + j1 * Wy), w: vW(i) });
+  for (let j = j0; j <= j1; j++) if (j === 0 || (j % nD === 0 && !fort && !town)) L.avenues.push({ pts: bend(site.x + i0 * W, site.y + j * Wy, site.x + i1 * W, site.y + j * Wy), w: hW(j) });
+  L.lattice = { W, Wy, nD, site, axisW, aveW, mainW, strW, i0, i1, j0, j1 };
+  steps(L, '墙', `The wall: ${fort ? 'walked out from the crown till the ground drops' : 'a squared ring facing south, wobbled by the land and pulled in off cliffs'}; ${wallM} m tall`, t0);
+  // roles by rule
+  const t1 = performance.now(), r = rngOf(kind, 'roles');
+  const has = (i, j) => byKey.get(`${i},${j}`);
+  const jTop = Math.min(...L.wards.map((w) => w.j)), jBot = Math.max(...L.wards.map((w) => w.j));
+  const set = (w, role) => { if (w && w.role === 'common') w.role = role; return w; };
+  if (fort) {
+    const c = L.wards.reduce((a, w) => (Math.hypot(w.c[0] - site.x, w.c[1] - site.y) < Math.hypot(a.c[0] - site.x, a.c[1] - site.y) ? w : a), L.wards[0]);
+    if (c) c.role = 'command';
+    for (const w of L.wards) if (w.role === 'common') w.role = r() < 0.12 ? 'yard' : r() < 0.08 ? 'granary' : 'garrison';
+  } else {
+    for (const w of L.wards) if (w.wet > 0) w.role = 'wharf';
+    for (const w of L.wards) if (w.slope > 20) w.role = 'grove';
+    // the yamen at the head of the axis
+    for (let j = jTop; j < jTop + (town ? 1 : 2); j++) for (const i of town ? [0] : [-1, 0]) { const w = has(i, j); if (w && w.role !== 'wharf') w.role = 'yamen'; }
+    // markets one district out from the axis on the main avenue, east and west
+    const off = town ? 0 : nD, mrows = town ? [0] : [0, -1], mcols = town ? [[-1]] : [[-off - 1, -off], [off, off + 1]];
+    for (const cols of mcols) for (const i of cols) for (const j of mrows) set(has(i, j), 'market');
+    // the garrison in the north-west, granaries beside the wharves
+    const west = L.wards.filter((w) => w.role === 'common').sort((a, b) => a.i + a.j * 0.5 - (b.i + b.j * 0.5));
+    for (const w of west.slice(0, town ? 1 : Math.max(2, Math.round(L.wards.length / 60)))) w.role = 'garrison';
+    const wh = L.wards.filter((w) => w.role === 'wharf');
+    for (const w of wh) for (const [di, dj] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) if (r() < 0.4) set(has(w.i + di, w.j + dj), 'granary');
+    // temples take the high wards
+    const nt = town ? 1 : Math.max(1, Math.round(L.wards.length / 40));
+    for (const w of L.wards.filter((w) => w.role === 'common').sort((a, b) => b.elev - a.elev).slice(0, nt)) w.role = 'temple';
+    // a great city keeps fields in its far south
+    if (S >= 120) for (const w of L.wards) if (w.role === 'common' && w.j >= jBot - Math.max(1, Math.round((jBot - jTop) * 0.12)) && r() < 0.75) w.role = 'fields';
+    for (const w of L.wards) if (w.role === 'common' && r() < 0.03) w.role = 'garden';
+    for (const w of L.wards) if (w.role === 'common' && Math.abs(w.i + 0.5) <= (town ? 1 : 3) && w.j < (jTop + jBot) / 2) w.role = 'rich';
+  }
+  // names: two characters per ward, as the Tang wards had
+  const nr = rngOf(kind, 'names');
+  for (const w of L.wards) { const a = pick(nr, WARD_CH), b = pick(nr, WARD_CH); const R = ROLE[w.role]; const plain = w.role === 'common' || w.role === 'rich'; w.name = plain ? `${a[0]}-${b[0]} Ward` : R.name.startsWith('the ') ? R.name : `${a[0]}-${b[0]} ${R.name}`; w.hz = plain ? `${a[1]}${b[1]}坊` : R.name.startsWith('the ') ? R.hz : a[1] + b[1] + R.hz; }
+  // terraces: a ward on a slope is levelled, and steps down to its lower neighbours
+  for (const w of L.wards) w.terrace = w.slope > 3.5 || w.relief > 8;
+  steps(L, '坊', `${L.wards.length} wards of ${fmt(W)}×${fmt(Wy)} li, avenues every ${nD > 50 ? '—' : nD} wards; roles by rule`, t1);
+  // gates where the avenues meet the wall; water gates where the river does
+  const t2 = performance.now();
+  // walk out along the bent avenue from the middle; the gate is where it last crosses the wall
+  const gateOn = (x0, y0, x1, y1, dir, main, name) => {
+    const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (W * 0.25)); let prev = warp(x0, y0), g = null;
+    for (let k = 1; k <= n; k++) { const cur = warp(lerp(x0, x1, k / n), lerp(y0, y1, k / n)); for (const t of lineCrossings(poly, prev[0], prev[1], cur[0], cur[1])) { const dl = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) || 1; g = { x: lerp(prev[0], cur[0], t), y: lerp(prev[1], cur[1], t), dx: (cur[0] - prev[0]) / dl, dy: (cur[1] - prev[1]) / dl, main, name }; } prev = cur; }
+    if (g) L.wall.gates.push(g); return g;
+  };
+  const big = S * 1.2;
+  const vlines = [0]; if (!fort && !town) for (let i = nD; site.x + i * W < Math.max(...xs); i += nD * 2) vlines.push(i, -i);
+  for (const i of vlines) { const x = site.x + i * W; gateOn(x, site.y, x, site.y + big, 1, i === 0, i === 0 ? 'the Bright Virtue Gate' : 'a south gate'); if (i !== 0 || town || fort) gateOn(x, site.y, x, site.y - big, -1, false, 'a north gate'); }
+  for (const j of fort ? [] : [0]) { const y = site.y + j * Wy; gateOn(site.x, y, site.x + big, y, 1, false, 'the East Gate'); gateOn(site.x, y, site.x - big, y, -1, false, 'the West Gate'); }
+  if (fort) { // a fort has one gate, on its gentlest side
+    let best = null; poly.forEach(([x, y], k) => { if (k % 4) return; const dx = x - site.x, dy = y - site.y, l = Math.hypot(dx, dy), ox = x + (dx / l) * F.cell * 4, oy = y + (dy / l) * F.cell * 4; const s = T.slopeAt(ox, oy) + (bad(ox, oy, 30) ? 99 : 0); if (!best || s < best.s) best = { x, y, dx: dx / l, dy: dy / l, s }; });
+    if (best) L.wall.gates.push({ ...best, main: true, name: 'the Hill Gate' });
+  }
+  if (T.river) for (let k = 1; k < T.river.line.length; k++) { const [ax, ay] = T.river.line[k - 1], [bx, by] = T.river.line[k]; for (const t of lineCrossings(poly, ax, ay, bx, by)) L.wall.waterGates.push({ x: lerp(ax, bx, t), y: lerp(ay, by, t) }); }
+  for (let k = 0; k < poly.length; k += fort ? 4 : 6) { const [x, y] = poly[k]; if (!L.wall.gates.some((g) => Math.hypot(g.x - x, g.y - y) < S * 0.04)) L.wall.towers.push({ x, y }); }
+  occupyPoly(L, poly);
+  // the roads out of each gate
+  const rr = rngOf(kind, 'roads');
+  for (const g of L.wall.gates) { const p = roadOut(L, [g.x + g.dx * F.cell * 1.5, g.y + g.dy * F.cell * 1.5], [g.dx, g.dy], rr, g.main ? m(30) : m(16)); if (p) L.roads[L.roads.length - 1].pts.unshift([g.x, g.y]); if (p && !fort) suburbs(L, p, Math.min(S * 0.25, 8), rr); }
+  steps(L, '门', `${L.wall.gates.length} gates, ${L.wall.waterGates.length} water gates; roads out by A*, slope dear`, t2);
+  // the spine for the height profile: along the axis from beyond the south gate to beyond the north wall
+  const mainG = L.wall.gates.find((g) => g.main) || { x: site.x, y: site.y };
+  L.spine = fort ? [[mainG.x + mainG.dx * S * 0.6, mainG.y + mainG.dy * S * 0.6], [site.x, site.y], [site.x - mainG.dx * S * 0.6, site.y - mainG.dy * S * 0.6]] : Array.from({ length: 41 }, (_, k) => warp(site.x, lerp(Math.min(F.FH / 2 - F.cell, site.y + S * 0.6), Math.max(-F.FH / 2 + F.cell, site.y - S * 0.6), k / 40)));
+  L.spineName = fort ? 'the gate road, over the crown' : 'the central axis, south to north';
+  // landmarks
+  landmarksWalled(L, kind, mainG);
+  // farmland round about, terraced where it climbs
+  farmland(L, site, S * (town ? 1.0 : fort ? 0.9 : 0.9), 0);
+}
+function occupyPoly(L, poly) { const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]); for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const x = xOf(i), y = yOf(j); if (x < Math.min(...xs) - F.cell || x > Math.max(...xs) + F.cell || y < Math.min(...ys) - F.cell || y > Math.max(...ys) + F.cell) continue; if (inPoly(x, y, poly)) L.occ[idx(i, j)] = 1; } }
+function suburbs(L, road, len, r) {
+  let acc = 0;
+  for (let i = 1; i < road.length && acc < len; i++) {
+    const [ax, ay] = road[i - 1], [bx, by] = road[i], s = Math.hypot(bx - ax, by - ay), a = Math.atan2(by - ay, bx - ax);
+    for (let t = 0; t < s && acc < len; t += m(range(r, 18, 30))) {
+      const x = lerp(ax, bx, t / s), y = lerp(ay, by, t / s); acc += m(24);
+      for (const side of [-1, 1]) { if (r() < 0.2 + (acc / len) * 0.7) continue; const off = m(range(r, 16, 22)), b = { x: x - Math.sin(a) * off * side, y: y + Math.cos(a) * off * side, w: m(range(r, 10, 16)), h: m(range(r, 7, 9)), a, roof: 'dark' }; if (freeFor(L, b)) addBuilding(L, b); }
+    }
+  }
+}
+function landmarksWalled(L, kind, mainG) {
+  const fort = kind === 'fort', town = kind === 'town', S = F.S;
+  const centre = (ws) => { let x = 0, y = 0; for (const w of ws) { x += w.c[0]; y += w.c[1]; } return { x: x / ws.length, y: y / ws.length }; };
+  const of = (role) => L.wards.filter((w) => w.role === role);
+  if (fort) {
+    L.specials.push({ type: 'beacon', x: L.site.x, y: L.site.y, s: m(30) });
+    landmark(L, { name: 'the Beacon Tower', hz: '烽燧', seal: '烽', ...L.site, rank: 3, tone: '#ee9670', why: 'The crown of the hill: the highest point inside the wall.' });
+    const c = of('command')[0]; if (c) landmark(L, { name: 'the Command Hall', hz: '帅府', seal: '帅', x: c.c[0] + (c.x1 - c.x0) * 0.25, y: c.c[1], rank: 3, ward: c.id, why: ROLE.command.why });
+    const y = of('yard')[0]; if (y) landmark(L, { name: 'the Drill Yard', hz: '演武场', seal: '武', ...centre([y]), rank: 2, ward: y.id, tone: '#b98a6e', why: 'Rolled among the camp wards.' });
+  } else {
+    const ym = of('yamen'); if (ym.length) landmark(L, { name: town ? 'the Magistrate’s Yamen' : 'the Commandery Yamen', hz: town ? '县衙' : '郡衙', seal: '衙', ...centre(ym), rank: 3, ward: ym[0].id, why: ROLE.yamen.why });
+    const mk = of('market'), west = mk.filter((w) => w.i < 0), east = mk.filter((w) => w.i >= 0);
+    if (west.length) landmark(L, { name: town ? 'the Market' : 'the West Market', hz: town ? '市' : '西市', seal: '市', ...centre(west), rank: 3, tone: ROLE.market.tone, ward: west[0].id, why: ROLE.market.why });
+    if (east.length) landmark(L, { name: 'the East Market', hz: '东市', seal: '市', ...centre(east), rank: 3, tone: ROLE.market.tone, ward: east[0].id, why: ROLE.market.why });
+    const cross = { x: L.site.x, y: L.site.y }; L.specials.push({ type: 'tower', x: cross.x, y: cross.y, s: m(town ? 26 : 40) });
+    landmark(L, { name: town ? 'the Drum Tower' : 'the Bell and Drum Tower', hz: town ? '鼓楼' : '钟鼓楼', seal: '鼓', ...cross, rank: 2, why: 'Where the axis crosses the main avenue.' });
+    of('temple').forEach((w, k) => landmark(L, { name: w.name, hz: w.hz, seal: '寺', ...centre([w]), rank: k === 0 ? 2 : 1, tone: ROLE.temple.tone, ward: w.id, why: `${ROLE.temple.why} (${Math.round(w.elev)} m)` }));
+    const gs = of('garrison'); if (gs.length) landmark(L, { name: 'the Muster Yards', hz: '校场', seal: '营', ...centre(gs.slice(0, 1)), rank: 2, tone: ROLE.garrison.tone, ward: gs[0].id, why: ROLE.garrison.why });
+    const wh = of('wharf'); if (wh.length) landmark(L, { name: 'the Tax Wharves', hz: '税渡', seal: '渡', ...centre(wh.slice(0, 1)), rank: 2, tone: QI, ward: wh[0].id, why: ROLE.wharf.why });
+    const gr = of('granary'); if (gr.length) landmark(L, { name: 'the Ever-Normal Granary', hz: '常平仓', seal: '仓', ...centre(gr.slice(0, 1)), rank: 1, tone: ROLE.granary.tone, ward: gr[0].id, why: ROLE.granary.why });
+    if (mainG) landmark(L, { name: mainG.name || 'the Main Gate', hz: '明德门', seal: '门', x: mainG.x, y: mainG.y, rank: 2, why: 'The main gate: south, on the axis.' });
+    const em = east[0] || west[0]; if (em) landmark(L, { name: 'Pill Street', hz: '丹街', seal: '丹', ...(([x, y]) => ({ x, y }))(L.warp(em.x1 - (em.x1 - em.x0) * 0.2, em.y0 + (em.y1 - em.y0) * 0.2)), rank: 1, tone: QI, ward: em.id, why: 'A row in the market: crafts take a street of their own.' });
+    const fl = of('fields'); if (fl.length) landmark(L, { name: 'the Southern Fields', hz: '南田', seal: '田', ...centre(fl), rank: 2, tone: '#a9b97f', ward: fl[0].id, why: ROLE.fields.why });
+  }
+  // a beacon on the highest hill outside, in sight of the walls
+  let hb = null; const R = S * 0.9;
+  for (let j = 10; j < GH - 10; j += 2) for (let i = 10; i < GW - 10; i += 2) { const x = xOf(i), y = yOf(j), k = idx(i, j); if (L.occ[k] || T.water[k] || Math.hypot(x - L.site.x, y - L.site.y) > R) continue; if (!hb || T.h[k] > hb.h) hb = { x, y, h: T.h[k] }; }
+  if (!fort && hb && hb.h - T.H(L.site.x, L.site.y) > 40) { L.specials.push({ type: 'beacon', x: hb.x, y: hb.y, s: m(24) }); landmark(L, { name: 'the Beacon Hill', hz: '烽火台', seal: '烽', x: hb.x, y: hb.y, rank: 2, tone: '#ee9670', why: `The highest ground in sight of the walls (${Math.round(hb.h)} m).` }); }
+}
+// Farmland: flat fields on the low ground, terraces along the contours where it climbs.
+function farmland(L, c, R, angle) {
+  const n = T.n3;
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+    const k = idx(i, j), x = xOf(i), y = yOf(j); if (L.occ[k] === 1 || T.water[k]) continue;
+    const d = Math.hypot(x - c.x, y - c.y) / R, reach = 0.75 + 0.5 * (fbm(n, x / Math.max(1, R * 0.3), y / Math.max(1, R * 0.3), 3) - 0.5) * 2;
+    if (d > reach) continue; const sl = T.slope[k];
+    if (sl < 4) L.farm[k] = 1; else if (sl < 26 && T.h[k] - T.hmin < (T.hmax - T.hmin) * 0.7) L.terr[k] = 1;
+  }
+  L.farmAngle = angle;
+}
+
+// ============================================================== the other kinds
+function genVillage(L) {
+  const S = F.S, R = S / 2, site = pickSite('village', R); L.site = site; L.debug.points.push({ ...site, c: '#e08a6a' });
+  const t0 = performance.now(), rr = rngOf('village', 'roads');
+  const a = rr() * Math.PI, A = edgePoint(site.x, site.y, Math.cos(a), Math.sin(a), rr, 0.3), B = edgePoint(site.x, site.y, -Math.cos(a), -Math.sin(a), rr, 0.3);
+  const main = [...(astar(L, A, [site.x, site.y]) || [A]), ...(astar(L, [site.x, site.y], B) || [B]).slice(1)];
+  L.roads.push({ pts: main, w: m(8), kind: 'road' }); occupyLine(L, main, Math.max(m(8), F.cell * 0.4), 3);
+  const lanes = [];
+  for (let k = 0; k < 3 + state.size * 2; k++) {
+    const q = along(main, range(rr, 0.3, 0.7)); if (Math.hypot(q.x - site.x, q.y - site.y) > R) continue;
+    const ang = q.a + (rr() < 0.5 ? -1 : 1) * (Math.PI / 2 + range(rr, -0.5, 0.5)), len = R * range(rr, 0.35, 0.8), to = [q.x + Math.cos(ang) * len, q.y + Math.sin(ang) * len];
+    if (bad(to[0], to[1], 18)) continue; const p = astar(L, [q.x, q.y], to); if (p) { L.roads.push({ pts: p, w: m(4), kind: 'lane' }); occupyLine(L, p, Math.max(m(4), F.cell * 0.3), 3); lanes.push(p); }
+  }
+  steps(L, '路', `The road first, then ${lanes.length} lanes off it, by A* over the slope`, t0);
+  const t1 = performance.now(), hr = rngOf('village', 'houses'); let big = null;
+  for (const road of [main, ...lanes]) for (let i = 1; i < road.length; i++) {
+    const [ax, ay] = road[i - 1], [bx, by] = road[i], s = Math.hypot(bx - ax, by - ay), an = Math.atan2(by - ay, bx - ax);
+    for (let t = 0; t < s; t += m(range(hr, 16, 26))) {
+      const x = lerp(ax, bx, t / s), y = lerp(ay, by, t / s), d = Math.hypot(x - site.x, y - site.y) / R; if (d > 1.15) continue;
+      for (const side of [-1, 1]) {
+        if (hr() > 0.92 - d * 0.6) continue;
+        const off = m(range(hr, 13, 19)), w = m(range(hr, 10, 16)) * (d < 0.3 ? 1.3 : 1), b = { x: x - Math.sin(an) * off * side, y: y + Math.cos(an) * off * side, w, h: m(range(hr, 7, 10)), a: an, roof: d < 0.3 && hr() < 0.4 ? 'tile' : 'thatch' };
+        if (!freeFor(L, b, 20)) continue; addBuilding(L, b); occupyRect(L, b.x - b.w / 2, b.y - b.w / 2, b.x + b.w / 2, b.y + b.w / 2, 2);
+        if (hr() < 0.4) { const b2 = { x: b.x - Math.sin(an) * side * m(11), y: b.y + Math.cos(an) * side * m(11), w: m(7), h: m(6), a: an, roof: 'thatch' }; if (freeFor(L, b2, 20)) addBuilding(L, b2); }
+        if (hr() < 0.25) L.specials.push({ type: 'tree', x: b.x - Math.sin(an) * side * m(14) + m(6), y: b.y + Math.cos(an) * side * m(14), s: m(range(hr, 7, 11)), t: pick(hr, ['tree-broadleaf', 'tree-bamboo', 'tree-willow']) });
+        if (d < 0.3 && (!big || w > big.w)) big = b;
+      }
+    }
+  }
+  steps(L, '屋', `${L.buildings.length} houses along the roads, thinning outward`, t1);
+  if (big) { big.roof = 'tile'; big.w *= 1.5; big.h *= 1.4; landmark(L, { name: 'the Ancestral Hall', hz: '祠堂', seal: '祠', x: big.x, y: big.y, rank: 3, why: 'The biggest house near the middle of the village.' }); }
+  const q = along(main, 0.5); L.specials.push({ type: 'well', x: q.x + m(12), y: q.y + m(10), s: m(4) }); landmark(L, { name: 'the Village Well', hz: '井', seal: '井', x: q.x + m(12), y: q.y + m(10), rank: 1, why: 'On the road at the village’s middle.' });
+  let rise = null; for (let k = 0; k < 500; k++) { const an = hr() * Math.PI * 2, d = range(hr, R * 0.4, R * 1.6), x = site.x + Math.cos(an) * d, y = site.y + Math.sin(an) * d; if (bad(x, y, 22) || occAt(L, x, y)) continue; const hh = T.H(x, y); if (!rise || hh > rise.h) rise = { x, y, h: hh }; }
+  if (rise) { addBuilding(L, { x: rise.x, y: rise.y, w: m(9), h: m(7), a: 0, roof: 'red' }); for (let k = 0; k < 4; k++) L.specials.push({ type: 'tree', x: rise.x + m(range(hr, -14, 14)), y: rise.y + m(range(hr, -14, 14)), s: m(9), t: 'tree-pine' }); landmark(L, { name: 'the Earth God Shrine', hz: '土地庙', seal: '庙', x: rise.x, y: rise.y, rank: 2, tone: '#c4a3f0', why: `The highest dry rise near the village (${Math.round(rise.h)} m).` }); }
+  const en = along(main, 0.36); L.specials.push({ type: 'tree', x: en.x + m(18), y: en.y - m(14), s: m(22), t: 'tree-broadleaf' }); landmark(L, { name: 'the Old Camphor', hz: '古樟', seal: '树', x: en.x + m(18), y: en.y - m(14), rank: 2, tone: '#86d19a', why: 'Where the road comes into the village.' });
+  if (T.river) { for (let i = 1; i < main.length; i++) if (T.waterAt(main[i][0], main[i][1])) { landmark(L, { name: 'the Ferry', hz: '渡口', seal: '渡', x: main[i][0], y: main[i][1], rank: 2, tone: QI, why: 'Where the road meets the river.' }); L.specials.push({ type: 'boat', x: main[i][0] + m(12), y: main[i][1] + m(6), s: m(14) }); break; } }
+  L.spine = main; L.spineName = 'the road through the village';
+  const t2 = performance.now(); farmland(L, site, R * 3, Math.atan2(main[main.length - 1][1] - main[0][1], main[main.length - 1][0] - main[0][0]));
+  steps(L, '田', 'Fields on the flats, terraces along the contours where the land climbs', t2);
+}
+function genSect(L) {
+  const S = F.S, t0 = performance.now(), r = rngOf('sect', 'peaks');
+  // Immortals build big: halls are drawn larger as the sect is, a palace-city on the main summit of a
+  // great sect, so its peaks read as crowned even from far out.
+  const G = clamp(Math.sqrt(S / 25), 1, 5);
+  // the summits: local highs, the highest first, kept apart
+  const cand = [];
+  const rad = Math.max(3, Math.round((S * 0.035) / F.cell));
+  for (let j = rad; j < GH - rad; j += 2) for (let i = rad; i < GW - rad; i += 2) {
+    const k = idx(i, j), hh = T.h[k]; if (T.water[k] || hh < T.q(0.45)) continue; let top = true;
+    for (let dj = -rad; dj <= rad && top; dj += 2) for (let di = -rad; di <= rad; di += 2) if (T.h[idx(i + di, j + dj)] > hh) { top = false; break; }
+    if (top) cand.push({ x: xOf(i), y: yOf(j), h: hh });
+  }
+  cand.sort((a, b) => b.h - a.h);
+  const K = clamp(Math.round(3 + Math.log2(S / 10) * 3), 3, 24), peaks = [];
+  for (const c of cand) { if (peaks.length >= K) break; if (!inFrame(c.x, c.y, Math.min(F.FW, F.FH) * 0.07)) continue; if (peaks.every((p) => Math.hypot(p.x - c.x, p.y - c.y) > S * 0.065)) peaks.push(c); }
+  if (!peaks.length) peaks.push({ x: 0, y: 0, h: T.H(0, 0) });
+  const main = peaks[0]; L.site = main;
+  steps(L, '峰', `${peaks.length} summits crowned, ${Math.round(main.h)} m the highest`, t0);
+  // the mountain gate: the lowest dry ground some way down, leaning south
+  const t1 = performance.now(); let gate = null;
+  for (let k = 0; k < 32; k++) { const a = (k / 32) * Math.PI * 2; for (const f of [0.3, 0.4, 0.5]) { const x = main.x + Math.cos(a) * S * f, y = main.y + Math.sin(a) * S * f * 0.9; if (!inFrame(x, y, F.cell * 6) || T.waterAt(x, y) || T.slopeAt(x, y) > 18) continue; const s = -T.H(x, y) + Math.sin(a) * 60 + r() * 20; if (!gate || s > gate.s) gate = { x, y, s }; } }
+  gate = gate || { x: main.x, y: Math.min(F.FH / 2 - F.cell * 6, main.y + S * 0.4) };
+  const stair = astar(L, [gate.x, gate.y], [main.x, main.y], { slopeDeg: 30 }) || [[gate.x, gate.y], [main.x, main.y]];
+  L.roads.push({ pts: stair, w: m(12 * G), kind: 'stair' }); occupyLine(L, stair, F.cell * 0.4, 3);
+  roadOut(L, [gate.x, gate.y], [(gate.x - main.x) / Math.hypot(gate.x - main.x, gate.y - main.y), (gate.y - main.y) / Math.hypot(gate.x - main.x, gate.y - main.y)], r, m(10));
+  L.spine = stair; L.spineName = 'the stair, the mountain gate to the summit';
+  // archways and pavilions all the way up the stair: the climb is the sect's first lesson
+  const nStops = clamp(Math.round(polyLen(stair) / Math.max(0.6, S * 0.02)), 4, 14);
+  for (let k = 1; k < nStops; k++) { const q = along(stair, k / nStops); addBuilding(L, { x: q.x, y: q.y, w: m(8 * G), h: m(26 * G), a: q.a, roof: k % 3 ? 'red' : 'gold' }); if (k % 3 === 0) addBuilding(L, { x: q.x + Math.cos(q.a + Math.PI / 2) * m(40 * G), y: q.y + Math.sin(q.a + Math.PI / 2) * m(40 * G), w: m(14 * G), h: m(14 * G), a: q.a, roof: 'green' }); }
+  // ridge paths and sky bridges to the other summits
+  const linked = [main];
+  for (const p of peaks.slice(1)) {
+    const near = linked.reduce((a, b) => (Math.hypot(b.x - p.x, b.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? b : a));
+    const d = Math.hypot(near.x - p.x, near.y - p.y);
+    if (d < S * 0.2) L.bridges.push({ a: near, b: p }); // a sky bridge, chains of light between near summits
+    else { const path = astar(L, [near.x, near.y], [p.x, p.y], { slopeDeg: 26, high: true }); if (path) { L.roads.push({ pts: path, w: m(6 * G), kind: 'path' }); occupyLine(L, path, F.cell * 0.3, 3); } }
+    linked.push(p);
+  }
+  steps(L, '阶', `The stair (${fmt(polyLen(stair))} li, ${Math.round(main.h - T.H(gate.x, gate.y))} m up, ${nStops - 1} archways), ridge paths and ${L.bridges.length} sky bridges`, t1);
+  // hall complexes: terraces stepping down from each summit along its own axis, a great hall on each,
+  // side halls and corner pavilions; on the main summit, palace courts flank the axis as well
+  const t2 = performance.now(); L.glows = [];
+  const side = (x, y, a, d) => [x + Math.cos(a + Math.PI / 2) * d, y + Math.sin(a + Math.PI / 2) * d];
+  const complex = (p, n, roof, sc, courts) => {
+    const k0 = T.cellOf(p.x, p.y), ax = T.gx[k0], ay = T.gy[k0];
+    const sq = along(stair, 0.93), dir = p === main ? Math.atan2(sq.y - p.y, sq.x - p.x) : Math.atan2(-ay || 0.4 + r(), -ax || r() - 0.5);
+    let along0 = 0;
+    for (let k = 0; k < n; k++) {
+      const gateCourt = k % 2 === 1, depth = m((k === 0 ? 130 : gateCourt ? 46 : 95) * sc), across = m((k === 0 ? 210 : 230 + k * 18 - (gateCourt ? 60 : 0)) * sc);
+      along0 += k === 0 ? 0 : depth / 2 + m(70 * sc) / 2; const x = p.x + Math.cos(dir) * along0, y = p.y + Math.sin(dir) * along0; along0 += depth / 2;
+      L.terraces.push({ x, y, w: depth, h: across, a: dir, hM: T.H(x, y) });
+      addBuilding(L, { x, y, w: m((k === 0 ? 48 : gateCourt ? 16 : 30) * sc), h: across * (k === 0 ? 0.62 : gateCourt ? 0.3 : 0.5), a: dir, roof: k === 0 || k % 4 === 2 ? roof : gateCourt ? 'red' : 'tile' });
+      if (!gateCourt) for (const sd of [-1, 1]) { const [hx, hy] = side(x, y, dir, sd * across * 0.38); addBuilding(L, { x: hx, y: hy, w: depth * 0.72, h: m(14 * sc), a: dir, roof: 'tile' }); for (const fw of [-0.3, 0.3]) { const [tx, ty] = side(x + Math.cos(dir) * depth * fw, y + Math.sin(dir) * depth * fw, dir, sd * across * 0.2); L.specials.push({ type: 'tree', x: tx, y: ty, s: m(7 * sc), t: 'tree-pine' }); } }
+      if (k % 2 === 0) for (const sd of [-1, 1]) for (const fw of [-1, 1]) { const [hx, hy] = side(x + Math.cos(dir) * depth * 0.38 * fw, y + Math.sin(dir) * depth * 0.38 * fw, dir, sd * across * 0.45); addBuilding(L, { x: hx, y: hy, w: m(11 * sc), h: m(11 * sc), a: dir, roof: 'green' }); }
+      if (courts && k > 0) for (const sd of [-1, 1]) for (let c = 1; c <= courts; c++) { // palace courts beside the axis, each a small terrace with two halls
+        const [cx, cy] = side(x, y, dir, sd * (across / 2 + m(95 * sc) * c - m(30 * sc))); if (T.slopeAt(cx, cy) > 48 || !inFrame(cx, cy)) continue;
+        L.terraces.push({ x: cx, y: cy, w: depth * 0.9, h: m(150 * sc), a: dir, hM: T.H(cx, cy) });
+        for (const fw of [-0.25, 0.25]) addBuilding(L, { x: cx + Math.cos(dir) * depth * fw, y: cy + Math.sin(dir) * depth * fw, w: m(16 * sc), h: m(100 * sc), a: dir, roof: (c + k) % 4 === 0 ? 'green' : 'tile' });
+        if (r() < 0.35) L.specials.push({ type: 'tree', x: cx, y: cy, s: m(12 * sc), t: 'tree-pine' });
+      }
+      occupyRect(L, x - across / 2, y - across / 2, x + across / 2, y + across / 2, 1);
+    }
+    L.roads.push({ pts: [[p.x, p.y], [p.x + Math.cos(dir) * along0, p.y + Math.sin(dir) * along0]], w: m(9 * sc), kind: 'stair' });
+    if (p !== main && r() < 0.45) { const [px2, py2] = side(p.x, p.y, dir, m(150 * sc)); L.specials.push({ type: 'pagoda', x: px2, y: py2, s: m(34 * sc) }); }
+    L.glows.push({ x: p.x + Math.cos(dir) * along0 * 0.4, y: p.y + Math.sin(dir) * along0 * 0.4, R: Math.max(along0, m(300 * sc)), main: p === main });
+  };
+  complex(main, clamp(Math.round(5 + G * 1.5), 6, 12), 'gold', G * 1.15, clamp(Math.round(G), 1, 4));
+  const [sn, sh] = pick(rngOf('sect', 'name'), SECT_NAMES);
+  landmark(L, { name: 'the Hall of Heaven’s Sword', hz: '天剑殿', seal: '殿', x: main.x, y: main.y, rank: 3, why: `The highest summit (${Math.round(main.h)} m): the sect master’s palace climbs its last slope, terrace on terrace.` });
+  const pn = [...PEAKS].sort(() => r() - 0.5), roofs = ['green', 'red', 'gold', 'green', 'red'];
+  peaks.slice(1).forEach((p, k) => {
+    complex(p, 3 + Math.floor(r() * 3) + (k < 4 ? 1 : 0), roofs[k % roofs.length], G * (k < 4 ? 0.85 : 0.65), k < 3 ? 1 : 0);
+    const [en, hz, seal] = k < pn.length ? pn[k] : [`the ${['Lesser', 'Outer', 'Far', 'Hidden'][k % 4]} ${pn[k % pn.length][0].replace(' Peak', '')} Peak`, pn[k % pn.length][1], pn[k % pn.length][2]];
+    landmark(L, { name: en, hz, seal, x: p.x, y: p.y, rank: k < 4 ? 3 : 2, tone: QI, why: `A summit of ${Math.round(p.h)} m: each peak of the sect is crowned with its own halls and keeps its own art.` });
+  });
+  // the mountain gate: a great archway and its gatehouse; the outer court on gentler ground above it,
+  // a town of disciples' courtyards laid along the contours
+  addBuilding(L, { x: gate.x, y: gate.y, w: m(14 * G), h: m(70 * G), a: along(stair, 0).a, roof: 'gold' });
+  landmark(L, { name: 'the Mountain Gate', hz: '山门', seal: '门', x: gate.x, y: gate.y, rank: 3, why: `The lowest dry ground below the summit, leaning south (${Math.round(T.H(gate.x, gate.y))} m).` });
+  const oc = along(stair, 0.1), qr = rngOf('sect', 'quarters');
+  L.terraces.push({ x: oc.x, y: oc.y, w: m(200 * G), h: m(160 * G), a: oc.a, hM: T.H(oc.x, oc.y) });
+  addBuilding(L, { x: oc.x, y: oc.y, w: m(30 * G), h: m(80 * G), a: oc.a, roof: 'green' });
+  let nq = 0;
+  for (let k = 0; k < 300 + state.size * 220 && nq < 80 + S * 3; k++) {
+    const an = qr() * Math.PI * 2, d = m(range(qr, 120, 520) * G), x = oc.x + Math.cos(an) * d, y = oc.y + Math.sin(an) * d; if (!inFrame(x, y, F.cell * 2)) continue;
+    const k0 = T.cellOf(x, y), ca = Math.atan2(T.gy[k0], T.gx[k0]) + Math.PI / 2, b = { x, y, w: m(range(qr, 18, 30)), h: m(range(qr, 9, 12)), a: ca, roof: qr() < 0.15 ? 'green' : 'tile' };
+    if (freeFor(L, b, 26)) { addBuilding(L, b); nq++; if (qr() < 0.5) addBuilding(L, { ...b, x: x + Math.cos(ca + Math.PI / 2) * m(16), y: y + Math.sin(ca + Math.PI / 2) * m(16), w: b.w * 0.8 }); }
+  }
+  L.glows.push({ x: oc.x, y: oc.y, R: m(500 * G), main: false });
+  landmark(L, { name: 'the Outer Court', hz: '外门', seal: '外', x: oc.x, y: oc.y, rank: 2, tone: QI, why: `Just up the stair from the gate: ${nq} courtyards of outer disciples, nearest the world.` });
+  // spirit fields terraced on the slopes round the outer court, cave abodes in the cliffs by the summit
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const k = idx(i, j), x = xOf(i), y = yOf(j), d = Math.hypot(x - oc.x, y - oc.y); if (d < S * 0.14 && T.slope[k] > 6 && T.slope[k] < 32 && !L.occ[k] && !T.water[k]) L.terr[k] = 1; }
+  L.spiritTerraces = true;
+  let cliff = null; for (let k = 0; k < 300; k++) { const an = r() * Math.PI * 2, d = S * range(r, 0.03, 0.12), x = main.x + Math.cos(an) * d, y = main.y + Math.sin(an) * d; if (!inFrame(x, y, F.cell * 3) || occAt(L, x, y)) continue; const s = T.slopeAt(x, y); if (!cliff || s > cliff.s) cliff = { x, y, s }; }
+  if (cliff) { const k0 = T.cellOf(cliff.x, cliff.y), ga = Math.atan2(T.gy[k0], T.gx[k0]); for (let k = -5; k <= 5; k++) L.specials.push({ type: 'cave', x: cliff.x + Math.cos(ga + Math.PI / 2) * k * m(30 * G), y: cliff.y + Math.sin(ga + Math.PI / 2) * k * m(30 * G), s: m(18 * G), a: ga + Math.PI / 2 }); landmark(L, { name: 'the Cave Abodes', hz: '洞府', seal: '洞', x: cliff.x, y: cliff.y, rank: 1, tone: '#7d84d6', why: `The steepest cliff near the summit (${Math.round(cliff.s)}°): elders cut their abodes into rock.` }); }
+  steps(L, '殿', `Halls on terraces under ${peaks.length} summits, a palace on the highest; the outer court, ${nq} disciples’ courtyards, spirit terraces`, t2);
+  // islands adrift over the sea of cloud, held up by the array and chained to the summits
+  const t3 = performance.now(), ir = rngOf('sect', 'isles'); L.islands = [];
+  const nI = clamp(Math.round(S / 25), 2, 7), isleNames = [['the Drifting Isle', '浮岛'], ['Moon-Rest Isle', '栖月岛'], ['the Isle of Listening Wind', '听风岛'], ['Crane-Return Isle', '归鹤岛'], ['the Lotus Raft', '莲筏'], ['Star-Anchor Isle', '锚星岛'], ['the Jade Hulk', '玉舟']];
+  for (let q = 0; q < nI; q++) {
+    let best = null;
+    for (let tries = 0; tries < 40; tries++) { const an = ir() * Math.PI * 2, d = S * range(ir, 0.1, 0.32), x = main.x + Math.cos(an) * d, y = main.y + Math.sin(an) * d; if (!inFrame(x, y, S * 0.06)) continue; const sep = Math.min(...L.islands.map((s) => Math.hypot(s.x - x, s.y - y)), ...peaks.map((p) => Math.hypot(p.x - x, p.y - y) * 1.6)); if (!best || sep > best.sep) best = { x, y, sep }; }
+    if (!best) continue;
+    const R = clamp(S * 0.02, 0.4, 8) * range(ir, 0.7, 1.3), n = 18, pts = [];
+    for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2, rr = R * (0.75 + ir() * 0.4) * (k % 2 ? 1 : 0.92); pts.push([best.x + Math.cos(a) * rr * 1.15, best.y + Math.sin(a) * rr]); }
+    const isle = { x: best.x, y: best.y, R, pts: chaikin([...pts, pts[0]], 2), lift: R * range(ir, 1.6, 2.4), halls: [] };
+    const ia = ir() * Math.PI; isle.halls.push({ x: best.x, y: best.y, w: m(40 * G), h: R * 0.9, a: ia, roof: q % 2 ? 'gold' : 'green' });
+    for (const sd of [-1, 1]) isle.halls.push({ x: best.x + Math.cos(ia) * sd * R * 0.45, y: best.y + Math.sin(ia) * sd * R * 0.45, w: m(18 * G), h: R * 0.4, a: ia, roof: 'tile' });
+    isle.trees = Array.from({ length: 10 }, () => { const a = ir() * Math.PI * 2, d = R * range(ir, 0.5, 0.85); return { x: best.x + Math.cos(a) * d, y: best.y + Math.sin(a) * d, s: m(14 * G), t: ir() < 0.6 ? 'tree-pine' : 'tree-broadleaf' }; });
+    L.islands.push(isle);
+    const near = peaks.reduce((a, b) => (Math.hypot(b.x - isle.x, b.y - isle.y) < Math.hypot(a.x - isle.x, a.y - isle.y) ? b : a));
+    L.bridges.push({ a: near, b: { x: isle.x, y: isle.y } });
+    const [en, hz] = isleNames[q % isleNames.length];
+    landmark(L, { name: en, hz, seal: '岛', x: isle.x, y: isle.y, rank: q < 2 ? 3 : 2, tone: '#c4a3f0', why: `Adrift ${Math.round(isle.lift * 500)} m over the sea of cloud, chained by light to ${near === main ? 'the main summit' : 'the nearest summit'}.` });
+  }
+  steps(L, '岛', `${L.islands.length} isles adrift over the cloud, each chained to a summit`, t3);
+  // the array round everything the sect holds; the sea of cloud below the halls
+  const pts = [...peaks.map((p) => [p.x, p.y]), [gate.x, gate.y], ...L.islands.map((s) => [s.x, s.y])]; let cx = 0, cy = 0; for (const [x, y] of pts) { cx += x; cy += y; } cx /= pts.length; cy /= pts.length;
+  let rx = S * 0.12, ry = S * 0.12; for (const [x, y] of pts) { rx = Math.max(rx, Math.abs(x - cx) + S * 0.08); ry = Math.max(ry, Math.abs(y - cy) + S * 0.08); }
+  L.array = { x: cx, y: cy, rx, ry }; landmark(L, { name: `the ${sn.split(' ')[0]} Array`, hz: '护山大阵', seal: '阵', x: cx + rx, y: cy, rank: 2, tone: QI, why: 'Rings everything the sect holds; its rating is the vein’s.' });
+  L.cloud = T.q(0.4);
+  L.sectName = [sn, sh];
+}
+function genRuins(L) {
+  genWalled(L, 'ruins');
+  const t0 = performance.now();
+  for (const w of L.wards) w.ruin = true;
+  L.wall.broken = []; const n = L.wall.poly.length, dr = rngOf('ruins', 'decay'); for (let k = 0; k < n; k++) if (dr() < 0.62) L.wall.broken.push(k);
+  L.buildings = L.buildings.filter(() => dr() < 0.3).map((b) => ({ ...b, ruin: true }));
+  L.roads = L.roads.map((rd) => ({ ...rd, kind: 'faded' }));
+  for (let k = 0; k < L.terr.length; k++) { L.terr[k] = 0; L.farm[k] *= 0.15; }
+  const renames = [['the Broken Gate', '断门', '门'], ['the Sunken Hall', '沉殿', '殿'], ['the Pagoda that Stands', '孤塔', '塔'], ['the Ash Market', '灰市', '市']];
+  L.landmarks = L.landmarks.filter((l) => l.rank >= 2).slice(0, 4).map((l, i) => ({ ...l, name: renames[i][0], hz: renames[i][1], seal: renames[i][2], tone: '#8d949d', why: `Was ${l.name}. ${l.why}` }));
+  steps(L, '墟', 'Time: roofs gone, the wall in pieces, the wards gone to trees', t0);
+}
+
+// ============================================================== a ward's courtyards, made when it is seen
+// Sizes are in metres. Seeded by the ward, so a ward is the same each time you zoom back to it.
+function wardDetail(w) {
+  if (M.cache.has(w.id)) return M.cache.get(w.id);
+  const r = rngOf(state.kind, 'ward', w.id), D = { b: [], s: [], st: [], yd: [], lots: [] };
+  const B = (x, y, wm, hm, roof, a = 0) => D.b.push({ x, y, w: m(wm), h: m(hm), a, roof });
+  const { x0, y0, x1, y1 } = w, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, Wm = (x1 - x0) / MLI, Hm = (y1 - y0) / MLI;
+  const X = (fm) => x0 + m(fm), Y = (fm) => y0 + m(fm);
+  const trees = (x, y, n, spread, kinds = ['tree-broadleaf', 'tree-pine']) => { for (let i = 0; i < n; i++) D.s.push({ type: 'tree', x: x + (r() - 0.5) * spread, y: y + (r() - 0.5) * spread, s: m(range(r, 6, 11)), t: pick(r, kinds) }); };
+  const courtyards = (ax, ay, bx, by, rich) => { // hutongs east–west, courtyard houses facing south between them
+    const depth = rich ? 48 : 30, row = depth * 2 + 7;
+    for (let y = ay; y + row <= by + 0.1; y += row) {
+      D.st.push({ pts: [[X(ax), Y(y + depth + 3.5)], [X(bx), Y(y + depth + 3.5)]], w: m(6), kind: 'lane' });
+      for (const [ry, face] of [[y, 1], [y + depth + 7, -1]]) for (let x = ax; x < bx - 8;) {
+        const lw = Math.min(bx - x, rich ? range(r, 30, 52) : range(r, 14, 30)); D.lots.push([X(x), Y(ry), X(x + lw), Y(ry + depth)]);
+        if (r() < (rich ? 0.06 : 0.08)) { trees(X(x + lw / 2), Y(ry + depth / 2), 2, m(lw * 0.6)); x += lw; continue; }
+        const lx = x + 1, lr = x + lw - 1, ty = ry + 1, by2 = ry + depth - 1;
+        if (lw >= 18) {
+          B(X((lx + lr) / 2), Y(ty + 4.5), lr - lx, 8, rich ? 'grey' : 'dark');
+          const wh = by2 - ty - 16; if (wh > 4) { B(X(lx + 2.8), Y(ty + 10 + wh / 2), 5, wh, rich ? 'grey' : 'dark'); B(X(lr - 2.8), Y(ty + 10 + wh / 2), 5, wh, rich ? 'grey' : 'dark'); }
+          B(X(lr - 4), Y(by2 - 2.5), 6, 4, 'dark');
+          if (r() < 0.5 && wh > 6) D.s.push({ type: 'tree', x: X((lx + lr) / 2 + range(r, -3, 3)), y: Y(ty + 10 + wh / 2), s: m(range(r, 3.5, 5.5)), t: r() < 0.3 ? 'tree-pine' : 'tree-broadleaf' });
+          if (rich && lw > 36 && depth > 40) B(X((lx + lr) / 2), Y(ty + depth * 0.5), (lr - lx) * 0.7, 8, 'grey');
+        } else { B(X((lx + lr) / 2), Y(ty + 4.5), lr - lx, 8, 'dark'); if (r() < 0.5) B(X(lx + 3), Y(by2 - 3), 5, 5, 'dark'); }
+        x += lw;
+      }
+    }
+  };
+  const role = w.role;
+  if (role === 'common' || role === 'rich') { // the cross street splits the ward in four
+    const mx = Wm / 2, my = Hm / 2;
+    D.st.push({ pts: [[X(mx), y0], [X(mx), y1]], w: m(14), kind: 'street' }, { pts: [[x0, Y(my)], [x1, Y(my)]], w: m(14), kind: 'street' });
+    for (const [ax, ay, bx, by] of [[3, 3, mx - 8, my - 8], [mx + 8, 3, Wm - 3, my - 8], [3, my + 8, mx - 8, Hm - 3], [mx + 8, my + 8, Wm - 3, Hm - 3]]) courtyards(ax, ay, bx, by, role === 'rich');
+  } else if (role === 'market') { // a 井 of lanes, shop rows along them, the market office and the stalls in the middle
+    const xs = [0, Wm / 3, (2 * Wm) / 3, Wm], ys = [0, Hm / 3, (2 * Hm) / 3, Hm];
+    for (const x of xs.slice(1, 3)) D.st.push({ pts: [[X(x), y0], [X(x), y1]], w: m(18), kind: 'street' }); for (const y of ys.slice(1, 3)) D.st.push({ pts: [[x0, Y(y)], [x1, Y(y)]], w: m(18), kind: 'street' });
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {
+      const ax = xs[a] + 10, ay = ys[b] + 10, bx = xs[a + 1] - 10, by = ys[b + 1] - 10;
+      if (a === 1 && b === 1) { D.yd.push({ x0: X(ax), y0: Y(ay), x1: X(bx), y1: Y(by), t: 'paving' }); B(X((ax + bx) / 2), Y(ay + 10), 40, 14, 'gold'); for (let k = 0; k < 120; k++) D.s.push({ type: 'stall', x: X(range(r, ax + 6, bx - 6)), y: Y(range(r, ay + 26, by - 6)), s: m(range(r, 3, 4.5)) }); continue; }
+      for (let x = ax; x < bx - 5; x += range(r, 6, 9)) { const sw = Math.min(range(r, 5, 8), bx - x); B(X(x + sw / 2), Y(ay + 4.5), sw - 0.6, 8, 'grey'); B(X(x + sw / 2), Y(by - 4.5), sw - 0.6, 8, 'grey'); }
+      for (let y = ay + 11; y < by - 12; y += range(r, 6, 9)) { B(X(ax + 4.5), Y(y + 3.5), 8, 6, 'grey'); B(X(bx - 4.5), Y(y + 3.5), 8, 6, 'grey'); }
+      courtyards(ax + 14, ay + 14, bx - 14, by - 14, false);
+    }
+  } else if (role === 'yamen' || role === 'command') { // a walled compound on its own axis, halls one behind another
+    const cw = Math.min(Wm * 0.5, 260), ch = Math.min(Hm * 0.85, 420), ax = Wm / 2 - cw / 2, ay = Hm / 2 - ch / 2;
+    D.yd.push({ x0: X(ax), y0: Y(ay), x1: X(ax + cw), y1: Y(ay + ch), t: 'paving', wall: '#7a3a2c' });
+    B(X(Wm / 2), Y(ay + ch - 6), 28, 10, 'grey');
+    [[0.25, 0.6, 22, 'gold'], [0.48, 0.52, 18, 'grey'], [0.7, 0.55, 18, 'grey'], [0.12, 0.5, 14, 'grey']].forEach(([f, wf, d, roof]) => B(X(Wm / 2), Y(ay + ch * f), cw * wf, d, roof));
+    for (const sd of [-1, 1]) for (let y = ay + 20; y < ay + ch - 30; y += 24) B(X(Wm / 2 + sd * (cw / 2 - 8)), Y(y + 8), 10, 18, 'grey');
+    courtyards(4, 4, ax - 10, Hm - 4, true); courtyards(ax + cw + 10, 4, Wm - 4, Hm - 4, true);
+    trees(X(ax + cw * 0.2), Y(ay + ch * 0.85), 5, m(30)); trees(X(ax + cw * 0.8), Y(ay + ch * 0.85), 5, m(30));
+  } else if (role === 'temple') {
+    const cw = Math.min(Wm * 0.4, 180), ch = Math.min(Hm * 0.7, 300), ax = Wm / 2 - cw / 2, ay = Hm / 2 - ch / 2;
+    D.yd.push({ x0: X(ax), y0: Y(ay), x1: X(ax + cw), y1: Y(ay + ch), t: 'paving', wall: '#7a3a2c' });
+    B(X(Wm / 2), Y(ay + ch - 6), 22, 9, 'red'); D.s.push({ type: 'pagoda', x: X(Wm / 2), y: Y(ay + ch * 0.55), s: m(22) }); B(X(Wm / 2), Y(ay + ch * 0.3), cw * 0.6, 18, 'red'); B(X(Wm / 2), Y(ay + ch * 0.12), cw * 0.5, 14, 'red');
+    trees(X(ax - 20), Y(Hm / 2), 12, m(40), ['tree-pine']); trees(X(ax + cw + 20), Y(Hm / 2), 12, m(40), ['tree-pine']);
+    courtyards(4, 4, ax - 46, Hm - 4, false); courtyards(ax + cw + 46, 4, Wm - 4, Hm - 4, false);
+  } else if (role === 'garrison') {
+    D.yd.push({ x0: X(Wm * 0.52), y0: Y(8), x1: X(Wm - 8), y1: Y(Hm - 8), t: 'earth' }); D.s.push({ type: 'flag', x: X(Wm * 0.76), y: Y(Hm / 2), s: m(8) });
+    for (let y = 10; y < Hm - 10; y += 18) for (let x = 8; x < Wm * 0.48 - 50; x += 62) B(X(x + 28), Y(y + 4), 56, 9, 'dark');
+  } else if (role === 'yard') {
+    D.yd.push({ x0: X(8), y0: Y(8), x1: X(Wm - 8), y1: Y(Hm - 8), t: 'earth' }); D.s.push({ type: 'flag', x: cx, y: cy, s: m(8) });
+  } else if (role === 'granary') {
+    for (let y = 14; y < Hm - 10; y += 24) for (let x = 14; x < Wm - 10; x += 24) D.s.push({ type: 'granary', x: X(x), y: Y(y), s: m(17) });
+  } else if (role === 'wharf') {
+    for (let y = 8; y < Hm - 16; y += 22) for (let x = 8; x < Wm - 40; x += 48) { const bx = X(x + 21), by = Y(y + 7); if (!T.waterAt(bx, by)) B(bx, by, 42, 13, 'stone'); }
+  } else if (role === 'fields') {
+    for (let y = 4; y < Hm - 20; y += 36) for (let x = 4; x < Wm - 40; x += 76) D.yd.push({ x0: X(x), y0: Y(y), x1: X(x + 74), y1: Y(y + 34), t: pick(r, ['crop-millet', 'crop-wheat', 'crop-greens', 'crop-fallow']) });
+  } else { // garden and grove
+    if (role === 'garden') { D.s.push({ type: 'pond', x: cx, y: cy, rx: (x1 - x0) * 0.25, ry: (y1 - y0) * 0.2 }); B(cx + (x1 - x0) * 0.3, cy - (y1 - y0) * 0.25, 10, 10, 'green'); }
+    trees(cx, cy, role === 'grove' ? 160 : 70, Math.min(x1 - x0, y1 - y0) * 0.95, role === 'grove' ? ['tree-pine', 'tree-broadleaf', 'tree-bamboo'] : ['tree-willow', 'tree-broadleaf', 'tree-bamboo']);
+  }
+  if (w.ruin) { D.b = D.b.filter(() => r() < 0.35).map((b) => ({ ...b, ruin: true })); D.s = D.s.filter((s) => s.type === 'tree' || s.type === 'pagoda'); trees(cx, cy, 60, Math.min(x1 - x0, y1 - y0) * 0.9); D.st = []; }
+  // laid out square, then bent with the streets: every house turns with the lane it stands on
+  D.raw = { b: D.b, s: D.s, st: D.st, yd: D.yd, lots: D.lots };
+  const wp = M.warp, wa = M.warpA, quad = (a, b, c2, d) => [wp(a, b), wp(c2, b), wp(c2, d), wp(a, d)];
+  D.b = D.b.map((b) => { const [x, y] = wp(b.x, b.y); return { ...b, x, y, a: (b.a || 0) + wa(b.x, b.y) }; });
+  D.s = D.s.map((s) => { const [x, y] = wp(s.x, s.y); return { ...s, x, y, a: (s.a || 0) + wa(s.x, s.y) }; });
+  D.st = D.st.map((st) => ({ ...st, pts: st.pts.flatMap(([ax, ay], k) => { if (!k) return [wp(ax, ay)]; const [bx, by] = st.pts[k - 1]; return [0.25, 0.5, 0.75, 1].map((t) => wp(lerp(bx, ax, t), lerp(by, ay, t))); }) }));
+  D.yd = D.yd.map((y) => ({ ...y, q: quad(y.x0, y.y0, y.x1, y.y1) }));
+  D.lots = D.lots.map(([a, b, c2, d]) => quad(a, b, c2, d));
+  M.cache.set(w.id, D); return D;
+}
+
+// ============================================================== generate
+function generate() {
+  F = frameFor();
+  const t0 = performance.now();
+  T = buildTerrain();
+  const L = newLayout();
+  L.steps.push({ hz: '地', name: `The land: ${TERRAIN[T.tk].name.toLowerCase()}, ${Math.round(T.hmin)}–${Math.round(T.hmax)} m over ${fmt(F.FW)}×${fmt(F.FH)} li`, ms: performance.now() - t0 });
+  M = L;
+  ({ city: () => genWalled(L, 'city'), town: () => genWalled(L, 'town'), fort: () => genWalled(L, 'fort'), village: () => genVillage(L), sect: () => genSect(L), ruins: () => genRuins(L) })[state.kind]();
+  const nr = rngOf(state.kind, 'placename'), [en, hz] = pick(nr, PLACE_NAMES);
+  if (state.kind === 'sect') { [L.name, L.hz] = L.sectName; }
+  else if (state.kind === 'ruins') { L.name = `the Ruins of ${en}`; L.hz = `${hz}遗墟`; }
+  else { L.name = `${en} ${KINDS[state.kind].name}`; L.hz = hz + { city: '城', town: '镇', fort: '堡', village: '村' }[state.kind]; }
+  const fr = rngOf(state.kind, 'fog');
+  for (const w of L.wards) w.known = fr() < 0.5 || w.role === 'market' || Math.abs(w.i) <= 0;
+  for (const l of L.landmarks) { const w = L.wards.find((w) => w.id === l.ward); l.known = w ? w.known : fr() < 0.6 || l.rank === 3; l.rumored = !l.known && l.rank >= 2; }
+  // forest on the wet and the steep, where nothing else is
+  const t1 = performance.now(), tr = rngOf(T.tk, state.kind, 'forest'); L.forest = [];
+  for (let j = 1; j < GH - 1; j++) for (let i = 1; i < GW - 1; i++) {
+    const k = idx(i, j); if (T.water[k] || L.occ[k] || L.farm[k] > 0 || L.terr[k] > 0) continue;
+    const f = T.wet[k] * 1.1 + fbm(T.n3, i / 9, j / 9, 3) * 0.5 + (T.slope[k] > 14 ? 0.2 : 0) - (L.cloud && T.h[k] > T.q(0.9) ? 0.5 : 0) - (T.slope[k] > 45 ? 0.6 : 0);
+    if (f > 0.98) { const n = f > 1.1 ? 2 : 1; for (let q = 0; q < n; q++) if (tr() < 0.8) L.forest.push({ x: xOf(i) + (tr() - 0.5) * F.cell, y: yOf(j) + (tr() - 0.5) * F.cell, s: Math.max(m(9), F.cell * range(tr, 0.4, 0.7)), t: T.slope[k] > 14 || T.h[k] > T.q(0.7) ? 'tree-pine' : T.wet[k] > 0.62 ? 'tree-bamboo' : 'tree-broadleaf' }); }
+  }
+  steps(L, '林', `${L.forest.length.toLocaleString('en')} trees where it is wet or steep and empty`, t1);
+  const t2 = performance.now(); detail = null; wardBmp.clear(); ground = paintGround(); steps(L, '绘', 'Painted: tint by height, light from the north-west, lit contours, hachures', t2);
+  selected = null; view.cx = L.site ? L.site.x : 0; view.cy = L.site ? L.site.y : 0;
+  view.z = +(params.get('z') || 1); if (!params.get('z')) { view.cx = 0; view.cy = 0; }
+  dirty = true;
+}
+
+// ============================================================== the painted ground
+const HYPSO = [[-200, '#173540'], [0, '#5c6a4a'], [40, '#7f7d55'], [120, '#8a8657'], [300, '#7a7b5d'], [700, '#6c735c'], [1300, '#5f675f'], [2100, '#6f7778'], [2800, '#9a9f9f'], [4000, '#d8dbd9']];
+function hypso(h) { for (let i = 1; i < HYPSO.length; i++) if (h <= HYPSO[i][0]) { const t = (h - HYPSO[i - 1][0]) / (HYPSO[i][0] - HYPSO[i - 1][0]); const a = hexc(HYPSO[i - 1][1]), b = hexc(HYPSO[i][1]); return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]; } return hexc(HYPSO[HYPSO.length - 1][1]); }
+// colour per cell: tinted by height, shaded from the north-west with the relief exaggerated to read
+function cellColours() {
+  const N = GW * GH, col = new Float32Array(N * 3), VE = T.VE;
+  for (let k = 0; k < N; k++) {
+    const h = T.hs[k]; let c;
+    if (h < 0) { const deep = clamp(-h / 120); c = [lerp(44, 23, deep), lerp(86, 53, deep), lerp(96, 64, deep)]; }
+    else {
+      c = hypso(Math.max(T.h[k], 2)); const bank = T.river ? 1 - smooth(T.river.w * 0.5, T.river.w * 0.5 + Math.max(0.6, F.FW * 0.02), T.rd[k]) : 0;
+      const wv = Math.max(bank * 0.7, clamp((T.wet[k] - 0.5) * 1.4) * 0.6), wc = hexc('#5a6e4c'); c = [lerp(c[0], wc[0], wv), lerp(c[1], wc[1], wv), lerp(c[2], wc[2], wv)];
+      if (state.layers.relief) { const nx = (-T.gx[k] / 500) * VE, ny = (-T.gy[k] / 500) * VE, nl = Math.hypot(nx, ny, 1), sh = (-0.6 * nx - 0.6 * ny + 0.55) / nl / 0.55; const mm = clamp(0.48 + sh * 0.52 + (fbm(T.n3, (k % GW) / 13 + 50, Math.floor(k / GW) / 13, 3) - 0.5) * 0.18, 0.3, 1.45); c = c.map((v) => v * mm); }
+    }
+    const gray = (c[0] + c[1] + c[2]) / 3; for (let q = 0; q < 3; q++) col[k * 3 + q] = lerp(c[q], gray, 0.2) * 0.9; // the map's wash
+  }
+  return col;
+}
+// The relief alone, grey about the middle, laid soft-light over the city so its wards climb the hills too.
+function shadeCanvas() {
+  const cv = document.createElement('canvas'); cv.width = GW; cv.height = GH; const g = cv.getContext('2d'), img = g.createImageData(GW, GH), VE = T.VE;
+  for (let k = 0; k < GW * GH; k++) { const nx = (-T.gx[k] / 500) * VE, ny = (-T.gy[k] / 500) * VE, nl = Math.hypot(nx, ny, 1), sh = (-0.6 * nx - 0.6 * ny + 0.55) / nl / 0.55; const v = clamp(128 + (sh - 1) * 150, 0, 255); img.data[k * 4] = img.data[k * 4 + 1] = img.data[k * 4 + 2] = v; img.data[k * 4 + 3] = 255; }
+  g.putImageData(img, 0, 0); return cv;
+}
+const lerp4 = (a, k00, u, v) => { const a0 = a[k00] + (a[k00 + 1] - a[k00]) * u, a1 = a[k00 + GW] + (a[k00 + GW + 1] - a[k00 + GW]) * u; return a0 + (a1 - a0) * v; };
+// Paint the ground over a window of the land (in li) at PX pixels a li. The whole frame is painted once;
+// when you zoom in past it, the part on screen is painted again at the screen's own resolution, so the
+// contours, terraces and hachures stay crisp at every zoom (each is drawn to a width in pixels).
+function paintGround(rx0 = -F.FW / 2, ry0 = -F.FH / 2, rw = F.FW, rh = F.FH, PX = 2400 / F.FW) {
+  const cw = Math.max(1, Math.round(rw * PX)), chh = Math.max(1, Math.round(rh * PX));
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = chh; const g = cv.getContext('2d');
+  const L = M, col = T.col || (T.col = cellColours()), gr = mulberry32(hash(`${state.seed}|grain|${Math.round(rx0 * 97)}|${Math.round(ry0 * 89)}`));
+  const span = T.hmax - T.hmin, CI = niceStep(Math.max(2, span / 14), [1, 2, 2.5, 5]); L.CI = CI;
+  const cropCols = ['crop-millet', 'crop-wheat', 'crop-greens', 'crop-fallow', 'crop-greens', 'crop-paddy'].map((n) => { const d = TEX[n].getContext('2d').getImageData(8, 8, 1, 1).data; return [d[0], d[1], d[2]]; });
+  const fa = L.farmAngle || 0, ca = Math.cos(fa), sa = Math.sin(fa), fw = m(80), fh = m(36), tb = 3.5; // field size in li; terrace step in metres
+  const cloud = L.cloud, n3 = T.n3, fields = state.layers.fields, contours = state.layers.contours, spirit = L.spiritTerraces;
+  const img = g.createImageData(cw, chh), d = img.data;
+  for (let py = 0; py < chh; py++) for (let px = 0; px < cw; px++) {
+    const x = rx0 + (px + 0.5) / PX, y = ry0 + (py + 0.5) / PX;
+    const fx = clamp((x + F.FW / 2) / F.cell, 0, GW - 1.001), fy = clamp((y + F.FH / 2) / F.cell, 0, GH - 1.001), i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
+    const k00 = idx(i, j), o = (py * cw + px) * 4;
+    let R = 0, G2 = 0, B2 = 0;
+    { const c0 = k00 * 3, c1 = c0 + 3, c2 = c0 + GW * 3, c3 = c2 + 3; R = lerp(lerp(col[c0], col[c1], u), lerp(col[c2], col[c3], u), v); G2 = lerp(lerp(col[c0 + 1], col[c1 + 1], u), lerp(col[c2 + 1], col[c3 + 1], u), v); B2 = lerp(lerp(col[c0 + 2], col[c1 + 2], u), lerp(col[c2 + 2], col[c3 + 2], u), v); }
+    const h0 = lerp4(T.hs, k00, u, v), hc = lerp4(T.h, k00, u, v), gxp = lerp4(T.gx, k00, u, v), gyp = lerp4(T.gy, k00, u, v), gm = Math.hypot(gxp, gyp) + 1e-6, mpp = gm / PX; // metres per ground pixel
+    // farmland: a patchwork of strips on the flats, rice terraces stepping along the contours on slopes
+    if (fields && hc >= 0) {
+      const fm = lerp4(L.farm, k00, u, v), tm = lerp4(L.terr, k00, u, v);
+      if (fm > 0.5) { const uu = x * ca + y * sa, vv = -x * sa + y * ca, fi = Math.floor(uu / fw), fj = Math.floor(vv / fh), c2 = cropCols[Math.floor(ih(fi, fj) * 6)], t = 0.62 + ih(fj, fi) * 0.1; R = lerp(R, c2[0] * 0.95, t); G2 = lerp(G2, c2[1] * 0.95, t); B2 = lerp(B2, c2[2] * 0.95, t); const eu = (uu / fw - fi) * fw * PX, ev = (vv / fh - fj) * fh * PX; if (fh * PX > 5 && (eu < 1 || ev < 1)) { R *= 0.72; G2 *= 0.72; B2 *= 0.72; } }
+      else if (tm > 0.5) { // the bund lines show only once the steps are a few pixels apart
+        const band = Math.floor(hc / tb), t = 0.55, c2 = spirit ? [95, 140, 124] : band % 2 ? [104, 128, 96] : [112, 132, 92]; R = lerp(R, c2[0], t); G2 = lerp(G2, c2[1], t); B2 = lerp(B2, c2[2], t);
+        if (tb / mpp > 5) { const fr = hc / tb - band; if (fr < (mpp / tb) * 1.4) { R *= 0.62; G2 *= 0.62; B2 *= 0.62; } else if (fr < (mpp / tb) * 2.6) { R = lerp(R, 230, 0.25); G2 = lerp(G2, 235, 0.25); B2 = lerp(B2, 220, 0.25); } }
+      }
+    }
+    // Tanaka's contours: lit on the side toward the light, dark on the side away
+    let ink = 1;
+    if (contours && h0 > 0 && CI / mpp > 3) { const ph = h0 / CI, fr = Math.abs(ph - Math.round(ph)), w = (mpp / CI) * 0.9; if (fr < w) { const asp = (-gxp * -0.7 + -gyp * -0.7) / gm; const idxl = Math.round(ph) % 5 === 0; ink = asp > 0 ? 1 + asp * (idxl ? 0.45 : 0.3) : 1 + asp * (idxl ? 0.5 : 0.34); } }
+    const grain = 1 + (gr() - 0.5) * 0.06;
+    R *= grain * ink; G2 *= grain * ink; B2 *= grain * ink;
+    // the sea of cloud below the sect's halls
+    if (cloud != null && h0 < cloud + 60) { const a = smooth(cloud + 60, cloud - 160, h0) * (0.55 + 0.45 * fbm(n3, x / Math.max(1, F.FW * 0.04) + 7, y / Math.max(1, F.FW * 0.04), 4)) * 0.9; R = lerp(R, 226, a); G2 = lerp(G2, 230, a); B2 = lerp(B2, 233, a); }
+    d[o] = R; d[o + 1] = G2; d[o + 2] = B2;
+    const e = Math.min(x + F.FW / 2, F.FW / 2 - x, y + F.FH / 2, F.FH / 2 - y) * (2400 / F.FW); d[o + 3] = 255 * smooth(0, 90, e);
+  }
+  g.putImageData(img, 0, 0);
+  g.globalCompositeOperation = 'source-atop';
+  // hachures, drawn at a spacing in pixels so they keep their weight at every zoom: strokes down the
+  // slope, dark on the shadow side and pale on the lit, longer and heavier on cliffs
+  if (state.layers.relief) {
+    const hr = mulberry32(hash(`${state.seed}|hachure|${Math.round(rx0 * 97)}|${Math.round(ry0 * 89)}`)), sp = 6;
+    const dark = new Path2D(), lit = new Path2D(), darkB = new Path2D();
+    for (let py = sp / 2; py < chh; py += sp) for (let px = sp / 2; px < cw; px += sp) {
+      const ox = px + (hr() - 0.5) * sp, oy = py + (hr() - 0.5) * sp, x = rx0 + ox / PX, y = ry0 + oy / PX, k = T.cellOf(x, y), sl = T.slope[k];
+      if (sl < 16 || T.water[k] || (cloud != null && T.h[k] < cloud - 40)) continue;
+      if (hr() > clamp((sl - 12) / 22)) continue; // sparser on the gentler slopes
+      const gm = Math.hypot(T.gx[k], T.gy[k]), dx = -T.gx[k] / gm, dy = -T.gy[k] / gm, asp = dx * 0.7 + dy * 0.7, len = sp * (sl > 38 ? 1.7 : 1.1) * range(hr, 0.7, 1);
+      if (asp < -0.2) continue; const p = sl > 38 ? darkB : dark; p.moveTo(ox, oy); p.lineTo(ox + dx * len, oy + dy * len);
+    }
+    g.lineCap = 'round'; g.strokeStyle = 'rgba(240,236,222,0.2)'; g.lineWidth = 1; g.stroke(lit);
+    g.strokeStyle = 'rgba(20,18,14,0.38)'; g.lineWidth = 1; g.stroke(dark); g.strokeStyle = 'rgba(16,14,10,0.6)'; g.lineWidth = 1.5; g.stroke(darkB);
+  }
+  g.save(); g.scale(PX, PX); g.translate(-rx0, -ry0);
+  // the river's crisp banks
+  if (T.river) {
+    const p = T.river.line, path = () => { g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); };
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    path(); g.strokeStyle = 'rgba(160,150,110,0.35)'; g.lineWidth = T.river.w + 4 / PX; g.stroke();
+    path(); g.strokeStyle = '#25505b'; g.lineWidth = T.river.w; g.stroke();
+    path(); g.strokeStyle = '#1a3d48'; g.lineWidth = T.river.w * 0.5; g.stroke();
+  }
+  // karst towers: each casts a shadow by its height, toward the south-east
+  for (const p of T.pillars) {
+    if (L.occ[T.cellOf(p.x, p.y)] || !inFrame(p.x, p.y) || p.x + p.r * 3 < rx0 || p.x - p.r * 3 > rx0 + rw || p.y + p.r * 3 < ry0 || p.y - p.r * 3 > ry0 + rh) continue;
+    const sh = m(p.h) * 0.9; g.fillStyle = 'rgba(14,16,12,0.35)'; g.beginPath(); g.moveTo(p.x - p.r * 0.7, p.y + p.r * 0.7); g.lineTo(p.x - p.r * 0.7 + sh, p.y + p.r * 0.7 + sh); g.lineTo(p.x + p.r * 0.7 + sh, p.y - p.r * 0.7 + sh); g.lineTo(p.x + p.r * 0.7, p.y - p.r * 0.7); g.fill();
+    g.beginPath(); g.arc(p.x + sh, p.y + sh, p.r * 0.95, 0, 7); g.fill();
+    g.drawImage(TEX.pillar, p.x - p.r * 1.1, p.y - p.r * 1.1, p.r * 2.2, p.r * 2.2);
+  }
+  // trees, each the tree texture at its size
+  const fine = m(7) * PX > 3; // close in, a forest point becomes a stand of trees each its own size
+  if (state.layers.forest) L.forest.forEach((t, n) => {
+    if (!(t.x + t.s > rx0 && t.x - t.s < rx0 + rw && t.y + t.s > ry0 && t.y - t.s < ry0 + rh)) return;
+    if (!fine) { g.drawImage(TEX[t.t], t.x - t.s, t.y - t.s, t.s * 2, t.s * 2); return; }
+    const tr = mulberry32(hash(`${state.seed}|stand|${n}`)), k = Math.min(60, Math.round(((t.s / m(7)) ** 2) * 0.9));
+    for (let q = 0; q < k; q++) { const a = tr() * 6.283, d = Math.sqrt(tr()) * t.s, sz = m(range(tr, 4, 8)); g.drawImage(TEX[t.t], t.x + Math.cos(a) * d - sz, t.y + Math.sin(a) * d - sz, sz * 2, sz * 2); }
+  });
+  g.restore();
+  return { cv, PX, x0: rx0, y0: ry0, w: rw, h: rh };
+}
+
+// ============================================================== drawing
+const c = document.getElementById('map'), ctx = c.getContext('2d');
+const FITf = () => Math.min(MAP_W / F.FW, MAP_H / F.FH) * 0.94;
+const ppl = () => FITf() * view.z; // screen pixels per li
+const sx = (x) => MAP_X0 + MAP_W / 2 + (x - view.cx) * ppl(), sy = (y) => MAP_H / 2 + (y - view.cy) * ppl();
+const wx = (px) => view.cx + (px - MAP_X0 - MAP_W / 2) / ppl(), wy = (py) => view.cy + (py - MAP_H / 2) / ppl();
+const RANK_FROM = { 3: 0, 2: 2, 1: 5 };
+function worldTransform() { const s = ppl(); ctx.setTransform(s, 0, 0, s, MAP_X0 + MAP_W / 2 - view.cx * s, MAP_H / 2 - view.cy * s); }
+function strokePath(pts, close) { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); if (close) ctx.closePath(); }
+function drawBuilding(b, px) {
+  const sw = Math.min(b.w, b.h) * px, tx = TEX[ROOF_OF[b.roof] || 'roof-grey'];
+  if (sw < 1.4) { ctx.fillStyle = b.roof === 'gold' ? '#c9a24a' : b.roof === 'thatch' ? '#8a7656' : b.roof === 'red' ? '#8a4434' : '#4a5057'; ctx.fillRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h); return; }
+  ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.a || 0);
+  const sh = Math.min(b.w, b.h) * 0.22; ctx.fillStyle = 'rgba(6,6,6,0.4)'; ctx.fillRect(-b.w / 2 + sh, -b.h / 2 + sh, b.w, b.h);
+  if (b.ruin) { ctx.globalAlpha = 0.35; }
+  if (b.h > b.w) { ctx.rotate(Math.PI / 2); ctx.drawImage(tx, -b.h / 2, -b.w / 2, b.h, b.w); } else ctx.drawImage(tx, -b.w / 2, -b.h / 2, b.w, b.h);
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function drawSpecial(s, px, t) {
+  const S = s.s || m(8);
+  switch (s.type) {
+    case 'tree': ctx.drawImage(TEX[s.t || 'tree-broadleaf'], s.x - S, s.y - S, S * 2, S * 2); break;
+    case 'pagoda': case 'granary': case 'stall': case 'well': case 'flag': case 'furnace': ctx.drawImage(TEX[s.type], s.x - S / 2, s.y - S / 2, S, S); break;
+    case 'boat': ctx.drawImage(TEX.boat, s.x - S / 2, s.y - S / 4, S, S / 2.4); break;
+    case 'cave': ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.a || 0); ctx.drawImage(TEX.cave, -S / 2, -S / 3, S, S * 0.75); ctx.restore(); break;
+    case 'pond': ctx.fillStyle = '#25505b'; ctx.beginPath(); ctx.ellipse(s.x, s.y, s.rx, s.ry, 0.3, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(127,199,217,0.3)'; ctx.lineWidth = 1 / px; ctx.stroke(); break;
+    case 'tower': ctx.fillStyle = 'rgba(6,6,6,0.45)'; ctx.fillRect(s.x - S / 2 + S * 0.15, s.y - S / 2 + S * 0.15, S, S); ctx.drawImage(TEX['roof-gold'], s.x - S / 2, s.y - S / 2, S, S); break;
+    case 'beacon': { const R = Math.max(S * 3, 14 / px), fl = 0.75 + 0.25 * Math.sin(t * 3 + s.x * 9); const gg = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, R); gg.addColorStop(0, `rgba(238,150,112,${0.6 * fl})`); gg.addColorStop(1, 'rgba(238,150,112,0)'); ctx.fillStyle = gg; ctx.fillRect(s.x - R, s.y - R, R * 2, R * 2); ctx.drawImage(TEX.beacon, s.x - S / 2, s.y - S / 2, S, S); break; }
+  }
+}
+const visible = (x0, y0, x1, y1) => sx(x1) > MAP_X0 - 300 && sx(x0) < 1920 && sy(y1) > 0 && sy(y0) < 1080;
+// The city's palette: a few tones only, light streets between darker blocks, one roof family (after
+// Watabou's city maps, which hold to seven colours: ground, light, medium, dark, roof, water, green).
+const PAL = { street: '#b3a37c', lane: '#9c8c68', yard: '#8d7f60', ink: '#3b3226', roof: '#4a5058', roofDark: '#3c4148', ridge: '#727a80', green: '#4f6b45' };
+const WARD_BASE = { mass: '#6f6452', common: '#6f6452', rich: '#756955', market: '#7f6a4c', yamen: '#86704a', command: '#86704a', temple: '#7c5a48', garrison: '#736650', yard: '#8a7a5c', granary: '#7a7150', wharf: '#636a67', garden: '#56654a', grove: '#4b5a3f', fields: '#837a52' };
+const wardTone = (w) => { const [r0, g0, b0] = hexc(WARD_BASE[w.role] || WARD_BASE.mass), v = 0.93 + ((hash(w.id) % 1000) / 1000) * 0.14; return `rgb(${r0 * v | 0},${g0 * v | 0},${b0 * v | 0})`; };
+const ROOF_COL = { tile: PAL.roof, grey: PAL.roof, dark: PAL.roofDark, gold: '#b08a3c', green: '#3f6a56', red: '#7a3a2c', thatch: '#7d6a48', stone: '#5a564e' };
+// A ward's own picture at the middle zoom: its courtyards, painted small from the same layout the
+// close view draws, so nothing changes but the detail as you zoom in. A few are painted each frame.
+const wardBmp = new Map(); let bmpBudget = 0;
+function wardBitmap(w) {
+  if (wardBmp.has(w.id)) return wardBmp.get(w.id);
+  if (performance.now() > bmpBudget) return null;
+  const D = wardDetail(w).raw, Wl = w.x1 - w.x0, Hl = w.y1 - w.y0, s = 300 / Wl;
+  const cv = document.createElement('canvas'); cv.width = 300; cv.height = Math.max(1, Math.round(Hl * s)); const g = cv.getContext('2d');
+  g.scale(s, s); g.translate(-w.x0, -w.y0); g.lineCap = 'round';
+  g.fillStyle = w.ruin ? '#6a6254' : (WARD_BASE[w.role] === WARD_BASE.mass ? '#7a6d55' : WARD_BASE[w.role]); g.fillRect(w.x0, w.y0, Wl, Hl);
+  for (const y of D.yd) { if (TEX[y.t]) { const p = g.createPattern(TEX[y.t], 'repeat'); p.setTransform(new DOMMatrix().translate(y.x0, y.y0).scale(m(24) / 32)); g.fillStyle = p; } else g.fillStyle = '#7c6f52'; g.fillRect(y.x0, y.y0, y.x1 - y.x0, y.y1 - y.y0); if (y.wall) { g.strokeStyle = y.wall; g.lineWidth = m(4); g.strokeRect(y.x0, y.y0, y.x1 - y.x0, y.y1 - y.y0); } }
+  if (!w.ruin) { g.fillStyle = PAL.yard; for (const [a, b, c2, d] of D.lots) g.fillRect(a, b, c2 - a, d - b); }
+  for (const st of D.st) { g.beginPath(); st.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.strokeStyle = st.kind === 'lane' ? PAL.lane : PAL.street; g.lineWidth = st.w; g.stroke(); }
+  // all the shadows in one path, the roofs one path per colour, the ridges one path: thousands of houses cost a few fills
+  const sh = m(3.5), shadow = new Path2D(), roofs = {}, ridges = new Path2D(), gold = new Path2D(), rot = [];
+  for (const b of D.b) {
+    if (b.a) { rot.push(b); continue; }
+    const x0 = b.x - b.w / 2, y0 = b.y - b.h / 2; if (!b.ruin) shadow.rect(x0 + sh, y0 + sh, b.w, b.h);
+    (roofs[b.ruin ? 'ruin' : b.roof] ||= new Path2D()).rect(x0, y0, b.w, b.h);
+    const rp = b.roof === 'gold' ? gold : ridges; if (b.w >= b.h) { rp.moveTo(x0 + b.h / 2, b.y); rp.lineTo(x0 + b.w - b.h / 2, b.y); } else { rp.moveTo(b.x, y0 + b.w / 2); rp.lineTo(b.x, y0 + b.h - b.w / 2); }
+  }
+  g.fillStyle = 'rgba(16,14,10,0.45)'; g.fill(shadow);
+  for (const [k, p] of Object.entries(roofs)) { g.fillStyle = k === 'ruin' ? 'rgba(74,80,88,0.4)' : ROOF_COL[k] || PAL.roof; g.fill(p); }
+  g.lineWidth = m(1.6); g.strokeStyle = PAL.ridge; g.stroke(ridges); g.strokeStyle = '#f0d68a'; g.stroke(gold);
+  for (const b of rot) { g.save(); g.translate(b.x, b.y); g.rotate(b.a); g.fillStyle = 'rgba(16,14,10,0.45)'; g.fillRect(-b.w / 2 + sh, -b.h / 2 + sh, b.w, b.h); g.fillStyle = ROOF_COL[b.roof] || PAL.roof; g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); g.restore(); }
+  for (const sp of D.s) {
+    const S2 = sp.s || m(8);
+    if (sp.type === 'tree') g.drawImage(TEX[sp.t || 'tree-broadleaf'], sp.x - S2, sp.y - S2, S2 * 2, S2 * 2);
+    else if (sp.type === 'pond') { g.fillStyle = '#25505b'; g.beginPath(); g.ellipse(sp.x, sp.y, sp.rx, sp.ry, 0.3, 0, 7); g.fill(); }
+    else if (TEX[sp.type]) g.drawImage(TEX[sp.type], sp.x - S2 / 2, sp.y - S2 / 2, S2, S2);
+  }
+  wardBmp.set(w.id, cv); return cv;
+}
+// The sect's halls glow with gathered qi, so its summits read as crowned even from far out.
+function drawGlows(px, t) {
+  for (const g of M.glows || []) {
+    const R = Math.max(g.R * 1.3, (g.main ? 46 : 26) / px), a = (g.main ? 0.42 : 0.28) * (0.85 + 0.15 * Math.sin(t * 1.1 + g.x)), gg = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, R);
+    gg.addColorStop(0, `rgba(255,226,150,${a})`); gg.addColorStop(0.45, `rgba(240,200,120,${a * 0.35})`); gg.addColorStop(1, 'rgba(240,200,120,0)');
+    ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = gg; ctx.fillRect(g.x - R, g.y - R, R * 2, R * 2); ctx.globalCompositeOperation = 'source-over';
+  }
+}
+// Isles adrift over the sea of cloud: the shadow they cast far below, a skirt of cloud, the rock seen
+// from above with its thickness showing, and the halls and pines on top.
+function drawIslands(px, t) {
+  for (const s of M.islands || []) {
+    const path = (dx = 0, dy = 0, k = 1) => { ctx.beginPath(); s.pts.forEach(([x, y], i) => { const X = s.x + (x - s.x) * k + dx, Y = s.y + (y - s.y) * k + dy; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); }); ctx.closePath(); };
+    const bob = Math.sin(t * 0.6 + s.x) * s.R * 0.02;
+    path(s.lift * 0.75, s.lift * 0.75, 1.05); ctx.fillStyle = 'rgba(12,16,22,0.3)'; ctx.fill();
+    for (let k = 0; k < 5; k++) { const a = k * 1.3 + s.x, cx = s.x + Math.cos(a) * s.R * 0.9, cy = s.y + s.R * 0.35 + Math.sin(a) * s.R * 0.5; const gg = ctx.createRadialGradient(cx, cy, 0, cx, cy, s.R * 0.9); gg.addColorStop(0, 'rgba(236,238,240,0.55)'); gg.addColorStop(1, 'rgba(236,238,240,0)'); ctx.fillStyle = gg; ctx.fillRect(cx - s.R, cy - s.R, s.R * 2, s.R * 2); }
+    path(s.R * 0.1, s.R * 0.22 + bob, 1); ctx.fillStyle = '#2a2d29'; ctx.fill();
+    path(0, bob); const gr = ctx.createLinearGradient(s.x - s.R, s.y - s.R, s.x + s.R, s.y + s.R); gr.addColorStop(0, '#8a8f86'); gr.addColorStop(1, '#4a4f48'); ctx.fillStyle = gr; ctx.fill();
+    path(-s.R * 0.03, bob - s.R * 0.04, 0.82); ctx.fillStyle = '#56704a'; ctx.fill();
+    ctx.save(); ctx.translate(0, bob);
+    for (const tr of s.trees) ctx.drawImage(TEX[tr.t], tr.x - tr.s, tr.y - tr.s, tr.s * 2, tr.s * 2);
+    for (const h of s.halls) drawBuilding(h, px);
+    ctx.restore();
+  }
+}
+const quadPath = (q, o = 0) => { ctx.beginPath(); q.forEach(([x, y], i) => (i ? ctx.lineTo(x + o, y + o) : ctx.moveTo(x + o, y + o))); ctx.closePath(); };
+const qBox = (q) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of q) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } return [x0, y0, x1, y1]; };
+// The ground nests like the wards: once you zoom in past the painting of the whole frame, the part on
+// screen is painted again at the screen's resolution, a moment after the view comes to rest.
+let detail = null, lastMove = 0;
+function wantDetail() {
+  const px = ppl(); if (px < ground.PX * 1.4) { detail = null; return; }
+  const x0 = wx(MAP_X0 - 40), y0 = wy(-40), x1 = wx(1960), y1 = wy(1120);
+  if (detail && detail.PX === px && detail.x0 <= x0 && detail.y0 <= y0 && detail.x0 + detail.w >= x1 && detail.y0 + detail.h >= y1) return;
+  if (performance.now() - lastMove < 220) return;
+  const t0 = performance.now(); detail = paintGround(x0, y0, x1 - x0, y1 - y0, px); detail.ms = performance.now() - t0; dirty = true;
+}
+function draw(t = 0) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#040507'; ctx.fillRect(0, 0, 1920, 1080);
+  if (!M) return;
+  const px = ppl(); worldTransform();
+  ctx.imageSmoothingQuality = 'high'; ctx.drawImage(ground.cv, -F.FW / 2, -F.FH / 2, F.FW, F.FH);
+  if (detail && detail.PX === px) ctx.drawImage(detail.cv, detail.x0, detail.y0, detail.w, detail.h);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const minW = (p) => Math.max(0, p / px);
+  if (M.array && state.layers.landmarks) { const a = M.array, gg = ctx.createRadialGradient(a.x, a.y, Math.min(a.rx, a.ry) * 0.5, a.x, a.y, Math.max(a.rx, a.ry)); gg.addColorStop(0, 'rgba(127,199,217,0)'); gg.addColorStop(1, `rgba(127,199,217,${0.1 + 0.04 * Math.sin(t * 1.3)})`); ctx.fillStyle = gg; ctx.beginPath(); ctx.ellipse(a.x, a.y, a.rx, a.ry, 0, 0, 7); ctx.fill(); }
+  // roads, with the stair drawn as steps
+  if (state.layers.roads) for (const rd of M.roads) {
+    strokePath(rd.pts); const w = Math.max(rd.w, minW(rd.kind === 'lane' ? 1 : 1.8)), faded = rd.kind === 'faded';
+    if (rd.kind === 'stair' || rd.kind === 'path') { ctx.strokeStyle = 'rgba(20,18,14,0.6)'; ctx.lineWidth = w + minW(2); ctx.stroke(); ctx.strokeStyle = '#b5ad98'; ctx.lineWidth = w; ctx.stroke(); if (rd.kind === 'stair' && rd.w * px > 5) { ctx.strokeStyle = 'rgba(60,54,44,0.6)'; ctx.lineWidth = w * 0.8; ctx.setLineDash([m(0.6), m(1.4)]); ctx.stroke(); ctx.setLineDash([]); } continue; }
+    ctx.strokeStyle = `rgba(18,15,11,${faded ? 0.2 : 0.5})`; ctx.lineWidth = w + minW(2); ctx.stroke(); ctx.strokeStyle = faded ? 'rgba(140,124,94,0.35)' : '#9a8a64'; ctx.lineWidth = w; ctx.stroke();
+  }
+  // sky bridges between near summits
+  for (const b of M.bridges) { ctx.strokeStyle = 'rgba(255,241,201,0.75)'; ctx.lineWidth = minW(1.6); const mx = (b.a.x + b.b.x) / 2, my = (b.a.y + b.b.y) / 2 - Math.hypot(b.b.x - b.a.x, b.b.y - b.a.y) * 0.12; ctx.beginPath(); ctx.moveTo(b.a.x, b.a.y); ctx.quadraticCurveTo(mx, my, b.b.x, b.b.y); ctx.stroke(); ctx.strokeStyle = 'rgba(127,199,217,0.5)'; ctx.lineWidth = minW(4); ctx.stroke(); }
+  // inside the walls: the streets are what's left between the wards; everything inside is cut by the wall
+  const W = M.wall;
+  let opened = 0;
+  if (W) { ctx.save(); strokePath(W.poly, true); ctx.clip(); }
+  if (W && state.layers.wards) { strokePath(W.poly, true); ctx.fillStyle = W.broken ? 'rgba(120,108,84,0.25)' : PAL.street; ctx.fill(); }
+  // Wards in three steps of zoom, as map tiles nest (and as the Pingjiang stele draws Suzhou: blocks
+  // plain, landmarks pictured): far out, plain blocks in a small palette with the streets light between
+  // them; in the middle, each ward's own picture, painted once from its courtyards and kept; close in,
+  // the courtyards themselves, house by house.
+  if (state.layers.wards && M.wards.length) {
+    const wsz = M.lattice ? M.lattice.W * px : 0; bmpBudget = performance.now() + 35;
+    if (wsz < 3 && W) { ctx.fillStyle = W.broken ? 'rgba(90,84,70,0.35)' : WARD_BASE.mass; ctx.fillRect(-F.FW / 2, -F.FH / 2, F.FW, F.FH); }
+    else for (const w of M.wards) {
+      const [bx0, by0, bx1, by1] = qBox(w.q); if (!visible(bx0, by0, bx1, by1)) continue;
+      const wpx = (w.x1 - w.x0) * px, big = wpx > 240 && state.layers.buildings;
+      if (w.terrace) { ctx.fillStyle = 'rgba(6,6,6,0.35)'; quadPath(w.q, Math.max(m(6), minW(1.2))); ctx.fill(); }
+      quadPath(w.q);
+      ctx.fillStyle = wardTone(w); ctx.globalAlpha = w.ruin ? 0.3 : 1; ctx.fill(); ctx.globalAlpha = 1;
+      if (!big && wpx > 60 && state.layers.buildings) { // the ward's own picture, laid on its bent quad
+        const bm = wardBitmap(w);
+        if (bm) { const [q0, q1, , q3] = w.q; ctx.save(); quadPath(w.q); ctx.clip(); ctx.transform((q1[0] - q0[0]) / bm.width, (q1[1] - q0[1]) / bm.width, (q3[0] - q0[0]) / bm.height, (q3[1] - q0[1]) / bm.height, q0[0], q0[1]); ctx.globalAlpha = w.ruin ? 0.35 : 1; ctx.drawImage(bm, 0, 0); ctx.restore(); ctx.globalAlpha = 1; }
+        else dirty = true;
+      }
+      if (!big) { quadPath(w.q); ctx.strokeStyle = 'rgba(40,33,24,0.55)'; ctx.lineWidth = minW(wpx > 60 ? 1 : 0.6); ctx.stroke(); }
+      if (w.terrace && wpx > 14) { // the retaining walls on the sides that drop to a lower neighbour
+        for (const [di, dj, a, b] of [[0, 1, 3, 2], [1, 0, 1, 2], [0, -1, 0, 1], [-1, 0, 0, 3]]) {
+          const [ex0, ey0] = w.q[a], [ex1, ey1] = w.q[b], nb = M.wardAt(w.i + di, w.j + dj), drop = w.elev - (nb ? nb.elev : T.H((ex0 + ex1) / 2 + di * m(30), (ey0 + ey1) / 2 + dj * m(30)));
+          if (drop > 6) { ctx.strokeStyle = '#4a4134'; ctx.lineWidth = Math.max(m(Math.min(14, drop * 0.25)), minW(1.6)); ctx.beginPath(); ctx.moveTo(ex0, ey0); ctx.lineTo(ex1, ey1); ctx.stroke(); ctx.strokeStyle = 'rgba(240,230,200,0.3)'; ctx.lineWidth = minW(0.8); ctx.stroke(); }
+        }
+      }
+      if (big) {
+        const D = wardDetail(w); opened++;
+        for (const y of D.yd) { quadPath(y.q); ctx.fillStyle = TEX[y.t] ? patternFor(y.t, ctx) : '#7c6f52'; if (TEX[y.t]) patterns[y.t].setTransform(new DOMMatrix().translate(y.q[0][0], y.q[0][1]).scale(m(24) / 32)); ctx.fill(); if (y.wall) { ctx.strokeStyle = y.wall; ctx.lineWidth = Math.max(m(3), minW(1)); ctx.stroke(); } }
+        // each courtyard lot: a paler yard inside its own wall
+        if (!w.ruin) for (const q of D.lots) { quadPath(q); ctx.fillStyle = PAL.yard; ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = Math.max(m(1.2), minW(0.7)); ctx.stroke(); }
+        for (const st of D.st) { strokePath(st.pts); ctx.strokeStyle = st.kind === 'lane' ? PAL.lane : PAL.street; ctx.lineWidth = st.w; ctx.stroke(); }
+        for (const b of D.b) drawBuilding(b, px);
+        for (const s of D.s) drawSpecial(s, px, t);
+      }
+    }
+    // the avenues are lined with trees (Chang'an planted its avenues with pagoda trees)
+    if (!W.broken && state.layers.forest && wsz > 60) for (const av of M.avenues) for (const sd of [-1, 1]) {
+      const off = av.w / 2 - m(5), pts = av.pts.map(([x, y], k) => { const [ax, ay] = av.pts[Math.max(0, k - 1)], [bx, by] = av.pts[Math.min(av.pts.length - 1, k + 1)], l = Math.hypot(bx - ax, by - ay) || 1; return [x - ((by - ay) / l) * off * sd, y + ((bx - ax) / l) * off * sd]; });
+      strokePath(pts); const tw = Math.max(m(9), minW(1.4));
+      if (m(9) * px > 4) { ctx.setLineDash([0, m(13)]); ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(10,14,8,0.45)'; ctx.lineWidth = tw; ctx.save(); ctx.translate(m(2), m(2)); ctx.stroke(); ctx.restore(); ctx.strokeStyle = PAL.green; ctx.stroke(); ctx.setLineDash([]); }
+      else { ctx.strokeStyle = rgba(PAL.green, 0.85); ctx.lineWidth = tw; ctx.stroke(); }
+    }
+  }
+  if (W && T.river && !W.broken) { // the river runs through the city over everything in its way
+    strokePath(T.river.line); ctx.strokeStyle = 'rgba(70,62,46,0.9)'; ctx.lineWidth = T.river.w + Math.max(m(16), minW(2)); ctx.stroke();
+    strokePath(T.river.line); ctx.strokeStyle = '#25505b'; ctx.lineWidth = T.river.w; ctx.stroke();
+  }
+  if (W && M.lattice && state.layers.roads && !W.broken && M.spine) { const top = Math.min(...M.wards.filter((w) => w.role === 'yamen').map((w) => w.c[1])), g = W.gates.find((g) => g.main); const pts = M.spine.filter(([, y]) => y >= (isFinite(top) ? top : M.site.y) && y <= (g ? g.y : M.site.y)); if (pts.length > 1) { strokePath(pts); ctx.strokeStyle = 'rgba(217,180,106,0.4)'; ctx.lineWidth = Math.max(M.lattice.axisW * 0.25, minW(1)); ctx.stroke(); } }
+  // the relief laid soft-light over the city, so its wards climb and fall with the hills under them
+  if (W && state.layers.relief) { if (!T.shade) T.shade = shadeCanvas(); ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.85; ctx.drawImage(T.shade, -F.FW / 2 - F.cell / 2, -F.FH / 2 - F.cell / 2, F.FW + F.cell, F.FH + F.cell); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
+  if (state.fog) for (const w of M.wards) if (!w.known) { ctx.fillStyle = 'rgba(6,8,11,0.88)'; quadPath(w.q); ctx.fill(); ctx.strokeStyle = 'rgba(6,8,11,0.88)'; ctx.lineWidth = m(24); ctx.stroke(); }
+  if (W) ctx.restore();
+  // terraces of the sect, buildings outside the wards, special things
+  drawGlows(px, t);
+  for (const tr of M.terraces) { ctx.save(); ctx.translate(tr.x, tr.y); ctx.rotate(tr.a); const o = Math.max(m(8), minW(1.5)); ctx.fillStyle = 'rgba(10,10,10,0.45)'; ctx.fillRect(-tr.w / 2 + o, -tr.h / 2 + o, tr.w, tr.h); const p = patternFor('paving', ctx); p.setTransform(new DOMMatrix().scale(m(24) / 32)); ctx.fillStyle = p; ctx.fillRect(-tr.w / 2, -tr.h / 2, tr.w, tr.h); ctx.strokeStyle = 'rgba(40,36,30,0.8)'; ctx.lineWidth = minW(1); ctx.strokeRect(-tr.w / 2, -tr.h / 2, tr.w, tr.h); ctx.restore(); }
+  if (state.layers.buildings) { for (const b of M.buildings) if (visible(b.x - b.w, b.y - b.w, b.x + b.w, b.y + b.w)) drawBuilding(b, px); for (const s of M.specials) if (s.type !== 'beacon') drawSpecial(s, px, t); }
+  // walls as tall as cliffs: their shadow falls south-east by their height
+  if (W && state.layers.walls) {
+    const n = W.poly.length, seg = (k) => [W.poly[k], W.poly[(k + 1) % n]];
+    const path = () => { ctx.beginPath(); if (W.broken) { for (const k of W.broken) { const [a, b] = seg(k); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); } } else { W.poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); } };
+    const ww = Math.max(W.w, minW(2.4)), shd = m(W.hM) * 0.7;
+    ctx.save(); ctx.translate(shd, shd); path(); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = ww * 1.4; ctx.stroke(); ctx.restore();
+    path(); ctx.strokeStyle = W.broken ? '#6a6050' : '#4f473a'; ctx.lineWidth = ww; ctx.lineCap = 'butt'; ctx.stroke();
+    path(); ctx.strokeStyle = W.broken ? 'rgba(160,150,130,0.4)' : 'rgba(217,180,106,0.6)'; ctx.lineWidth = minW(0.9); ctx.stroke(); ctx.lineCap = 'round';
+    if (!W.broken) {
+      const ts = Math.max(W.w * 2.2, minW(4)); for (const tw of W.towers) { ctx.fillStyle = '#3e372d'; ctx.fillRect(tw.x - ts / 2, tw.y - ts / 2, ts, ts); }
+      for (const g of W.gates) { const gw = Math.max(m(g.main ? 60 : 40), minW(g.main ? 9 : 6)), gd = Math.max(m(20), minW(4)); drawBuilding({ x: g.x, y: g.y, w: gw, h: gd, a: Math.atan2(g.dy, g.dx) + Math.PI / 2, roof: g.main ? 'gold' : 'grey' }, px); }
+      for (const g of W.waterGates) { ctx.strokeStyle = QI; ctx.lineWidth = minW(1.5); const s = Math.max(m(30), minW(6)); ctx.strokeRect(g.x - s / 2, g.y - s / 2, s, s); }
+    }
+  }
+  for (const s of M.specials) if (s.type === 'beacon') drawSpecial(s, px, t);
+  drawIslands(px, t);
+  if (M.array && state.layers.landmarks) { const a = M.array; ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(t * 0.02); ctx.strokeStyle = 'rgba(127,199,217,0.55)'; ctx.lineWidth = minW(1.6); ctx.setLineDash([minW(14), minW(8), minW(2), minW(8)]); ctx.beginPath(); ctx.ellipse(0, 0, a.rx, a.ry, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.restore(); }
+  if (state.debug) drawDebug(px);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (state.layers.labels) drawLabels(t);
+  drawScaleBar(px);
+  const hv = hover ? ` · here ${Math.round(T.H(hover[0], hover[1]))} m, slope ${Math.round(T.slopeAt(hover[0], hover[1]))}°` : '';
+  document.getElementById('zoomtag').textContent = `${fmt(px)} px a li · ${opened} wards opened · ground ${detail && detail.PX === px ? `repainted at screen detail (${detail.ms.toFixed(0)} ms)` : 'from the whole-frame painting'}${hv} · contours every ${M.CI} m`;
+}
+function drawScaleBar(px) {
+  const len = niceStep(160 / px, [1, 2, 5]), w = len * px, x = 1920 - 40 - w, y = 1080 - 62;
+  ctx.fillStyle = 'rgba(4,5,7,0.7)'; ctx.fillRect(x - 12, y - 22, w + 24, 40);
+  ctx.strokeStyle = GILT; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y); for (let k = 0; k <= 4; k++) { ctx.moveTo(x + (w * k) / 4, y - (k % 2 ? 3 : 6)); ctx.lineTo(x + (w * k) / 4, y); } ctx.stroke();
+  ctx.fillStyle = GILT; ctx.fillRect(x, y - 2, w / 4, 2); ctx.fillRect(x + w / 2, y - 2, w / 4, 2);
+  ctx.font = "600 14px 'Cormorant Garamond'"; ctx.fillStyle = GILT_CORE; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  const km = len * 0.5, kmS = km >= 1 ? `${fmt(km)} km` : `${Math.round(km * 1000)} m`; ctx.fillText(`${fmt(len)} li · ${kmS}`, x + w / 2, y - 6);
+}
+function drawDebug(px) {
+  ctx.lineWidth = 1 / px;
+  for (const l of M.debug.lines) { ctx.strokeStyle = l.c; strokePath(l.pts); ctx.stroke(); }
+  if (M.lattice) { const { site, W, Wy, nD, i0, i1, j0, j1 } = M.lattice, line = (ax, ay, bx, by) => { strokePath(Array.from({ length: 33 }, (_, k) => M.warp(lerp(ax, bx, k / 32), lerp(ay, by, k / 32)))); ctx.stroke(); };
+    for (let i = i0; i <= i1; i++) { ctx.strokeStyle = i === 0 ? '#e0503f' : i % nD === 0 ? 'rgba(224,138,106,0.6)' : 'rgba(127,199,217,0.25)'; line(site.x + i * W, site.y + j0 * Wy, site.x + i * W, site.y + j1 * Wy); }
+    for (let j = j0; j <= j1; j++) { ctx.strokeStyle = j === 0 ? '#e0503f' : j % nD === 0 ? 'rgba(224,138,106,0.6)' : 'rgba(127,199,217,0.25)'; line(site.x + i0 * W, site.y + j * Wy, site.x + i1 * W, site.y + j * Wy); } }
+  for (const [, D] of M.cache) { ctx.strokeStyle = 'rgba(127,199,217,0.5)'; for (const q of D.lots) { quadPath(q); ctx.stroke(); } }
+  for (const p of M.debug.points) { ctx.strokeStyle = p.c; ctx.lineWidth = 2 / px; const s = 12 / px; ctx.beginPath(); ctx.moveTo(p.x - s, p.y); ctx.lineTo(p.x + s, p.y); ctx.moveTo(p.x, p.y - s); ctx.lineTo(p.x, p.y + s); ctx.stroke(); }
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const o = M.occ[idx(i, j)]; if (!o) continue; ctx.fillStyle = o === 1 ? 'rgba(224,138,106,0.07)' : o === 2 ? 'rgba(169,185,127,0.1)' : 'rgba(217,180,106,0.12)'; ctx.fillRect(xOf(i) - F.cell / 2, yOf(j) - F.cell / 2, F.cell, F.cell); }
+}
+function badge(x, y, seal, tone, r, rumored = false) {
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.beginPath(); ctx.arc(x, y + 1.5, r + 2.5, 0, 7); ctx.fill();
+  ctx.fillStyle = OBS; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = rumored ? 'rgba(217,180,106,0.5)' : GILT; ctx.lineWidth = 1.3; if (rumored) ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+  ctx.strokeStyle = rgba(tone, 0.55); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r - 3, 0, 7); ctx.stroke();
+  ctx.fillStyle = rumored ? '#8d949d' : GILT_CORE; ctx.font = `${Math.round(r * 1.15)}px 'Ma Shan Zheng'`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(rumored ? '?' : seal, x, y + 1);
+}
+function drawLabels(t) {
+  const boxes = [], hit = (b) => boxes.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0);
+  const inMap = (x, y) => x > MAP_X0 - 40 && x < 1940 && y > -20 && y < 1100;
+  const order = [...M.landmarks].sort((a, b) => (b === selected) - (a === selected) || b.rank - a.rank);
+  for (const l of order) {
+    if (!(l === selected || view.z >= RANK_FROM[l.rank]) || !state.layers.landmarks) continue;
+    if (state.fog && !l.known && !l.rumored) continue;
+    const x = sx(l.x), y = sy(l.y); if (!inMap(x, y)) continue;
+    const rumored = state.fog && !l.known, r = l.rank === 3 ? 12 : l.rank === 2 ? 10 : 8.5, name = rumored ? 'heard of' : l.name;
+    ctx.font = `600 ${l.rank === 3 ? 15 : 13}px 'Cormorant Garamond'`; const tw = ctx.measureText(name).width + 14, th = l.rank === 3 ? 20 : 18;
+    const lb = { x0: x - tw / 2, x1: x + tw / 2, y0: y + r + 4, y1: y + r + 4 + th }, bb = { x0: x - r - 2, x1: x + r + 2, y0: y - r - 2, y1: y + r + 2 };
+    if (l !== selected && (hit(bb) || hit(lb))) continue; boxes.push(bb, lb);
+    if (l === selected) { ctx.strokeStyle = rgba(QI, 0.6 + 0.3 * Math.sin(t * 3)); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke(); }
+    badge(x, y, l.seal, l.tone, r, rumored);
+    ctx.font = `600 ${l.rank === 3 ? 15 : 13}px 'Cormorant Garamond'`;
+    ctx.fillStyle = OBS; ctx.fillRect(lb.x0, lb.y0, tw, th); ctx.strokeStyle = rumored ? 'rgba(217,180,106,0.3)' : 'rgba(217,180,106,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(lb.x0 + 0.5, lb.y0 + 0.5, tw - 1, th - 1);
+    ctx.fillStyle = rumored ? '#8d949d' : l.rank === 3 ? GILT_CORE : '#e9e5da'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(name, x, lb.y0 + th / 2 + 1);
+  }
+  // ward names once a ward is big enough to read one
+  if (state.layers.wards && M.lattice) { const ws = M.lattice.W * ppl(); if (ws > 110) for (const w of M.wards) {
+    if (state.fog && !w.known) continue; const x = sx(w.c[0]), y = sy((w.q[0][1] + w.q[1][1]) / 2) + 16; if (!inMap(x, y)) continue;
+    const a = clamp((ws - 110) / 60) * clamp((1400 - ws) / 400); if (a < 0.05) continue;
+    ctx.font = "italic 500 15px 'Cormorant Garamond'"; const tw = ctx.measureText(w.name).width; const b = { x0: x - tw / 2, x1: x + tw / 2, y0: y - 8, y1: y + 22 }; if (hit(b)) continue; boxes.push(b);
+    ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(0,0,0,0.8)'; ctx.fillText(w.name, x + 1, y + 1); ctx.fillStyle = 'rgba(233,229,218,0.9)'; ctx.fillText(w.name, x, y);
+    ctx.font = "13px 'Ma Shan Zheng'"; ctx.fillStyle = 'rgba(217,180,106,0.9)'; ctx.fillText(w.hz, x, y + 15); ctx.globalAlpha = 1;
+  } }
+}
+
+// ============================================================== the height profile along the spine
+function drawProfile() {
+  const cv = document.getElementById('profile'), g = cv.getContext('2d'), Wc = cv.width, Hc = cv.height;
+  g.clearRect(0, 0, Wc, Hc); if (!M.spine) return;
+  const n = 220, L = polyLen(M.spine), pts = []; for (let k = 0; k <= n; k++) { const p = along(M.spine, k / n); pts.push({ ...p, h: T.H(p.x, p.y), d: (k / n) * L }); }
+  const hmn = Math.min(...pts.map((p) => p.h)), hmx = Math.max(...pts.map((p) => p.h)), lo = hmn - (hmx - hmn) * 0.15 - 5, hi = hmx + (hmx - hmn) * 0.2 + 5;
+  const X = (k) => 60 + (k / n) * (Wc - 80), Y = (h) => Hc - 30 - ((h - lo) / (hi - lo)) * (Hc - 50);
+  g.fillStyle = 'rgba(217,180,106,0.12)'; g.beginPath(); g.moveTo(X(0), Hc - 30); pts.forEach((p, k) => g.lineTo(X(k), Y(p.h))); g.lineTo(X(n), Hc - 30); g.fill();
+  g.strokeStyle = GILT; g.lineWidth = 2.5; g.beginPath(); pts.forEach((p, k) => (k ? g.lineTo(X(k), Y(p.h)) : g.moveTo(X(k), Y(p.h)))); g.stroke();
+  if (M.cloud != null) { g.strokeStyle = 'rgba(226,230,233,0.5)'; g.setLineDash([8, 6]); g.beginPath(); g.moveTo(X(0), Y(M.cloud)); g.lineTo(X(n), Y(M.cloud)); g.stroke(); g.setLineDash([]); g.fillStyle = 'rgba(226,230,233,0.7)'; g.font = '20px Inter'; g.textAlign = 'right'; g.fillText('sea of cloud', X(n), Y(M.cloud) - 6); }
+  g.fillStyle = '#8d949d'; g.font = '20px Inter'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(`${Math.round(hmx)} m`, 54, Y(hmx)); g.fillText(`${Math.round(hmn)} m`, 54, Y(hmn));
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText('0', X(0), Hc - 6); g.textAlign = 'right'; g.fillText(`${fmt(L)} li`, X(n), Hc - 6);
+  for (const l of M.landmarks) { let best = null; pts.forEach((p, k) => { const d = Math.hypot(p.x - l.x, p.y - l.y); if (!best || d < best.d) best = { d, k, p }; }); if (!best || best.d > L * 0.03) continue; const x = X(best.k), y = Y(best.p.h); g.fillStyle = OBS; g.beginPath(); g.arc(x, y - 16, 13, 0, 7); g.fill(); g.strokeStyle = GILT; g.lineWidth = 1.5; g.stroke(); g.fillStyle = GILT_CORE; g.font = "18px 'Ma Shan Zheng'"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(l.seal, x, y - 15); }
+  document.getElementById('spinename').textContent = M.spineName;
+}
+
+// ============================================================== the column
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+function renderColumn() {
+  document.getElementById('title').innerHTML = `${cap(M.name)}<span class="hz">${M.hz}</span>`;
+  document.getElementById('subtitle').textContent = `${KINDS[state.kind].name.toLowerCase()} · ${TERRAIN[terrainKey()].name.toLowerCase()} · seed ${state.seed}`;
+  document.getElementById('truesize').innerHTML = `<b>${fmt(F.S)} li</b> across (${fmt(F.S / 2)} km) in a frame of ${fmt(F.FW)}×${fmt(F.FH)} li · the land ${Math.round(T.hmin)}–${Math.round(T.hmax)} m`;
+  const kinds = document.getElementById('kinds'); kinds.innerHTML = '';
+  for (const [k, v] of Object.entries(KINDS)) { const b = document.createElement('button'); b.className = 'k' + (k === state.kind ? ' on' : ''); b.innerHTML = `${v.name}<span class="hz">${v.hz}</span>`; b.onclick = () => { state.kind = k; params.delete('z'); regen(); }; kinds.appendChild(b); }
+  const ter = document.getElementById('terrains'); ter.innerHTML = '';
+  for (const [k, v] of Object.entries(TERRAIN)) { const b = document.createElement('button'); b.className = 'k' + (k === terrainKey() ? ' on' : ''); b.innerHTML = `${v.name}<span class="hz">${v.hz}</span>`; b.onclick = () => { state.terrain = k === KINDS[state.kind].terrain ? '' : k; regen(); }; ter.appendChild(b); }
+  document.getElementById('size').value = state.size; document.getElementById('sizeval').textContent = `${fmt(F.S)} li`;
+  document.getElementById('seed').value = state.seed;
+  const lay = document.getElementById('layers'); lay.innerHTML = '';
+  for (const k of Object.keys(state.layers)) { const l = document.createElement('label'); l.className = 'cb'; l.innerHTML = `<input type="checkbox" ${state.layers[k] ? 'checked' : ''}/>${k}`; l.querySelector('input').onchange = (e) => { state.layers[k] = e.target.checked; if (['fields', 'forest', 'relief', 'contours'].includes(k)) { T.col = null; detail = null; ground = paintGround(); } dirty = true; syncUrl(); }; lay.appendChild(l); }
+  document.getElementById('fog').checked = state.fog; document.getElementById('debug').checked = state.debug;
+  document.getElementById('steps').innerHTML = M.steps.map((s) => `<li><i>${s.hz}</i><span>${s.name}</span><span class="ms">${s.ms.toFixed(0)} ms</span></li>`).join('');
+  const total = M.steps.reduce((a, s) => a + s.ms, 0), courts = M.wards.reduce((a, w) => a + ((w.x1 - w.x0) * (w.y1 - w.y0)) / (m(30) * m(36)), 0);
+  document.getElementById('stats').innerHTML = `${M.wards.length ? `<b>${M.wards.length.toLocaleString('en')}</b> wards · about <b>${Math.round(courts).toLocaleString('en')}</b> courtyards when all are opened · ` : `<b>${M.buildings.length}</b> buildings · `}<b>${M.landmarks.length}</b> landmarks · <b>${total.toFixed(0)}</b> ms`;
+  const tx = document.getElementById('texs'); tx.innerHTML = ''; const names = Object.keys(TEX).filter((n) => !n.startsWith('ward-')); document.getElementById('texn').textContent = `${names.length}, and ${Object.keys(TEX).length - names.length} ward tiles made of them`;
+  for (const n of names) { const cc = document.createElement('canvas'); cc.width = 60; cc.height = 60; cc.title = n; const g = cc.getContext('2d'); const s = TEX[n], k = Math.min(52 / s.width, 52 / s.height); g.drawImage(s, 30 - (s.width * k) / 2, 30 - (s.height * k) / 2, s.width * k, s.height * k); tx.appendChild(cc); }
+  drawProfile(); renderSel();
+}
+function renderSel() {
+  const el = document.getElementById('sel');
+  if (!selected) { el.innerHTML = '<span class="muted">Click a landmark or a ward to read why it is where it is.</span>'; return; }
+  if (selected.why) el.innerHTML = `<div class="nm">${cap(selected.name)}<span class="hz">${selected.hz}</span></div><div class="muted">rank ${selected.rank} · ${Math.round(T.H(selected.x, selected.y))} m</div><div class="why">${selected.why}</div>`;
+  else el.innerHTML = `<div class="nm">${cap(selected.name)}<span class="hz">${selected.hz}</span></div><div class="muted">${fmt(selected.x1 - selected.x0)}×${fmt(selected.y1 - selected.y0)} li · ${Math.round(selected.elev)} m${selected.terrace ? ` · terraced, ${Math.round(selected.relief)} m of fall levelled` : ''}</div><div class="why">${ROLE[selected.role].why}</div>`;
+}
+function syncUrl() {
+  const p = new URLSearchParams({ kind: state.kind, seed: state.seed, size: state.size });
+  if (state.terrain) p.set('terrain', state.terrain); if (state.fog) p.set('fog', '1'); if (state.debug) p.set('debug', '1');
+  const hide = Object.entries(state.layers).filter(([, v]) => !v).map(([k]) => k); if (hide.length) p.set('hide', hide.join(','));
+  history.replaceState(null, '', `?${p}`);
+}
+function regen() { generate(); renderColumn(); syncUrl(); }
+document.getElementById('size').oninput = (e) => { state.size = +e.target.value; regen(); };
+document.getElementById('seed').onchange = (e) => { state.seed = e.target.value || '1'; regen(); };
+document.getElementById('reroll').onclick = () => { state.seed = String(Math.floor(Math.random() * 99999)); regen(); };
+document.getElementById('fog').onchange = (e) => { state.fog = e.target.checked; dirty = true; syncUrl(); };
+document.getElementById('debug').onchange = (e) => { state.debug = e.target.checked; dirty = true; syncUrl(); };
+addEventListener('keydown', (e) => { if (e.key === 'r' && e.target.tagName !== 'INPUT') document.getElementById('reroll').click(); });
+
+let drag = null;
+const stagePt = (e) => { const r = c.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * 1920, ((e.clientY - r.top) / r.height) * 1080]; };
+const zmax = () => 3000 / FITf();
+c.addEventListener('wheel', (e) => { e.preventDefault(); const [mx, my] = stagePt(e), bx = wx(mx), by = wy(my); view.z = clamp(view.z * Math.exp(-e.deltaY * 0.0015), 0.7, zmax()); lastMove = performance.now(); view.cx = bx - (mx - MAP_X0 - MAP_W / 2) / ppl(); view.cy = by - (my - MAP_H / 2) / ppl(); dirty = true; }, { passive: false });
+c.addEventListener('pointerdown', (e) => { drag = { p: stagePt(e), cx: view.cx, cy: view.cy, moved: false }; c.classList.add('drag'); });
+addEventListener('pointermove', (e) => { const [x, y] = stagePt(e); hover = x > MAP_X0 ? [wx(x), wy(y)] : null; dirty = true; if (!drag) return; if (Math.hypot(x - drag.p[0], y - drag.p[1]) > 3) drag.moved = true; view.cx = drag.cx - (x - drag.p[0]) / ppl(); view.cy = drag.cy - (y - drag.p[1]) / ppl(); lastMove = performance.now(); });
+addEventListener('pointerup', (e) => {
+  if (drag && !drag.moved) {
+    const [x, y] = stagePt(e); let best = null, bd = 18;
+    for (const l of M.landmarks) { if (!(view.z >= RANK_FROM[l.rank] || l === selected)) continue; const d = Math.hypot(sx(l.x) - x, sy(l.y) - y); if (d < bd) { bd = d; best = l; } }
+    if (!best) { const X = wx(x), Y = wy(y); best = M.wards.find((w) => inPoly(X, Y, w.q)) || null; }
+    selected = best; renderSel(); dirty = true;
+  }
+  drag = null; c.classList.remove('drag');
+});
+c.addEventListener('dblclick', (e) => { const [mx, my] = stagePt(e); view.cx = wx(mx); view.cy = wy(my); view.z = clamp(view.z * 2.2, 0.7, zmax()); lastMove = performance.now(); dirty = true; });
+
+await document.fonts.load("20px 'Ma Shan Zheng'"); await document.fonts.load("600 16px 'Cormorant Garamond'"); await document.fonts.load("italic 500 15px 'Cormorant Garamond'");
+buildTextures();
+generate(); renderColumn();
+let last = 0;
+const loop = (ms) => { wantDetail(); if (dirty || ms - last > 120) { dirty = false; draw(ms / 1000); last = ms; } requestAnimationFrame(loop); };
+requestAnimationFrame(loop);
+window.pcg = { view, get M() { return M; }, state, focus(z, fx = 0, fy = 0) { view.cx = (M.site ? M.site.x : 0) + fx; view.cy = (M.site ? M.site.y : 0) + fy; view.z = z; lastMove = 0; dirty = true; }, get detail() { return detail; }, get bmps() { return wardBmp.size; }, perf() { const ws = M.wards.filter((w) => w.role === 'common').slice(0, 5); let t = performance.now(); for (const w of ws) wardDetail(w); const td = (performance.now() - t) / 5; t = performance.now(); bmpBudget = 1e15; for (const w of ws) { wardBmp.delete(w.id); wardBitmap(w); } const tb = (performance.now() - t) / 5; t = performance.now(); draw(0); return { detailMs: td.toFixed(1), bitmapMs: tb.toFixed(1), drawMs: (performance.now() - t).toFixed(1), bitmaps: wardBmp.size }; }, ppl: () => ppl() };
+window.mocksReady = true;
+</script>
+</body>
+</html>
