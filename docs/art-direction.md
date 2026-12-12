@@ -92,8 +92,8 @@ out the eight kinds of place are chart marks, close in they are airy, borderless
 bronze (minor) diamond frames, sized by importance (`src/ui/map/poi.ts`). They stay separate from the terrain because
 places grow, shrink and fall: rivers and lasting landforms belong in the terrain art; cities, their walls, wharves and
 changing routes never become terrain pixels. A5.3's places painted into the land gave way to the symbols in WM. Great
-landmarks worked into the terrain are allowed in principle and deferred. Entering a city opens its own map (PM1 to
-PM4).
+landmarks worked into the terrain are allowed in principle and deferred. Entering a city opens its panorama, a layered skyline crossed between districts, whose doors open rooms (PM1 to
+PM4; since 2026-12-12, in place of a map of its own).
 
 **Frames by kind, marks by what you know** (Jan, 2026-12-11, after WM: "different frames depending on the type of
 thing", and marks that say whether you've only heard of a place, seen it or been there; then "the frames look ugly").
