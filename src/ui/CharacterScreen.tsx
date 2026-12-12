@@ -362,7 +362,7 @@ export function CharacterScreen() {
   if (!game) return null;
   const c = game.player;
   return (
-    <>
+    <div className="character-page">
       <section className="panel">
         <h2 className="realm-title">
           {c.name}
@@ -371,43 +371,53 @@ export function CharacterScreen() {
         {c.look && <p className="muted spaced">{c.look}</p>}
         <Memberships game={game} />
       </section>
-      <section className="panel">
-        <h2 className="panel-heading">Talents</h2>
-        <Talents c={c} />
-      </section>
-      <section className="panel">
-        <h2 className="panel-heading">Attributes</h2>
-        <Attributes c={c} />
-      </section>
-      <section className="panel">
-        <h2 className="panel-heading">Sheet</h2>
-        <Sheet c={c} />
-      </section>
-      <section className="panel">
-        <h2 className="panel-heading">Growth</h2>
-        <p className="caption">
-          Each stage keeps the growth of the method that climbed it; the current realm counts most.
-          Each realm past the first carries the grade of the breakthrough that opened it, and once
-          you climb past it, a third of its speed and odds echoes on for life.
-        </p>
-        {LADDERS.every((l) => realmGrowth(c[l]).every((r) => r.climbed === 0)) ? (
-          <p className="muted spaced">No stage climbed yet.</p>
-        ) : (
-          LADDERS.map((l) => <Growth key={l} c={c} which={l} />)
-        )}
-      </section>
-      <section className="panel">
-        <p>
-          Manuals:{' '}
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => go('trees', { pick: 'manuals' })}
-          >
-            {manualCount(c)}
-          </button>
-        </p>
-      </section>
-    </>
+      <div className="character-cols">
+        <div className="character-col">
+          <section className="panel">
+            <h2 className="panel-heading">
+              Talents <span className="hanzi">天赋</span>
+            </h2>
+            <Talents c={c} />
+          </section>
+          {/* Growth and the manuals are read now and then: a line each, opened when wanted. */}
+          <div className="character-folds">
+            <details className="crafts-fold">
+              <summary>Growth per ladder</summary>
+              <p className="caption">
+                Each stage keeps the growth of the method that climbed it; the current realm counts
+                most. Each realm past the first carries the grade of the breakthrough that opened
+                it, and once you climb past it, a third of its speed and odds echoes on for life.
+              </p>
+              {LADDERS.every((l) => realmGrowth(c[l]).every((r) => r.climbed === 0)) ? (
+                <p className="muted spaced">No stage climbed yet.</p>
+              ) : (
+                LADDERS.map((l) => <Growth key={l} c={c} which={l} />)
+              )}
+            </details>
+            <button
+              type="button"
+              className="link-button character-manuals"
+              onClick={() => go('trees', { pick: 'manuals' })}
+            >
+              Manuals · {manualCount(c)}
+            </button>
+          </div>
+        </div>
+        <div className="character-col">
+          <section className="panel">
+            <h2 className="panel-heading">
+              Attributes <span className="hanzi">根骨</span>
+            </h2>
+            <Attributes c={c} />
+          </section>
+          <section className="panel">
+            <h2 className="panel-heading">
+              Sheet <span className="hanzi">战册</span>
+            </h2>
+            <Sheet c={c} />
+          </section>
+        </div>
+      </div>
+    </div>
   );
 }
