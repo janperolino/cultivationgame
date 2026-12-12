@@ -85,6 +85,94 @@ async function loadPiece(url: string): Promise<Piece> {
   };
 }
 
+/**
+ * 2026-12-11, zoomed out: the plainer models drawn far out. A model of at least `from` triangles (the scanned buttes
+ * and terraces, 11,000 to 35,000 each) is simplified by vertex clustering, the oldest of the fast ways to make a far
+ * model (Rossignac and Borrel): its corners snapped to a grid of `across` cells over its widest side, each cell's
+ * corners merged at their mean, and the triangles that fold to a line dropped. Its outline and mass stay; the chisel
+ * marks go, which at that distance are a pixel or less. Each corner takes its cell's mean normal (its facet's where
+ * that mean turns against it). Made once a model (cached), the first time far out.
+ */
+export const LOW = { from: 2000, across: 28 };
+const lows = new WeakMap<Piece, Piece>();
+
+/** The plainer model for far out (LOW), or the model itself if it is small already. */
+export function lowPiece(p: Piece): Piece {
+  const tris = p.pos.length / 9;
+  if (tris < LOW.from) return p;
+  const had = lows.get(p);
+  if (had) return had;
+  const cell = Math.max(p.w, p.h, p.d) / LOW.across;
+  const key = (o: number) =>
+    `${Math.round(p.pos[o]! / cell)},${Math.round(p.pos[o + 1]! / cell)},${Math.round(p.pos[o + 2]! / cell)}`;
+  // each cell's mean corner and mean normal
+  const ids = new Map<string, number>();
+  const of = new Int32Array(tris * 3);
+  const sum: number[] = [];
+  for (let c = 0; c < tris * 3; c++) {
+    const o = c * 3;
+    const k = key(o);
+    let id = ids.get(k);
+    if (id === undefined) {
+      id = ids.size;
+      ids.set(k, id);
+      sum.push(0, 0, 0, 0, 0, 0, 0);
+    }
+    of[c] = id;
+    const s = id * 7;
+    sum[s] = sum[s]! + p.pos[o]!;
+    sum[s + 1] = sum[s + 1]! + p.pos[o + 1]!;
+    sum[s + 2] = sum[s + 2]! + p.pos[o + 2]!;
+    sum[s + 3] = sum[s + 3]! + p.nor[o]!;
+    sum[s + 4] = sum[s + 4]! + p.nor[o + 1]!;
+    sum[s + 5] = sum[s + 5]! + p.nor[o + 2]!;
+    sum[s + 6] = sum[s + 6]! + 1;
+  }
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const seen = new Set<string>();
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  for (let t = 0; t < tris; t++) {
+    const i = of[t * 3]!;
+    const j = of[t * 3 + 1]!;
+    const k = of[t * 3 + 2]!;
+    if (i === j || j === k || i === k) continue;
+    // (the same three cells, turned the same way, once)
+    const lo = Math.min(i, j, k);
+    const tri = lo === i ? `${i},${j},${k}` : lo === j ? `${j},${k},${i}` : `${k},${i},${j}`;
+    if (seen.has(tri)) continue;
+    seen.add(tri);
+    for (const id of [i, j, k]) {
+      const s = id * 7;
+      const n = sum[s + 6]!;
+      pos.push(sum[s]! / n, sum[s + 1]! / n, sum[s + 2]! / n);
+    }
+    const o = pos.length - 9;
+    a.fromArray(pos, o);
+    b.fromArray(pos, o + 3).sub(a);
+    c.fromArray(pos, o + 6).sub(a);
+    const face = b.cross(c);
+    if (face.lengthSq() < 1e-12) {
+      pos.length = o;
+      continue;
+    }
+    face.normalize();
+    for (const id of [i, j, k]) {
+      const s = id * 7;
+      const m = a.set(sum[s + 3]!, sum[s + 4]!, sum[s + 5]!);
+      // (a cell whose normals cancel, or turn against the facet, takes the facet's)
+      if (m.lengthSq() < 1e-6 || m.dot(face) < 0) m.copy(face);
+      else m.normalize();
+      nor.push(m.x, m.y, m.z);
+    }
+  }
+  const low: Piece = { ...p, pos: Float32Array.from(pos), nor: Float32Array.from(nor) };
+  lows.set(p, low);
+  return low;
+}
+
 /** A seeded number in 0 to 1 for the layout's salt and a few integers. */
 function hash(salt: number, a: number, b: number, c = 0): number {
   let h =

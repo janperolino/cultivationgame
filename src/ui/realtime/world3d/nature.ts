@@ -262,6 +262,10 @@ interface Placement {
 export class NatureScatter {
   readonly group = new THREE.Group();
   private readonly meshes: THREE.InstancedMesh[] = [];
+  /** The small pieces (slabs, pebbles, scree, grass, low plants), left out zoomed far out (world.ts FAR). */
+  private readonly small: THREE.InstancedMesh[] = [];
+  /** The bushes, which stop casting shadows zoomed far out. */
+  private readonly bushes: THREE.InstancedMesh[] = [];
 
   constructor(g: RtGround, pack: NaturePack) {
     this.group.name = 'nature-scatter';
@@ -598,7 +602,7 @@ export class NatureScatter {
     }
 
     const dummy = new THREE.Object3D();
-    const build = (protos: NatureMesh[], buckets: Placement[][], castShadow: boolean) => {
+    const build = (protos: NatureMesh[], buckets: Placement[][], castShadow: boolean, into?: THREE.InstancedMesh[]) => {
       protos.forEach((proto, i) => {
         const list = buckets[i];
         if (!list?.length) return;
@@ -618,16 +622,17 @@ export class NatureScatter {
         if (im.instanceColor) im.instanceColor.needsUpdate = true;
         this.group.add(im);
         this.meshes.push(im);
+        into?.push(im);
       });
     };
 
-    build(pack.slabs, slabBuckets, false);
-    build(pack.pebbles, pebbleBuckets, true);
-    build(pack.pebbles, screeBuckets, false);
-    build(pack.grassShort, grassShortBuckets, false);
-    build(pack.grassTall, grassTallBuckets, false);
-    build(pack.plants, plantBuckets, false);
-    build(pack.bushes, bushBuckets, true);
+    build(pack.slabs, slabBuckets, false, this.small);
+    build(pack.pebbles, pebbleBuckets, true, this.small);
+    build(pack.pebbles, screeBuckets, false, this.small);
+    build(pack.grassShort, grassShortBuckets, false, this.small);
+    build(pack.grassTall, grassTallBuckets, false, this.small);
+    build(pack.plants, plantBuckets, false, this.small);
+    build(pack.bushes, bushBuckets, true, this.bushes);
 
     // 5. Wind-bent Huangshan cliffside pines perched on Mountain Pass, Canyon & Broken Highlands rock ledges
     if (rocky && pack.xianxiaPines.length) {
@@ -683,11 +688,22 @@ export class NatureScatter {
     }
   }
 
+  /**
+   * Zoomed far out (world.ts FAR): the small pieces are left out, a few pixels each at that size, and the bushes stop
+   * casting shadows; back in, both as they were.
+   */
+  setFar(far: boolean) {
+    for (const m of this.small) m.visible = !far;
+    for (const m of this.bushes) m.castShadow = !far;
+  }
+
   dispose() {
     for (const m of this.meshes) {
       this.group.remove(m);
       m.dispose();
     }
     this.meshes.length = 0;
+    this.small.length = 0;
+    this.bushes.length = 0;
   }
 }

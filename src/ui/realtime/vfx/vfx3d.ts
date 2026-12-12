@@ -121,6 +121,18 @@ export class Vfx3d {
     }
   }
 
+  /** Frames left to draw every block once (prime). */
+  private primeLeft = 0;
+
+  /**
+   * 2026-12-11: every block drawn once on the next step, a piece of no size far under the ground, so its shader is
+   * built and first used under the loading screen. The library was made by the first rock to break (rock dust, a few
+   * seconds into most fights), and its blocks' shaders were compiled and first drawn there, mid-fight.
+   */
+  prime() {
+    this.primeLeft = 1;
+  }
+
   /** Makes the lights now (as the fight loads, so the recompile is under the loading screen, not mid-fight). */
   readyLights() {
     this.lightPool();
@@ -207,6 +219,11 @@ export class Vfx3d {
       this.puffs.sort((a, b) => a.x * e.x + a.z * e.y + a.y * e.z - (b.x * e.x + b.z * e.y + b.y * e.z));
       for (const p of this.puffs) this.lay(p);
       this.puffs.length = 0;
+    }
+    if (this.primeLeft > 0) {
+      this.primeLeft--;
+      this.m.makeScale(1e-4, 1e-4, 1e-4).setPosition(0, -1000, 0);
+      for (const b of DRAWN_BLOCKS) this.draws[b].add(this.m, 0.5, 0, 0, 0, 0, 0, 0, 0);
     }
     for (const b of DRAWN_BLOCKS) this.draws[b].end();
     for (const l of this.lights) {
