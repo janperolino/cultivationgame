@@ -1508,8 +1508,8 @@ function pchunk(Pn, B, lvl, c) {
 }
 const hazeCol = () => (night() ? mixHex(P.bg, '#9fb3d4', 0.36) : `rgb(${P.mist})`);
 function drawBand(g, Pn, B) {
-  const zp = B.z - V.camZ; if (zp < 0.4) return;
-  const a = B.infill ? clamp((zp-.58)*3) : clamp((zp - .4) / .24); if (a <= 0.01) return;
+  const zp = B.z - V.camZ; if (zp < 0.12) return;
+  const a = 1; // near rows slide off the bottom of the screen rather than fade, so the ground never shows through
   const ds = 1 / zp, BH = pBH(Pn), base = groundY(B.z), hz = clamp((1 - ds) * 0.78, 0, 0.72);
   const want = B.infill ? 0 : clamp(Math.ceil(Math.log2(ds * B.z * 0.92)), 0, Math.max(0, Math.floor(Math.log2(1.4 * B.z))));
   const span = (lvl) => { const cw = (PCW * B.z) / Math.pow(2, lvl), wx0 = V.camX + (COL - 300 - TCX) * zp, wx1 = V.camX + (W + 100 - TCX) * zp; return [cw, Math.floor(wx0 / cw), Math.floor(wx1 / cw)]; };
@@ -1806,20 +1806,18 @@ function roofStrip(i,level) {
 function innerRoofs(g,p) {
   const rear=p.bands[PWALL[p.pid]].z;
   const end=urban(p.pid)?15:rear+.9;
-  // These rows are only exposed as we leave the front of the city.
-  // Fade them into the painted skyline instead of drawing a hard seam.
-  const exposed=clamp(V.camZ/1.4);
-  if(!exposed) return;
+  // Always there, from the front row back, so the ground between the authored rows is never bare.
+  const exposed=1, first=Math.ceil(p.bands[0].z/.21);
   g.save();
-  for(let i=Math.floor(Math.min(end,V.camZ+7)/.21);i>=1;i--) {
+  for(let i=Math.floor(Math.min(end,V.camZ+7)/.21);i>=first;i--) {
     const z=i*.21, d=z-V.camZ;
-    if(d<.29) break;
+    if(d<.12) break;
     const y=groundY(z), k=1/d;
     if(y-210*k>H) continue;
     const level=clamp(Math.log2(d*1.75),0,4), lo=Math.floor(level);
     const c=roofStrip(i%8,lo), w=2048*k;
     const origin=TCX+(hash(p.pid+i+':'+worldSeed)%2048-V.camX)*k;
-    const opacity=exposed*clamp((d-.29)/.32)*clamp((7-d)/4);
+    const opacity=exposed*clamp((7-d)/4);
     for(let x=origin+Math.floor((COL-100-origin)/w)*w;x<W;x+=w) {
       g.globalAlpha=opacity;
       g.drawImage(c,x,y-245*k,w+.6,340*k);
@@ -2182,28 +2180,26 @@ function drawPanoScene(g, t, now) {
     }
     g.restore();
   }
-  const street=F || tr?.focus || tr?.depart;
-  const local=!Pn.sect && street;
+  // The district you fly to is drawn as its own street from the moment you
+  // choose it, at its depth in the skyline, so the thing you zoom into is the
+  // thing you arrive at. The rows in front of it sink below the screen as you
+  // arrive and rise again as you leave; nothing fades, so the ground stays solid.
   const progress=tr ? clamp((now-tr.t0)/tr.dur) : 1;
-  const arrival=tr?.focus ? progress : 1-progress;
-  const alpha=!local ? 0 : F || tr?.same ? 1 : easeIO(clamp((arrival-.54)/.46));
+  const going=tr?.focus || null, leaving=tr?.depart && tr.depart!==tr.focus ? tr.depart : null;
+  const streets=Pn.sect ? [] : [F,going,leaving].filter((d,i,a)=>d && a.indexOf(d)===i);
+  // By depth, not time: the front rows give way only in the last stretch, once
+  // the street's own roadbed already reaches the bottom of the screen.
+  // ...and only while the view stays within the street's own width, so its roadbed is always under them.
+  const inside=d=>{ const half=(W-COL)/2*Math.max(.2,Pn.bands[d.band].z-V.camZ), room=streetWidth(Pn,d)/2-half; return clamp(1-(Math.abs(V.camX-d.x)-room)/half); };
+  const weight=d=>{ if(!tr || tr.same) return 1; const bz=Pn.bands[d.band].z, end=bz-(d===going?tr.z1:tr.z0); return easeIO(clamp((end+1.2-(bz-V.camZ))/1.2))*inside(d); };
   if(!Pn.sect) avenues(g,Pn);
-  // Composite the street as one opaque scene. Fading individual windows,
-  // roofs and walls separately lets the skyline show through them.
-  const blend=alpha>0 && alpha<1;
-  const streetCtx=blend ? streetFrame.getContext('2d') : g;
-  let copied=false;
   for (const [i,B] of Pn.rows.entries()) {
     const next = Pn.rows[i+1]?.z ?? -Infinity;
     if(city && B.z>Pn.bands[PWALL.city].z) continue;
-    if(local && B.z<=Pn.bands[street.band].z) {
-      if(alpha===1) break;
-      if(blend && !copied) {
-        streetCtx.drawImage(g.canvas,0,0);
-        copied=true;
-      }
-    }
+    const sink=Math.max(0,...streets.filter(d=>B.z<Pn.bands[d.band].z).map(weight));
+    if(sink>=.999) continue;
     g.save();
+    if(sink>0) g.translate(0,sink*(H+200));
     if (PWALL[Pn.pid] && B.b===0) rampart(g,Pn,B,next);
     drawBand(g,Pn,B);
     const zp = B.z - V.camZ;
@@ -2212,13 +2208,10 @@ function drawPanoScene(g, t, now) {
       crossStreet(g,Pn,B);
       if(B.b!==0) rampart(g,Pn,B,next);
     }
+    if(!B.infill) for(const d of streets) if(d.band===B.b) promenade(g,Pn,d,t,1);
     g.restore();
   }
-  if (alpha<1) shoreline(g,Pn);
-  if (local && alpha>0) promenade(streetCtx,Pn,street,t,1);
-  if(blend) {
-    g.save();g.globalAlpha=alpha;g.drawImage(streetFrame,0,0);g.restore();
-  }
+  if (!F) shoreline(g,Pn);
   }
   // near cloud streaking past while the camera crosses
   if (V.spd > 0.02 && !tr?.same) { const r = mulberry32(31); for (let i = 0; i < 5; i++) { const span = W + 1600, x = ((((range(r, 0, span) - V.camX * 1.8) % span) + span) % span) - 800 + COL * 0.5; cloudBank(g, x, range(r, 560, 1000), range(r, 900, 1500), 300, mulberry32(i + 50), clamp(V.spd) * (Pn.sect ? .55 : .22)); } }
@@ -2333,10 +2326,13 @@ function drawPanoMode(g, t, now) {
 
     V.camX = lerp(tr.x0, tr.x1, pe);
     const approach = tr.focus && tr.bump ? easeIO(clamp((e-.4)/.6)) : easeIO(e);
-    V.camZ = lerp(tr.z0, tr.z1, approach) - tr.bump * Math.sin(Math.PI * e);
+    // Pull back to see more of the place, but never further back than either end of the
+    // flight (past the front row there is only the wall and bare ground): the rest becomes height.
+    const zz = lerp(tr.z0, tr.z1, approach) - tr.bump * Math.sin(Math.PI * e), front = sites[view.place] ? -Infinity : Math.min(tr.z0, tr.z1);
+    V.camZ = Math.max(front, zz);
     // A straight descent and its reverse use the same path. Only a
     // lateral flight needs extra height to clear the roofs.
-    V.hcam = lerp(tr.h0, tr.h1, approach) + .12 * Math.min(1,tr.bump) * Math.sin(Math.PI * e);
+    V.hcam = lerp(tr.h0, tr.h1, approach) + .12 * Math.min(1,tr.bump) * Math.sin(Math.PI * e) + .3 * Math.min(1, Math.max(0, front - zz));
     if (e >= 1) { V.travel = null; V.hcam = V.hb = tr.h1; V.camZ = tr.z1; V.focus = tr.focus; V.sub = tr.sub; if (tr.sealed) pToast(`${tr.sealed.en}: the way in is sealed, ${WHY(byId[view.place], tr.sealed.need)}`, true); ui(); }
   }
   V.spd = lerp(V.spd, dt > 0 ? Math.abs(V.camX - px) / dt / 9000 : 0, 0.2);
@@ -2511,6 +2507,7 @@ Object.assign(window.study, {
   pano(o = {}) { view.mode = 'pano'; if (o.place) view.place = o.place; if (o.stand !== undefined) T.standing = o.stand; V.chain = ['region', 'pano']; V.anim = null; V.travel = null; V.hcam = 1; V.camZ = 0; V.focus = null; V.sub = null; const Pn = pano(view.place); if(o.d!==undefined && (!Pn.ds[o.d] || unseen(Pn.ds[o.d]))) o.d=0; V.camX = o.x !== undefined ? o.x : o.d !== undefined ? Pn.ds[o.d].x : Pn.ds[0].x; V.hcam = V.hb = overviewHeight(Pn.pid); if (o.focus && o.d !== undefined && !blocked(Pn.ds[o.d])) { V.focus = Pn.ds[o.d]; V.camZ = focusZ(V.focus, Pn); V.hcam = V.hb = arrivalHeight(V.focus,null); } ui(); },
   psub(n) { if (V.focus) pSub(V.focus, V.focus.subs[n]); },
   goD(n) { pGo(pano(view.place).ds[n]); }, pclick(x, y) { pClick(x, y); }, pback() { pBack(); },
+  dn(name) { return pano(view.place).ds.findIndex((d) => d.en === name); }, pn() { return pano(view.place); },
 });
 await Promise.race([Promise.all([document.fonts.load("22px 'Ma Shan Zheng'"), document.fonts.load("600 17px 'Cormorant Garamond'"), document.fonts.load("italic 500 15px 'Cormorant Garamond'")]), new Promise((r) => setTimeout(r, 4000))]);
 makeCloudSprite();
