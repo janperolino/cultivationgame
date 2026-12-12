@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Room study: an establishment is a room you stand in</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600&family=Ma+Shan+Zheng&display=swap" rel="stylesheet" />
+<style>
+  /* Room study (Jan, 2026-12-12): going through a door in a district opens a room, not a table. One
+     painting per door kind fills the stage; its keeper and whoever is there stand in it and are
+     clicked; goods are picture cards; people come and go as the double-hour turns. Every figure,
+     painting and item picture here is a stand-in with the slot the real art will take. */
+  :root {
+    --void: #040507; --text: #e9e5da; --muted: #8d949d; --accent: #d6ab4c; --gilt: #d9b46a;
+    --panel: rgb(7 8 11 / .88); --panel-solid: rgb(9 10 14 / .96);
+    --line-faint: color-mix(in srgb, var(--gilt) 16%, transparent); --line: color-mix(in srgb, var(--gilt) 36%, transparent);
+    --edge: rgb(255 255 255 / .14); --warn: #e08a6a; --ok: #7fca8c; --seal: #b8432f;
+    --gray: #9aa0a8; --white: #ece8de; --green: #7fca8c; --blue: #7fa8e0; --purple: #b48be0; --gold: #e3bd5b;
+    --font-display: 'Cormorant Garamond', Georgia, serif; --font-brush: 'Ma Shan Zheng', KaiTi, serif; --font-ui: Inter, system-ui, 'Segoe UI', sans-serif;
+  }
+  html, body { margin: 0; height: 100%; background: #010203; overflow: hidden; color: var(--text); font-family: var(--font-ui); font-size: 15px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  #stage { width: 1920px; height: 1080px; position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #07090d; user-select: none; }
+  #paint { position: absolute; inset: 0; }
+  #paint svg { width: 1920px; height: 1080px; display: block; }
+  .standin { position: absolute; left: 26px; bottom: 14px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: rgb(255 255 255 / .32); z-index: 2; }
+
+  /* the head: where you are, and the way back to the street */
+  .head { position: absolute; left: 40px; top: 30px; z-index: 30; text-shadow: 0 1px 8px #000; max-width: 760px; }
+  .crumb { display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--muted); margin-bottom: 10px; }
+  .crumb button { border: 1px solid var(--edge); background: rgb(0 0 0 / .45); border-radius: 3px; padding: 5px 12px; color: var(--text); }
+  .crumb button:hover { border-color: var(--line); }
+  .nm { font-family: var(--font-display); font-size: 42px; font-weight: 600; line-height: 1.05; white-space: nowrap; }
+  .nm .hz { font-family: var(--font-brush); color: var(--accent); font-size: 31px; margin-left: 12px; font-weight: 400; }
+  .flavor { font-family: var(--font-display); font-style: italic; font-size: 19px; color: #c9c4b8; margin-top: 4px; max-width: 470px; line-height: 1.25; }
+  .hud { position: absolute; right: 40px; top: 30px; z-index: 30; display: flex; gap: 12px; align-items: stretch; }
+  .chip { background: var(--panel); border: 1px solid var(--line-faint); border-radius: 4px; padding: 8px 14px; font-size: 14px; display: flex; gap: 10px; align-items: center; }
+  .chip b { color: var(--gilt); font-weight: 600; }
+  .chip .hour { font-family: var(--font-brush); font-size: 24px; color: var(--accent); line-height: 1; }
+  .chip small { color: var(--muted); font-size: 12.5px; }
+  .toast { position: absolute; right: 40px; top: 86px; z-index: 30; max-width: 560px; text-align: right; font-family: var(--font-display); font-style: italic; font-size: 18px; color: #d8d2c4; text-shadow: 0 1px 8px #000; opacity: 0; transition: opacity .5s; }
+  .toast.on { opacity: 1; }
+
+  /* study controls: not part of the game */
+  .study { position: absolute; left: 50%; top: 0; transform: translateX(-50%); z-index: 40; display: flex; gap: 6px; align-items: center; background: rgb(0 0 0 / .72); border: 1px dashed rgb(255 255 255 / .22); border-top: 0; border-radius: 0 0 6px 6px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .study button { border: 1px solid var(--edge); background: none; border-radius: 3px; padding: 4px 10px; color: var(--muted); }
+  .study button.on { color: var(--accent); border-color: var(--line); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .study span { letter-spacing: .08em; text-transform: uppercase; font-size: 10.5px; margin: 0 6px; }
+
+  /* things in the room you can click: a feature, a way into a back room */
+  .spot { position: absolute; z-index: 5; border: 1px solid transparent; border-radius: 3px; }
+  .spot:hover { border-color: var(--line); background: rgb(214 171 76 / .06); }
+  .spot .tag, .way .tag { position: absolute; left: 50%; top: -24px; transform: translateX(-50%); white-space: nowrap; font-size: 12px; letter-spacing: .04em; color: #b9b2a2; background: rgb(0 0 0 / .55); padding: 2px 8px; border-radius: 2px; }
+  .spot.act .tag { color: var(--accent); border: 1px solid var(--line-faint); }
+  .way { position: absolute; z-index: 5; border: 1px solid transparent; border-radius: 3px; }
+  .way:hover { border-color: var(--line); }
+  .way .tag i { font-style: normal; color: var(--warn); margin-left: 6px; }
+  .way .tag i.open { color: var(--ok); }
+
+  #people { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 10; }
+  .front { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 5; pointer-events: none; }
+  /* people: a standing or seated stand-in figure with a plate over the head */
+  .p { position: absolute; width: 150px; height: 340px; transform-origin: 50% 100%; transition: left 1.7s cubic-bezier(.4,.1,.5,1), top 1.7s cubic-bezier(.4,.1,.5,1), opacity .6s; cursor: pointer; }
+  .p svg { width: 150px; height: 340px; display: block; overflow: visible; filter: drop-shadow(0 6px 8px rgb(0 0 0 / .5)); }
+  .p.walk svg { animation: bob .42s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-5px); } }
+  .p .plate { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -4px) scale(var(--un, 1)); transform-origin: 50% 100%; white-space: nowrap; display: flex; gap: 7px; align-items: center; background: rgb(6 7 10 / .82); border: 1px solid var(--line-faint); border-radius: 3px; padding: 3px 9px 3px 4px; font-size: 13.5px; }
+  .p .plate .rl { width: 22px; height: 22px; display: grid; place-items: center; font-family: var(--font-brush); font-size: 16px; color: #f0dcae; background: color-mix(in srgb, var(--seal) 70%, #000); border-radius: 2px; }
+  .p.face .plate { color: #b9b2a2; font-style: italic; }
+  .p .plate .f { display: none; } .p:hover .plate .f, .p.on .plate .f { display: inline; } .p:hover .plate .s, .p.on .plate .s { display: none; }
+  .p:hover { z-index: 200 !important; }
+  .p.cast .plate { color: #fff1c9; border-color: var(--line); }
+  .p.keeper .plate { color: var(--accent); border-color: var(--line); }
+  .p:hover .rim, .p.on .rim { stroke: var(--accent); stroke-width: 3; }
+  .p.on .plate { background: rgb(40 30 12 / .95); border-color: var(--accent); }
+  .p .say { position: absolute; left: 50%; bottom: calc(100% + 36px); transform: translateX(-50%) scale(var(--un, 1)); transform-origin: 50% 100%; width: max-content; max-width: 330px; background: #ece4cf; color: #1d1a15; font-family: var(--font-display); font-size: 18px; line-height: 1.25; padding: 9px 14px; border-radius: 4px; box-shadow: 0 6px 18px rgb(0 0 0 / .5); }
+  .p .say::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -8px; border: 8px solid transparent; border-bottom: 0; border-top-color: #ece4cf; }
+  .walker { position: absolute; width: 150px; height: 340px; transform-origin: 50% 100%; opacity: .78; pointer-events: none; animation: cross linear infinite; }
+  .walker svg { width: 150px; height: 340px; animation: bob .5s ease-in-out infinite; }
+  @keyframes cross { from { left: -120px; } to { left: 2040px; } }
+  .walker.back { animation-direction: reverse; }
+
+  /* goods: a picture card. The square is the item portrait's slot. */
+  .lot { position: absolute; width: 176px; background: rgb(10 11 15 / .9); border: 1px solid var(--line-faint); border-radius: 4px; padding: 9px; box-sizing: border-box; cursor: pointer; transition: transform .15s, border-color .15s; }
+  .lot:hover, .lot.on { transform: translateY(-4px); border-color: var(--accent); }
+  .lot.gone { opacity: .5; }
+  .pic { position: relative; aspect-ratio: 1; border-radius: 3px; background: repeating-linear-gradient(135deg, #1a1e26 0 10px, #161a21 10px 20px); border: 1px dashed rgb(255 255 255 / .2); display: grid; place-items: center; overflow: hidden; }
+  .pic b { font-family: var(--font-brush); font-weight: 400; font-size: 62px; opacity: .5; line-height: 1; }
+  .pic small { position: absolute; left: 6px; bottom: 4px; font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; color: rgb(255 255 255 / .35); }
+  .pic .stamp { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .55); color: var(--warn); font-family: var(--font-brush); font-size: 34px; }
+  .lot .n { font-family: var(--font-display); font-weight: 600; font-size: 18px; line-height: 1.1; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lot .pr { display: flex; justify-content: space-between; font-size: 13.5px; color: var(--muted); margin-top: 3px; }
+  .lot .pr b { color: var(--gilt); font-weight: 600; }
+  .r-gray { color: var(--gray); } .r-white { color: var(--white); } .r-green { color: var(--green); } .r-blue { color: var(--blue); } .r-purple { color: var(--purple); } .r-gold { color: var(--gold); }
+  .lot.r-gray, .lot.r-white, .lot.r-green, .lot.r-blue, .lot.r-purple, .lot.r-gold { color: var(--text); }
+  .lot::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 4px 0 0 4px; background: currentColor; }
+  .lot.r-gray::before { background: var(--gray); } .lot.r-white::before { background: var(--white); } .lot.r-green::before { background: var(--green); } .lot.r-blue::before { background: var(--blue); } .lot.r-purple::before { background: var(--purple); } .lot.r-gold::before { background: var(--gold); }
+  .lot.sm { width: 108px; padding: 6px; } .lot.sm .n { font-size: 14px; margin-top: 5px; } .lot.sm .pr { font-size: 11.5px; } .lot.sm .pic b { font-size: 40px; } .lot.sm .pic small { display: none; }
+  .mini { position: absolute; width: 62px; height: 62px; cursor: pointer; }
+  .mini .pic b { font-size: 30px; } .mini .pic small { display: none; }
+  .mini:hover .pic { border-color: var(--accent); }
+
+  /* the deal panel: one item close up, a posting, a rumor */
+  .panel { position: absolute; z-index: 25; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 5px; padding: 24px 26px; box-sizing: border-box; box-shadow: 0 18px 60px rgb(0 0 0 / .65); }
+  .panel h2 { font-family: var(--font-display); font-weight: 600; font-size: 32px; margin: 0; line-height: 1.1; }
+  .panel h2 .hz { font-family: var(--font-brush); font-weight: 400; color: var(--accent); font-size: 26px; margin-left: 10px; }
+  .panel .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .panel p { font-family: var(--font-display); font-size: 20px; line-height: 1.35; color: #d8d2c4; margin: 14px 0 0; }
+  .panel .x { position: absolute; right: 14px; top: 12px; border: 0; background: none; color: var(--muted); font-size: 22px; }
+  .panel .rows { margin-top: 14px; font-size: 15px; }
+  .panel .rows div { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line-faint); color: var(--muted); }
+  .panel .rows b { color: var(--text); font-weight: 500; }
+  .btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+  .btn { border: 1px solid var(--line); background: rgb(214 171 76 / .1); color: var(--accent); border-radius: 3px; padding: 9px 18px; font-size: 15px; }
+  .btn:hover { background: rgb(214 171 76 / .22); }
+  .btn.q { border-color: var(--edge); background: none; color: var(--text); }
+  .btn[disabled] { opacity: .4; cursor: default; }
+  .two { display: grid; grid-template-columns: 300px 1fr; gap: 24px; }
+  .grid { position: relative; }
+
+  /* the talk box: who you turned to, what they say, what you can do */
+  .talk { position: absolute; left: 40px; right: 40px; bottom: 26px; height: 232px; z-index: 28; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 5px; display: grid; grid-template-columns: 196px 1fr 520px; box-shadow: 0 -10px 50px rgb(0 0 0 / .5); transform: translateY(280px); transition: transform .28s ease; }
+  .talk.on { transform: none; }
+  .bust { margin: 14px; border: 1px dashed rgb(255 255 255 / .22); border-radius: 4px; background: repeating-linear-gradient(135deg, #1a1e26 0 10px, #161a21 10px 20px); position: relative; overflow: hidden; }
+  .bust svg { position: absolute; left: 50%; top: 8px; width: 190px; height: 431px; transform: translateX(-50%); }
+  .bust small { position: absolute; left: 8px; bottom: 6px; font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; color: rgb(255 255 255 / .4); }
+  .words { padding: 18px 10px 14px 10px; display: flex; flex-direction: column; min-width: 0; }
+  .who { display: flex; align-items: baseline; gap: 12px; }
+  .who .name { font-family: var(--font-display); font-weight: 600; font-size: 28px; }
+  .who .read { color: var(--muted); font-size: 14px; }
+  .line { font-family: var(--font-display); font-size: 23px; line-height: 1.3; color: #ece4cf; margin-top: 8px; flex: 1; }
+  .line em { color: var(--muted); font-size: 18px; }
+  .free { display: flex; gap: 8px; }
+  .free input { flex: 1; background: rgb(0 0 0 / .4); border: 1px solid var(--edge); border-radius: 3px; padding: 9px 12px; color: var(--text); font: inherit; }
+  .acts { padding: 18px 20px 14px 10px; display: flex; flex-direction: column; gap: 8px; border-left: 1px solid var(--line-faint); }
+  .acts .lab { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .acts .list { display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; }
+  .hint { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 20; color: #b9b2a2; font-size: 14px; background: rgb(0 0 0 / .55); padding: 7px 16px; border-radius: 3px; transition: opacity .2s; }
+  .talk.on ~ .hint { opacity: 0; }
+
+  /* your Bag, pulled up to sell or to lay on a mat */
+  .bag { position: absolute; left: 50%; bottom: 272px; transform: translate(-50%, 30px); z-index: 27; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 5px; padding: 14px 18px 16px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+  .bag.on { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+  .bag .lab { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between; gap: 40px; }
+  .bag .slots { display: flex; gap: 10px; }
+  .bag .slot { width: 96px; cursor: pointer; }
+  .bag .slot.no { opacity: .35; cursor: default; }
+  .bag .slot .pic b { font-size: 40px; }
+  .bag .slot .n { font-size: 12.5px; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bag .slot .v { font-size: 12px; color: var(--gilt); }
+
+  /* the board's paper */
+  .paper { position: absolute; background: #d9cba6; color: #2a241b; border-radius: 2px; padding: 12px 14px; box-sizing: border-box; box-shadow: 0 4px 10px rgb(0 0 0 / .45); cursor: pointer; transition: transform .15s; }
+  .paper:hover, .paper.on { transform: translateY(-4px) rotate(0deg) !important; outline: 2px solid var(--accent); }
+  .paper h4 { font-family: var(--font-display); font-weight: 600; font-size: 19px; margin: 0 0 4px; line-height: 1.1; }
+  .paper div { font-size: 12.5px; color: #5a4f3c; }
+  .paper b { color: #8a2f1f; }
+  .paper .taken { position: absolute; right: 8px; bottom: 6px; font-family: var(--font-brush); color: #a3321f; font-size: 22px; transform: rotate(-8deg); border: 2px solid #a3321f; padding: 0 6px; border-radius: 3px; }
+  .plaques { position: absolute; display: flex; gap: 8px; z-index: 6; }
+  .plaques button { border: 1px solid var(--line-faint); background: #241a12; color: #cdbf9d; border-radius: 3px 3px 0 0; padding: 7px 16px; font-family: var(--font-display); font-size: 17px; }
+  .plaques button.on { background: #3a2a1a; color: var(--accent); border-color: var(--line); }
+  .sign { position: absolute; z-index: 6; width: 150px; text-align: center; background: #241a12; border: 1px solid var(--line-faint); border-radius: 3px; padding: 8px 0 9px; cursor: pointer; }
+  .sign:hover, .sign.on { border-color: var(--accent); }
+  .sign b { display: block; font-family: var(--font-brush); font-weight: 400; font-size: 34px; color: var(--accent); line-height: 1; }
+  .sign span { font-size: 13px; color: #cdbf9d; }
+  .list2 { columns: 2; column-gap: 26px; margin-top: 12px; font-size: 14.5px; }
+  .list2 div { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line-faint); break-inside: avoid; }
+  .list2 .you { color: var(--accent); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="paint"></div>
+  <div class="standin">Stand-in painting, figures and item pictures · one painting per door kind</div>
+  <div class="study"><span>Study controls</span><span id="tabs" style="display:flex;gap:6px;margin:0;text-transform:none;letter-spacing:0;font-size:12.5px"></span><span>·</span><button id="next">Next double-hour ›</button><button id="run" class="on">Clock running</button></div>
+  <div class="head"><div class="crumb"><button id="back"></button><span id="place"></span></div><div class="nm" id="nm"></div><div class="flavor" id="flavor"></div></div>
+  <div class="hud"><div class="chip"><span class="hour" id="hz"></span><span><span id="hname"></span><br /><small id="count"></small></span></div><div class="chip"><span><b id="stones"></b> low-grade<br /><small><span id="taels"></span> taels</small></span></div><button class="chip" id="bagBtn">Your Bag 囊</button></div>
+  <div class="toast" id="toast"></div>
+  <div id="room"></div>
+  <div id="people"></div>
+  <div id="over"></div>
+  <div class="bag" id="bag"></div>
+  <div class="talk" id="talk"></div>
+  <div class="hint" id="hint"></div>
+</div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const mulberry32 = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const HOURS = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
+const HNAME = ['Midnight', 'Deep night', 'Before dawn', 'Dawn', 'Morning', 'Late morning', 'Noon', 'Afternoon', 'Late afternoon', 'Dusk', 'Evening', 'Night'];
+const REALM = { mortal: '凡', qi: '气', foundation: '基', core: '丹' };
+
+// ---------------------------------------------------------------- stand-in figures
+// One shape, a few tints and hats, standing or seated. The real game puts a figure portrait here.
+const TINTS = ['#34404f', '#4a3b33', '#39473d', '#473847', '#4b4433', '#2f3d49', '#4d3530', '#3b3f52'];
+function figure(seed, o = {}) {
+  const r = mulberry32(hash(String(seed))), tint = o.tint || TINTS[Math.floor(r() * TINTS.length)], hat = o.hat ?? Math.floor(r() * 4), sit = o.sit;
+  const hem = sit ? 250 : 334, wide = sit ? 66 : 54;
+  const robe = `M52 104 Q75 92 98 104 L${75 + wide} ${hem} L${75 - wide} ${hem} Z`;
+  const sleeves = sit ? `M52 108 L22 196 L44 204 L62 140 Z M98 108 L128 196 L106 204 L88 140 Z` : `M52 108 L26 224 L46 230 L62 140 Z M98 108 L124 224 L104 230 L88 140 Z`;
+  const head = `<circle cx="75" cy="62" r="27" fill="#c9b9a0"/><path d="M48 58 Q75 20 102 58 Q92 40 75 40 Q58 40 48 58Z" fill="#15161a"/>`;
+  const top = hat === 0 ? `<circle cx="75" cy="30" r="11" fill="#15161a"/>` : hat === 1 ? `<path d="M30 48 L75 18 L120 48 Z" fill="#6b5a3c"/>` : hat === 2 ? `<rect x="60" y="14" width="30" height="20" rx="3" fill="#15161a"/><rect x="72" y="6" width="6" height="12" fill="${tint}"/>` : `<path d="M48 44 Q75 14 102 44 L100 52 L50 52Z" fill="#15161a"/>`;
+  return `<svg viewBox="0 0 150 340" ${sit ? 'style="margin-top:0"' : ''}><g ${sit ? 'transform="translate(0,84)"' : ''}><path class="rim" d="${robe}" fill="${tint}" stroke="rgb(255 255 255 / .16)" stroke-width="1.5"/><path d="${sleeves}" fill="${tint}" stroke="rgb(0 0 0 / .35)" stroke-width="1.5"/><path d="M66 104 L75 150 L84 104" fill="none" stroke="rgb(255 255 255 / .22)" stroke-width="2"/><rect x="${75 - wide * .55}" y="${sit ? 178 : 188}" width="${wide * 1.1}" height="9" fill="rgb(0 0 0 / .3)"/>${head}${top}</g></svg>`;
+}
+
+// ---------------------------------------------------------------- stand-in paintings
+const R = (x, y, w, h, f, o = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" ${o}/>`;
+const glow = (x, y, r, c = '#e7a461', a = .5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#lamp)" opacity="${a}"/><circle cx="${x}" cy="${y}" r="9" fill="${c}"/>`;
+const defs = `<defs><linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14161d"/><stop offset="1" stop-color="#22232b"/></linearGradient>
+  <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b211a"/><stop offset="1" stop-color="#120e0b"/></linearGradient>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#101826"/><stop offset="1" stop-color="#2a3442"/></linearGradient>
+  <linearGradient id="stone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34363c"/><stop offset="1" stop-color="#17181c"/></linearGradient>
+  <radialGradient id="lamp"><stop offset="0" stop-color="#ffcf8a" stop-opacity=".75"/><stop offset="1" stop-color="#ffcf8a" stop-opacity="0"/></radialGradient></defs>`;
+const planks = (y0, c = 'rgb(0 0 0 / .28)') => Array.from({ length: 17 }, (_, i) => `<line x1="${960 + (i - 8) * 120}" y1="${y0}" x2="${960 + (i - 8) * 330}" y2="1080" stroke="${c}" stroke-width="2"/>`).join('');
+const interior = (inner) => `<svg viewBox="0 0 1920 1080">${defs}${R(0, 0, 1920, 652, 'url(#wall)')}${R(0, 122, 1920, 22, '#2a1e17')}${[60, 520, 1380, 1840].map((x) => R(x, 122, 26, 530, '#2a1e17')).join('')}
+  <polygon points="0,650 1920,650 1920,1080 0,1080" fill="url(#floor)"/>${planks(650)}${R(0, 646, 1920, 8, '#3a2a20')}${inner}</svg>`;
+const door = (x, y, w, h, lit) => R(x - 10, y - 10, w + 20, h + 10, '#2a1e17') + R(x, y, w, h, lit ? '#3b2416' : '#0b0c10') + (lit ? `<circle cx="${x + w / 2}" cy="${y + h * .6}" r="${w * .7}" fill="url(#lamp)" opacity=".8"/>` : '');
+const PAINT = {
+  alchemy: () => interior(`${door(96, 330, 150, 318, true)}
+    ${R(300, 190, 560, 300, '#2d2119')}${Array.from({ length: 40 }, (_, i) => R(310 + (i % 10) * 54, 200 + Math.floor(i / 10) * 72, 48, 64, '#3a2a20', 'stroke="#1c140f"') + `<circle cx="${334 + (i % 10) * 54}" cy="${232 + Math.floor(i / 10) * 72}" r="4" fill="#b8975a"/>`).join('')}
+    ${R(960, 150, 900, 10, '#3a2a20')}${R(960, 380, 900, 12, '#3a2a20')}${R(960, 612, 900, 12, '#3a2a20')}${R(952, 150, 12, 474, '#3a2a20')}${R(1856, 150, 12, 474, '#3a2a20')}
+    ${R(250, 596, 660, 22, '#4a3526')}${R(262, 618, 636, 96, '#2f2219')}${R(262, 618, 636, 10, 'rgb(0 0 0 / .3)')}
+    ${glow(590, 170, 230)}${glow(1400, 110, 260, '#e7a461', .35)}`),
+  market: () => `<svg viewBox="0 0 1920 1080">${defs}${S.hour > 2 && S.hour < 10 ? R(0, 0, 1920, 520, '#5b6f86') + R(0, 300, 1920, 220, '#7d8a8f', 'opacity=".5"') : R(0, 0, 1920, 520, 'url(#sky)') + '<circle cx="1600" cy="130" r="40" fill="#e8ecf4" opacity=".85"/>'}
+    ${[[0, 250, 420, 300], [400, 300, 380, 250], [760, 230, 460, 320], [1200, 290, 340, 260], [1520, 240, 420, 310]].map(([x, y, w, h], i) => `<polygon points="${x - 30},${y + 20} ${x + w / 2},${y - 70} ${x + w + 30},${y + 20}" fill="#1b1d24"/>` + R(x, y + 20, w, h, i % 2 ? '#262830' : '#22242b') + R(x + w * .2, y + 90, w * .22, h - 70, '#3b2416') + R(x + w * .62, y + 110, w * .2, 70, '#5a3b22') + `<circle cx="${x + w * .31}" cy="${y + 150}" r="90" fill="url(#lamp)" opacity=".5"/>`).join('')}
+    <polygon points="0,560 1920,560 1920,1080 0,1080" fill="url(#stone)"/>${Array.from({ length: 9 }, (_, i) => `<line x1="0" y1="${580 + i * i * 6.2}" x2="1920" y2="${580 + i * i * 6.2}" stroke="rgb(0 0 0 / .25)" stroke-width="2"/>`).join('')}${planks(560, 'rgb(0 0 0 / .18)')}
+    <ellipse cx="170" cy="640" rx="90" ry="26" fill="#15161a"/>${R(92, 560, 156, 80, '#3a3c44')}${R(84, 548, 172, 16, '#4a4c55')}${R(100, 470, 10, 90, '#2a1e17')}${R(230, 470, 10, 90, '#2a1e17')}${R(92, 462, 156, 12, '#2a1e17')}
+    ${[300, 620, 940, 1260].map((x, i) => `<polygon points="${x},680 ${x + 280},680 ${x + 320},780 ${x - 40},780" fill="${['#5b4630', '#4a4e57', '#5a3a36', '#3f4f45'][i]}" stroke="rgb(0 0 0 / .4)"/>`).join('')}
+    <polygon points="1580,680 1860,680 1900,780 1540,780" fill="none" stroke="#d6ab4c" stroke-dasharray="10 8" stroke-width="2" opacity=".7"/>
+    ${glow(590, 500, 200, '#e7a461', .3)}${glow(1290, 500, 200, '#e7a461', .3)}</svg>`,
+  house: () => interior(`${door(84, 300, 170, 348)}${door(1690, 330, 150, 318)}<circle cx="1765" cy="500" r="16" fill="none" stroke="#b8975a" stroke-width="4"/>
+    ${R(320, 150, 1300, 12, '#3a2a20')}${[330, 660, 990, 1320].map((x) => R(x, 170, 290, 300, '#1d1f27', 'stroke="#2a1e17" stroke-width="6"') + Array.from({ length: 12 }, (_, i) => R(x + 16 + (i % 4) * 68, 186 + Math.floor(i / 4) * 92, 56, 76, 'rgb(255 255 255 / .04)')).join('')).join('')}
+    ${R(300, 600, 1340, 24, '#4a3526')}${R(314, 624, 1312, 100, '#2f2219')}${R(314, 624, 1312, 10, 'rgb(0 0 0 / .3)')}
+    ${R(120, 690, 170, 14, '#4a3526')}${R(132, 704, 146, 70, '#2f2219')}
+    ${glow(480, 110, 240, '#e7a461', .38)}${glow(960, 110, 260, '#e7a461', .4)}${glow(1440, 110, 240, '#e7a461', .38)}`),
+  teahouse: () => interior(`${R(660, 560, 600, 92, '#3a2a20')}${R(660, 548, 600, 14, '#4a3526')}${R(700, 180, 520, 370, '#1b1d24', 'stroke="#2a1e17" stroke-width="8"')}<text x="960" y="390" text-anchor="middle" font-family="'Ma Shan Zheng'" font-size="150" fill="rgb(255 255 255 / .06)">茶</text>
+    ${R(1380, 150, 480, 14, '#3a2a20')}${R(1380, 164, 480, 190, '#191b22')}${[1400, 1556, 1712].map((x) => R(x, 176, 140, 170, '#2a1e17', 'opacity=".9"') + Array.from({ length: 5 }, (_, i) => R(x + 10 + i * 26, 176, 3, 170, '#14110d')).join('')).join('')}
+    <polygon points="1380,650 1440,650 1620,360 1560,360" fill="#3a2a20"/>${Array.from({ length: 8 }, (_, i) => R(1392 + i * 23, 612 - i * 36, 60, 10, '#4a3526')).join('')}
+    ${R(110, 470, 150, 180, '#3a3c44')}${R(96, 456, 178, 18, '#4a4c55')}<circle cx="185" cy="560" r="80" fill="url(#lamp)" opacity=".9"/>${R(160, 420, 50, 40, '#6b5a3c')}
+    ${[[330, 770], [750, 800], [1170, 785], [1590, 770]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="120" ry="34" fill="#3a2a20"/><ellipse cx="${x}" cy="${y - 8}" rx="120" ry="34" fill="#4a3526"/><circle cx="${x - 30}" cy="${y - 12}" r="9" fill="#cdbf9d"/><circle cx="${x + 34}" cy="${y - 6}" r="9" fill="#cdbf9d"/>`).join('')}
+    ${glow(960, 150, 300, '#e7a461', .45)}${glow(420, 110, 200, '#e7a461', .3)}`),
+  bounty: () => interior(`${door(84, 330, 150, 318)}${R(540, 140, 840, 480, '#2a1e17')}${R(556, 156, 808, 448, '#3d3226')}
+    ${R(1440, 596, 400, 22, '#4a3526')}${R(1452, 618, 376, 100, '#2f2219')}${R(1600, 520, 8, 76, '#b8975a')}${R(1540, 520, 128, 6, '#b8975a')}<path d="M1540 526 l-22 44 h44 Z M1668 526 l-22 44 h44 Z" fill="none" stroke="#b8975a" stroke-width="3"/>
+    ${R(70, 770, 440, 16, '#4a3526')}${R(86, 786, 14, 60, '#2f2219')}${R(480, 786, 14, 60, '#2f2219')}${R(110, 900, 440, 16, '#4a3526')}${R(126, 916, 14, 60, '#2f2219')}${R(520, 916, 14, 60, '#2f2219')}
+    ${glow(960, 100, 320, '#e7a461', .45)}${glow(1640, 130, 200, '#e7a461', .3)}`),
+};
+
+// What stands in front of the people behind it: a counter, a desk.
+const FRONT = {
+  alchemy: R(250, 596, 660, 22, '#4a3526') + R(262, 618, 636, 96, '#2f2219') + R(262, 618, 636, 10, 'rgb(0 0 0 / .3)'),
+  house: R(300, 600, 1340, 24, '#4a3526') + R(314, 624, 1312, 100, '#2f2219') + R(314, 624, 1312, 10, 'rgb(0 0 0 / .3)') + R(120, 690, 170, 14, '#4a3526') + R(132, 704, 146, 70, '#2f2219'),
+  bounty: R(1440, 596, 400, 22, '#4a3526') + R(1452, 618, 376, 100, '#2f2219'),
+};
+// ---------------------------------------------------------------- the rooms
+// A room is its door kind's painting, its keeper, the things in it (features, ways into back rooms,
+// its one special), the people who drift through by the hour, and what it deals in.
+const L = (n, hz, price, rarity, kind, note, left = 3) => ({ n, hz, price, rarity, kind, note, left });
+const ROOMS = {
+  alchemy: {
+    tab: 'Alchemy shop', back: 'Pill Street', place: 'City of the Guarded Mouth', name: 'The Apricot Grove branch shop', hz: '杏林丹铺',
+    flavor: 'Bitter smoke, a wall of drawers, and a furnace that is never let cool.', door: [170, 690], busiest: 6, max: 5,
+    share: [0, 0, 0, .1, .5, .8, 1, .8, .7, .5, .2, 0],
+    fixed: [{ id: 'keeper', role: 'keeper', name: 'Keeper Lin', short: 'Keeper Lin', read: 'keeper for the Apricot Grove · Qi Condensation', realm: 'qi', x: 580, y: 700, tint: '#3d4a3d', hat: 2, behind: true,
+      say: ['Look all you like. Touch, and you have bought it.', 'The Grove sets the prices. I only weigh the stones.'],
+      acts: [['Sell from your Bag', 'sell'], ['Commission 托', 'commission'], ['Made to order', 'order'], ['Ask what sells', 'chat']] }],
+    spots: [[330, 810], [800, 830], [1100, 1000], [1340, 1020], [1580, 1000], [1790, 1020]],
+    features: [{ x: 300, y: 190, w: 560, h: 300, tag: 'the wall of drawers', say: 'Four hundred drawers, each brushed with a name. The keeper knows them by smell.' }],
+    ways: [{ x: 96, y: 330, w: 150, h: 318, tag: 'the furnace room', way: 'by rank' }],
+    special: { x: 66, y: 252, w: 210, h: 34, tag: 'Commission 托 · one posted', act: 'commission' },
+    shelf: { x: 986, y: 172, cols: 4, dx: 216, dy: 232 },
+    lots: [L('Bone-Meal Pill', '骨粉丹', 4, 'white', 'Pill · tier 1', 'Ground beast bone in millet paste. Mends a cracked rib in three days, if you can keep it down.', 12),
+      L('Garrison Ration Pill', '军粮丹', 2, 'gray', 'Pill · tier 1', 'Millet and boar fat, pressed by the garrison cooks. One a day stands in for meals on the road.', 30),
+      L('Poison-Purging Pill', '祛毒丹', 9, 'green', 'Pill · tier 1', 'Clears pit-edge venom and most of what the hunters bring back in their blood.', 5),
+      L('Qi-Gathering Pill', '聚气丹', 22, 'blue', 'Pill · tier 1', 'A week of breathing in one swallow. The meridians remember the excess, so the second is worth less.', 2),
+      L('Beast-Blood Vine', '兽血藤', 3, 'white', 'Herb · tier 1', 'Cut where a kill bled out. Ten years old; the keeper swears twelve.', 8),
+      L('Glow-Cap Mushroom', '荧盖菇', 6, 'green', 'Herb · tier 1', 'Lights a cave for a night, or goes into a pill that lights the sea of qi instead.', 4),
+      L('Foundation Pill', '筑基丹', 1800, 'purple', 'Pill · tier 2', 'The last went yesterday to an inner disciple of the Beast-Butcher Gate. The Grove sends three a year.', 0),
+      L('Frontier Pill Method', '边荒丹法', 60, 'green', 'Copy · a method', 'A copy in a clerk’s hand of the common style every furnace on the frontier starts from.', 1)],
+    cast: [['Han Yue', 'an inner disciple of the Beast-Butcher Gate', 'foundation', 'buying up what Foundation Pills the frontier has'], ['Song Ke', 'an alchemist of the Apricot Grove', 'qi', 'checking the branch’s ledger for the Grove']],
+    faces: [['a hunter with a poisoned arm', 'mortal'], ['a conscript with a bandaged hand', 'mortal'], ['an outer disciple counting stones', 'qi'], ['a herb-gatherer with a wet sack', 'mortal'], ['a clerk sent for his master’s pills', 'mortal'], ['a rogue cultivator reading labels', 'qi'], ['a mother with a coughing child', 'mortal']],
+    hint: 'Click a pill on the shelf, the keeper, or anyone in the shop.',
+  },
+  market: {
+    tab: 'Market street', back: 'The West Market', place: 'City of the Guarded Mouth', name: 'The mat market under the skull walls', hz: '散市',
+    flavor: 'Mats on the flagstones, a hundred voices, and nobody’s goods looked at too closely.', door: [1960, 700], busiest: 6, max: 4, outdoors: true,
+    share: [0, 0, 0, .2, .7, .9, 1, 1, .8, .5, .2, 0],
+    fixed: [
+      { id: 's0', role: 'keeper', name: 'Old Mu', short: 'Old Mu · herbs', read: 'a herb-gatherer with a mat · mortal', realm: 'mortal', x: 440, y: 676, sit: true, tint: '#4b4433', hat: 1, stall: 0, say: ['Pulled this morning. Smell it.'], acts: [['Sell from your Bag', 'sell'], ['Ask where he gathers', 'chat']] },
+      { id: 's1', role: 'keeper', name: 'Widow Jiang', short: 'Widow Jiang · talismans', read: 'a talisman copyist · Qi Condensation', realm: 'qi', x: 760, y: 676, sit: true, tint: '#3b3f52', hat: 0, stall: 1, say: ['Each one drawn in a single breath. Mostly.'], acts: [['Sell from your Bag', 'sell'], ['Ask about a commission', 'chat']] },
+      { id: 's2', role: 'keeper', name: 'One-Ear Fang', short: 'One-Ear Fang · beast parts', read: 'a hunter selling his own kills · Qi Condensation', realm: 'qi', x: 1080, y: 676, sit: true, tint: '#4d3530', hat: 3, stall: 2, say: ['Killed it myself. Ask the ear.'], acts: [['Sell from your Bag', 'sell'], ['Ask about the hunt', 'chat']] },
+      { id: 's3', role: 'keeper', name: 'a boy minding a mat', short: 'a boy minding a mat', read: 'someone’s nephew · mortal', realm: 'mortal', x: 1400, y: 676, sit: true, tint: '#39473d', hat: 0, stall: 3, say: ['Uncle said nothing under three. Uncle isn’t here.'], acts: [['Sell from your Bag', 'sell'], ['Ask after his uncle', 'chat']] }],
+    spots: [[600, 622], [920, 628], [1240, 620], [1560, 628], [250, 640], [1800, 630]],
+    features: [{ x: 84, y: 462, w: 172, h: 190, tag: 'the well at the street’s head', say: 'Whoever waits here is waiting for someone. The well hears every price in the market.' }],
+    ways: [],
+    special: { x: 1544, y: 678, w: 352, h: 104, tag: 'Set out your mat 摆摊', act: 'mat' },
+    stalls: [
+      [L('Beast-Blood Vine', '兽血藤', 3, 'white', 'Herb', 'Cut where a kill bled out.', 6), L('Pit-Edge Nettle', '坑边荨', 1, 'gray', 'Herb', 'Stings for a day. Goes into purging pills.', 20), L('Glow-Cap Mushroom', '荧盖菇', 6, 'green', 'Herb', 'Lights a cave for a night.', 3), L('Hundred-Year Root', '百年根', 140, 'blue', 'Herb', 'He will not say which valley.', 1), L('Dried Vine Bundle', '干藤', 2, 'gray', 'Herb', 'Last season’s. Still good for tea.', 9), L('Spring Moss', '泉苔', 4, 'white', 'Herb', 'From a spring that does not freeze.', 4)],
+      [L('Bone-Shard Talisman', '骨刺符', 5, 'white', 'Talisman', 'A handful of bone needles, thrown by paper.', 7), L('Undertow Talisman', '暗流符', 8, 'green', 'Talisman', 'Pulls a man’s feet from under him.', 3), L('Earth Escape Talisman', '土遁符', 30, 'blue', 'Talisman', 'Thirty paces underground, once.', 1), L('Quiet-Step Talisman', '静步符', 6, 'white', 'Talisman', 'An hour of soft feet.', 5), L('Ward Slip', '护符', 3, 'gray', 'Talisman', 'Turns one mortal blade.', 12), L('Stacked Sheets', '叠纸', 45, 'green', 'Copy', 'A copyist’s trick, written out.', 1)],
+      [L('Boar Tusk', '猪牙', 2, 'gray', 'Beast part', 'Tier 1. Good for knife handles.', 8), L('Scale-Hide', '鳞皮', 12, 'green', 'Beast part', 'Enough for one cuirass panel.', 2), L('Tier 1 Core', '一阶兽核', 18, 'green', 'Beast part', 'Still warm, he says.', 2), L('Sinew Coil', '筋', 3, 'white', 'Beast part', 'Bowstring, or a refiner’s binding.', 6), L('Venom Sac', '毒囊', 9, 'green', 'Beast part', 'Handle by the knot.', 1), L('Horn of a Ridge Ram', '岭羊角', 70, 'blue', 'Beast part', 'Tier 2. The ear went to its mate.', 1)],
+      [L('Watchtower Spear', '望楼枪', 14, 'white', 'Gear', 'Garrison issue, the stamp filed off.', 1), L('Cadet Scale Coat', '学兵鳞甲', 20, 'white', 'Gear', 'Outgrown, not outfought.', 1), L('Rusted Bell', '锈铃', 5, 'gray', 'Treasure?', 'It does not ring. That may be the point.', 1), L('Brass Lamp', '铜灯', 1, 'gray', 'Mortal goods', 'A lamp.', 3), L('Old Manual, Half', '残卷', 25, 'green', 'Copy', 'The second half of something.', 1), L('Jade Slip, Cracked', '裂玉简', 40, 'blue', 'Treasure?', 'Reads as static. Mostly.', 1)]],
+    cast: [['Lu Chen', 'a rogue cultivator on the Hidden Dragon list', 'qi', 'hunting for an underpriced core']],
+    faces: [['a porter with a skull on his pole', 'mortal'], ['an off-duty soldier', 'mortal'], ['a servant with a list', 'mortal'], ['an outer disciple haggling loudly', 'qi'], ['a pickpocket, probably', 'mortal'], ['a fishwife with an empty basket', 'mortal'], ['an old man who only looks', 'mortal']],
+    hint: 'Click a stall’s keeper or anything on a mat. The empty place at the end is yours.',
+  },
+  house: {
+    tab: 'Trading house', back: 'The harbor street', place: 'City of the Guarded Mouth', name: 'The Qian Clan’s trading hall', hz: '钱氏商行',
+    flavor: 'A counter as long as a ship, and a factor who has never forgotten a face or a debt.', door: [170, 720], busiest: 5, max: 6,
+    share: [0, 0, 0, .1, .6, 1, .9, .8, .8, .4, .1, 0],
+    fixed: [
+      { id: 'factor', role: 'keeper', name: 'Factor Qian Wenbo', short: 'Factor Qian', read: 'factor of the Qian Clan · Foundation', realm: 'foundation', x: 205, y: 770, tint: '#4b4433', hat: 2, behind: true, say: ['You paid fairly the last three times. The Clan remembers that kind of thing.', 'Every core that leaves this coast passes this ledger.'], acts: [['Sell from your Bag', 'sell'], ['Donate to the Clan 献', 'donate'], ['Ask for the upper room', 'upper'], ['Ask what the Clan wants', 'chat']] },
+      ...['Pills', 'Arms', 'Talismans', 'Materials'].map((d, i) => ({ id: 'c' + i, role: 'clerk', name: `the ${d.toLowerCase()} clerk`, short: `${d} clerk`, read: 'a clerk of the Qian Clan · mortal', realm: 'mortal', x: 475 + i * 330, y: 706, tint: '#34404f', hat: 0, behind: true, dept: i, say: ['This bay’s stock is on the wall. Point, and I fetch it.'], acts: [['Sell from your Bag', 'sell']] }))],
+    spots: [[640, 880], [970, 900], [1300, 880], [1630, 900], [330, 990], [1800, 980]],
+    features: [{ x: 120, y: 802, w: 170, h: 12, tag: 'the factor’s ledger', say: 'Your name is in it. Three entries, each marked fair.' }],
+    ways: [{ x: 84, y: 300, w: 170, h: 348, tag: 'the factor’s office', way: 'invited' }, { x: 1690, y: 330, w: 150, h: 318, tag: 'the strongroom', way: 'by rank · warded' }],
+    special: { x: 70, y: 406, w: 270, h: 36, tag: 'The factor knows your face · 5% off', act: 'face' },
+    depts: [['丹', 'Pills'], ['器', 'Arms'], ['符', 'Talismans'], ['材', 'Materials']],
+    deptLots: [
+      [L('Qi-Gathering Pill', '聚气丹', 24, 'blue', 'Pill · tier 1', 'Imported from the March; the wax seal says so.', 6), L('Poison-Purging Pill', '祛毒丹', 10, 'green', 'Pill · tier 1', 'By the crate, for the garrison.', 40), L('Marrow-Washing Pill', '洗髓丹', 900, 'purple', 'Pill · tier 2', 'One. The factor decides who may ask.', 1), L('Bone-Meal Pill', '骨粉丹', 5, 'white', 'Pill · tier 1', 'Local.', 60), L('Calm-Heart Pill', '静心丹', 35, 'blue', 'Pill · tier 1', 'For the night before a breakthrough.', 3), L('Garrison Ration Pill', '军粮丹', 2, 'gray', 'Pill · tier 1', 'By the hundred.', 300)],
+      [L('Watchtower Spear', '望楼枪', 16, 'white', 'Gear · tier 1', 'New, with the stamp.', 20), L('Bone-Plate Cuirass', '骨板甲', 48, 'green', 'Gear · tier 1', 'Ridge-ram plate on boar hide.', 4), L('Tide-Cutter Sabre', '断潮刀', 320, 'blue', 'Gear · tier 2', 'From the Morning Star yards.', 1), L('Cadet Scale Coat', '学兵鳞甲', 22, 'white', 'Gear · tier 1', 'Garrison pattern.', 12), L('Flying Sword, Plain', '素飞剑', 1400, 'purple', 'Treasure · tier 2', 'Carries a Foundation cultivator, slowly.', 1), L('Pill Furnace, Small', '小丹炉', 110, 'green', 'Tool', 'Three-pill batches.', 2)],
+      [L('Earth Escape Talisman', '土遁符', 34, 'blue', 'Talisman', 'Thirty paces underground, once.', 5), L('Bone-Shard Talisman', '骨刺符', 6, 'white', 'Talisman', 'By the sheaf.', 80), L('Signal-Fire Disc', '烽火盘', 75, 'green', 'Formation', 'Lights a beacon three peaks off.', 2), L('Beast-Repelling Flags', '驱兽旗', 90, 'green', 'Formation', 'A set of four. Villages buy these.', 3), L('Undertow Talisman', '暗流符', 9, 'green', 'Talisman', 'Pulls a man’s feet from under him.', 14), L('Sound-Carrying Slip', '传音符', 20, 'white', 'Talisman', 'A sentence, a hundred li.', 9)],
+      [L('Tier 1 Core', '一阶兽核', 20, 'green', 'Beast part', 'The Clan’s cut already taken.', 30), L('Tier 2 Core', '二阶兽核', 260, 'blue', 'Beast part', 'Ask twice before selling yours elsewhere.', 2), L('Cold Iron Ingot', '寒铁', 30, 'green', 'Material', 'Refiner’s stock.', 12), L('Scale-Hide', '鳞皮', 13, 'green', 'Beast part', 'Graded and stretched.', 18), L('Talisman Paper, Ream', '符纸', 8, 'white', 'Material', 'Bark paper, sized with blood-vine.', 40), L('Spirit Ink', '灵墨', 15, 'white', 'Material', 'Ground at the Bridge.', 10)]],
+    cast: [['Bai Su', 'a deacon of the Beast-Butcher Gate', 'foundation', 'selling the Gate’s season of cores'], ['Meng Tao', 'a caravan master of the March', 'qi', 'arguing a freight rate'], ['Gu Lan', 'a broker of the Night Bridge', 'qi', 'here on business nobody asked about']],
+    faces: [['a ship’s purser with a ledger', 'mortal'], ['a rogue cultivator pricing a sword', 'qi'], ['a village headman buying flags', 'mortal'], ['two porters and a crate', 'mortal'], ['a garrison quartermaster', 'mortal'], ['an alchemist’s apprentice', 'qi'], ['a guard who watches the door', 'qi']],
+    hint: 'Click a department’s sign to see its wall, or the factor at his ledger.',
+  },
+  teahouse: {
+    tab: 'Teahouse', back: 'The street of lanterns', place: 'City of the Guarded Mouth', name: 'The Green Tile Teahouse', hz: '青瓦茶楼',
+    flavor: 'A storyteller, a kettle that never empties, and every rumor on the coast by the second pot.', door: [-40, 860], busiest: 9, max: 8,
+    share: [.1, 0, 0, .1, .4, .5, .7, .6, .7, 1, .9, .5],
+    fixed: [
+      { id: 'host', role: 'keeper', name: 'Hostess Yan', short: 'Hostess Yan', read: 'keeper of the Green Tile · mortal', realm: 'mortal', x: 330, y: 668, tint: '#39473d', hat: 0, say: ['Sit anywhere there’s a stool. Tea is five taels the pot.', 'The good stories cost a second pot.'], acts: [['A pot of tea · 5 taels', 'rumor'], ['A private booth · 2 taels', 'booth'], ['Ask who is in tonight', 'who']] },
+      { id: 'teller', role: 'teller', name: 'the storyteller', short: 'the storyteller', read: 'an old man with a clapper · mortal', realm: 'mortal', x: 960, y: 640, tint: '#4a3b33', hat: 1, say: ['…and the sword did not fall, for it had never been his to drop.'], acts: [['Listen to the tale', 'tale'], ['Ask for an older one', 'chat']] }],
+    spots: [[180, 790, 1], [480, 790, 1], [600, 820, 1], [900, 820, 1], [1020, 805, 1], [1320, 805, 1], [1440, 790, 1], [1740, 790, 1]],
+    features: [{ x: 660, y: 548, w: 600, h: 104, tag: 'the storyteller’s dais', say: 'Three clacks of the clapper and the room goes quiet.' }, { x: 96, y: 420, w: 178, h: 232, tag: 'the kettle stove', say: 'It has been lit since before the walls were skulls.' }],
+    ways: [{ x: 1380, y: 150, w: 480, h: 210, tag: 'screened booths upstairs', way: 'paid · 2 taels', open: true }],
+    special: { x: 90, y: 372, w: 260, h: 36, tag: 'A pot of tea buys one rumor a day', act: 'rumor' },
+    cast: [['Han Yue', 'an inner disciple of the Beast-Butcher Gate', 'foundation', 'drinking alone, a wrapped sword on the table'], ['Lu Chen', 'a rogue cultivator on the Hidden Dragon list', 'qi', 'listening more than drinking'], ['Zhao Rui', 'a sergeant of the Wall’s garrison', 'qi', 'off duty until the dawn watch'], ['Gu Lan', 'a broker of the Night Bridge', 'qi', 'meeting someone who has not come']],
+    faces: [['an off-duty soldier, three cups in', 'mortal'], ['a caravan guard with new boots', 'mortal'], ['a scholar copying the tale down', 'mortal'], ['two servants sharing one pot', 'mortal'], ['an outer disciple far from his gate', 'qi'], ['a fortune teller between customers', 'mortal'], ['a merchant who talks too loudly', 'mortal'], ['a woman who watches the stairs', 'qi']],
+    hint: 'Click anyone at a table, the hostess for tea, or the storyteller.',
+  },
+  bounty: {
+    tab: 'Bounty office', back: 'The harbor street', place: 'City of the Guarded Mouth', name: 'The bounty office', hz: '赏金所',
+    flavor: 'Postings three deep, a scale that has weighed every core on the coast, and hunters waiting to be hired.', door: [170, 720], busiest: 4, max: 5,
+    share: [0, 0, .1, .6, 1, .8, .5, .5, .7, .6, .2, 0],
+    fixed: [{ id: 'clerk', role: 'keeper', name: 'Scale-Clerk Dong', short: 'Scale-Clerk Dong', read: 'clerk of the bounty office · Qi Condensation', realm: 'qi', x: 1640, y: 704, tint: '#3b3f52', hat: 2, behind: true, say: ['Cores on the scale, heads on the hook, papers on the counter.', 'The board’s first posting always goes by noon. Come earlier.'], acts: [['Weigh a core', 'sell'], ['Hand in a bounty', 'hand'], ['Ask what pays best', 'chat']] }],
+    spots: [[150, 770, 1], [290, 770, 1], [430, 770, 1], [200, 900, 1], [350, 900, 1], [1000, 1010], [680, 990], [1320, 990]],
+    features: [{ x: 1520, y: 506, w: 170, h: 92, tag: 'the core scale', say: 'Brass, older than the office. It reads a core’s tier by how the pans settle.' }],
+    ways: [{ x: 84, y: 330, w: 150, h: 318, tag: 'the scale room', way: 'by rank' }],
+    special: { x: 280, y: 560, w: 250, h: 36, tag: 'Anyone on the benches can be hired', act: 'hireinfo' },
+    posts: [['Core hunt: a ridge ram', 'tier 2 · the Skull Ridge', '45 low', 'posted by the Qian Clan', 5, null], ['Escort a herb cart', 'two days · to Pacified Fort', '8 low', 'posted by the Apricot Grove', 2, null], ['Wanted: the Tide-Cutter', 'alive, for the garrison', '120 low', 'posted by the Wall', 20, 'Taken · Lu Chen'], ['Clear a flooded mine', 'tier 1 beasts · the Lower Cisterns', '15 low', 'posted by a village', 9, null],
+      ['Gather glow-caps', 'thirty · any cave', '6 low', 'posted by Keeper Lin', 12, null], ['Find a lost patrol', 'three days out · north', '30 low', 'posted by the Wall', 3, null], ['A debt to collect', 'a broker of the Bridge', '25 low', 'posted by a merchant', 7, null], ['Night watch, the wharf', 'one night', '3 low', 'posted by the harbor master', 1, null]],
+    lists: { dragon: ['Lu Chen', 'Han Yue', 'Yan Qing', 'Bai Su', 'Meng Tao', 'Song Ke', 'Gu Lan', 'Zhao Rui', 'One-Ear Fang', 'Qian Wenbo’s nephew', 'You', 'Dong Hai', 'Jiang Lei', 'Mu Shan', 'Fang Yi', 'Lin Bo'] },
+    cast: [['Lu Chen', 'a rogue cultivator on the Hidden Dragon list', 'qi', 'taking the Wall’s posting before anyone else can']],
+    faces: [['a beast hunter with a boar spear', 'qi', 'Knows dens, caves and peaks · 1 low a day'], ['a herb-gatherer with a hooked staff', 'mortal', 'Knows valleys, springs and old trees · 1 low a day'], ['a grave-robber who smiles too much', 'qi', 'Knows ruins, graves and steles · 1 low a day'], ['a scarred spearman between jobs', 'qi', 'A fighter · 2 low a day'], ['a tracker with a dog', 'mortal', 'Follows a trail three days cold · 1 low a day'], ['a deserter who says he isn’t', 'mortal', 'Cheap, and knows the Wall’s patrols · 1 low a day']],
+    hint: 'Click a posting on the board, a hunter on the benches, or the clerk at the scale.',
+  },
+};
+
+// ---------------------------------------------------------------- state
+const S = { room: 'alchemy', day: 14, hour: 4, stones: 86, taels: 212, here: [], pick: null, lot: null, running: true, dept: null, stall: null, tab: 'posts', bagFor: null, mat: [], tea: false, fair: 3 };
+const BAG = [L('Tier 1 Core', '一阶兽核', 16, 'green', 'beast-part'), L('Boar Tusk', '猪牙', 1, 'gray', 'beast-part'), L('Bone-Meal Pill', '骨粉丹', 3, 'white', 'pill'), L('Beast-Blood Vine', '兽血藤', 2, 'white', 'herb'), L('Bone-Shard Talisman', '骨刺符', 4, 'white', 'talisman'), L('Watchtower Spear', '望楼枪', 9, 'white', 'gear'), L('Cold Iron Ingot', '寒铁', 20, 'green', 'material'), L('Rusted Bell', '锈铃', 0, 'gray', 'treasure')];
+const BUYS = { alchemy: ['pill', 'herb', 'beast-part', 'material'], market: ['pill', 'talisman', 'herb', 'beast-part', 'material'], house: ['pill', 'talisman', 'herb', 'beast-part', 'material', 'gear', 'treasure'], bounty: ['beast-part'], teahouse: [] };
+const room = () => ROOMS[S.room];
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const brief = (t) => t.split(/,| (?:with|who|counting|reading|sent|buying|pricing|copying|sharing|far|between|three|haggling|minding|and|on|of) /)[0];
+const scaleAt = (y) => 0.74 + Math.max(0, Math.min(1, (y - 640) / 360)) * 0.34;
+function toast(text) { const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 5200); }
+
+// ---------------------------------------------------------------- who is here
+// The roster is a rule, not a timer: seeded by the room, the day and the double-hour, a share of the
+// door's crowd by its hours. When the hour turns some walk out the door and others walk in.
+function roster(rm, day, hour) {
+  const r = mulberry32(hash(S.room + '|' + day + '|' + hour)), n = Math.round(rm.max * rm.share[hour]);
+  const pool = [...rm.cast.map((c, i) => ({ id: 'cast' + i, role: 'cast', name: c[0], short: c[0], read: c[1], realm: c[2], why: c[3] })), ...rm.faces.map((f, i) => ({ id: 'face' + i, role: 'face', short: f[0], read: f[0], realm: f[1], hire: f[2] }))];
+  const picked = [];
+  for (const p of pool) p.key = r() * (p.role === 'cast' ? .8 : 1);
+  pool.sort((a, b) => a.key - b.key);
+  for (const p of pool) { if (picked.length >= n) break; picked.push(p); }
+  return picked;
+}
+// Someone is here from the moment the hour turns; the walk in from the door is only how it looks.
+function arrive(p, spot, instant, delay = 0) {
+  const rm = room(), el = document.createElement('div');
+  p.x = spot[0]; p.y = spot[1]; p.spot = spot; p.sit = p.sit ?? !!spot[2];
+  el.className = `p ${p.role === 'clerk' ? 'keeper' : p.role === 'teller' ? 'keeper' : p.role}`; el.dataset.id = p.id;
+  el.innerHTML = figure(p.id + S.room, p) + `<div class="plate"><span class="rl">${REALM[p.realm]}</span><span class="s">${esc(brief(p.short))}</span><span class="f">${esc(p.short)}</span></div>`;
+  el.onclick = (e) => { e.stopPropagation(); pick(p.id); };
+  const s = scaleAt(p.y) * (p.behind ? .96 : 1);
+  el.style.setProperty('--un', (1 / s).toFixed(3));
+  el.style.zIndex = p.behind ? 3 : Math.round(p.y / 10);
+  const put = (x, y, o) => { el.style.left = x - 75 + 'px'; el.style.top = y - 340 + 'px'; el.style.opacity = o; };
+  el.style.transform = `scale(${s})`;
+  if (instant) put(p.x, p.y, 1);
+  else { put(rm.door[0], rm.door[1], 0); setTimeout(() => { el.classList.add('walk'); put(p.x, p.y, 1); setTimeout(() => el.classList.remove('walk'), 1750); }, delay + 40); }
+  p.el = el; $('people').appendChild(el); S.here.push(p);
+}
+function leave(p) {
+  const rm = room(), el = p.el; S.here = S.here.filter((q) => q !== p);
+  if (S.pick === p.id) { S.pick = null; S.lot = null; renderTalk(); renderOver(); }
+  el.classList.add('walk'); el.style.pointerEvents = 'none'; el.style.left = rm.door[0] - 75 + 'px'; el.style.top = rm.door[1] - 340 + 'px';
+  setTimeout(() => { el.style.opacity = 0; }, 1150); setTimeout(() => el.remove(), 1800);
+}
+function populate(instant) {
+  const rm = room(), n = Math.round(rm.max * rm.share[S.hour]), stay = mulberry32(hash(S.room + 'stay' + S.day + S.hour));
+  const kept = S.here.filter((p) => !p.fixed && stay() < (p.role === 'cast' ? .75 : .6)).slice(0, n);
+  const gone = S.here.filter((p) => !p.fixed && !kept.includes(p));
+  const came = roster(rm, S.day, S.hour).filter((w) => !S.here.some((p) => p.id === w.id)).slice(0, Math.max(0, n - kept.length));
+  gone.forEach(leave);
+  const taken = new Set(S.here.map((p) => p.spot)), free = rm.spots.filter((s) => !taken.has(s));
+  const r = mulberry32(hash(S.room + 'spots' + S.day + S.hour));
+  came.forEach((p, i) => { const k = Math.floor(r() * free.length), spot = free.splice(k, 1)[0]; if (!spot) return; arrive(p, spot, instant, 500 + i * 450); });
+  if (!instant && (gone.length || came.length)) {
+    const nm = (p) => p.name || brief(p.short), parts = [], some = (l) => (l.length > 2 ? nm(l[0]) + ' and ' + (l.length - 1) + ' others' : l.map(nm).join(' and '));
+    if (gone.length) parts.push(some(gone) + (gone.length > 1 ? ' leave' : ' leaves'));
+    if (came.length) parts.push(some(came) + (came.length > 1 ? ' come in' : ' comes in'));
+    toast(`${HOURS[S.hour]}时 · ${parts.join(' · ')}`);
+  } else if (!instant) toast(`${HOURS[S.hour]}时 · nobody stirs`);
+  renderHud(); walkers(); if (rm.outdoors) $('paint').innerHTML = PAINT[S.room]();
+}
+function walkers() {
+  document.querySelectorAll('.walker').forEach((w) => w.remove());
+  const rm = room(); if (!rm.outdoors) return;
+  const n = Math.round(9 * rm.share[S.hour]), r = mulberry32(hash('walk' + S.hour));
+  for (let i = 0; i < n; i++) {
+    const w = document.createElement('div'), y = 575 + r() * 40, s = scaleAt(y) * .92, dur = 16 + r() * 22;
+    w.className = 'walker' + (r() < .5 ? ' back' : ''); w.innerHTML = figure('w' + i + S.hour, {});
+    w.style.cssText = `top:${y - 340}px;transform:scale(${s});animation-duration:${dur}s;animation-delay:${-r() * dur}s;z-index:${Math.round(y / 10)}`;
+    $('people').appendChild(w);
+  }
+}
+function tick() { S.hour = (S.hour + 1) % 12; if (S.hour === 0) S.day++; S.tea = S.hour === 0 ? false : S.tea; populate(false); }
+
+// ---------------------------------------------------------------- drawing a room
+const lotCard = (l, i, x, y, cls = '') => `<div class="lot r-${l.rarity} ${l.left ? '' : 'gone'} ${S.lot === l ? 'on' : ''} ${cls}" style="left:${x}px;top:${y}px" data-lot="${i}"><div class="pic"><b class="r-${l.rarity}">${l.hz[0]}</b><small>item portrait</small>${l.left ? '' : '<div class="stamp">售罄</div>'}</div><div class="n">${esc(l.n)}</div><div class="pr"><span>${l.left ? '×' + l.left : 'sold out'}</span><b>${l.price} low</b></div></div>`;
+function lotsNow() { const rm = room(); return rm.lots || (S.dept != null ? rm.deptLots[S.dept] : S.stall != null ? rm.stalls[S.stall] : []); }
+function renderRoom() {
+  const rm = room(); let h = '';
+  for (const f of rm.features) h += `<div class="spot" style="left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px" data-say="${esc(f.say)}"><span class="tag">${esc(f.tag)}</span></div>`;
+  for (const w of rm.ways) h += `<div class="way" style="left:${w.x}px;top:${w.y}px;width:${w.w}px;height:${w.h}px" data-way="${esc(w.tag)}|${esc(w.way)}"><span class="tag">${esc(w.tag)}<i class="${w.open ? 'open' : ''}">${esc(w.way)}</i></span></div>`;
+  if (rm.special) { const s = rm.special; h += `<div class="spot act" style="left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px" data-act="${s.act}"><span class="tag" style="top:50%;transform:translate(-50%,-50%)">${esc(s.tag)}</span></div>`; }
+  if (rm.shelf) rm.lots.forEach((l, i) => { h += lotCard(l, i, rm.shelf.x + (i % rm.shelf.cols) * rm.shelf.dx, rm.shelf.y + Math.floor(i / rm.shelf.cols) * rm.shelf.dy); });
+  if (rm.stalls) rm.stalls.forEach((lots, s) => lots.forEach((l, i) => { h += `<div class="mini" style="left:${(i > 2 ? 306 : 322) + s * 320 + (i % 3) * (i > 2 ? 90 : 78)}px;top:${i > 2 ? 716 : 676}px;transform-origin:0 0;transform:scale(${i > 2 ? .84 : .7})" data-stall="${s}" data-mini="${i}"><div class="pic"><b class="r-${l.rarity}">${l.hz[0]}</b></div></div>`; }));
+  if (rm.stalls && S.mat.length) S.mat.forEach((l, i) => { h += `<div class="mini" style="left:${1620 + i * 90}px;top:700px;transform-origin:0 0;transform:scale(.84)"><div class="pic"><b class="r-${l.rarity}">${l.hz[0]}</b></div></div>`; });
+  if (rm.depts) rm.depts.forEach(([hz, n], i) => { h += `<div class="sign ${S.dept === i ? 'on' : ''}" style="left:${400 + i * 330}px;top:176px" data-dept="${i}"><b>${hz}</b><span>${n}</span></div>`; });
+  if (rm.posts) {
+    h += `<div class="plaques" style="left:560px;top:104px">${[['posts', 'Postings 榜'], ['dragon', 'Hidden Dragon list 潜龙榜'], ['earth', 'Earth list 地榜']].map(([k, n]) => `<button class="${S.tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div>`;
+    if (S.tab === 'posts') rm.posts.forEach((p, i) => { const r = mulberry32(i * 7 + 3); h += `<div class="paper ${S.post === i ? 'on' : ''}" style="left:${576 + (i % 4) * 196}px;top:${172 + Math.floor(i / 4) * 214}px;width:184px;height:198px;transform:rotate(${(r() * 4 - 2).toFixed(1)}deg)" data-post="${i}"><h4>${esc(p[0])}</h4><div>${esc(p[1])}</div><div style="margin-top:8px"><b>${p[2]}</b></div><div>${esc(p[3])}</div><div style="margin-top:6px">${p[4]} day${p[4] > 1 ? 's' : ''} left</div>${p[5] ? `<span class="taken">已揭</span>` : ''}</div>`; });
+    else h += `<div class="panel" style="left:572px;top:168px;width:776px;height:424px;box-shadow:none;background:#d9cba6;color:#2a241b;border-color:#8a7a55"><h2 style="color:#2a241b">${S.tab === 'dragon' ? 'The Hidden Dragon list' : 'The Earth list'}<span class="hz" style="color:#8a2f1f">${S.tab === 'dragon' ? '潜龙榜' : '地榜'}</span></h2><div class="sub" style="color:#5a4f3c">${S.tab === 'dragon' ? 'Fifty under Foundation, by the edge of each sheet. Reposted as the season turns.' : 'Thirty at Foundation, against a rogue at its middle.'}</div><div class="list2" style="color:#2a241b">${rm.lists.dragon.map((n, i) => `<div class="${n === 'You' ? 'you' : ''}" style="${n === 'You' ? 'color:#8a2f1f;font-weight:600' : ''}"><span>${i + 1}. ${esc(n)}</span><span>${S.tab === 'dragon' ? 'Qi ' + (9 - Math.floor(i / 3)) : 'Foundation'}</span></div>`).join('')}</div></div>`;
+  }
+  $('room').innerHTML = h;
+}
+function renderHud() {
+  const rm = room();
+  $('hz').textContent = HOURS[S.hour] + '时'; $('hname').textContent = `${HNAME[S.hour]} · day ${S.day}`;
+  const n = S.here.length; $('count').textContent = `${n} here · busiest at ${HOURS[rm.busiest]}时`;
+  $('stones').textContent = S.stones; $('taels').textContent = S.taels;
+}
+function renderHead() {
+  const rm = room();
+  $('paint').innerHTML = PAINT[S.room]();
+  $('back').textContent = '‹ ' + rm.back; $('place').textContent = rm.place;
+  $('nm').innerHTML = `${esc(rm.name)}<span class="hz">${rm.hz}</span>`; $('flavor').textContent = rm.flavor; $('hint').textContent = rm.hint;
+  $('tabs').innerHTML = Object.entries(ROOMS).map(([k, r]) => `<button class="${k === S.room ? 'on' : ''}" data-room="${k}">${r.tab}</button>`).join('');
+}
+
+// ---------------------------------------------------------------- the deal panel
+function renderOver() {
+  const rm = room(), l = S.lot; let h = '';
+  const keeper = S.here.find((p) => p.fixed && (p.role === 'keeper'));
+  if (rm.depts && S.dept != null && !l) h += `<div class="panel" style="left:${Math.min(1050, 300 + S.dept * 250)}px;top:252px;width:724px;padding:16px 20px 18px"><button class="x" data-close="dept">×</button><div class="sub" style="margin:0 0 6px">${rm.depts[S.dept][1]} · on this bay’s wall</div><div class="grid" style="height:150px">${rm.deptLots[S.dept].map((q, i) => lotCard(q, i, (i % 6) * 114, 6, 'sm')).join('')}</div></div>`;
+  if (rm.stalls && S.stall != null && !l) h += `<div class="panel" style="left:${Math.min(1100, 200 + S.stall * 300)}px;top:150px;width:724px;padding:16px 20px 18px"><button class="x" data-close="stall">×</button><div class="sub" style="margin:0 0 6px">${esc(rm.fixed[S.stall].name)}’s mat · six lots</div><div class="grid" style="height:150px">${rm.stalls[S.stall].map((q, i) => lotCard(q, i, (i % 6) * 114, 6, 'sm')).join('')}</div></div>`;
+  if (l) {
+    const price = l.cut ? Math.round(l.price * .9) : l.price, off = rm.special?.act === 'face' ? Math.round(price * .95) : price, can = l.left > 0 && S.stones >= off;
+    h += `<div class="panel" style="left:${rm.shelf ? 986 : 560}px;top:${rm.shelf ? 172 : rm.depts ? 252 : 150}px;width:${rm.shelf ? 880 : 800}px;${rm.shelf ? 'height:452px' : 'padding:18px 22px'}"><button class="x" data-close="lot">×</button><div class="two" style="grid-template-columns:${rm.shelf ? 300 : 200}px 1fr"><div class="pic"><b class="r-${l.rarity}" style="font-size:${rm.shelf ? 150 : 100}px">${l.hz[0]}</b><small>item portrait · 1:1</small>${l.left ? '' : '<div class="stamp" style="font-size:60px">售罄</div>'}</div>
+      <div><h2>${esc(l.n)}<span class="hz">${l.hz}</span></h2><div class="sub"><span class="r-${l.rarity}">${l.rarity[0].toUpperCase() + l.rarity.slice(1)}</span> · ${esc(l.kind)}</div><p>${esc(l.note)}</p>
+      <div class="rows"><div><span>Price</span><b>${off} low-grade${off !== l.price ? ` <span style="color:var(--muted);text-decoration:line-through">${l.price}</span>` : ''}</b></div><div><span>On the shelf</span><b>${l.left || 'none'}</b></div></div>
+      <div class="btns"><button class="btn" data-buy="1" ${can ? '' : 'disabled'}>Buy one</button><button class="btn q" data-haggle="1" ${l.cut || !l.left ? 'disabled' : ''}>Haggle</button><button class="btn q" data-close="lot">Back to the ${rm.shelf ? 'shelf' : rm.depts ? 'wall' : 'mat'}</button></div></div></div></div>`;
+  }
+  if (S.post != null && rm.posts) { const p = rm.posts[S.post]; h += `<div class="panel" style="left:620px;top:196px;width:680px"><button class="x" data-close="post">×</button><h2>${esc(p[0])}</h2><div class="sub">${esc(p[3])} · ${p[4]} day${p[4] > 1 ? 's' : ''} left</div><p>${esc(p[1])}.</p><div class="rows"><div><span>Pays</span><b>${p[2]}-grade</b></div><div><span>Hand in</span><b>at the scale</b></div></div><div class="btns">${p[5] ? `<button class="btn" disabled>${esc(p[5])}</button>` : `<button class="btn" data-take="1">Take the posting</button>`}<button class="btn q" data-hire="1">Hire a hand for it</button></div></div>`; }
+  if (S.card) h += `<div class="panel" style="left:560px;top:210px;width:800px">${S.card}<div class="btns"><button class="btn q" data-close="card">Close</button></div></div>`;
+  $('over').innerHTML = h;
+  document.querySelectorAll('.p .say').forEach((e) => e.remove());
+  if (S.bubble && keeper) { const who = S.here.find((p) => p.id === S.bubble.id) || keeper; const b = document.createElement('div'); b.className = 'say'; b.textContent = S.bubble.text; who.el.appendChild(b); }
+}
+function bubble(text, id) { const k = S.here.find((p) => p.fixed); S.bubble = { text, id: id || S.pick || k?.id }; renderOver(); clearTimeout(bubble.t); bubble.t = setTimeout(() => { S.bubble = null; renderOver(); }, 6000); }
+
+// ---------------------------------------------------------------- the talk box
+function pick(id) {
+  const p = S.here.find((q) => q.id === id); if (!p) return;
+  S.pick = id; S.said = null; S.card = null;
+  if (p.dept != null) { S.dept = p.dept; S.lot = null; renderRoom(); }
+  if (p.stall != null) { S.stall = p.stall; S.lot = null; }
+  renderTalk(); renderOver();
+}
+function renderTalk() {
+  const t = $('talk'), p = S.here.find((q) => q.id === S.pick);
+  document.querySelectorAll('.p').forEach((e) => e.classList.toggle('on', e.dataset.id === S.pick));
+  if (!p) { t.classList.remove('on'); closeBag(); return; }
+  const lines = p.say || (p.role === 'cast' ? [`${p.name} looks up. “${p.why[0].toUpperCase() + p.why.slice(1)}. And you?”`] : p.hire ? [`“${p.hire.split(' · ')[0]}. ${p.hire.split(' · ')[1]}, paid up front.”`] : ['They glance at you and say nothing yet. You have not been introduced.']);
+  const said = S.said || (p.say ? `“${lines[hash(p.id + S.hour) % lines.length]}”` : lines[0]);
+  const acts = p.acts || (p.role === 'cast' ? [['Greet them', 'greet'], ['Ask what brings them', 'why'], ['Offer a trade', 'trade']] : p.hire ? [['Hire for a day', 'hire'], ['Ask their name', 'name'], ['Read their realm', 'realm']] : [['Talk', 'talk'], ['Ask their name', 'name'], ['Read their realm', 'realm']]);
+  t.innerHTML = `<div class="bust">${figure(p.id + S.room, { ...p, sit: false })}<small>portrait · bust</small></div>
+    <div class="words"><div class="who"><span class="name">${esc(p.name || p.short[0].toUpperCase() + p.short.slice(1))}</span><span class="read">${esc(p.read)}${p.why && p.role === 'cast' ? ' · ' + esc(p.why) : ''}</span></div><div class="line">${said}</div>
+    <div class="free"><input id="free" placeholder="…or say or do anything, in your own words" /><button class="btn q" id="leaveBtn">Step away</button></div></div>
+    <div class="acts"><div class="lab">${p.role === 'face' ? 'A face in the crowd · becomes a person once you engage them' : p.fixed ? 'What they do here' : 'Someone you can deal with'}</div><div class="list">${acts.map(([n, a]) => `<button class="btn" data-a="${a}">${esc(n)}</button>`).join('')}</div></div>`;
+  t.classList.add('on');
+  $('free').onkeydown = (e) => { if (e.key === 'Enter' && e.target.value.trim()) { S.said = `<em>You: ${esc(e.target.value.trim())}</em><br />The narrator takes it from here, as in going in.`; renderTalk(); } e.stopPropagation(); };
+  $('leaveBtn').onclick = () => { S.pick = null; S.stall = null; S.dept = null; S.lot = null; renderRoom(); renderTalk(); renderOver(); };
+}
+function openBag(mode) {
+  const rm = room(), buys = BUYS[S.room], b = $('bag'); S.bagFor = mode;
+  b.innerHTML = `<div class="lab"><span>${mode === 'mat' ? 'Lay on your mat' : 'Your Bag · what they will take is lit'}</span><span style="cursor:pointer" id="bagX">close ×</span></div><div class="slots">${BAG.map((l, i) => { const ok = mode === 'mat' || buys.includes(l.kind); return `<div class="slot ${ok ? '' : 'no'}" data-bag="${ok ? i : ''}"><div class="pic"><b class="r-${l.rarity}">${l.hz[0]}</b></div><div class="n">${esc(l.n)}</div><div class="v">${ok ? (mode === 'mat' ? 'lay out' : Math.max(1, Math.round(l.price * .4)) + ' low') : 'not here'}</div></div>`; }).join('')}</div>`;
+  b.classList.add('on'); $('bagX').onclick = closeBag;
+}
+function closeBag() { $('bag').classList.remove('on'); S.bagFor = null; }
+function act(a) {
+  const p = S.here.find((q) => q.id === S.pick), rm = room();
+  const say = (s) => { S.said = s; renderTalk(); };
+  if (a === 'sell') { if (!S.pick) pick(rm.fixed[0].id); openBag('sell'); bubble(S.room === 'bounty' ? 'On the pan, then.' : 'Let’s see it in the light.'); }
+  else if (a === 'commission') { S.card = `<h2>Commission<span class="hz">托</span></h2><div class="sub">Posted by the shop · one a month</div><p>Twelve Poison-Purging Pills by the month’s end, for the garrison’s hunters. The shop gives the vines; you give the furnace hours.</p><div class="rows"><div><span>Pays</span><b>30 low-grade</b></div><div><span>Needs</span><b>the Frontier Pill Method, a furnace</b></div></div><div class="btns"><button class="btn" data-close="card">Take the commission</button></div>`; renderOver(); }
+  else if (a === 'order') { S.card = `<h2>Made to order</h2><div class="sub">A recipe the shop knows, at ×1.25 the market, less what you bring</div><div class="rows">${[['Poison-Purging Pill ×6', '68 low'], ['Qi-Gathering Pill ×2', '55 low'], ['Bone-Meal Pill ×20', '100 low']].map(([n, v]) => `<div><span>${n}</span><b>${v} · ready in 3 days</b></div>`).join('')}</div>`; renderOver(); }
+  else if (a === 'rumor') { if (S.tea) return say('“One pot, one rumor, one day. Come back tomorrow, or buy the storyteller a cup.”'); if (S.taels < 5) return say('“Five taels. I can count, even if you can’t.”'); S.taels -= 5; S.tea = true; renderHud(); S.card = `<h2>A rumor, over the second cup</h2><div class="sub">Told by a caravan guard at the next table</div><p>“There’s a spring south of here, three days out, that doesn’t freeze. The herders won’t water their goats at it. Ask them why and they change the subject.”</p><div class="rows"><div><span>Marked on your map</span><b>a dashed ring, 3,000 li across</b></div></div>`; renderOver(); bubble('That one’s true. I heard it twice.', 'host'); }
+  else if (a === 'booth') say('“Up the stairs, second screen. Nobody hears you there but me.” <em>(a private booth: 2 taels, a frame of your own until you leave)</em>');
+  else if (a === 'who') say('“Tonight? ' + S.here.filter((q) => q.role === 'cast').map((q) => q.name).join(', ') + (S.here.some((q) => q.role === 'cast') ? '. The rest I couldn’t name.”' : 'Nobody you’d know.”'));
+  else if (a === 'tale') say('“…so the Sovereign set his glass coffin on the sea floor, and the sea, being polite, went around it.” <em>(the room is quiet; an evening passes)</em>');
+  else if (a === 'donate') say('“The Clan thanks you.” <em>(a gift to the house: standing with the Qian Clan, the way a power’s front takes one)</em>');
+  else if (a === 'upper') say('“The upper room seats Core. You are not Core.” <em>(by realm: a door’s standing)</em>');
+  else if (a === 'hand') say('“Nothing of yours is on the hook. Take a posting first.”');
+  else if (a === 'hire') { say(`“Done. Dawn at the gate.” <em>(${esc(p.short)} walks with you for a day)</em>`); }
+  else if (a === 'name') { p.name = p.name || ['Jiang Lei', 'Mu Shan', 'Fang Yi', 'Dong Hai', 'Lin Bo', 'Yan Qing'][hash(p.id) % 6]; p.short = p.name; p.el.querySelectorAll('.plate .s, .plate .f').forEach((e) => { e.textContent = p.name; }); p.el.className = p.el.className.replace('face', 'cast'); p.role = 'cast'; p.why = p.why || p.read; say(`“${p.name}.” <em>(now a person: the same one each time you meet this face)</em>`); }
+  else if (a === 'realm') say(`<em>You read them: ${p.realm === 'mortal' ? 'a mortal, no qi to speak of' : p.realm === 'qi' ? 'Qi Condensation, middle layers' : 'Foundation, and they felt you look'}.</em>`);
+  else if (a === 'why') say(`“${p.why[0].toUpperCase() + p.why.slice(1)}. That is all you need to know.”`);
+  else say(p?.say ? `“${p.say[(hash(p.id + S.hour) + 1) % p.say.length]}”` : '“Hm.” <em>(the narrator takes a real conversation from here)</em>');
+}
+
+// ---------------------------------------------------------------- clicks
+$('stage').addEventListener('click', (e) => {
+  const rm = room(), d = (k) => e.target.closest(`[data-${k}]`)?.dataset[k];
+  let v;
+  if ((v = d('room'))) return go(v);
+  if ((v = d('a'))) return act(v);
+  if ((v = d('close'))) { if (v === 'lot') S.lot = null; else if (v === 'dept') S.dept = null; else if (v === 'stall') S.stall = null; else if (v === 'post') S.post = null; else S.card = null; renderRoom(); return renderOver(); }
+  if (d('buy')) { const l = S.lot, price = Math.round((l.cut ? l.price * .9 : l.price) * (rm.special?.act === 'face' ? .95 : 1)); S.stones -= price; l.left--; renderHud(); renderRoom(); bubble(l.left ? 'A fair price, fairly paid.' : 'That was the last. Come back next month.'); return; }
+  if (d('haggle')) { S.lot.cut = true; bubble('Fine. A tenth off, and you tell nobody I can be talked down.'); return; }
+  if (d('take')) { rm.posts[S.post][5] = 'Taken · you'; renderRoom(); renderOver(); return bubble('It’s yours. Bring the proof to the scale.', 'clerk'); }
+  if (d('hire')) { S.post = null; renderRoom(); renderOver(); return toast('Pick anyone on the benches to hire them.'); }
+  if ((v = d('tab'))) { S.tab = v; S.post = null; renderRoom(); return renderOver(); }
+  if ((v = d('post')) != null) { S.post = +v; S.card = null; renderRoom(); return renderOver(); }
+  if ((v = d('dept')) != null) { S.dept = +v; S.lot = null; S.pick = 'c' + v; renderRoom(); renderTalk(); return renderOver(); }
+  if ((v = d('mini')) != null) { S.stall = +d('stall'); S.lot = rm.stalls[S.stall][+v]; S.pick = 's' + S.stall; renderTalk(); renderOver(); return bubble(`${S.lot.price}. Not a stone less.`, 's' + S.stall); }
+  if ((v = d('lot')) != null) { S.lot = lotsNow()[+v]; S.card = null; if (!S.pick) S.pick = rm.fixed[0].id; renderRoom(); renderTalk(); renderOver(); return bubble(S.lot.left ? (S.lot.left < 3 ? `Only ${S.lot.left} left of those.` : 'Good choice. Those move.') : 'Gone. You are a day late.'); }
+  if ((v = d('bag')) != null && v !== '') { const l = BAG[+v]; if (S.bagFor === 'mat') { if (S.mat.length < 2) S.mat.push(l); renderRoom(); toast('Laid out. Whoever drifts by may buy it while you stand here.'); } else { const got = Math.max(1, Math.round(l.price * .4)); S.stones += got; renderHud(); bubble(`${got}. No more than that.`); } return; }
+  if ((v = d('act'))) { if (v === 'mat') return openBag('mat'); if (v === 'rumor') { pick('host'); return act('rumor'); } if (v === 'commission') { pick('keeper'); return act('commission'); } if (v === 'hireinfo') return toast('Hunters, gatherers and grave-robbers wait here by the hour. Click one.'); return toast('The factor has you in the ledger as fair: 5% off at this counter.'); }
+  if ((v = d('way'))) { const [n, w] = v.split('|'); return toast(`${n}: ${w}. A back room is a frame off this one, with its own way in.`); }
+  if ((v = d('say'))) return toast(v);
+});
+$('bagBtn').onclick = (e) => { e.stopPropagation(); $('bag').classList.contains('on') ? closeBag() : openBag('sell'); };
+$('next').onclick = (e) => { e.stopPropagation(); tick(); };
+$('run').onclick = (e) => { e.stopPropagation(); S.running = !S.running; $('run').classList.toggle('on', S.running); };
+$('back').onclick = (e) => { e.stopPropagation(); toast('Back to the district’s street in the panorama.'); };
+setInterval(() => { if (S.running) tick(); }, 24000);
+
+function go(id) {
+  Object.assign(S, { room: id, pick: null, lot: null, dept: null, stall: null, post: null, card: null, bubble: null, here: [], tab: 'posts' });
+  $('people').innerHTML = FRONT[id] ? `<svg class="front" viewBox="0 0 1920 1080">${FRONT[id]}</svg>` : ''; closeBag(); renderHead(); renderRoom();
+  for (const f of room().fixed) { f.fixed = true; arrive(f, [f.x, f.y], true); }
+  populate(true); renderTalk(); renderOver();
+}
+const fit = () => { const s = Math.min(innerWidth / 1920, innerHeight / 1080); $('stage').style.transform = `translate(${(innerWidth - 1920 * s) / 2}px,${(innerHeight - 1080 * s) / 2}px) scale(${s})`; };
+addEventListener('resize', fit); fit();
+const q = new URLSearchParams(location.search);
+if (q.get('hour')) S.hour = +q.get('hour');
+if (q.get('run') === '0') { S.running = false; $('run').classList.remove('on'); }
+go(ROOMS[q.get('room')] ? q.get('room') : 'alchemy');
+window.study = { go, tick, pick, act, S, lot: (i) => { S.lot = lotsNow()[i]; renderRoom(); renderOver(); } };
+window.roomReady = true;
+</script>
+</body>
+</html>
