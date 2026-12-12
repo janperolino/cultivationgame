@@ -65,7 +65,22 @@
   .way .tag i.open { color: var(--ok); }
 
   #people { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 10; }
-  .front { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 5; pointer-events: none; }
+  .front { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 5; pointer-events: none; overflow: visible; }
+  /* a stall under its awning: the picture is the street's own, this is only where you click */
+  .p.box { border: 1px solid transparent; border-radius: 4px; transition: opacity .6s, border-color .15s; }
+  .p.box:hover, .p.box.on { border-color: var(--accent); background: rgb(214 171 76 / .08); }
+  .p.box .plate { bottom: auto; top: -32px; transform: translateX(-50%); }
+  .p.box .say { bottom: calc(100% + 40px); }
+  #stage.grab { cursor: grabbing; }
+  .strip { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 20; width: 980px; background: rgb(5 8 14 / .86); border: 1px solid var(--line-faint); border-radius: 4px; padding: 8px 16px 12px; font-size: 13.5px; color: #b9b2a2; transition: opacity .2s; display: none; }
+  .strip.on { display: block; }
+  .talk.on ~ .strip { opacity: 0; pointer-events: none; }
+  .strip .track { position: relative; height: 26px; margin-top: 6px; cursor: pointer; }
+  .strip .track::before { content: ''; position: absolute; left: 0; right: 0; top: 19px; height: 3px; background: #3a3c44; }
+  .strip i { position: absolute; top: 0; transform: translateX(-50%); font-family: var(--font-brush); font-style: normal; font-size: 15px; color: var(--gilt); pointer-events: none; }
+  .strip i.mat { top: 15px; width: 5px; height: 10px; background: #8d949d; font-size: 0; }
+  .strip .win { position: absolute; top: -2px; height: 28px; border: 2px solid #fff1c9; box-sizing: border-box; pointer-events: none; }
+
   /* people: a standing or seated stand-in figure with a plate over the head */
   .p { position: absolute; width: 150px; height: 340px; transform-origin: 50% 100%; transition: left 2.1s cubic-bezier(.45,.05,.3,1), top 2.1s cubic-bezier(.45,.05,.3,1), opacity .6s; cursor: pointer; }
   .p svg { width: 150px; height: 340px; display: block; overflow: visible; filter: brightness(1) blur(0px) drop-shadow(0 6px 8px rgb(0 0 0 / .5)); transition: filter 1.2s; transform-origin: 50% 100%; animation: breathe 5.5s ease-in-out infinite; }
@@ -201,6 +216,7 @@
   <div class="bag" id="bag"></div>
   <div class="talk" id="talk"></div>
   <div class="hint" id="hint"></div>
+  <div class="strip" id="strip"></div>
 </div>
 <script>
 'use strict';
@@ -256,7 +272,7 @@ const PAINT = {
     ${R(960, 150, 900, 10, '#3a2a20')}${R(960, 380, 900, 12, '#3a2a20')}${R(960, 612, 900, 12, '#3a2a20')}${R(952, 150, 12, 474, '#3a2a20')}${R(1856, 150, 12, 474, '#3a2a20')}
     ${R(250, 596, 660, 22, '#4a3526')}${R(262, 618, 636, 96, '#2f2219')}${R(262, 618, 636, 10, 'rgb(0 0 0 / .3)')}
     ${glow(590, 170, 230)}${glow(1400, 110, 260, '#e7a461', .35)}`),
-  market: () => `<svg viewBox="0 0 1920 1080"><polygon points="1580,680 1860,680 1900,780 1540,780" fill="rgb(0 0 0 / .25)" stroke="#d6ab4c" stroke-dasharray="10 8" stroke-width="2" opacity=".8"/></svg>`,
+  market: () => '',
   house: () => interior(`${door(84, 300, 170, 348)}${door(1690, 330, 150, 318)}<circle cx="1765" cy="500" r="16" fill="none" stroke="#b8975a" stroke-width="4"/>
     ${R(320, 150, 1300, 12, '#3a2a20')}${[330, 660, 990, 1320].map((x) => R(x, 170, 290, 300, '#1d1f27', 'stroke="#2a1e17" stroke-width="6"') + Array.from({ length: 12 }, (_, i) => R(x + 16 + (i % 4) * 68, 186 + Math.floor(i / 4) * 92, 56, 76, 'rgb(255 255 255 / .04)')).join('')).join('')}
     ${R(300, 600, 1340, 24, '#4a3526')}${R(314, 624, 1312, 100, '#2f2219')}${R(314, 624, 1312, 10, 'rgb(0 0 0 / .3)')}
@@ -286,8 +302,11 @@ const FRONT = {
   bounty: [[5, R(1440, 596, 400, 22, '#4a3526') + R(1452, 618, 376, 100, '#2f2219')], [70, trestle(60, 690, 480)], [90, trestle(100, 852, 480)]],
   // the hostess's counter and the storyteller's table stand at the back wall, behind every guest
   teahouse: [[70, TABLES.map(([x, y]) => table(x, y)).join('')], [30, R(232, 596, 210, 14, '#4a3526') + R(242, 610, 190, 46, '#2f2219') + R(884, 548, 152, 12, '#4a3526') + R(894, 560, 132, 84, '#2a1e17')]],
-  market: [[70, MATS.map((x, i) => `<polygon points="${x},680 ${x + 280},680 ${x + 320},780 ${x - 40},780" fill="${['#5b4630', '#4a4e57', '#5a3a36', '#3f4f45'][i]}" stroke="rgb(0 0 0 / .4)"/>`).join('')]],
+  market: [], // laid by buildStreet, below
 };
+// The market street is seen from street level at the figures' own scale: dist from the shop row,
+// its foot at screen y. U is screen pixels to one of the panorama's street units.
+const STREET = { dist: .29, foot: 600, k: 1.29, half: 3840 }, U = STREET.k / STREET.dist;
 // ---------------------------------------------------------------- the rooms
 // A room is its door kind's painting, its keeper, the things in it (features, ways into back rooms,
 // its one special), the people who drift through by the hour, and what it deals in.
@@ -319,15 +338,14 @@ const ROOMS = {
   },
   market: {
     tab: 'Market street', back: 'Jade Gate', place: 'The West Market, as you saw it from the skyline', name: 'The West Market’s mat row', hz: '散市',
-    flavor: 'Mats on the flagstones, a hundred voices, and nobody’s goods looked at too closely.', door: [2030, 1080], busiest: 6, max: 4, outdoors: true,
+    flavor: 'Mats on the flagstones, a hundred voices, and nobody’s goods looked at too closely.', door: [2030, 1080], busiest: 6, max: 11, outdoors: true,
     share: [0, 0, 0, .2, .7, .9, 1, 1, .8, .5, .2, 0],
     fixed: [
       { id: 's0', role: 'keeper', name: 'Old Mu', short: 'Old Mu · herbs', read: 'a herb-gatherer with a mat · mortal', realm: 'mortal', x: 440, y: 772, z: 60, tint: '#4b4433', hat: 1, stall: 0, say: ['Pulled this morning. Smell it.'], acts: [['Sell from your Bag', 'sell'], ['Ask where he gathers', 'chat']] },
       { id: 's1', role: 'keeper', name: 'Widow Jiang', short: 'Widow Jiang · talismans', read: 'a talisman copyist · Qi Condensation', realm: 'qi', x: 760, y: 772, z: 60, tint: '#3b3f52', hat: 0, stall: 1, say: ['Each one drawn in a single breath. Mostly.'], acts: [['Sell from your Bag', 'sell'], ['Ask about a commission', 'chat']] },
       { id: 's2', role: 'keeper', name: 'One-Ear Fang', short: 'One-Ear Fang · beast parts', read: 'a hunter selling his own kills · Qi Condensation', realm: 'qi', x: 1080, y: 772, z: 60, tint: '#4d3530', hat: 3, stall: 2, say: ['Killed it myself. Ask the ear.'], acts: [['Sell from your Bag', 'sell'], ['Ask about the hunt', 'chat']] },
       { id: 's3', role: 'keeper', name: 'a boy minding a mat', short: 'a boy minding a mat', read: 'someone’s nephew · mortal', realm: 'mortal', x: 1400, y: 772, z: 60, tint: '#39473d', hat: 0, stall: 3, say: ['Uncle said nothing under three. Uncle isn’t here.'], acts: [['Sell from your Bag', 'sell'], ['Ask after his uncle', 'chat']] }],
-    spots: [[110, 1080], [1886, 1080], [600, 1160], [1240, 1160]],
-    features: [],
+    spots: [], features: [],
     ways: [],
     special: { x: 1544, y: 678, w: 352, h: 104, tag: 'Set out your mat 摆摊', act: 'mat' },
     stalls: [
@@ -337,7 +355,7 @@ const ROOMS = {
       [L('Watchtower Spear', '望楼枪', 14, 'white', 'Gear', 'Garrison issue, the stamp filed off.', 1), L('Cadet Scale Coat', '学兵鳞甲', 20, 'white', 'Gear', 'Outgrown, not outfought.', 1), L('Rusted Bell', '锈铃', 5, 'gray', 'Treasure?', 'It does not ring. That may be the point.', 1), L('Brass Lamp', '铜灯', 1, 'gray', 'Mortal goods', 'A lamp.', 3), L('Old Manual, Half', '残卷', 25, 'green', 'Copy', 'The second half of something.', 1), L('Jade Slip, Cracked', '裂玉简', 40, 'blue', 'Treasure?', 'Reads as static. Mostly.', 1)]],
     cast: [['Lu Chen', 'a rogue cultivator on the Hidden Dragon list', 'qi', 'hunting for an underpriced core']],
     faces: [['a porter with a skull on his pole', 'mortal'], ['an off-duty soldier', 'mortal'], ['a servant with a list', 'mortal'], ['an outer disciple haggling loudly', 'qi'], ['a pickpocket, probably', 'mortal'], ['a fishwife with an empty basket', 'mortal'], ['an old man who only looks', 'mortal']],
-    hint: 'Click a stall’s keeper or anything on a mat. The empty place at the end is yours.',
+    hint: '',
   },
   house: {
     tab: 'Trading house', back: 'The harbor street', place: 'Jade Gate', name: 'The Qian Clan’s trading hall', hz: '钱氏商行',
@@ -393,8 +411,52 @@ const ROOMS = {
   },
 };
 
+// The street is as long as the district is wide, so nobody writes it by hand: beyond the four
+// keepers above, every mat and every stall along it comes from a seed, with its trade and its stock.
+// A stall's picture is the street's own (the panorama draws the awning and its keeper in ink); here
+// it is only the place you click. A seller is ink until you deal with them, unless they sell here most days.
+const TRADES = [['herbs', '药', 'herbs'], ['talismans', '符', 'talismans'], ['parts', '兽', 'beast parts'], ['pills', '丹', 'pills'], ['arms', '器', 'arms'], ['materials', '材', 'materials'], ['odds', '杂', 'odds and ends']];
+function buildStreet() {
+  const rm = ROOMS.market, h = ROOMS.house.deptLots;
+  const pools = { herbs: rm.stalls[0], talismans: [...rm.stalls[1], ...h[2]], parts: rm.stalls[2], pills: h[0], arms: h[1], materials: h[3], odds: rm.stalls[3] };
+  const stock = (trade, seed) => { const r = mulberry32(hash(seed)), pool = [...pools[trade]]; return Array.from({ length: 6 }, () => { const l = pool.splice(Math.floor(r() * pool.length), 1)[0] || pools[trade][0]; return { ...l, price: Math.max(1, Math.round(l.price * (.8 + r() * .5))), left: 1 + Math.floor(r() * 8) }; }); };
+  const names = ['Old Tan', 'Aunt Luo', 'Lame Shi', 'Granny Pei', 'Third Uncle Hu', 'Sister Ning', 'Deaf Cao', 'Young Wei'], sell = [['Sell from your Bag', 'sell'], ['Ask their name', 'name'], ['Ask what moves today', 'chat']];
+  // Stalls stand in pairs along the shop fronts (the panorama draws them by the same rule) and the
+  // four places between two pairs are open ground. Mats are laid only there, never in front of a
+  // stall, in small groups with room to walk between the groups.
+  const stallX = (k) => 960 + (k * 118 + 16 * Math.sin(k * 1.7)) * U, isStall = (k) => ((k % 6) + 6) % 6 < 2, cloth = ['#5b4630', '#4a4e57', '#5a3a36', '#3f4f45', '#4f4a35', '#3d4652'];
+  const MAT = 320, NEAR = 130, APART = 300, mats = [];
+  const lay = (x0, i, keeper) => { mats.push([x0, cloth[i % cloth.length]]); rm.matX[keeper.stall] = x0; keeper.x = x0 + 140; };
+  rm.matX = {}; rm.yours = 210; rm.start = -760; rm.special.x = rm.yours - 36;
+  const boy = stallX(1) + 320; // the fourth written keeper opens the next stretch of open ground
+  [-1480, -1480 + MAT + NEAR, -410, boy].forEach((x0, i) => { const k = rm.fixed[i]; k.glyph = ['药', '符', '兽', '杂'][i]; lay(x0, i, k); });
+  for (const n of [-2, 0, 1]) {
+    const a = n === 0 ? boy + MAT + APART : Math.max(-STREET.half - 260, stallX(6 * n + 1) + 260), b = Math.min(STREET.half + 1920 + 260, stallX(6 * n + 6) - 260), r = mulberry32(hash('ground' + n));
+    const fits = [[3, 2], [2, 2], [3], [2, 1], [1, 2], [2], [1]].filter((g) => g.reduce((w, c) => w + c * MAT + (c - 1) * NEAR, 0) + (g.length - 1) * APART <= b - a);
+    const groups = fits[Math.floor(r() * Math.min(3, fits.length))] || [], wide = groups.reduce((w, c) => w + c * MAT + (c - 1) * NEAR, 0) + (groups.length - 1) * APART;
+    let x0 = a + (b - a - wide) * (.3 + r() * .4);
+    groups.forEach((count, gi) => {
+      for (let j = 0; j < count; j++, x0 += MAT + NEAR) {
+        const t = TRADES[Math.floor(r() * TRADES.length)], idx = rm.stalls.length, known = r() < .35, name = names[Math.floor(r() * names.length)];
+        rm.stalls.push(stock(t[0], 'matstock' + n + gi + j));
+        const keeper = { id: `m${n}-${gi}-${j}`, role: known ? 'keeper' : 'face', made: known, glyph: t[1], name: known ? name : undefined, short: known ? name + ' · ' + t[2] : t[2] + ' mat', read: known ? 'sells here most days · mortal' : 'took a mat for the day · mortal', realm: r() < .3 ? 'qi' : 'mortal', y: 772, z: 60, stall: idx, say: ['Look, don’t lift.', 'Everything on the mat is for sale. The mat is not.'], acts: sell };
+        lay(x0, idx, keeper); rm.fixed.push(keeper);
+      }
+      x0 += APART - NEAR;
+    });
+  }
+  for (let k = -9; k <= 9; k++) {
+    if (!isStall(k)) continue;
+    const r = mulberry32(hash('stall' + k)), t = TRADES[Math.floor(r() * TRADES.length)], idx = rm.stalls.length;
+    rm.stalls.push(stock(t[0], 'stallstock' + k));
+    rm.fixed.push({ id: 'st' + k, role: 'face', box: [430, 350], glyph: t[1], short: t[2] + ' stall', read: 'a stallholder under an awning · mortal', realm: 'mortal', x: stallX(k), y: 612, z: 1, stall: idx, say: ['Under the awning, out of the sun. What do you need?', 'Fresh in this morning.'], acts: sell });
+  }
+  for (let x = -3600, j = 0; x <= 5500; x += 520, j++) rm.spots.push([x + (j % 2 ? 120 : 0), j % 2 ? 1160 : 1080]);
+  FRONT.market = [[70, mats.map(([x, c]) => `<polygon points="${x},680 ${x + 280},680 ${x + 320},780 ${x - 40},780" fill="${c}" stroke="rgb(0 0 0 / .4)"/>`).join('') + `<polygon points="${rm.yours},680 ${rm.yours + 280},680 ${rm.yours + 320},780 ${rm.yours - 40},780" fill="rgb(0 0 0 / .25)" stroke="#d6ab4c" stroke-dasharray="10 8" stroke-width="2" opacity=".8"/>`]];
+}
+buildStreet();
 // ---------------------------------------------------------------- state
-const S = { tier: 1, room: 'alchemy', day: 14, hour: 4, stones: 86, taels: 212, here: [], pick: null, lot: null, running: true, dept: null, stall: null, tab: 'posts', bagFor: null, mat: [], tea: false, fair: 3 };
+const S = { sx: 0, tx: 0, tier: 1, room: 'alchemy', day: 14, hour: 4, stones: 86, taels: 212, here: [], pick: null, lot: null, running: true, dept: null, stall: null, tab: 'posts', bagFor: null, mat: [], tea: false, fair: 3 };
 const BAG = [L('Tier 1 Core', '一阶兽核', 16, 'green', 'beast-part'), L('Boar Tusk', '猪牙', 1, 'gray', 'beast-part'), L('Bone-Meal Pill', '骨粉丹', 3, 'white', 'pill'), L('Beast-Blood Vine', '兽血藤', 2, 'white', 'herb'), L('Bone-Shard Talisman', '骨刺符', 4, 'white', 'talisman'), L('Watchtower Spear', '望楼枪', 9, 'white', 'gear'), L('Cold Iron Ingot', '寒铁', 20, 'green', 'material'), L('Rusted Bell', '锈铃', 0, 'gray', 'treasure')];
 const BUYS = { alchemy: ['pill', 'herb', 'beast-part', 'material'], market: ['pill', 'talisman', 'herb', 'beast-part', 'material'], house: ['pill', 'talisman', 'herb', 'beast-part', 'material', 'gear', 'treasure'], bounty: ['beast-part'], teahouse: [] };
 const room = () => ROOMS[S.room];
@@ -436,18 +498,19 @@ function roster(rm, day, hour) {
 // Someone is here from the moment the hour turns. Nobody is drawn walking: the person's own
 // portrait, in ink, floats in from the door and clears into the picture where it stops. A passer
 // nobody has engaged stays ink.
-const doorFor = (rm, spot) => (rm.outdoors ? [spot[0] < 960 ? -110 : 2030, spot[1]] : rm.door);
+const doorFor = (rm, spot) => (rm.outdoors ? [spot[0] + (hash(String(spot[0])) % 2 ? -760 : 760), spot[1]] : rm.door);
 function cue() { const d = $('doorlight'); if (room().outdoors) return; d.classList.add('on'); clearTimeout(cue.t); cue.t = setTimeout(() => d.classList.remove('on'), 2600); }
 function arrive(p, spot, instant, delay = 0) {
   const rm = room(), el = document.createElement('div');
   p.x = spot[0]; p.y = spot[1]; p.spot = spot;
   if (p.role === 'keeper') p.realm = [p.realm === 'qi' ? 'mortal' : p.realm, p.realm, p.realm === 'foundation' ? 'core' : 'foundation'][S.tier];
   el.className = `p ${p.role === 'clerk' ? 'keeper' : p.role === 'teller' ? 'keeper' : p.role}`; el.dataset.id = p.id;
-  el.innerHTML = figure(p.id + S.room, p) + `<div class="plate"><span class="rl">${REALM[p.realm]}</span><span class="s">${esc(brief(p.short))}</span><span class="f">${esc(p.short)}</span></div>`;
+  el.innerHTML = (p.box ? '' : figure(p.id + S.room, p)) + `<div class="plate"><span class="rl">${p.glyph || REALM[p.realm]}</span><span class="s">${esc(brief(p.short))}</span><span class="f">${esc(p.short)}</span></div>`;
   el.onclick = (e) => { e.stopPropagation(); pick(p.id); };
-  const s = scaleAt(p.y) * (p.behind ? .96 : 1), z = spot[2] ?? (p.behind ? 3 : Math.round(p.y / 10)), inked = p.role === 'face' && !p.made;
+  const s = p.box ? 1 : scaleAt(p.y) * (p.behind ? .96 : 1), z = spot[2] ?? (p.behind ? 3 : Math.round(p.y / 10)), inked = p.role === 'face' && !p.made, hw = p.box ? p.box[0] / 2 : 75, hh = p.box ? p.box[1] : 340;
+  if (p.box) { el.classList.add('box'); el.style.width = p.box[0] + 'px'; el.style.height = p.box[1] + 'px'; }
   el.style.setProperty('--un', (1 / s).toFixed(3)); el.style.zIndex = z; el.style.transform = `scale(${s})`;
-  const put = ([x, y]) => { el.style.left = x - 75 + 'px'; el.style.top = y - 340 + 'px'; };
+  const put = ([x, y]) => { el.style.left = x - hw + 'px'; el.style.top = y - hh + 'px'; };
   el.firstChild.style.animationDelay = -(hash(p.id) % 50) / 10 + 's';
   if (inked) el.classList.add('ink');
   if (instant) put([p.x, p.y]);
@@ -497,8 +560,8 @@ function renderRoom() {
   for (const w of rm.ways) h += `<div class="way" style="left:${w.x}px;top:${w.y}px;width:${w.w}px;height:${w.h}px" data-way="${esc(w.tag)}|${esc(w.way)}"><span class="tag">${esc(w.tag)}<i class="${w.open ? 'open' : ''}">${esc(w.way)}</i></span></div>`;
   if (rm.special) { const s = rm.special; h += `<div class="spot act" style="left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px" data-act="${s.act}"><span class="tag" style="top:50%;transform:translate(-50%,-50%)">${esc(s.tag)}</span></div>`; }
   if (rm.shelf) rm.lots.forEach((l, i) => { h += lotCard(l, i, rm.shelf.x + (i % rm.shelf.cols) * rm.shelf.dx, rm.shelf.y + Math.floor(i / rm.shelf.cols) * rm.shelf.dy); });
-  if (rm.stalls) rm.stalls.forEach((lots, s) => lots.forEach((l, i) => { props += `<div class="mini" style="left:${(i > 2 ? 306 : 322) + s * 320 + (i % 3) * (i > 2 ? 90 : 78)}px;top:${i > 2 ? 716 : 676}px;transform-origin:0 0;transform:scale(${i > 2 ? .84 : .7})" data-stall="${s}" data-mini="${i}"><div class="pic"><b class="r-${l.rarity}">${l.hz[0]}</b></div></div>`; }));
-  if (rm.stalls && S.mat.length) S.mat.forEach((l, i) => { props += `<div class="mini" style="left:${1620 + i * 90}px;top:700px;transform-origin:0 0;transform:scale(.84)"><div class="pic"><b class="r-${l.rarity}">${l.hz[0]}</b></div></div>`; });
+  if (rm.stalls) rm.stalls.forEach((lots, s) => rm.matX[s] != null && lots.forEach((l, i) => { props += `<div class="mini" style="left:${rm.matX[s] + (i > 2 ? 6 : 22) + (i % 3) * (i > 2 ? 90 : 78)}px;top:${i > 2 ? 716 : 676}px;transform-origin:0 0;transform:scale(${i > 2 ? .84 : .7})" data-stall="${s}" data-mini="${i}"><div class="pic"><b class="r-${l.rarity}">${l.hz[0]}</b></div></div>`; }));
+  if (rm.stalls && S.mat.length) S.mat.forEach((l, i) => { props += `<div class="mini" style="left:${rm.yours + 40 + i * 90}px;top:700px;transform-origin:0 0;transform:scale(.84)"><div class="pic"><b class="r-${l.rarity}">${l.hz[0]}</b></div></div>`; });
   if (rm.depts) rm.depts.forEach(([hz, n], i) => { h += `<div class="sign ${S.dept === i ? 'on' : ''}" style="left:${400 + i * 330}px;top:176px" data-dept="${i}"><b>${hz}</b><span>${n}</span></div>`; });
   if (rm.posts) {
     h += `<div class="plaques" style="left:560px;top:104px">${[['posts', 'Postings 榜'], ['dragon', 'Hidden Dragon list 潜龙榜'], ['earth', 'Earth list 地榜']].map(([k, n]) => `<button class="${S.tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div>`;
@@ -511,19 +574,16 @@ function renderHud() {
   const rm = room();
   $('hz').textContent = HOURS[S.hour] + '时'; $('hname').textContent = `${HNAME[S.hour]} · day ${S.day}`;
   const reg = S.here.filter((p) => p.regular).length, pass = S.here.filter((p) => p.role === 'face' && !p.regular && !p.made).length;
-  $('count').textContent = `${S.here.length} here · ${reg} regular${reg === 1 ? '' : 's'} · ${pass} passing · seats ${tier().seats}`;
+  $('count').textContent = rm.outdoors ? `${rm.fixed.length} sellers along the street · ${S.here.filter((p) => !p.fixed).length} in the crowd you could stop` : `${S.here.length} here · ${reg} regular${reg === 1 ? '' : 's'} · ${pass} passing · seats ${tier().seats}`;
   $('stones').textContent = S.stones; $('taels').textContent = S.taels;
 }
 // The market street is not a painting of its own: it is the district's street in the panorama,
 // the same one you clicked, with the mats laid in front of it.
-// It is seen from street level, at the figures' own scale: the shop fronts and stalls fill the wall
-// behind the mats, and the street's crowd, in ink, passes in one lane between them.
-const STREET = { dist: .29, foot: 600 };
 let streetEl;
 function street() {
   if (!streetEl) {
     streetEl = document.createElement('iframe'); streetEl.className = 'street'; streetEl.src = 'place-scale-study.html?mode=pano&place=city&bare=1';
-    streetEl.onload = () => { const w = streetEl.contentWindow, t = setInterval(() => { if (!w.studyReady) return; clearInterval(t); w.study.pano({ place: 'city' }); w.study.close(w.study.dn('the West Market'), STREET.dist, STREET.foot / 1.29); window.streetReady = true; }, 200); };
+    streetEl.onload = () => { const w = streetEl.contentWindow, t = setInterval(() => { if (!w.studyReady) return; clearInterval(t); w.study.pano({ place: 'city' }); w.study.close(w.study.dn('the West Market'), STREET.dist, STREET.foot / STREET.k); streetEl.base = w.V.camX; scrollDraw(); window.streetReady = true; }, 200); };
   }
   return streetEl;
 }
@@ -542,7 +602,8 @@ function renderOver() {
   const rm = room(), l = S.lot; let h = '';
   const keeper = S.here.find((p) => p.fixed && (p.role === 'keeper'));
   if (rm.depts && S.dept != null && !l) h += `<div class="panel" style="left:${Math.min(1050, 300 + S.dept * 250)}px;top:252px;width:724px;padding:16px 20px 18px"><button class="x" data-close="dept">×</button><div class="sub" style="margin:0 0 6px">${rm.depts[S.dept][1]} · on this bay’s wall</div><div class="grid" style="height:150px">${rm.deptLots[S.dept].map((q, i) => lotCard(q, i, (i % 6) * 114, 6, 'sm')).join('')}</div></div>`;
-  if (rm.stalls && S.stall != null && !l) h += `<div class="panel" style="left:${Math.min(1100, 200 + S.stall * 300)}px;top:150px;width:724px;padding:16px 20px 18px"><button class="x" data-close="stall">×</button><div class="sub" style="margin:0 0 6px">${esc(rm.fixed[S.stall].name)}’s mat · six lots</div><div class="grid" style="height:150px">${rm.stalls[S.stall].map((q, i) => lotCard(q, i, (i % 6) * 114, 6, 'sm')).join('')}</div></div>`;
+  const seller = rm.stalls && S.stall != null && rm.fixed.find((k) => k.stall === S.stall);
+  if (seller && !l) h += `<div class="panel" style="left:${Math.max(40, Math.min(1156, seller.x - S.sx - 362))}px;top:${seller.box ? 196 : 150}px;width:724px;padding:16px 20px 18px"><button class="x" data-close="stall">×</button><div class="sub" style="margin:0 0 6px">${esc(seller.name || seller.short)} · six lots</div><div class="grid" style="height:150px">${rm.stalls[S.stall].map((q, i) => lotCard(q, i, (i % 6) * 114, 6, 'sm')).join('')}</div></div>`;
   if (l) {
     const price = priceOf(l), off = rm.special?.act === 'face' ? Math.round(price * .95) : price, can = l.left > 0 && S.stones >= off;
     h += `<div class="panel" style="left:${rm.shelf ? 986 : 560}px;top:${rm.shelf ? 172 : rm.depts ? 252 : 150}px;width:${rm.shelf ? 880 : 800}px;${rm.shelf ? 'height:452px' : 'padding:18px 22px'}"><button class="x" data-close="lot">×</button><div class="two" style="grid-template-columns:${rm.shelf ? 300 : 200}px 1fr"><div class="pic"><b class="r-${l.rarity}" style="font-size:${rm.shelf ? 150 : 100}px">${l.hz[0]}</b><small>item portrait · 1:1</small>${l.left ? '' : '<div class="stamp" style="font-size:60px">售罄</div>'}</div>
@@ -576,7 +637,7 @@ function renderTalk() {
   t.innerHTML = `<div class="bust ${p.role === 'face' && !p.made ? 'ink' : ''}">${figure(p.id + S.room, p)}<small>portrait · bust</small></div>
     <div class="words"><div class="who"><span class="name">${esc(p.name || p.short[0].toUpperCase() + p.short.slice(1))}</span><span class="read">${esc(p.read)}${p.why && p.role === 'cast' ? ' · ' + esc(p.why) : ''}</span></div><div class="line">${said}</div>
     <div class="free"><input id="free" placeholder="…or say or do anything, in your own words" /><button class="btn q" id="leaveBtn">Step away</button></div></div>
-    <div class="acts"><div class="lab">${p.fixed ? 'Staff · always here in its hours' : p.regular ? 'A regular · this seat, this hour, most days' : p.role === 'face' && !p.made ? 'A passer-by · ink until you engage them' : p.role === 'face' ? 'A passer-by you have met · now kept' : 'Of the region’s cast · here on their own business'}</div><div class="list">${acts.map(([n, a]) => `<button class="btn" data-a="${a}">${esc(n)}</button>`).join('')}</div></div>`;
+    <div class="acts"><div class="lab">${p.fixed && p.role === 'face' ? (p.made ? 'A seller you have met · now kept' : 'A seller for the day · ink until you deal with them') : p.fixed ? 'Staff · always here in its hours' : p.regular ? 'A regular · this seat, this hour, most days' : p.role === 'face' && !p.made ? 'A passer-by · ink until you engage them' : p.role === 'face' ? 'A passer-by you have met · now kept' : 'Of the region’s cast · here on their own business'}</div><div class="list">${acts.map(([n, a]) => `<button class="btn" data-a="${a}">${esc(n)}</button>`).join('')}</div></div>`;
   t.classList.add('on');
   $('free').onkeydown = (e) => { if (e.key === 'Enter' && e.target.value.trim()) { S.said = `<em>You: ${esc(e.target.value.trim())}</em><br />The narrator takes it from here, as in going in.`; renderTalk(); } e.stopPropagation(); };
   $('leaveBtn').onclick = () => { S.pick = null; S.stall = null; S.dept = null; S.lot = null; renderRoom(); renderTalk(); renderOver(); };
@@ -624,7 +685,7 @@ $('stage').addEventListener('click', (e) => {
   if ((v = d('tab'))) { S.tab = v; S.post = null; renderRoom(); return renderOver(); }
   if ((v = d('post')) != null) { S.post = +v; S.card = null; renderRoom(); return renderOver(); }
   if ((v = d('dept')) != null) { S.dept = +v; S.lot = null; S.pick = 'c' + v; renderRoom(); renderTalk(); return renderOver(); }
-  if ((v = d('mini')) != null) { S.stall = +d('stall'); S.lot = rm.stalls[S.stall][+v]; S.pick = 's' + S.stall; renderTalk(); renderOver(); return bubble(`${priceOf(S.lot)}. Not a stone less.`, 's' + S.stall); }
+  if ((v = d('mini')) != null) { S.stall = +d('stall'); S.lot = rm.stalls[S.stall][+v]; S.pick = rm.fixed.find((k) => k.stall === S.stall).id; renderTalk(); renderOver(); return bubble(`${priceOf(S.lot)}. Not a stone less.`, S.pick); }
   if ((v = d('lot')) != null) { S.lot = lotsNow()[+v]; S.card = null; if (!S.pick) S.pick = rm.fixed[0].id; renderRoom(); renderTalk(); renderOver(); return bubble(S.lot.left ? (S.lot.left < 3 ? `Only ${S.lot.left} left of those.` : 'Good choice. Those move.') : 'Gone. You are a day late.'); }
   if ((v = d('bag')) != null && v !== '') { const l = BAG[+v]; if (S.bagFor === 'mat') { if (S.mat.length < 2) S.mat.push(l); renderRoom(); toast('Laid out. Whoever drifts by may buy it while you stand here.'); } else { const got = Math.max(1, Math.round(l.price * .4)); S.stones += got; renderHud(); bubble(`${got}. No more than that.`); } return; }
   if ((v = d('act'))) { if (v === 'mat') return openBag('mat'); if (v === 'rumor') { pick('host'); return act('rumor'); } if (v === 'commission') { pick('keeper'); return act('commission'); } if (v === 'hireinfo') return toast('Hunters, gatherers and grave-robbers wait here by the hour. Click one.'); return toast('The factor has you in the ledger as fair: 5% off at this counter.'); }
@@ -638,11 +699,35 @@ $('back').onclick = (e) => { e.stopPropagation(); toast('Back to the district’
 setInterval(() => { if (S.running) tick(); }, 24000);
 
 function go(id) {
-  Object.assign(S, { room: id, pick: null, lot: null, dept: null, stall: null, post: null, card: null, bubble: null, here: [], tab: 'posts' });
+  Object.assign(S, { sx: 0, tx: 0, room: id, pick: null, lot: null, dept: null, stall: null, post: null, card: null, bubble: null, here: [], tab: 'posts' });
   $('people').innerHTML = (FRONT[id] || []).map(([z, g]) => `<svg class="front" style="z-index:${z}" viewBox="0 0 1920 1080">${tint(g)}</svg>`).join('') + '<div id="props"></div>'; closeBag(); renderHead(); renderRoom();
   for (const f of room().fixed) { f.fixed = true; arrive(f, [f.x, f.y, f.z], true); }
-  populate(true); renderTalk(); renderOver();
+  if (room().outdoors) S.sx = S.tx = room().start;
+  populate(true); renderTalk(); renderOver(); strip(); scrollDraw();
 }
+// The street scrolls: drag it, turn the wheel, use the arrow keys or click the strip. Everything
+// that stands in the street moves together, and the panorama behind is told where the camera is.
+const clampX = (x) => Math.max(-STREET.half, Math.min(STREET.half, x));
+function scrollDraw() {
+  const on = !!room().outdoors, t = on ? `translateX(${-S.sx}px)` : '';
+  $('people').style.transform = t; $('room').style.transform = t;
+  if (on && streetEl && streetEl.base != null) streetEl.contentWindow.V.camX = streetEl.base + S.sx / U;
+  const w = $('strip').querySelector('.win'); if (w) w.style.left = ((S.sx + STREET.half) / (2 * STREET.half + 1920)) * 100 + '%';
+}
+function strip() {
+  const rm = room(), el = $('strip'), span = 2 * STREET.half + 1920, at = (x) => ((x + STREET.half) / span) * 100;
+  el.classList.toggle('on', !!rm.outdoors); $('hint').style.display = rm.outdoors ? 'none' : '';
+  if (!rm.outdoors) return;
+  el.innerHTML = `<span>${esc(rm.back)} · ${esc(rm.name)} · drag, scroll or ← → along the street · ${rm.fixed.length} sellers</span><div class="track" id="track">${rm.fixed.map((k) => (k.box ? `<i style="left:${at(k.x)}%">${k.glyph}</i>` : `<i class="mat" style="left:${at(k.x)}%"></i>`)).join('')}<div class="win" style="width:${(1920 / span) * 100}%"></div></div>`;
+  $('track').onclick = (e) => { e.stopPropagation(); const b = $('track').getBoundingClientRect(); S.tx = clampX(((e.clientX - b.left) / b.width) * span - STREET.half - 960); };
+}
+(function loop() { if (room().outdoors && Math.abs(S.tx - S.sx) > .4) { S.sx += (S.tx - S.sx) * .2; if (Math.abs(S.tx - S.sx) <= .4) S.sx = S.tx; scrollDraw(); if (S.stall != null && !S.lot) renderOver(); } requestAnimationFrame(loop); })();
+let drag = null;
+$('stage').addEventListener('mousedown', (e) => { if (!room().outdoors || e.target.closest('.p, .mini, .lot, .spot, .panel, .talk, .bag, .strip, .study, .hud, .head, button, input')) return; drag = { x: e.clientX, sx: S.sx, moved: false }; });
+addEventListener('mousemove', (e) => { if (!drag) return; const k = $('stage').getBoundingClientRect().width / 1920, dx = (e.clientX - drag.x) / k; if (Math.abs(dx) > 5) { drag.moved = true; $('stage').classList.add('grab'); } if (drag.moved) { S.tx = S.sx = clampX(drag.sx - dx); scrollDraw(); } });
+addEventListener('mouseup', () => { drag = null; $('stage').classList.remove('grab'); });
+$('stage').addEventListener('wheel', (e) => { if (!room().outdoors || e.target.closest('.talk, .bag, .panel')) return; e.preventDefault(); S.tx = clampX(S.tx + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * 1.6); }, { passive: false });
+addEventListener('keydown', (e) => { if (!room().outdoors || e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft') S.tx = clampX(S.tx - 520); if (e.key === 'ArrowRight') S.tx = clampX(S.tx + 520); });
 const fit = () => { const s = Math.min(innerWidth / 1920, innerHeight / 1080); $('stage').style.transform = `translate(${(innerWidth - 1920 * s) / 2}px,${(innerHeight - 1080 * s) / 2}px) scale(${s})`; };
 addEventListener('resize', fit); fit();
 const q = new URLSearchParams(location.search);
@@ -650,7 +735,7 @@ if (q.get('hour')) S.hour = +q.get('hour');
 if (q.get('tier')) S.tier = +q.get('tier');
 if (q.get('run') === '0') { S.running = false; $('run').classList.remove('on'); }
 go(ROOMS[q.get('room')] ? q.get('room') : 'alchemy');
-window.study = { go, tick, pick, act, S, lot: (i) => { S.lot = lotsNow()[i]; renderRoom(); renderOver(); } };
+window.study = { go, tick, pick, act, S, scroll: (x) => { S.tx = clampX(x); }, lot: (i) => { S.lot = lotsNow()[i]; renderRoom(); renderOver(); } };
 window.roomReady = true;
 </script>
 </body>

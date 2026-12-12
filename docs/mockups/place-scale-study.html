@@ -1995,7 +1995,7 @@ function promenade(g,p,d,t,alpha) {
   // cloth awning, a table of goods and its keeper in ink. The crowd passes in front of them.
   if(BARE && shops) for(let k=Math.ceil(-width/236);k<width/236;k++) {
     const sx=k*118+16*Math.sin(k*1.7);
-    if(Math.abs(sx+d.x-V.camX)>z*900) continue;
+    if(((k%6)+6)%6>1 || Math.abs(sx+d.x-V.camX)>z*900) continue; // stalls stand in pairs; the four places between are open ground for mats
     const q=mulberry32(hash(d.key+'stall'+k)), w=range(q,78,98), cloth=[P.roofRed,P.azure,P.mal,P.ochre][Math.floor(q()*4)];
     drawPerson(g,sx+range(q,-14,14),-12,42,P.ink);
     g.fillStyle=P.ink; g.fillRect(sx-w/2,-64,3,66); g.fillRect(sx+w/2-3,-64,3,66);
