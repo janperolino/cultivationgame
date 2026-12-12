@@ -497,7 +497,7 @@ function miniGrandSect(g, x, y, S, r) {
 const MINI = { village: miniVillage, town: miniTown, city: miniCity, smallSect: miniSmallSect, grandSect: miniGrandSect };
 
 // ============================================================== 1. miniatures on a squeezed map
-const view = { mode: 'mini', place: 'grand', p: 0.33, hover: null, camX: 0, layer: 0, chain: ['region'], anim: null };
+const view = { mode: 'terrace', place: 'grand', p: 0.33, hover: null, camX: 0, layer: 0, chain: ['region'], anim: null };
 const sizeOf = (pl, p = view.p) => 55 * Math.pow(pl.li / 2, p);
 const extentOf = (pl, S) => ({ village: [S * 0.8, S * 0.5], town: [S * 0.7, S * 0.6], city: [S * 0.6, S * 0.62], smallSect: [S * 0.7, S * 0.9], grandSect: [S * 0.7, S * 0.95] })[pl.kind];
 let regionCache = null, regionKey = '';
@@ -828,6 +828,7 @@ function buildLayer(id) {
     g.fillStyle = mix(P.stone, P.bg, 0.25); g.beginPath(); g.moveTo(1170, 120); g.lineTo(1190, 120); g.lineTo(1260, H); g.lineTo(1100, H); g.fill();
     hots.push({ x: 1360, y: 735, r: 60, label: 'the street of lanterns', to: 'street' });
   } else if (id === 'street') { sceneFromCluster(g, 'street', 1.3, COL - 80, r); }
+  else if (id.startsWith('d:')) { const cid = id.slice(2), w = CL[cid].w, sc = Math.min(1.1, (W - COL + 160) / w); sceneFromCluster(g, cid, sc, COL + (W - COL - w * sc) / 2, r); }
   else if (id === 'small2') { sceneFromCluster(g, 'smallMain', 1.2, COL + 60, r); }
   else if (id === 'grand2') { sceneFromCluster(g, 'mainPeak', 1.1, COL - 120, r); hots.push({ x: COL - 120 + 950 * 1.1, y: 190, r: 70, label: 'the Hall of Heaven’s Sword', to: 'grand3' }); }
   else if (id === 'grand3') {
@@ -891,9 +892,304 @@ function drawDescent(g, t, now) {
   g.restore();
 }
 
+// ============================================================== 4. terraces: scroll rows going back
+// Jan, after the three: mix scroll and descent. A place opens as rows of scroll stacked into the
+// distance, seen from a little above: the row you stand on big at the bottom, the rows behind it
+// higher, smaller and hazier, peeking over it (Guo Xi's "deep distance", LittleBigPlanet's planes,
+// Paper Mario's stage flats). Bigger places have more rows and a bigger land behind them. Three
+// layouts to compare: rows straight back, rings inward, rows climbing a slope. You move by clicking.
+const DN = {
+  village: ['Cold Spring', '寒泉'], fields: ['the river fields', '田'], townGate: ['the town gate', '镇门'], street: ['the street of lanterns', '灯街'],
+  templeHill: ['Temple Hill', '寺山'], ferry: ['the ferry', '渡口'], suburb: ['the outer suburb', '城郊'], cityGate: ['the south gate', '南门'],
+  market: ['the West Market', '西市'], drum: ['the drum towers', '鼓楼'], palace: ["the prefect's palace", '府衙'], farGate: ['the north gate', '北门'],
+  sectFoot: ['the mountain gate', '山门'], outerStair: ['the outer court', '外院'], mainPeak: ['the main peak', '主峰'], swordPeak: ['Sword-Washing Peak', '洗剑峰'],
+  pillPeak: ['Pill Cauldron Peak', '丹鼎峰'], scripture: ['the Scripture Pavilion', '藏经阁'], isles: ['the floating isles', '浮岛'], beasts: ['Myriad Beast Valley', '万兽谷'],
+  ancestor: ["the Ancestor's Peak", '祖师峰'], smallMain: ['the main peak', '主峰'], sidePeak: ['the side peak', '侧峰'],
+};
+// Districts with a composed layer of their own; the rest open as their cluster drawn full size.
+const DIST = { street: 'street', market: 'city2', mainPeak: 'grand2', smallMain: 'small2' };
+const FINDS = ['an old sword buried to the hilt', "a hermit's hut", 'a stone tablet, half worn away', 'a spirit herb in a crack', 'a broken formation flag',
+  "a fox spirit's shrine", 'a sealed cave mouth', "a lost disciple's token", 'a beggar who is not a beggar', 'a well that hums at night', 'a grave with fresh incense', 'a crane with a letter'];
+const RW = (en, hz, items, need = 0) => ({ en, hz, items, need });
+const ROWS = {
+  straight: {
+    village: [RW('Cold Spring', '寒泉', ['village'])],
+    town: [RW('the river fields', '田野', ['fields', 'townGate']), RW('the market street', '街市', ['street', 'templeHill'])],
+    city: [RW('the river suburbs', '城郊', ['ferry', 'suburb']), RW('the south wards', '南坊', ['cityGate', 'market']), RW('the temple quarter', '寺坊', ['drum', 'street', 'templeHill'], 1), RW('the Inner City', '内城', ['palace', 'farGate'], 2)],
+    small: [RW('the mountain foot', '山脚', ['sectFoot']), RW('the outer court', '外院', ['outerStair', 'sidePeak'], 1), RW('the main peak', '主峰', ['smallMain'], 2)],
+    grand: [RW('the mountain gate', '山门', ['sectFoot', 'outerStair']), RW('the outer peaks', '外峰', ['swordPeak', 'pillPeak', 'beasts'], 1), RW('the inner peaks', '内峰', ['mainPeak', 'scripture'], 2), RW('the floating isles', '浮岛', ['isles'], 2), RW("the Ancestor's Peak", '祖峰', ['ancestor'], 3)],
+  },
+  rings: {
+    village: [RW('Cold Spring', '寒泉', ['village'])],
+    town: [RW('outside the walls', '镇外', ['fields', 'townGate', 'farGate']), RW('inside the walls', '镇内', ['street', 'templeHill'])],
+    city: [RW('outside the walls', '城外', ['ferry', 'suburb', 'cityGate']), RW('the outer wards', '外坊', ['market', 'drum', 'farGate']), RW('the inner wards', '内坊', ['street', 'templeHill'], 1), RW('the Inner City', '内城', ['palace'], 2)],
+    small: [RW('outside the gate', '门外', ['sectFoot', 'sidePeak']), RW('the outer court', '外院', ['outerStair'], 1), RW('the main peak', '主峰', ['smallMain'], 2)],
+    grand: [RW('outside the gate', '门外', ['sectFoot', 'outerStair', 'beasts']), RW('the outer ring of peaks', '外峰', ['swordPeak', 'pillPeak', 'scripture'], 1), RW('the inner ring', '内峰', ['mainPeak', 'isles'], 2), RW("the Ancestor's Peak", '祖峰', ['ancestor'], 3)],
+  },
+};
+ROWS.climb = ROWS.straight;
+// Rows beyond the last you can walk: the rest of the place, fading to the horizon.
+const EXTRA = { village: 0, town: 1, city: 3, small: 1, grand: 3 };
+const WHY = (pl, need) => (pl.kind.endsWith('Sect') ? ['', 'outer disciples only', 'inner disciples only', 'elders only'] : ['', "needs a resident's tally", "needs the prefect's summons", 'by imperial decree'])[need];
+const STAND = [['Stranger', '客'], ['Known', '识'], ['Trusted', '信'], ['Honoured', '尊']];
+const LAYOUTS = [{ id: 'straight', en: 'Straight back', hz: '直' }, { id: 'rings', en: 'Rings inward', hz: '环' }, { id: 'climb', en: 'Up the slope', hz: '登' }];
+// The rings' walls and wards, tiled along a ring's front edge.
+CL.ringWall = { w: 1200, draw(g, w) { drawWall(g, 0, w, GY + 70, 150); for (const x of [w * 0.25, w * 0.75]) drawHall(g, x, GY - 80, 110, { plat: 0 }); } };
+CL.ringGate = { w: 1200, draw(g, w) { drawWall(g, 0, w, GY + 70, 150); drawGateTower(g, w / 2, GY + 70, 300, 150); drawBanner(g, w * 0.3, GY - 80, 90); drawBanner(g, w * 0.7, GY - 80, 90); } };
+CL.ringWard = { w: 1200, draw(g, w) {
+  const gr = g.createLinearGradient(0, GY - 520, 0, GY + 70); gr.addColorStop(0, 'rgba(120,170,230,0)'); gr.addColorStop(1, 'rgba(120,170,230,0.2)'); g.fillStyle = gr; g.fillRect(0, GY - 520, w, 590);
+  g.strokeStyle = mix(P.goldHi, P.goldHi, 0, 0.75); g.lineWidth = 2.5; g.beginPath(); g.moveTo(0, GY + 70); g.lineTo(w, GY + 70); g.stroke();
+  for (let x = 75; x < w; x += 150) { g.fillStyle = P.stone; g.fillRect(x - 5, GY + 6, 10, 64); g.fillStyle = '#e9dcbc'; g.fillRect(x - 7, GY + 14, 14, 34); g.fillStyle = '#b8352a'; g.fillRect(x - 3, GY + 20, 6, 20); glow(g, x, GY + 20, 46, 0.35); }
+} };
+
+const T = { layout: 'straight', standing: 1, chain: ['region'], tz: 0, camZ: 0, camX: 0, tcamX: 0, revealed: new Map(), found: new Set(), toast: null, anim: null, hover: null, last: 0, drag: null, mx: -999, my: -999, btns: [], gaugeHits: [] };
+const HY = 270, YB = 955, DZ = 0.75, CS = 0.6, RISE = 210, TCX = COL + (W - COL) / 2, BDW = 3600;
+let stack = null;
+function buildStack(pid, lay) {
+  const pl = byId[pid], r = mulberry32(hash(`st${pid}${lay}`));
+  const rows = ROWS[lay][pid].map((d, i) => { let x = 0; const items = d.items.map((id) => { const it = { id, x, w: CL[id].w }; x += CL[id].w - 80; return it; }); return { ...d, i, items, len: x + 80 }; });
+  if (lay !== 'rings') { const L = Math.max(...rows.map((q) => q.len)); for (const q of rows) { const sum = q.items.reduce((a, it) => a + it.w, 0), gap = (L - sum) / q.items.length; let x = gap / 2; for (const it of q.items) { it.x = x; x += it.w + gap; } q.len = L; } }
+  for (const q of rows) {
+    for (const it of q.items) it.x -= q.len / 2;
+    q.secrets = []; const n = 1 + (r() < 0.6 ? 1 : 0) + (q.len > 3000 ? 1 : 0), used = new Set();
+    for (let k = 0; k < n; k++) { const it = q.items[Math.floor(r() * q.items.length)]; let name; do name = FINDS[Math.floor(r() * FINDS.length)]; while (used.has(name)); used.add(name); q.secrets.push({ key: `${pid}|${lay}|${q.i}|${k}`, x: it.x + it.w * range(r, 0.15, 0.85), y: GY - range(r, 30, 300), name }); }
+    if (lay === 'rings' && q.i > 0) { const sect = pl.kind.endsWith('Sect'), half = q.len * 0.55, n2 = Math.ceil((half * 2) / 1200) | 1; q.front = []; for (let k = 0; k < n2; k++) q.front.push({ id: sect ? 'ringWard' : k === n2 >> 1 ? 'ringGate' : 'ringWall', x: (k - n2 / 2) * 1200, w: 1200 }); }
+  }
+  const L = Math.max(...rows.map((q) => q.len)), pool = rows.flatMap((q) => q.items.map((it) => it.id)), extra = [];
+  for (let k = 0; k < EXTRA[pid]; k++) { const items = [], half = L * (0.55 + k * 0.2); let x = -half + range(r, -300, 0); while (x < half) { const id = pool[Math.floor(r() * pool.length)]; items.push({ id, x, w: CL[id].w }); x += CL[id].w - 60; } extra.push({ i: rows.length + k, items, ghost: true, len: half * 2 }); }
+  return { pid, lay, rows, extra, L, key: `${pid}|${lay}` };
+}
+function curStack() { const k = `${view.place}|${T.layout}`; if (!stack || stack.key !== k) stack = buildStack(view.place, T.layout); return stack; }
+function proj(i) { const d = i - T.camZ, rel = 1 + d * DZ; if (rel < 0.3) return null; const s = 1 / rel, k = CS * s; let base = HY + (YB - HY) * s; if (T.layout === 'climb') base -= d * RISE * k; return { s, k, base, d }; }
+const tsx = (wx, pj) => TCX + (wx - T.camX) * pj.k;
+const seenKey = (i) => `${view.place}|${T.layout}|${i}`;
+function reachable(i) { const S = curStack(); for (let j = 0; j <= i && j < S.rows.length; j++) if (S.rows[j].need > T.standing) return false; return i < S.rows.length; }
+const tcache = new Map();
+function tcl(id, rs) {
+  const key = `${id}|${rs}|${P.name}|${view.place}`; let e = tcache.get(key); if (e) { tcache.delete(key); tcache.set(key, e); return e; }
+  const w = CL[id].w, c = mk((w + PAD * 2) * rs, H * rs), g = c.getContext('2d', { willReadFrequently: rs < 0.5 });
+  g.scale(rs, rs); g.translate(PAD, 0); CL[id].draw(g, w, mulberry32(hash(key)), byId[view.place]);
+  if (!id.startsWith('ring')) {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-in';
+    const m = g.createLinearGradient(0, 0, c.width, 0), f = PAD / (w + PAD * 2), f2 = (PAD + 120) / (w + PAD * 2);
+    m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(f * 0.5, 'rgba(0,0,0,0.6)'); m.addColorStop(f2, '#000'); m.addColorStop(1 - f2, '#000'); m.addColorStop(1 - f * 0.5, 'rgba(0,0,0,0.6)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = m; g.fillRect(0, 0, c.width, c.height);
+  }
+  e = { c }; tcache.set(key, e); while (tcache.size > 48) tcache.delete(tcache.keys().next().value);
+  return e;
+}
+function sil(e, kind) {
+  if (e[kind]) return e[kind];
+  const s = mk(e.c.width, e.c.height), sg = s.getContext('2d'); sg.drawImage(e.c, 0, 0); sg.globalCompositeOperation = 'source-in';
+  sg.fillStyle = kind === 'ink' ? (night() ? '#0c1119' : '#6a604f') : night() ? mixHex(P.bg, '#9fb3d4', 0.36) : `rgb(${P.mist})`; sg.fillRect(0, 0, s.width, s.height);
+  return (e[kind] = s);
+}
+const bdCache = new Map();
+function backdrop(S) {
+  const key = `${S.key}|${P.name}`; if (bdCache.has(key)) return bdCache.get(key);
+  const pl = byId[S.pid], c = mk(BDW, HY + 170), g = c.getContext('2d'), r = mulberry32(hash(key)), big = Math.log10(pl.li) / 3, sect = pl.kind.endsWith('Sect');
+  const n = Math.round(sect ? 10 + big * 14 : 12 + big * 30);
+  for (let i = 0; i < n; i++) { const x = range(r, 0, BDW), w = range(r, 160, 380) * (sect ? 0.6 : 1.2), h = range(r, 60, 130) * (sect ? 1 + big * 0.35 : 0.75); drawPeak(g, x, HY + 40, w, h, hash(`bd${i}${key}`), { kind: sect && r() < 0.6 ? 'pillar' : 'mount', far: sect ? 0.8 : 0.74, mist: 0.85, mistH: 0.55 }); }
+  if (!sect && pl.kind !== 'village') {
+    const cw = BDW * (0.06 + big * big * 0.75), x0 = BDW / 2 - cw / 2;
+    for (let row = 0; row < 3; row++) for (let x = x0 + row * 9; x < x0 + cw; x += range(r, 12, 24)) drawHouse(g, x, HY + 22 + row * 12 + r() * 6, range(r, 12, 22) * (1 + row * 0.25), r() < 0.08 ? P.roofGreen : P.roofDark, true);
+    for (let k = 0; k < Math.round(big * 7); k++) drawPagoda(g, x0 + r() * cw, HY + 30, range(r, 18, 30), 7);
+    drawWall(g, x0 - 30, x0 + cw + 30, HY + 62, 12);
+  }
+  if (sect) for (let i = 0; i < Math.round(big * 9); i++) drawIsle(g, range(r, 200, BDW - 200), range(r, 70, HY - 30), range(r, 40, 110), hash(`bi${i}${key}`), { hall: r() < 0.5 ? 0.5 : 0, trees: 1, glow: false });
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = mistA(0.36); g.fillRect(0, 0, BDW, c.height);
+  g.globalCompositeOperation = 'source-over'; mistBand(g, 0, BDW, HY + 40, 90, 0.5);
+  bdCache.set(key, c); return c;
+}
+let cliffC = null, cliffKey = ''; // { c, mist }
+function cliffTile() {
+  if (cliffKey === P.name) return cliffC;
+  const c = mk(1200, 420), g = c.getContext('2d'), r = mulberry32(51), p = new Path2D(); p.moveTo(0, 420); p.lineTo(0, 16);
+  for (let x = 40; x < 1200; x += 40) p.lineTo(x, 8 + r() * 22); p.lineTo(1200, 16); p.lineTo(1200, 420); p.closePath();
+  const gr = g.createLinearGradient(0, 0, 0, 420); gr.addColorStop(0, P.mal); gr.addColorStop(0.12, P.ochre); gr.addColorStop(0.65, P.rock); gr.addColorStop(1, mix(P.rock, P.bg, 0.5)); g.fillStyle = gr; g.fill(p);
+  g.save(); g.clip(p); g.strokeStyle = inkA(0.3); g.lineWidth = 1.2; g.beginPath();
+  for (let i = 0; i < 320; i++) { const x = r() * 1200, y = 20 + r() * 380, L = range(r, 14, 40); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 10, y + L); }
+  g.stroke(); g.strokeStyle = inkA(0.22); g.beginPath(); for (let k = 0; k < 6; k++) { const y = 60 + k * 60 + r() * 20; g.moveTo(0, y); for (let x = 0; x <= 1200; x += 60) g.lineTo(x, y + (r() - 0.5) * 14); } g.stroke();
+  g.fillStyle = P.tree; for (let i = 0; i < 60; i++) { g.beginPath(); g.ellipse(r() * 1200, 18 + Math.pow(r(), 2) * 200, range(r, 8, 22), range(r, 3, 7), 0, 0, 7); g.fill(); }
+  g.restore(); g.globalCompositeOperation = 'destination-out'; const mg = g.createLinearGradient(0, 200, 0, 420); mg.addColorStop(0, 'rgba(0,0,0,0)'); mg.addColorStop(1, '#000'); g.fillStyle = mg; g.fillRect(0, 200, 1200, 220);
+  cliffC = { c }; cliffKey = P.name; return cliffC;
+}
+function rowReveal(row, now) { if (row.ghost || !reachable(row.i)) return 0; const t0 = T.revealed.get(seenKey(row.i)); return t0 === undefined ? 0 : clamp((now - t0) / 900); }
+function drawRow(g, row, t, now) {
+  const pj = proj(row.i); if (!pj) return;
+  const fade = pj.d < 0 ? clamp(1 - (pj.s - 1) / 0.5) : 1; if (fade <= 0.01) return;
+  const k = pj.k, rs = k > 0.32 ? 0.6 : 0.3, haze = clamp((1 - pj.s) * 1.05, 0, 0.8) + (row.ghost ? 0.1 : 0), rv = rowReveal(row, now), sect = byId[view.place].kind.endsWith('Sect');
+  const draw = (list) => { for (const it of list) {
+    const x = tsx(it.x - PAD, pj), ww = (it.w + PAD * 2) * k; if (x > W || x + ww < 0) continue;
+    const e = tcl(it.id, rs), y = pj.base - GY * k, hh = H * k;
+    g.globalAlpha = fade; g.drawImage(e.c, x, y, ww, hh);
+    const hz = clamp(haze + (1 - rv) * 0.3, 0, 0.88); if (hz > 0.02) { g.globalAlpha = fade * hz; g.drawImage(sil(e, 'mist'), x, y, ww, hh); }
+  } };
+  g.save(); draw(row.items); if (row.front) draw(row.front); g.restore();
+  let foot = pj.base + 20 * k;
+  if (T.layout === 'climb') {
+    const ce = cliffTile(), tw = 1200 * k, top = pj.base + 110 * k, hh = RISE * 1.7 * k, x0 = tsx(-row.len / 2 - 400, pj), x1 = tsx(row.len / 2 + 400, pj), cm = sil(ce, 'mist');
+    g.save(); for (let x = x0; x < x1; x += tw - 1) if (x < W && x + tw > 0) { g.globalAlpha = fade; g.drawImage(ce.c, x, top, tw, hh); if (haze > 0.02) { g.globalAlpha = fade * haze; g.drawImage(cm, x, top, tw, hh); } } g.restore();
+    foot = top + hh * 0.8;
+  }
+  cloudBank(g, tsx(Math.sin(t * 0.07 + row.i) * 220, pj), foot, row.len * k * 1.15, 130 * k, mulberry32(row.i * 31 + 7), (sect || T.layout === 'climb' ? 0.75 : 0.35) * fade);
+  if (!row.ghost && !reachable(row.i)) cloudBank(g, tsx(Math.sin(t * 0.05 + row.i) * 300, pj), pj.base - 250 * k, row.len * k, 280 * k, mulberry32(row.i + 90), 0.6 * fade);
+}
+function star(g, x, y, s, a) { g.fillStyle = `rgba(235,248,255,${clamp(a)})`; g.beginPath(); g.moveTo(x, y - s); g.quadraticCurveTo(x, y, x + s, y); g.quadraticCurveTo(x, y, x, y + s); g.quadraticCurveTo(x, y, x - s, y); g.quadraticCurveTo(x, y, x, y - s); g.fill(); }
+function seal(g, x, y, s = 30) { g.save(); g.fillStyle = '#b8352a'; g.fillRect(x - s / 2, y - s / 2, s, s); g.strokeStyle = '#f4e2c8'; g.lineWidth = 1; g.strokeRect(x - s / 2 + 3, y - s / 2 + 3, s - 6, s - 6); g.font = `${Math.round(s * 0.62)}px 'Ma Shan Zheng'`; g.fillStyle = '#f4e2c8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('禁', x, y + 1); g.restore(); }
+function canvasBtn(g, id, x, y, w, label, on = true) {
+  const hot = T.hover && T.hover.btn === id; g.save(); g.fillStyle = hot ? 'rgba(30,24,12,0.92)' : 'rgba(7,8,11,0.78)'; g.fillRect(x - w / 2, y - 17, w, 34);
+  g.strokeStyle = on ? (hot ? P.goldHi : 'rgba(217,180,106,0.6)') : 'rgba(120,128,140,0.4)'; g.lineWidth = 1; g.strokeRect(x - w / 2 + 0.5, y - 16.5, w - 1, 33);
+  g.font = '500 14px Inter'; g.fillStyle = on ? '#efe9dc' : '#59606b'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, x, y + 1); g.restore();
+  if (on) T.btns.push({ id, x0: x - w / 2, x1: x + w / 2, y0: y - 17, y1: y + 17 });
+}
+function stackOverlay(g, S, t, now) {
+  const pl = byId[view.place], settled = Math.abs(T.camZ - T.tz) < 0.04, cur = S.rows[T.tz], pj = proj(T.tz);
+  T.btns = []; T.gaugeHits = [];
+  // the rows behind: their names, and the seal on those you may not enter
+  for (const row of S.rows) {
+    if (row.i <= T.tz || row.i > T.tz + 2) continue; const q = proj(row.i); if (!q) continue;
+    const lock = !reachable(row.i), seen = T.revealed.has(seenKey(row.i)), hot = T.hover && T.hover.row === row.i && !T.hover.item;
+    const x = clamp(tsx(0, q), COL + 220, W - 480), y = q.base - 330 * q.k - 30;
+    cartouche(g, x, y, row.en, row.hz, lock ? `sealed · ${WHY(pl, row.need)}` : hot ? 'click to walk there' : seen ? '' : 'not yet walked', hot);
+    if (lock) seal(g, x, y - 26, 30);
+  }
+  if (settled && cur) {
+    for (const it of cur.items) {
+      const x = tsx(it.x + it.w / 2, pj); if (x < COL - 100 || x > W + 100) continue;
+      const hot = T.hover && T.hover.item === it, cx = clamp(x, COL + 160, W - 380);
+      if (hot) { g.save(); g.strokeStyle = mix(P.goldHi, P.goldHi, 0, 0.8); g.lineWidth = 1.5; g.setLineDash([5, 6]); g.beginPath(); g.ellipse(x, pj.base + 6, it.w * pj.k * 0.42, 14, 0, 0, 7); g.stroke(); g.restore(); }
+      cartouche(g, cx, pj.base + 12, DN[it.id][0], DN[it.id][1], hot ? 'click to go in' : '', hot);
+    }
+    if (rowReveal(cur, now) >= 1) for (const s of cur.secrets) {
+      const x = tsx(s.x, pj), y = pj.base + (s.y - GY) * pj.k; if (x < COL || x > W) continue;
+      if (T.found.has(s.key)) { g.save(); g.strokeStyle = P.goldHi; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 8, 0, 7); g.stroke(); g.font = "italic 600 15px 'Cormorant Garamond'"; g.fillStyle = '#fff1c9'; g.textAlign = 'center'; g.shadowColor = '#000'; g.shadowBlur = 6; g.fillText(s.name, x, y - 15); g.restore(); continue; }
+      const near = clamp(1 - Math.hypot(T.mx - x, T.my - y) / 220), a = 0.12 + 0.08 * Math.sin(t * 3 + s.x) + near * 0.85;
+      glow(g, x, y, 18 + near * 44, a * 0.45, '#bfe6ff'); star(g, x, y, 4 + near * 10, a);
+    }
+  }
+  // the gauge: every row of the place, front at the bottom
+  const n = S.rows.length, gx = W - 54, gy0 = 900, step = Math.min(118, 560 / Math.max(1, n - 1 + (S.extra.length ? 1 : 0)));
+  g.save(); { const pg = g.createLinearGradient(W - 340, 0, W, 0); pg.addColorStop(0, 'rgba(4,5,7,0)'); pg.addColorStop(0.35, 'rgba(4,5,7,0.6)'); pg.addColorStop(1, 'rgba(4,5,7,0.75)'); g.fillStyle = pg; g.fillRect(W - 340, 0, 340, H); }
+  g.strokeStyle = 'rgba(217,180,106,0.4)'; g.lineWidth = 2; g.beginPath(); g.moveTo(gx, gy0); g.lineTo(gx, gy0 - step * (n - 1)); g.stroke();
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  S.rows.forEach((row, i) => {
+    const y = gy0 - i * step, curr = T.tz === i, lock = !reachable(i), seen = T.revealed.has(seenKey(i)), hot = T.hover && T.hover.gauge && T.hover.row === i;
+    if (lock) seal(g, gx, y, 20); else { g.fillStyle = curr ? '#fff1c9' : seen ? '#d9b46a' : 'rgba(120,128,140,0.9)'; g.beginPath(); g.arc(gx, y, curr ? 9 : 6, 0, 7); g.fill(); }
+    if (hot) { g.strokeStyle = P.goldHi; g.lineWidth = 1.5; g.beginPath(); g.arc(gx, y, 14, 0, 7); g.stroke(); }
+    g.font = "18px 'Ma Shan Zheng'"; g.fillStyle = '#d9b46a'; g.fillText(row.hz, gx - 22, y - 6);
+    const hzw = g.measureText(row.hz).width; g.font = "600 16px 'Cormorant Garamond'"; g.fillStyle = curr ? '#fff1c9' : lock ? '#8d949d' : '#c9c4b8'; g.fillText(row.en, gx - 30 - hzw, y - 6);
+    g.font = '500 11px Inter'; g.fillStyle = lock ? '#c0675c' : '#8d949d'; g.fillText(curr ? 'you are here' : lock ? WHY(pl, row.need) : seen ? 'walked' : 'not yet walked', gx - 22, y + 13);
+    T.gaugeHits.push({ i, x0: W - 300, x1: W - 10, y0: y - step / 2, y1: y + step / 2 });
+  });
+  if (S.extra.length) { const y = gy0 - n * step; g.font = "italic 500 15px 'Cormorant Garamond'"; g.fillStyle = '#8d949d'; g.fillText(`and ${S.extra.length === 1 ? 'a row' : `${S.extra.length} rows`} more, out to the horizon`, gx - 10, y); }
+  g.restore();
+  // the walking buttons
+  const items = cur ? cur.items : [], ci = items.reduce((b, it, i) => (Math.abs(it.x + it.w / 2 - T.tcamX) < Math.abs(items[b].x + items[b].w / 2 - T.tcamX) ? i : b), 0);
+  canvasBtn(g, 'prev', TCX - 210, 1046, 150, '‹ along the row', ci > 0);
+  canvasBtn(g, 'back', TCX, 1046, 200, T.tz > 0 ? '⌄ step back a row' : '⌄ back to the region');
+  canvasBtn(g, 'next', TCX + 210, 1046, 150, 'along the row ›', ci < items.length - 1);
+  if (T.toast && now - T.toast.t0 < 2800) {
+    const a = clamp(Math.min((now - T.toast.t0) / 200, (2800 - (now - T.toast.t0)) / 400));
+    g.save(); g.globalAlpha = a; g.font = "600 22px 'Cormorant Garamond'"; const w = g.measureText(T.toast.text).width + 60;
+    g.fillStyle = 'rgba(7,8,11,0.9)'; g.fillRect(TCX - w / 2, 30, w, 46); g.strokeStyle = T.toast.bad ? '#c0675c' : P.goldHi; g.strokeRect(TCX - w / 2 + 0.5, 30.5, w - 1, 45);
+    g.fillStyle = T.toast.bad ? '#f0c0b8' : '#fff1c9'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(T.toast.text, TCX, 54); g.restore();
+  }
+}
+function drawStack(g, t, now) {
+  const S = curStack(), pl = byId[view.place], sect = pl.kind.endsWith('Sect');
+  if (silkKey !== P.name) { silk = mk(W, H); paper(silk.getContext('2d'), W, H, 9); silkKey = P.name; }
+  g.drawImage(silk, 0, 0);
+  const gp = g.createLinearGradient(0, HY, 0, H);
+  if (sect || T.layout === 'climb') { gp.addColorStop(0, mistA(0.3)); gp.addColorStop(1, mix(P.bg2, P.bg2, 0, 0.9)); } else { gp.addColorStop(0, mix(P.ground, P.bg, 0.55)); gp.addColorStop(1, mix(P.ground, P.bg, 0.15)); }
+  g.fillStyle = gp; g.fillRect(0, HY, W, H - HY);
+  g.drawImage(backdrop(S), Math.round(TCX - BDW / 2 - T.camX * 0.04), 0);
+  const all = [...S.rows, ...S.extra];
+  for (let n = all.length - 1; n >= 0; n--) drawRow(g, all[n], t, now);
+  stackOverlay(g, S, t, now);
+}
+function tHit(mx, my) {
+  const top = T.chain[T.chain.length - 1];
+  if (top === 'region') { const pl = regionHit(mx, my); return pl ? { place: pl } : null; }
+  if (top !== 'stack') { const h = layer(top).hots.find((q) => Math.hypot(q.x - mx, q.y - my) < q.r); return h ? { hot: h } : null; }
+  for (const b of T.btns) if (mx > b.x0 && mx < b.x1 && my > b.y0 && my < b.y1) return { btn: b.id };
+  for (const q of T.gaugeHits) if (mx > q.x0 && mx < q.x1 && my > q.y0 && my < q.y1) return { row: q.i, gauge: true };
+  const S = curStack(), pj = proj(T.tz), cur = S.rows[T.tz];
+  if (pj && Math.abs(T.camZ - T.tz) < 0.04 && rowReveal(cur, performance.now()) >= 1) for (const s of cur.secrets) { if (T.found.has(s.key)) continue; if (Math.hypot(mx - tsx(s.x, pj), my - (pj.base + (s.y - GY) * pj.k)) < 28) return { secret: s }; }
+  for (const row of S.rows) {
+    if (row.i < T.tz) continue; const q = proj(row.i); if (!q) continue;
+    for (const it of row.items) {
+      const lx = T.camX + (mx - TCX) / q.k - it.x + PAD, ly = GY + (my - q.base) / q.k;
+      if (lx < 0 || lx > it.w + PAD * 2 || ly < 0 || ly > H) continue;
+      const a = tcl(it.id, 0.3).c.getContext('2d').getImageData(Math.floor(lx * 0.3), Math.floor(ly * 0.3), 1, 1).data[3];
+      if (a > 60) return row.i === T.tz ? { item: it, row: row.i } : { row: row.i, wx: it.x + it.w / 2 };
+    }
+  }
+  return null;
+}
+function tTrans(fn, x, y, dir) { const snap = mk(W, H); snap.getContext('2d').drawImage(cv, 0, 0); fn(); T.anim = { t0: performance.now(), x, y, dir, snap }; T.hover = null; ui(); }
+function tEnter(pid, x, y) { tTrans(() => { view.place = pid; T.chain = ['region', 'stack']; T.tz = 0; T.camZ = -0.7; T.camX = T.tcamX = 0; }, x, y, 1); }
+function tToast(text, bad) { T.toast = { text, bad, t0: performance.now() }; }
+function walkTo(i, wx) {
+  const S = curStack(), pl = byId[view.place];
+  for (let j = 0; j <= i; j++) if (!reachable(j)) { tToast(`${S.rows[j].en} is sealed: ${WHY(pl, S.rows[j].need)}`, true); i = j - 1; break; }
+  if (i < 0 || i === T.tz) return;
+  T.tz = i; if (wx !== undefined) T.tcamX = wx; T.tcamX = clamp(T.tcamX, -S.rows[i].len / 2 + 300, S.rows[i].len / 2 - 300); ui();
+}
+function tBack() {
+  if (T.anim) return; const top = T.chain[T.chain.length - 1];
+  if (top === 'region') return;
+  if (top === 'stack' && T.tz > 0) { walkTo(T.tz - 1); return; }
+  tTrans(() => T.chain.pop(), TCX, H / 2, -1);
+}
+function tAlong(dir) {
+  const row = curStack().rows[T.tz], its = row.items, ci = its.reduce((b, it, i) => (Math.abs(it.x + it.w / 2 - T.tcamX) < Math.abs(its[b].x + its[b].w / 2 - T.tcamX) ? i : b), 0), it = its[clamp(ci + dir, 0, its.length - 1)];
+  T.tcamX = it.x + it.w / 2;
+}
+function tClick(mx, my) {
+  if (T.anim) return; const h = tHit(mx, my); if (!h) return;
+  if (h.place) return tEnter(h.place.id, h.place.x, h.place.y - extentOf(h.place, sizeOf(h.place))[1] * 0.4);
+  if (h.hot) { if (h.hot.to) tTrans(() => T.chain.push(h.hot.to), h.hot.x, h.hot.y, 1); return; }
+  if (h.btn === 'back') return tBack();
+  if (h.btn === 'prev') return tAlong(-1);
+  if (h.btn === 'next') return tAlong(1);
+  if (h.secret) { T.found.add(h.secret.key); tToast(`Found ${h.secret.name}`); ui(); return; }
+  if (h.item) { const id = h.item.id; tTrans(() => T.chain.push(DIST[id] || `d:${id}`), mx, my, 1); return; }
+  if (h.row !== undefined) walkTo(h.row, h.wx);
+}
+function tLive(g, t, now) {
+  const top = T.chain[T.chain.length - 1];
+  if (top === 'region') { g.drawImage(region(), 0, 0); regionDrift(g, t); regionLabels(g, t); cartouche(g, TCX, 30, 'Click a place to go down into it', '降', '', false); return; }
+  if (top === 'stack') return drawStack(g, t, now);
+  const L = layer(top); g.drawImage(L.c, 0, 0);
+  for (const h of L.hots) {
+    const hot = T.hover && T.hover.hot === h, pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
+    g.save(); g.strokeStyle = h.to ? mix(P.goldHi, P.goldHi, 0, 0.6 + 0.4 * pulse) : 'rgba(150,160,175,0.5)'; g.lineWidth = hot ? 2.5 : 1.5; g.setLineDash(h.to ? [] : [3, 5]);
+    g.beginPath(); g.arc(h.x, h.y, h.r * (hot ? 1.08 : 1) + pulse * 4, 0, 7); g.stroke(); g.restore();
+    if (h.to) glow(g, h.x, h.y, h.r * 1.6, 0.1 + 0.08 * pulse);
+    cartouche(g, h.x, h.y + h.r + 12, h.label, h.to ? '降' : '', h.to ? 'click to go deeper' : 'not in this mock', hot);
+  }
+  const nm = top.startsWith('d:') ? DN[top.slice(2)] : [LAYERS[top].en, LAYERS[top].hz];
+  cartouche(g, TCX, 26, nm[0], nm[1], 'right-click or Esc to climb back out', false);
+}
+function drawTerrace(g, t, now) {
+  const dt = Math.min(0.05, (now - (T.last || now)) / 1000); T.last = now;
+  T.camZ += (T.tz - T.camZ) * (1 - Math.exp(-dt * 3)); if (Math.abs(T.tz - T.camZ) < 0.002) T.camZ = T.tz;
+  if (!T.drag || !T.drag.moved) T.camX += (T.tcamX - T.camX) * (1 - Math.exp(-dt * 4));
+  if (T.chain[T.chain.length - 1] === 'stack' && Math.abs(T.camZ - T.tz) < 0.35 && reachable(T.tz) && !T.revealed.has(seenKey(T.tz))) { T.revealed.set(seenKey(T.tz), now); ui(); }
+  const A = T.anim;
+  if (!A) return tLive(g, t, now);
+  const e = clamp((now - A.t0) / 1100); if (e >= 1) T.anim = null;
+  g.fillStyle = P.bg; g.fillRect(0, 0, W, H);
+  if (e < 0.5) { const a = ease(e / 0.5), s = A.dir > 0 ? 1 + a * 2.2 : 1 - a * 0.45; g.save(); g.translate(A.x, A.y); g.scale(s, s); g.translate(-A.x, -A.y); g.drawImage(A.snap, 0, 0); g.restore(); cloudVeil(g, a, t, (e / 0.5) * A.dir); }
+  else { const a = ease((e - 0.5) / 0.5), s = A.dir > 0 ? 0.8 + a * 0.2 : 1.6 - a * 0.6; g.save(); g.translate(TCX, H / 2); g.scale(s, s); g.translate(-TCX, -H / 2); tLive(g, t, now); g.restore(); cloudVeil(g, 1 - a, t, (1 + a) * A.dir); }
+}
+
 // ============================================================== the frame and the column
 const cv = document.getElementById('cv'), X = cv.getContext('2d');
 const MODES = [
+  { id: 'terrace', hz: '层', name: 'Terraces', title: 'Rows going back into the distance',
+    desc: '<p>Scroll and descent together. A place opens as <b>rows of scroll going back into the distance</b>, seen from a little above: the row you stand on big at the bottom, the rows behind it higher, smaller and hazier, showing over it.</p><p>Bigger places have <b>more rows and a bigger land behind them</b>: a village is one row; the capital four, with three more fading out to the horizon. Rows you have not walked are <b>ink in the mist</b>; sealed ones need standing. Hidden things <b>glint</b> on the row you stand on when your cursor comes near.</p>' },
   { id: 'mini', hz: '模', name: 'Miniatures', title: 'Miniatures on a squeezed map',
     desc: '<p>The land is squeezed and every place stands on it as an <b>oversized model</b>, the way Total War, Bannerlord and Civilization do it.</p><p>A model\'s width grows as <b>true size to the power p</b>, not in step with it: the sect is 500× the village in li but only ~8× as wide at p = 0.33. What it gets instead is <b>more things</b>: nine peaks, isles and swords against a village\'s five roofs.</p>' },
   { id: 'scroll', hz: '卷', name: 'Scroll', title: 'Each place a handscroll',
@@ -903,6 +1199,11 @@ const MODES = [
 ];
 function card() {
   const pl = byId[view.place], S = sizeOf(pl);
+  if (view.mode === 'terrace') {
+    const S = curStack(), all = S.rows.flatMap((q) => q.secrets), f = all.filter((s) => T.found.has(s.key)).length;
+    return `<div class="nm">${pl.en}<span class="hz">${pl.hz}</span></div><div class="size"><b>${fmt(pl.li)} li</b> across · <b>${S.rows.length}</b> row${S.rows.length > 1 ? 's' : ''} to walk${S.extra.length ? `, ${S.extra.length} more out to the horizon` : ''} · found <b>${f} of ${all.length}</b></div>
+    <div class="tt">${SPEEDS.map((s) => `<span>${s.name}</span><b class="${s.q ? 'q' : ''}">${timeFor(pl.li, s)}</b>`).join('')}</div>`;
+  }
   const on = view.mode === 'mini' ? `drawn <b>${Math.round(S)} px</b> wide (${(S / sizeOf(byId.village)).toFixed(1)}× the village)` : view.mode === 'scroll' ? `a scroll <b>${(planScroll(pl.id).L / (W - COL)).toFixed(1)} screens</b> long` : `<b>${pl.layers.length}</b> layer${pl.layers.length > 1 ? 's' : ''} deep`;
   return `<div class="nm">${pl.en}<span class="hz">${pl.hz}</span></div><div class="size"><b>${fmt(pl.li)} li</b> across (${fmt(pl.li / 2)} km) · ${on}</div>
     <div class="tt">${SPEEDS.map((s) => `<span>${s.name}</span><b class="${s.q ? 'q' : ''}">${timeFor(pl.li, s)}</b>`).join('')}</div>`;
@@ -913,28 +1214,42 @@ function ui() {
   document.getElementById('title').textContent = M.title; document.getElementById('desc').innerHTML = M.desc;
   let ctl = '<div class="lab">Place</div><div class="row">' + PLACES.map((pl) => `<button class="k ${view.place === pl.id ? 'on' : ''}" data-p="${pl.id}">${pl.en.replace(' Sect', '').replace('Cloud-Piercing Sword', 'Sword Sect')}<span class="hz">${pl.hz.slice(-1)}</span></button>`).join('') + '</div>';
   if (view.mode === 'mini') ctl += `<div class="lab">How much bigger places draw bigger</div><div class="row"><input type="range" id="p" min="0" max="0.6" step="0.01" value="${view.p}"/><span id="pval">p = ${view.p.toFixed(2)}</span></div><div class="ticks"><span>all one size</span><span>⅓</span><span>harsh</span></div>`;
+  if (view.mode === 'terrace') {
+    ctl += '<div class="lab">How the rows go back</div><div class="row">' + LAYOUTS.map((l) => `<button class="k ${T.layout === l.id ? 'on' : ''}" data-lay="${l.id}">${l.en}<span class="hz">${l.hz}</span></button>`).join('') + '</div>';
+    ctl += '<div class="lab">Your standing here</div><div class="row">' + STAND.map(([en, hz], i) => `<button class="k ${T.standing === i ? 'on' : ''}" data-st="${i}">${en}<span class="hz">${hz}</span></button>`).join('') + '</div>';
+    const S = curStack(), crumbs = T.chain.map((id) => (id === 'region' ? '州 the region' : id === 'stack' ? `${byId[view.place].en}, ${S.rows[T.tz].en}` : id.startsWith('d:') ? DN[id.slice(2)][0] : LAYERS[id].en));
+    ctl += `<div class="lab">Where you are</div><div style="color:#c9c4b8">${crumbs.join(' › ')}</div>`;
+  }
   if (view.mode === 'descent') ctl += `<div class="row" id="rise"><button class="k" id="risebtn" ${view.chain.length < 2 ? 'disabled' : ''}>↑ Rise a layer</button><span style="color:#8d949d">${view.chain.map((id) => LAYERS[id].hz).join(' › ')}</span></div>`;
   document.getElementById('ctl').innerHTML = ctl;
   document.getElementById('pals').innerHTML = Object.entries(PALS).map(([k, v]) => `<button class="k ${P === v ? 'on' : ''}" data-pal="${k}">${v.name}<span class="hz">${v.hz}</span></button>`).join('');
   document.getElementById('card').innerHTML = card();
-  document.getElementById('hint').textContent = { mini: 'Hover or click a place. Drag p to see the compression: at 0 every place is the same size, toward 0.6 the sect swallows the map. True scale would be p = 1.', scroll: 'Drag, scroll the wheel or use ← → to unroll. The strip at the bottom is the whole scroll: gold is land, blue is mist.', descent: 'Click a place to fall into it, then a gold ring to fall further. Right-click, Esc or the button rises a layer.' }[view.mode];
+  document.getElementById('hint').textContent = { terrace: 'Click a place on the map to go down into it. Then click a row behind to walk to it, a district on your row to go in, and ⌄ or right-click to step back. Drag pans along the row.', mini: 'Hover or click a place. Drag p to see the compression: at 0 every place is the same size, toward 0.6 the sect swallows the map. True scale would be p = 1.', scroll: 'Drag, scroll the wheel or use ← → to unroll. The strip at the bottom is the whole scroll: gold is land, blue is mist.', descent: 'Click a place to fall into it, then a gold ring to fall further. Right-click, Esc or the button rises a layer.' }[view.mode];
   const pr = document.getElementById('p'); if (pr) pr.oninput = () => { view.p = +pr.value; document.getElementById('pval').textContent = `p = ${view.p.toFixed(2)}`; document.getElementById('card').innerHTML = card(); layerCache.clear(); };
   const rb = document.getElementById('risebtn'); if (rb) rb.onclick = rise;
 }
 document.getElementById('col').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.m) { view.mode = b.dataset.m; if (view.mode === 'descent') { view.chain = ['region']; view.anim = null; } view.camX = 0; }
+  if (b.dataset.m) { view.mode = b.dataset.m; if (view.mode === 'descent') { view.chain = ['region']; view.anim = null; } if (view.mode === 'terrace') { T.chain = ['region']; T.anim = null; } view.camX = 0; }
+  if (b.dataset.lay) { T.layout = b.dataset.lay; T.tz = 0; T.camZ = -0.4; T.camX = T.tcamX = 0; if (T.chain.length > 2) T.chain = ['region', 'stack']; }
+  if (b.dataset.st) { T.standing = +b.dataset.st; if (T.chain.length >= 2) { let i = T.tz; while (i > 0 && !reachable(i)) i--; T.tz = i; } }
+  if (b.dataset.p && view.mode === 'terrace') { tEnter(b.dataset.p, TCX, H / 2); return; }
   if (b.dataset.p) { view.place = b.dataset.p; view.camX = 0; if (view.mode === 'descent') { view.chain = ['region']; descend({ x: byId[b.dataset.p].x, y: byId[b.dataset.p].y - 60, to: byId[b.dataset.p].layers[0], place: b.dataset.p }); } }
-  if (b.dataset.pal) { P = PALS[b.dataset.pal]; makeCloudSprite(); clusterCache.clear(); layerCache.clear(); }
+  if (b.dataset.pal) { P = PALS[b.dataset.pal]; makeCloudSprite(); clusterCache.clear(); layerCache.clear(); tcache.clear(); bdCache.clear(); }
   ui();
 });
 const mouse = (e) => { const b = cv.getBoundingClientRect(); return [((e.clientX - b.left) / b.width) * W, ((e.clientY - b.top) / b.height) * H]; };
 let drag = null;
-cv.addEventListener('pointerdown', (e) => { const [mx, my] = mouse(e); if (view.mode === 'scroll') { if (my > SY1) { const S = scrollPlan, rx0 = COL + 30, rx1 = W - 40; view.camX = ((mx - rx0) / (rx1 - rx0)) * S.L - (W - COL) / 2; return; } drag = { x: mx, cam: view.camX }; cv.classList.add('drag'); } });
-window.addEventListener('pointerup', () => { drag = null; cv.classList.remove('drag'); });
+cv.addEventListener('pointerdown', (e) => { const [mx, my] = mouse(e); if (view.mode === 'terrace' && e.button === 0 && T.chain[T.chain.length - 1] === 'stack') T.drag = { x: mx, cam: T.camX, moved: false }; if (view.mode === 'scroll') { if (my > SY1) { const S = scrollPlan, rx0 = COL + 30, rx1 = W - 40; view.camX = ((mx - rx0) / (rx1 - rx0)) * S.L - (W - COL) / 2; return; } drag = { x: mx, cam: view.camX }; cv.classList.add('drag'); } });
+window.addEventListener('pointerup', () => { drag = null; cv.classList.remove('drag'); T.dragged = !!(T.drag && T.drag.moved); T.drag = null; });
 cv.addEventListener('pointermove', (e) => {
   const [mx, my] = mouse(e);
   if (drag) { view.camX = drag.cam - (mx - drag.x); return; }
+  if (view.mode === 'terrace') {
+    T.mx = mx; T.my = my;
+    if (T.drag) { if (Math.abs(mx - T.drag.x) > 6) T.drag.moved = true; if (T.drag.moved) { const row = curStack().rows[T.tz]; T.camX = T.tcamX = clamp(T.drag.cam - (mx - T.drag.x) / proj(T.tz).k, -row.len / 2 + 300, row.len / 2 - 300); cv.classList.add('drag'); return; } }
+    T.hover = T.anim ? null : tHit(mx, my); view.hover = T.hover && T.hover.place ? T.hover.place.id : null; cv.classList.toggle('hot', !!T.hover); return;
+  }
   let hov = null;
   if (view.mode === 'mini') hov = regionHit(mx, my)?.id || null;
   if (view.mode === 'descent' && !view.anim) { if (curLayer() === 'region') { const pl = regionHit(mx, my); hov = pl ? pl.id : null; } else hov = layer(curLayer()).hots.find((h) => Math.hypot(h.x - mx, h.y - my) < h.r) || null; }
@@ -942,15 +1257,16 @@ cv.addEventListener('pointermove', (e) => {
 });
 cv.addEventListener('click', (e) => {
   const [mx, my] = mouse(e);
+  if (view.mode === 'terrace') { if (T.dragged) { T.dragged = false; return; } tClick(mx, my); return; }
   if (view.mode === 'mini') { const pl = regionHit(mx, my); if (pl) { view.place = pl.id; ui(); } }
   if (view.mode === 'descent' && !view.anim) {
     if (curLayer() === 'region') { const pl = regionHit(mx, my); if (pl) descend({ x: pl.x, y: pl.y - extentOf(pl, sizeOf(pl))[1] * 0.4, to: pl.layers[0], place: pl.id }); }
     else { const h = layer(curLayer()).hots.find((q) => Math.hypot(q.x - mx, q.y - my) < q.r); if (h) descend(h); }
   }
 });
-cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (view.mode === 'descent') rise(); });
+cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (view.mode === 'descent') rise(); if (view.mode === 'terrace') tBack(); });
 cv.addEventListener('wheel', (e) => { if (view.mode === 'scroll') { view.camX += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * 1.5; e.preventDefault(); } }, { passive: false });
-window.addEventListener('keydown', (e) => { if (view.mode === 'scroll' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) view.camX += e.key === 'ArrowRight' ? 400 : -400; if (e.key === 'Escape' && view.mode === 'descent') rise(); });
+window.addEventListener('keydown', (e) => { if (view.mode === 'scroll' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) view.camX += e.key === 'ArrowRight' ? 400 : -400; if (e.key === 'Escape' && view.mode === 'descent') rise(); if (e.key === 'Escape' && view.mode === 'terrace') tBack(); });
 const fit = () => { const s = Math.min(innerWidth / W, innerHeight / H); document.getElementById('stage').style.transform = `scale(${s})`; };
 addEventListener('resize', fit); fit();
 
@@ -958,6 +1274,7 @@ function frame(now) {
   const t = now / 1000;
   if (view.mode === 'mini') { X.drawImage(region(), 0, 0); regionDrift(X, t); regionLabels(X, t, true); }
   else if (view.mode === 'scroll') drawScroll(X, t);
+  else if (view.mode === 'terrace') drawTerrace(X, t, now);
   else drawDescent(X, t, now);
   requestAnimationFrame(frame);
 }
@@ -972,10 +1289,25 @@ window.study = {
   view, go(id) { const pl = PLACES.find((p) => p.layers.includes(id)); view.mode = 'descent'; view.place = pl.id; view.chain = ['region', ...pl.layers.slice(0, pl.layers.indexOf(id) + 1)]; view.anim = null; ui(); },
   unroll(px, sec) { const x0 = view.camX, t0 = performance.now(); const step = (n) => { const e = clamp((n - t0) / (sec * 1000)); view.camX = x0 + px * ease(e); if (e < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); },
   descendTo(id) { const L = layer(curLayer()); const h = L.hots.find((x) => x.to === id); if (h) descend(h); },
+  // Terraces: study.terrace({ place, lay, stand, row }) stands you on a row, the rows up to it walked.
+  terrace(o = {}) {
+    view.mode = 'terrace'; if (o.place) view.place = o.place; if (o.lay) T.layout = o.lay; if (o.stand !== undefined) T.standing = o.stand;
+    T.chain = ['region', 'stack']; T.anim = null; T.tz = T.camZ = o.row || 0; T.camX = T.tcamX = o.x || 0;
+    for (let i = 0; i <= T.tz; i++) T.revealed.set(seenKey(i), -1e9); ui();
+  },
+  walk(i) { walkTo(i); }, click(x, y) { tClick(x, y); }, back() { tBack(); },
+  peek(n) { const pj = proj(T.tz), s = curStack().rows[T.tz].secrets[n]; T.mx = tsx(s.x, pj) + 30; T.my = pj.base + (s.y - GY) * pj.k + 14; },
+  findAll() { for (const s of curStack().rows[T.tz].secrets) T.found.add(s.key); ui(); },
+  hover(x, y) { T.mx = x; T.my = y; T.hover = tHit(x, y); },
+  enter(n) { const it = curStack().rows[T.tz].items[n]; const pj = proj(T.tz); tTrans(() => T.chain.push(DIST[it.id] || `d:${it.id}`), tsx(it.x + it.w / 2, pj), pj.base - 150 * pj.k, 1); },
 };
+window.T = T;
 await Promise.race([Promise.all([document.fonts.load("22px 'Ma Shan Zheng'"), document.fonts.load("600 17px 'Cormorant Garamond'"), document.fonts.load("italic 500 15px 'Cormorant Garamond'")]), new Promise((r) => setTimeout(r, 4000))]);
 makeCloudSprite();
 if (q.get('layer')) window.study.go(q.get('layer'));
+if (q.get('lay')) T.layout = q.get('lay');
+if (q.get('stand')) T.standing = +q.get('stand');
+if (view.mode === 'terrace' && q.get('row') !== null) window.study.terrace({ row: +q.get('row') });
 ui();
 requestAnimationFrame((n) => { frame(n); window.studyReady = true; });
 </script>
