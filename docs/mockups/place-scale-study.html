@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Showing size without true scale: three ways</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600&family=Ma+Shan+Zheng&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; background: #040507; color: #e9e5da; font: 13px/1.45 Inter, sans-serif; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+  #cv { position: absolute; inset: 0; width: 1920px; height: 1080px; cursor: grab; }
+  #cv.drag { cursor: grabbing; }
+  #cv.hot { cursor: pointer; }
+  #col { position: absolute; left: 0; top: 0; width: 430px; height: 1080px; box-sizing: border-box; padding: 22px 26px 20px 30px;
+    background: linear-gradient(90deg, rgba(4,5,7,.97) 0%, rgba(4,5,7,.94) 86%, rgba(4,5,7,0) 100%); overflow-y: auto; scrollbar-width: thin; }
+  .eyebrow { color: #8d949d; letter-spacing: .14em; font-size: 11px; text-transform: uppercase; }
+  .eyebrow b { font-family: 'Ma Shan Zheng'; color: #d9b46a; font-weight: 400; font-size: 14px; letter-spacing: 0; }
+  .tabs { display: flex; gap: 6px; margin: 14px 0 10px; }
+  .tab { flex: 1; background: rgba(10,12,16,.8); color: #c9c4b8; border: 1px solid rgba(255,255,255,.1); border-radius: 6px; padding: 7px 4px 6px;
+    font: 500 12.5px Inter, sans-serif; cursor: pointer; text-align: center; }
+  .tab .hz { display: block; font-family: 'Ma Shan Zheng'; color: #d9b46a; font-size: 20px; line-height: 1.1; }
+  .tab.on { border-color: #d9b46a; background: rgba(217,180,106,.12); color: #fff1c9; }
+  h1 { font: 600 27px/1.1 'Cormorant Garamond', serif; margin: 8px 0 6px; }
+  .desc { color: #c9c4b8; }
+  .desc p { margin: 0 0 7px; }
+  .desc b { color: #fff1c9; font-weight: 500; }
+  .lab { color: #8d949d; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; margin: 12px 0 4px; }
+  .row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  button.k { background: rgba(10,12,16,.8); color: #e9e5da; border: 1px solid rgba(255,255,255,.1); border-radius: 5px; padding: 4px 9px;
+    font: 500 12.5px Inter, sans-serif; cursor: pointer; }
+  button.k .hz { font-family: 'Ma Shan Zheng'; color: #d9b46a; margin-left: 4px; }
+  button.k.on { border-color: #d9b46a; background: rgba(217,180,106,.12); color: #fff1c9; }
+  input[type=range] { width: 210px; accent-color: #d9b46a; }
+  #pval { color: #fff1c9; width: 120px; }
+  .ticks { display: flex; justify-content: space-between; width: 210px; color: #59606b; font-size: 10.5px; }
+  #card { margin-top: 12px; padding: 11px 13px; border: 1px solid rgba(217,180,106,.35); border-radius: 6px; background: rgba(7,8,11,.9); }
+  #card .nm { font: 600 20px/1.15 'Cormorant Garamond', serif; }
+  #card .nm .hz { font-family: 'Ma Shan Zheng'; color: #d9b46a; margin-left: 6px; font-weight: 400; font-size: 18px; }
+  #card .size { color: #8d949d; margin: 2px 0 8px; }
+  #card .size b { color: #fff1c9; font-weight: 500; }
+  .tt { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 12.5px; }
+  .tt span { color: #8d949d; }
+  .tt b { color: #e9e5da; font-weight: 500; text-align: right; }
+  .tt b.q { color: #7fc7d9; }
+  .hint { color: #59606b; margin-top: 12px; font-size: 12px; }
+  #rise { margin-top: 8px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" width="1920" height="1080"></canvas>
+  <div id="col">
+    <div class="eyebrow"><b>尺</b> &nbsp;Showing size without true scale</div>
+    <div class="tabs" id="tabs"></div>
+    <h1 id="title"></h1>
+    <div class="desc" id="desc"></div>
+    <div id="ctl"></div>
+    <div class="lab">The light</div>
+    <div class="row" id="pals"></div>
+    <div id="card"></div>
+    <div class="hint" id="hint"></div>
+  </div>
+</div>
+<script type="module">
+// Three ways to show a place's size without drawing it at true size (Jan, after round three: "I still
+// want the sense of scale, and the differences between scales of different places, but its also ugly
+// to not compress it stylistically").
+//
+// The shared rule: drawn size grows much slower than true size (size^p, p about a third), and what a
+// bigger place gets instead is more things (more peaks, wards, gates, isles), more scroll to pan
+// along, and more layers to fall through. Each way below shows the same five places:
+//   Miniatures 模  a campaign map with oversized place models (Total War, Bannerlord, Civilization).
+//   Scroll 卷      each place a handscroll seen from the side, mist between its clusters, so size is
+//                  scroll length (the Qingming scroll, blue-green landscape painting).
+//   Descent 降     the region, then each place as layers you fall into through cloud; a capital has
+//                  three, a village one (Google Earth, Spore's zoom).
+// Every view also gives the place's crossing as travel times by realm.
+
+// ============================================================== helpers
+const W = 1920, H = 1080, COL = 430;
+function mulberry32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function hash(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const range = (r, a, b) => a + (b - a) * r();
+const ease = (t) => t * t * (3 - 2 * t);
+function chaikin(p, it = 2) { for (let k = 0; k < it; k++) { const o = [p[0]]; for (let i = 0; i < p.length - 1; i++) { const [ax, ay] = p[i], [bx, by] = p[i + 1]; o.push([ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25], [ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75]); } o.push(p[p.length - 1]); p = o; } return p; }
+const hexc = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+function mix(a, b, t, al = 1) { const A = hexc(a), B = hexc(b); const c = A.map((v, i) => Math.round(v + (B[i] - v) * t)); return al < 1 ? `rgba(${c},${al})` : `rgb(${c})`; }
+const toHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+function mixHex(a, b, t) { const A = hexc(a), B = hexc(b); return toHex(A.map((v, i) => Math.round(v + (B[i] - v) * t))); }
+const shade = (c, k) => (k >= 0 ? mixHex(c, '#ffffff', k) : mixHex(c, '#000000', -k));
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.ceil(w); c.height = Math.ceil(h); return c; };
+const fmt = (v) => (v >= 100 ? Math.round(v).toLocaleString('en') : v >= 10 ? v.toFixed(0) : v.toFixed(1));
+
+// ============================================================== the light
+// Blue-green landscape (qinglü 青绿): mineral azure and malachite peaks on an ochre base, gold edges.
+// Moonlit is the world map's light (take D); silk is the painting's own.
+const PALS = {
+  moon: { name: 'Moonlit', hz: '月', bg: '#1b2333', bg2: '#0f1420', ink: '#06080c', inkRGB: '6,8,12', azure: '#46709a', mal: '#3f7466', malLight: '#6fa392', ochre: '#5d5f6e', rock: '#3c3f4d',
+    gold: '#c9a04a', goldHi: '#f3d48a', red: '#7f3a33', wall: '#9a9fb2', roofDark: '#2a2f3d', roofGold: '#b48c3c', roofGreen: '#2f6258', roofRed: '#7a3530', stone: '#5e6272',
+    mist: '178,196,226', water: '#26385a', lit: '255,196,120', brocade: '#07090d', ground: '#2b3242', tree: '#2f5a4e', people: ['#7f3a33', '#46709a', '#a9a6a0', '#3f7466', '#8a7a5a'] },
+  silk: { name: 'Silk', hz: '绢', bg: '#e4d6b5', bg2: '#d2bf95', ink: '#2b2620', inkRGB: '43,38,32', azure: '#3e6c8c', mal: '#4c8a68', malLight: '#86b38e', ochre: '#c09a64', rock: '#a3865d',
+    gold: '#b8892f', goldHi: '#e2b85a', red: '#a8432e', wall: '#efe6d2', roofDark: '#4d4f56', roofGold: '#c99a3a', roofGreen: '#3f7a5e', roofRed: '#9c3b2a', stone: '#b7a98e',
+    mist: '244,238,222', water: '#9cb4ad', lit: '0,0,0', brocade: '#1d2b3a', ground: '#cdb88d', tree: '#4f7a55', people: ['#a8432e', '#3e6c8c', '#f2ead8', '#4c8a68', '#6b5a44'] },
+};
+let P = PALS.moon;
+const night = () => P === PALS.moon;
+
+// ============================================================== the places
+// Five places of the same region, at their true sizes in li across (1 li = 500 m).
+const PLACES = [
+  { id: 'village', en: 'Cold Spring', hz: '寒泉村', kind: 'village', li: 2, x: 640, y: 880, layers: ['village1'] },
+  { id: 'town', en: 'Willow Bank', hz: '柳岸镇', kind: 'town', li: 10, x: 880, y: 712, layers: ['town1', 'street'] },
+  { id: 'city', en: 'Jade Gate', hz: '玉门城', kind: 'city', li: 120, x: 1180, y: 930, layers: ['city1', 'city2', 'street'] },
+  { id: 'small', en: 'Azure Pine Sect', hz: '青松宗', kind: 'smallSect', li: 40, x: 1680, y: 880, layers: ['small1', 'small2'] },
+  { id: 'grand', en: 'Cloud-Piercing Sword Sect', hz: '穿云剑宗', kind: 'grandSect', li: 1000, x: 1320, y: 540, layers: ['grand1', 'grand2', 'grand3'] },
+];
+const byId = Object.fromEntries(PLACES.map((p) => [p.id, p]));
+// Crossing times by realm. On foot about 60 li a day (design.md: a horse's pace for a mortal master);
+// a Foundation sword ~400 li a day; Core Formation ~2,000 li a day (1,000 km); Nascent Soul blinks.
+const SPEEDS = [
+  { name: 'On foot', liH: 6, day: 10 },
+  { name: 'By Foundation sword', liH: 40, day: 10 },
+  { name: 'At Core Formation', liH: 200, day: 10 },
+  { name: 'At Nascent Soul', liH: 2000, day: 24, q: true },
+];
+function timeFor(li, s) {
+  const h = li / s.liH;
+  if (h * 60 < 1) return 'a few breaths';
+  if (h < 1) { const m = Math.round(h * 60 / 5) * 5 || 1; return m >= 60 ? 'an hour' : `${m} minutes`; }
+  if (h < s.day) { const hh = Math.round(h * 2) / 2; return hh === 1 ? 'an hour' : `${hh} hours`; }
+  const d = h / s.day; return d < 1.5 ? 'a day' : `${Math.round(d)} days`;
+}
+
+// ============================================================== drawing: the brush
+const inkA = (a) => `rgba(${P.inkRGB},${a})`;
+const mistA = (a) => `rgba(${P.mist},${a})`;
+let cloudSprite = null;
+function makeCloudSprite() {
+  const c = mk(256, 128), g = c.getContext('2d'), r = mulberry32(7);
+  for (let i = 0; i < 14; i++) {
+    const x = range(r, 50, 206), y = range(r, 50, 84), rad = range(r, 24, 46);
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, mistA(0.5)); gr.addColorStop(1, mistA(0));
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 128);
+  }
+  cloudSprite = c;
+}
+function cloudBank(g, x, y, w, h, r, a = 1) {
+  const n = Math.max(2, Math.round(w / 60));
+  g.save(); g.globalAlpha = a;
+  for (let i = 0; i < n; i++) { const pw = range(r, 0.35, 0.6) * w, ph = pw * range(r, 0.3, 0.45) * (h / (w * 0.35)); g.drawImage(cloudSprite, x + range(r, -0.5, 0.5) * w - pw / 2, y + range(r, -0.5, 0.5) * h - ph / 2, pw, ph); }
+  g.restore();
+}
+function mistBand(g, x0, x1, y, h, a) {
+  const gr = g.createLinearGradient(0, y - h / 2, 0, y + h / 2);
+  gr.addColorStop(0, mistA(0)); gr.addColorStop(0.5, mistA(a)); gr.addColorStop(1, mistA(0));
+  g.fillStyle = gr; g.fillRect(x0, y - h / 2, x1 - x0, h);
+}
+function glow(g, x, y, rad, a = 0.5, col = P.goldHi) {
+  const gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, mix(col, col, 0, a)); gr.addColorStop(1, mix(col, col, 0, 0));
+  g.save(); g.globalCompositeOperation = night() ? 'lighter' : 'source-over'; g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); g.restore();
+}
+function paper(g, w, h, seed = 1) {
+  g.fillStyle = P.bg; g.fillRect(0, 0, w, h);
+  const r = mulberry32(seed);
+  for (let i = 0; i < (w * h) / 900; i++) { g.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.035)'; g.fillRect(r() * w, r() * h, range(r, 1, 3), range(r, 1, 2)); }
+  for (let i = 0; i < 40; i++) { const x = r() * w, y = r() * h, rad = range(r, 80, 300); const gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, r() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.04)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
+}
+
+// A peak, side on. 'pillar' is a stone column (the xianxia peak), 'mount' a broad mountain.
+function peakPoly(r, w, h, kind) {
+  const n = 22, L = [], R = [];
+  if (kind === 'pillar') {
+    const tw = w * range(r, 0.5, 0.72), ph1 = r() * 6, ph2 = r() * 6;
+    for (let i = 0; i <= n; i++) {
+      const f = i / n, half = lerp(w / 2, tw / 2, Math.pow(f, 0.6));
+      const ledge = Math.floor(f * 6) % 2 ? w * 0.025 : 0;
+      L.push([-half + (r() - 0.5) * w * 0.05 + Math.sin(f * 11 + ph1) * w * 0.025 + ledge, -f * h]);
+      R.push([half + (r() - 0.5) * w * 0.05 + Math.sin(f * 9 + ph2) * w * 0.025 - ledge, -f * h]);
+    }
+    const top = []; for (let i = 1; i < 8; i++) { const f = i / 8; top.push([lerp(L[n][0], R[n][0], f), -h - Math.sin(f * Math.PI) * h * 0.03 - r() * h * 0.02]); }
+    return { pts: [...L, ...top, ...R.reverse()], top: { x0: L[n][0] * 0.85, x1: R[0][0] * 0.85, y: -h - h * 0.02 } };
+  }
+  const sx = range(r, -0.12, 0.12) * w, pw = w * range(r, 0.07, 0.12), ph = r() * 6, b = range(r, 0.04, 0.08);
+  for (let i = 0; i <= n; i++) { const f = i / n; L.push([lerp(-w / 2, sx - pw / 2, f), -h * (Math.pow(f, 1.35) + Math.sin(f * Math.PI * 3 + ph) * b * f * (1 - f))]); }
+  for (let i = n; i >= 0; i--) { const f = i / n; R.push([lerp(w / 2, sx + pw / 2, f), -h * (Math.pow(f, 1.25) + Math.sin(f * Math.PI * 2.4 + ph) * b * f * (1 - f))]); }
+  return { pts: [...L, ...R], top: { x0: sx - pw / 2, x1: sx + pw / 2, y: -h } };
+}
+function drawPeak(g, x, y, w, h, seed, o = {}) {
+  const r = mulberry32(seed), kind = o.kind || 'pillar', far = o.far || 0, pk = peakPoly(r, w, h, kind);
+  const path = new Path2D(); pk.pts.forEach((p, i) => (i ? path.lineTo(p[0], p[1]) : path.moveTo(p[0], p[1]))); path.closePath();
+  const fade = (c) => mix(c, P.bg, far);
+  g.save(); g.translate(x, y);
+  const gr = g.createLinearGradient(0, -h * 1.05, 0, 0);
+  gr.addColorStop(0, fade(P.azure)); gr.addColorStop(0.22, fade(P.mal)); gr.addColorStop(0.55, fade(P.ochre)); gr.addColorStop(1, fade(P.rock));
+  g.fillStyle = gr; g.fill(path);
+  g.save(); g.clip(path);
+  const sg = g.createLinearGradient(-w / 2, 0, w / 2, 0);
+  sg.addColorStop(0, `rgba(255,255,255,${0.1 * (1 - far)})`); sg.addColorStop(0.45, 'rgba(0,0,0,0)'); sg.addColorStop(1, `rgba(0,0,0,${0.4 * (1 - far)})`);
+  g.fillStyle = sg; g.fillRect(-w, -h * 1.2, w * 2, h * 1.2 + 2);
+  if (far < 0.7 && w > 14) {
+    const n = clamp(Math.round((w * h) / 1400), 10, 260);
+    g.strokeStyle = inkA(0.3 * (1 - far)); g.lineWidth = Math.max(0.5, w * 0.005); g.beginPath();
+    for (let i = 0; i < n; i++) { const yy = -r() * h, xx = (r() - 0.5) * w, len = Math.min(range(r, 0.015, 0.045) * h, w * 0.08), a = (xx < 0 ? 1.9 : 1.25) + (r() - 0.5) * 0.7; g.moveTo(xx, yy); g.lineTo(xx + Math.cos(a) * len, yy + Math.sin(a) * len); if (r() < 0.4) g.lineTo(xx + Math.cos(a) * len + len * 0.4 * (xx < 0 ? 1 : -1), yy + Math.sin(a) * len); }
+    g.stroke();
+    if (kind === 'pillar') { g.strokeStyle = inkA(0.22 * (1 - far)); g.beginPath(); for (let i = 0; i < 5; i++) { let xx = (r() - 0.5) * w * 0.7; g.moveTo(xx, -h); for (let k = 1; k <= 8; k++) { xx += (r() - 0.5) * w * 0.05; g.lineTo(xx, -h + (h * k) / 8); } } g.stroke(); }
+    g.fillStyle = fade(P.tree); const tufts = clamp(Math.round(w / 9), 3, 60);
+    for (let i = 0; i < tufts; i++) { const yy = -Math.pow(r(), 0.6) * h, xx = (r() - 0.5) * w * 0.8, s = range(r, 0.012, 0.03) * w + 1.5; g.beginPath(); g.ellipse(xx, yy, s * 1.6, s * 0.55, 0, 0, 7); g.fill(); }
+  }
+  const mg = g.createLinearGradient(0, -h * (o.mistH ?? 0.4), 0, 0);
+  mg.addColorStop(0, mistA(0)); mg.addColorStop(1, mistA(o.mist ?? 0.75));
+  g.fillStyle = mg; g.fillRect(-w, -h * (o.mistH ?? 0.4), w * 2, h * (o.mistH ?? 0.4) + 2);
+  g.restore();
+  g.strokeStyle = inkA(0.65 * (1 - far)); g.lineWidth = Math.max(0.6, w * 0.006); g.stroke(path);
+  if (far < 0.5 && w > 30) { g.save(); g.clip(new Path2D(`M${-w} ${-h * 1.2}H${-w * 0.08}V0H${-w}Z`)); g.strokeStyle = mix(P.goldHi, P.goldHi, 0, 0.45 * (1 - far)); g.lineWidth = Math.max(0.6, w * 0.004); g.translate(1.5, 0); g.stroke(path); g.restore(); }
+  g.restore();
+  return { x: x + (pk.top.x0 + pk.top.x1) / 2, y: y + pk.top.y, w: pk.top.x1 - pk.top.x0 };
+}
+
+function drawRoof(g, x, yE, ew, rh, col, rw, o = {}) {
+  const up = rh * 0.3, l = x - ew / 2, rr = x + ew / 2, rl = x - rw / 2, rR = x + rw / 2, yR = yE - rh;
+  const p = new Path2D();
+  p.moveTo(l, yE - up); p.quadraticCurveTo(l + ew * 0.07, yE + rh * 0.04, l + ew * 0.17, yE); p.lineTo(rr - ew * 0.17, yE);
+  p.quadraticCurveTo(rr - ew * 0.07, yE + rh * 0.04, rr, yE - up); p.quadraticCurveTo(rr - ew * 0.2, yE - rh * 0.36, rR, yR);
+  p.lineTo(rl, yR); p.quadraticCurveTo(l + ew * 0.2, yE - rh * 0.36, l, yE - up); p.closePath();
+  const gr = g.createLinearGradient(0, yR, 0, yE); gr.addColorStop(0, shade(col, 0.12)); gr.addColorStop(1, shade(col, -0.3));
+  g.fillStyle = gr; g.fill(p);
+  if (ew > 24) {
+    g.save(); g.clip(p); g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = Math.max(0.5, ew * 0.006); g.beginPath();
+    const n = Math.round(ew / 7); for (let i = 1; i < n; i++) { const t = i / n; g.moveTo(lerp(rl, rR, t), yR); g.lineTo(lerp(l + ew * 0.08, rr - ew * 0.08, t), yE); } g.stroke(); g.restore();
+  }
+  g.strokeStyle = o.gold ? P.goldHi : shade(col, 0.3); g.lineWidth = Math.max(0.6, rh * 0.07);
+  g.beginPath(); g.moveTo(l, yE - up); g.quadraticCurveTo(l + ew * 0.07, yE + rh * 0.04, l + ew * 0.17, yE); g.lineTo(rr - ew * 0.17, yE); g.quadraticCurveTo(rr - ew * 0.07, yE + rh * 0.04, rr, yE - up); g.stroke();
+  g.strokeStyle = o.gold ? P.gold : shade(col, -0.45); g.lineWidth = Math.max(0.8, rh * 0.12);
+  g.beginPath(); g.moveTo(rl, yR); g.lineTo(rR, yR); g.moveTo(rl, yR); g.lineTo(rl - rh * 0.06, yR - rh * 0.2); g.moveTo(rR, yR); g.lineTo(rR + rh * 0.06, yR - rh * 0.2); g.stroke();
+}
+function hallBody(g, x, yb, bw, bh, bays) {
+  g.fillStyle = P.red; g.fillRect(x - bw / 2, yb - bh, bw, bh);
+  const bay = bw / bays;
+  for (let i = 0; i < bays; i++) {
+    const bx = x - bw / 2 + i * bay;
+    g.fillStyle = night() ? `rgba(${P.lit},${i === (bays >> 1) ? 0.75 : 0.4})` : 'rgba(0,0,0,0.28)';
+    g.fillRect(bx + bay * 0.16, yb - bh * 0.78, bay * 0.68, bh * 0.78);
+    if (bh > 14) { g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 0.6; g.beginPath(); for (let k = 1; k < 4; k++) { g.moveTo(bx + bay * 0.16, yb - bh * 0.78 * (k / 4)); g.lineTo(bx + bay * 0.84, yb - bh * 0.78 * (k / 4)); } g.stroke(); }
+  }
+  g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(x - bw / 2, yb - bh, bw, bh * 0.22);
+}
+function drawHall(g, x, y, w, o = {}) {
+  const roof = o.roof || P.roofDark, plat = o.plat ?? 1;
+  let yb = y;
+  for (let i = 0; i < plat; i++) {
+    const pw = w * (1.16 - i * 0.09), ph = w * 0.05;
+    g.fillStyle = shade(P.stone, -0.06 * i); g.fillRect(x - pw / 2, yb - ph, pw, ph);
+    g.fillStyle = shade(P.stone, 0.3); g.fillRect(x - pw / 2, yb - ph, pw, Math.max(0.6, ph * 0.18)); yb -= ph;
+  }
+  if (plat) { const sw = w * 0.16; g.fillStyle = shade(P.stone, -0.18); g.fillRect(x - sw / 2, yb, sw, y - yb); }
+  const bw = w * 0.84, bh = w * 0.26, bays = w > 60 ? 7 : 5;
+  if (o.tiers === 2) hallBody(g, x, yb - bh - w * 0.1, w * 0.56, w * 0.14, 5);
+  hallBody(g, x, yb, bw, bh, bays);
+  drawRoof(g, x, yb - bh + w * 0.02, w * 1.2, w * 0.24, roof, w * 0.58, o);
+  if (o.tiers === 2) drawRoof(g, x, yb - bh - w * 0.24, w * 0.86, w * 0.21, roof, w * 0.36, o);
+  return yb;
+}
+function drawPagoda(g, x, y, w, tiers, roof = P.roofDark, o = {}) {
+  g.fillStyle = P.stone; g.fillRect(x - w * 0.42, y - w * 0.06, w * 0.84, w * 0.06); let yb = y - w * 0.06;
+  for (let i = 0; i < tiers; i++) {
+    const bw = w * (0.56 - i * 0.04), bh = w * 0.19;
+    hallBody(g, x, yb, bw, bh, 3);
+    drawRoof(g, x, yb - bh + w * 0.02, bw * 1.6, w * 0.13, roof, bw * 0.3, o); yb -= bh + w * 0.08;
+  }
+  g.strokeStyle = P.gold; g.lineWidth = Math.max(0.8, w * 0.025); g.beginPath(); g.moveTo(x, yb + w * 0.05); g.lineTo(x, yb - w * 0.35); g.stroke();
+  for (let k = 0; k < 4; k++) { g.beginPath(); g.ellipse(x, yb - w * 0.05 - k * w * 0.06, w * 0.05, w * 0.015, 0, 0, 7); g.stroke(); }
+  return yb - w * 0.35;
+}
+function drawHouse(g, x, y, w, roof = P.roofDark, roofy = false) {
+  const ww = w * 0.86, wh = w * (roofy ? 0.16 : 0.36);
+  g.fillStyle = P.wall; g.fillRect(x - ww / 2, y - wh, ww, wh);
+  g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x - ww / 2, y - wh, ww, wh * 0.25);
+  g.fillStyle = night() ? `rgba(${P.lit},0.7)` : 'rgba(40,30,20,0.6)'; g.fillRect(x - w * 0.08, y - wh * 0.62, w * 0.16, wh * 0.62);
+  if (w > 26) { g.fillStyle = night() ? `rgba(${P.lit},0.45)` : 'rgba(40,30,20,0.4)'; g.fillRect(x - ww * 0.36, y - wh * 0.65, w * 0.13, wh * 0.3); g.fillRect(x + ww * 0.23, y - wh * 0.65, w * 0.13, wh * 0.3); }
+  drawRoof(g, x, y - wh + w * 0.03, w * 1.12, w * (roofy ? 0.42 : 0.3), roof, w * 0.7);
+}
+function drawWall(g, x0, x1, y, h) {
+  g.fillStyle = shade(P.stone, -0.12); g.fillRect(x0, y - h, x1 - x0, h);
+  g.fillStyle = shade(P.stone, 0.18); g.fillRect(x0, y - h, x1 - x0, Math.max(1, h * 0.08));
+  const mw = Math.max(2, h * 0.28); g.fillStyle = shade(P.stone, -0.05);
+  for (let x = x0; x < x1 - mw; x += mw * 1.8) g.fillRect(x, y - h - mw * 0.6, mw, mw * 0.6);
+  if (h > 20) { g.strokeStyle = 'rgba(0,0,0,0.12)'; g.lineWidth = 0.6; g.beginPath(); for (let yy = y - h + h * 0.2; yy < y; yy += h * 0.14) { g.moveTo(x0, yy); g.lineTo(x1, yy); } g.stroke(); }
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x0, y - h * 0.12, x1 - x0, h * 0.12);
+}
+function drawGateTower(g, x, y, w, h) {
+  const aw = w * 0.26, ah = h * 0.62;
+  g.fillStyle = night() ? `rgba(${P.lit},0.35)` : 'rgba(25,20,15,0.75)';
+  g.beginPath(); g.moveTo(x - aw / 2, y); g.lineTo(x - aw / 2, y - ah + aw / 2); g.arc(x, y - ah + aw / 2, aw / 2, Math.PI, 0); g.lineTo(x + aw / 2, y); g.fill();
+  drawHall(g, x, y - h, w, { tiers: 2, plat: 0 });
+}
+function drawPaifang(g, x, y, w, h) {
+  const posts = [-0.5, -0.2, 0.2, 0.5];
+  g.fillStyle = P.red; for (const p of posts) g.fillRect(x + p * w - w * 0.025, y - h, w * 0.05, h);
+  g.fillStyle = shade(P.red, -0.2); g.fillRect(x - w * 0.52, y - h * 0.78, w * 1.04, h * 0.08);
+  g.fillStyle = P.gold; g.fillRect(x - w * 0.12, y - h * 0.94, w * 0.24, h * 0.14);
+  drawRoof(g, x, y - h * 0.98, w * 0.5, h * 0.22, P.roofGreen, w * 0.28, { gold: true });
+  drawRoof(g, x - w * 0.35, y - h * 0.8, w * 0.36, h * 0.16, P.roofGreen, w * 0.18, { gold: true });
+  drawRoof(g, x + w * 0.35, y - h * 0.8, w * 0.36, h * 0.16, P.roofGreen, w * 0.18, { gold: true });
+}
+function drawPine(g, x, y, s) {
+  g.strokeStyle = night() ? '#1a1612' : '#4a3a2a'; g.lineWidth = Math.max(0.8, s * 0.07);
+  g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + s * 0.2, y - s * 0.5, x - s * 0.05, y - s); g.stroke();
+  g.fillStyle = shade(P.tree, -0.15);
+  for (const [dy, dx, ww] of [[0.45, 0.12, 0.55], [0.7, -0.1, 0.5], [0.95, 0.02, 0.38]]) { g.beginPath(); g.ellipse(x + dx * s, y - dy * s, ww * s * 0.5, s * 0.1, 0, 0, 7); g.fill(); }
+}
+function drawTree(g, x, y, s, col = P.tree) {
+  g.strokeStyle = night() ? '#1a1612' : '#4a3a2a'; g.lineWidth = Math.max(0.7, s * 0.06); g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - s * 0.5); g.stroke();
+  g.fillStyle = col; for (const [dx, dy, rr] of [[0, 0.72, 0.28], [-0.2, 0.55, 0.22], [0.2, 0.56, 0.22], [0.05, 0.9, 0.18]]) { g.beginPath(); g.arc(x + dx * s, y - dy * s, rr * s, 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(0,0,0,0.18)'; g.beginPath(); g.arc(x + s * 0.12, y - s * 0.55, s * 0.2, 0, 7); g.fill();
+}
+function drawWillow(g, x, y, s) {
+  g.strokeStyle = night() ? '#1a1612' : '#4a3a2a'; g.lineWidth = Math.max(0.8, s * 0.07); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x - s * 0.1, y - s * 0.6, x + s * 0.05, y - s); g.stroke();
+  g.strokeStyle = mix(P.malLight, P.malLight, 0, 0.7); g.lineWidth = Math.max(0.5, s * 0.025); g.beginPath();
+  for (let i = 0; i < 11; i++) { const a = (i / 10 - 0.5) * 2.6, sx = x + Math.sin(a) * s * 0.35, sy = y - s * 0.95 + Math.abs(a) * s * 0.08; g.moveTo(sx, sy); g.quadraticCurveTo(sx + Math.sin(a) * s * 0.25, sy + s * 0.2, sx + Math.sin(a) * s * 0.3, sy + s * 0.7); }
+  g.stroke();
+}
+function drawPerson(g, x, y, s, col) {
+  g.fillStyle = col; g.beginPath(); g.moveTo(x - s * 0.24, y); g.lineTo(x + s * 0.24, y); g.lineTo(x + s * 0.08, y - s * 0.78); g.lineTo(x - s * 0.08, y - s * 0.78); g.fill();
+  g.fillStyle = night() ? '#c9b9a0' : '#e8d5b5'; g.beginPath(); g.arc(x, y - s * 0.9, s * 0.13, 0, 7); g.fill();
+  g.fillStyle = '#111'; g.beginPath(); g.arc(x, y - s * 0.96, s * 0.08, 0, 7); g.fill();
+}
+function crowd(g, x0, x1, y0, y1, n, s, r) { const pts = []; for (let i = 0; i < n; i++) pts.push([range(r, x0, x1), range(r, y0, y1)]); pts.sort((a, b) => a[1] - b[1]); for (const [x, y] of pts) drawPerson(g, x, y, s * lerp(0.8, 1.1, (y - y0) / (y1 - y0 || 1)), P.people[Math.floor(r() * P.people.length)]); }
+function drawCrane(g, x, y, s) {
+  g.strokeStyle = night() ? '#e8ecf4' : '#fbf8f0'; g.lineWidth = Math.max(0.8, s * 0.12); g.beginPath(); g.moveTo(x - s, y - s * 0.2); g.quadraticCurveTo(x - s * 0.5, y - s * 0.7, x, y); g.quadraticCurveTo(x + s * 0.5, y - s * 0.7, x + s, y - s * 0.25); g.stroke();
+  g.strokeStyle = '#111'; g.beginPath(); g.moveTo(x - s, y - s * 0.2); g.lineTo(x - s * 0.8, y - s * 0.4); g.moveTo(x + s, y - s * 0.25); g.lineTo(x + s * 0.8, y - s * 0.43); g.stroke();
+}
+function drawSword(g, x, y, len, ang) {
+  g.save(); g.translate(x, y); g.rotate(ang);
+  glow(g, 0, 0, len * 0.7, 0.18);
+  const gr = g.createLinearGradient(-len / 2, 0, len / 2, 0); gr.addColorStop(0, P.goldHi); gr.addColorStop(1, '#ffffff');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(-len / 2, -len * 0.025); g.lineTo(len * 0.42, -len * 0.025); g.lineTo(len / 2, 0); g.lineTo(len * 0.42, len * 0.025); g.lineTo(-len / 2, len * 0.025); g.fill();
+  g.fillStyle = P.gold; g.fillRect(-len / 2 - len * 0.02, -len * 0.07, len * 0.04, len * 0.14); g.restore();
+}
+function drawIsle(g, x, y, w, seed, o = {}) {
+  const r = mulberry32(seed), n = 18, d = w * range(r, 0.55, 0.8), tip = range(r, -0.15, 0.15) * w;
+  const p = new Path2D(); p.moveTo(-w / 2, 0);
+  for (let i = 1; i < n; i++) { const f = i / n; p.lineTo(lerp(-w / 2, w / 2, f) + (r() - 0.5) * w * 0.04, -Math.sin(f * Math.PI) * w * 0.015); }
+  p.lineTo(w / 2, 0);
+  for (let i = n - 1; i > 0; i--) { const f = i / n; const xx = lerp(-w / 2, w / 2, f); const dd = d * Math.pow(Math.sin(f * Math.PI), 0.9) * (1 - Math.abs(f - 0.5 - tip / w) * 0.6); p.lineTo(xx + (r() - 0.5) * w * 0.06, dd * range(r, 0.8, 1.05)); }
+  p.closePath();
+  g.save(); g.translate(x, y);
+  if (o.glow !== false) glow(g, 0, d * 0.5, w * 0.9, 0.12, P.azure);
+  const gr = g.createLinearGradient(0, 0, 0, d); gr.addColorStop(0, P.ochre); gr.addColorStop(0.5, P.rock); gr.addColorStop(1, mix(P.rock, P.bg, 0.6));
+  g.fillStyle = gr; g.fill(p);
+  g.save(); g.clip(p); g.strokeStyle = inkA(0.3); g.lineWidth = Math.max(0.5, w * 0.005); g.beginPath();
+  for (let i = 0; i < w / 2; i++) { const xx = (r() - 0.5) * w, yy = r() * d; g.moveTo(xx, yy); g.lineTo(xx + (r() - 0.5) * w * 0.03, yy + w * 0.06); } g.stroke();
+  const sg = g.createLinearGradient(-w / 2, 0, w / 2, 0); sg.addColorStop(0, 'rgba(255,255,255,0.08)'); sg.addColorStop(1, 'rgba(0,0,0,0.35)'); g.fillStyle = sg; g.fillRect(-w, 0, w * 2, d);
+  g.restore();
+  g.strokeStyle = inkA(0.6); g.lineWidth = Math.max(0.6, w * 0.006); g.stroke(p);
+  g.fillStyle = P.mal; g.beginPath(); g.ellipse(0, 0, w * 0.5, w * 0.035, 0, 0, 7); g.fill();
+  if (o.fall) { const fx = w * 0.32; const fg = g.createLinearGradient(0, 0, 0, d * 1.6); fg.addColorStop(0, mistA(0.8)); fg.addColorStop(1, mistA(0)); g.fillStyle = fg; g.fillRect(fx, 0, w * 0.025, d * 1.6); }
+  for (let i = 0; i < (o.trees ?? 3); i++) drawPine(g, range(r, -0.4, 0.4) * w, 0, w * range(r, 0.1, 0.16));
+  if (o.hall) drawHall(g, 0, 0, w * o.hall, { roof: o.roof || P.roofGreen, gold: true, tiers: o.tiers });
+  g.restore();
+  cloudBank(g, x, y + d * 0.75, w * 1.1, w * 0.25, r, 0.8);
+}
+function smoke(g, x, y, s, r) { for (let i = 0; i < 14; i++) { const f = i / 13; const xx = x + Math.sin(f * 4 + r() * 2) * s * 0.3 * f, yy = y - f * s * 2.4, rad = s * (0.12 + f * 0.45); const gr = g.createRadialGradient(xx, yy, 0, xx, yy, rad); gr.addColorStop(0, `rgba(${night() ? '150,160,185' : '120,115,105'},${0.35 * (1 - f * 0.7)})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(xx - rad, yy - rad, rad * 2, rad * 2); } }
+function drawStair(g, pts, w) {
+  const pl = chaikin(pts, 2); g.strokeStyle = shade(P.stone, 0.1); g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); pl.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+  g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 0.7; g.beginPath();
+  for (let i = 1; i < pl.length; i++) { const [ax, ay] = pl[i - 1], [bx, by] = pl[i], L = Math.hypot(bx - ax, by - ay), n = Math.floor(L / 4); for (let k = 0; k < n; k++) { const t = k / n, x = lerp(ax, bx, t), y = lerp(ay, by, t); g.moveTo(x - w / 2, y); g.lineTo(x + w / 2, y); } }
+  g.stroke();
+}
+function drawBanner(g, x, y, h, col = P.red) { g.strokeStyle = P.ink; g.lineWidth = Math.max(0.7, h * 0.03); g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - h); g.stroke(); g.fillStyle = col; g.beginPath(); g.moveTo(x, y - h); g.lineTo(x + h * 0.3, y - h * 0.95); g.lineTo(x + h * 0.26, y - h * 0.55); g.lineTo(x, y - h * 0.6); g.fill(); }
+function lanterns(g, x0, x1, y, r) {
+  g.strokeStyle = inkA(0.5); g.lineWidth = 0.8; g.beginPath(); g.moveTo(x0, y); g.quadraticCurveTo((x0 + x1) / 2, y + 30, x1, y); g.stroke();
+  for (let i = 1; i < 9; i++) { const t = i / 9, x = lerp(x0, x1, t), yy = y + 4 * 30 * t * (1 - t) * 0.5 + 8; glow(g, x, yy, 22, 0.25, '#ff9a4a'); g.fillStyle = '#c8402a'; g.beginPath(); g.ellipse(x, yy, 5, 7, 0, 0, 7); g.fill(); }
+}
+function river(g, pts, w) {
+  const pl = chaikin(pts, 3);
+  const stroke = (col, lw) => { g.strokeStyle = col; g.lineWidth = lw; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); pl.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke(); };
+  stroke(inkA(0.5), w + 4); stroke(P.water, w); stroke(mix(P.water, '#ffffff', 0.15, 0.5), w * 0.3);
+  return pl;
+}
+function boat(g, x, y, s, sail) {
+  g.fillStyle = night() ? '#2a2018' : '#5a4630'; g.beginPath(); g.moveTo(x - s, y - s * 0.15); g.quadraticCurveTo(x, y + s * 0.25, x + s, y - s * 0.2); g.lineTo(x + s * 0.8, y - s * 0.05); g.lineTo(x - s * 0.8, y - s * 0.05); g.fill();
+  g.fillStyle = P.roofDark; g.fillRect(x - s * 0.3, y - s * 0.4, s * 0.6, s * 0.3);
+  if (sail) { g.strokeStyle = P.ink; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y - s * 0.1); g.lineTo(x, y - s * 1.5); g.stroke(); g.fillStyle = mix(P.wall, P.ochre, 0.3); g.fillRect(x - s * 0.02, y - s * 1.45, s * 0.6, s * 1.1); }
+}
+function plaque(g, x, y, hz, en, sz = 1) {
+  y = Math.max(y, SY0 + 24);
+  g.save(); g.font = `${Math.round(22 * sz)}px 'Ma Shan Zheng'`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const chars = [...hz], ch = 24 * sz, h = chars.length * ch + 14 * sz, w = 34 * sz;
+  g.fillStyle = 'rgba(7,8,11,0.82)'; g.fillRect(x - w / 2, y, w, h); g.strokeStyle = P.gold; g.lineWidth = 1; g.strokeRect(x - w / 2 + 2.5, y + 2.5, w - 5, h - 5);
+  g.fillStyle = '#e9c46a'; chars.forEach((c, i) => g.fillText(c, x, y + 7 * sz + ch * (i + 0.5)));
+  if (en) { g.font = `italic 500 ${Math.round(15 * sz)}px 'Cormorant Garamond'`; g.fillStyle = night() ? 'rgba(233,229,218,0.85)' : 'rgba(43,38,32,0.85)'; g.fillText(en, x, y + h + 13 * sz); }
+  g.restore();
+}
+function cartouche(g, x, y, en, hz, sub, hot) {
+  g.save(); g.font = "600 17px 'Cormorant Garamond'"; const w1 = g.measureText(en).width; g.font = "16px 'Ma Shan Zheng'"; const w2 = g.measureText(hz).width;
+  const w = w1 + w2 + 34; g.fillStyle = hot ? 'rgba(30,24,12,0.92)' : 'rgba(7,8,11,0.82)'; g.fillRect(x - w / 2, y, w, 26);
+  g.strokeStyle = hot ? P.goldHi : 'rgba(217,180,106,0.55)'; g.lineWidth = 1; g.strokeRect(x - w / 2 + 0.5, y + 0.5, w - 1, 25);
+  g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = "600 17px 'Cormorant Garamond'"; g.fillStyle = '#efe9dc'; g.fillText(en, x - w / 2 + 12, y + 13.5);
+  g.font = "16px 'Ma Shan Zheng'"; g.fillStyle = '#d9b46a'; g.fillText(hz, x - w / 2 + 22 + w1, y + 14);
+  if (sub) { g.font = '500 12px Inter'; g.textAlign = 'center'; g.fillStyle = night() ? '#9aa3b2' : '#3b342a'; g.fillText(sub, x, y + 38); }
+  g.restore();
+}
+function ground(g, x0, x1, y, r, col = P.ground) {
+  const p = new Path2D(); p.moveTo(x0, H); p.lineTo(x0, y);
+  for (let x = x0; x <= x1; x += 30) p.lineTo(x, y + Math.sin(x * 0.004 + 1) * 10 + (r() - 0.5) * 6);
+  p.lineTo(x1, H); p.closePath();
+  const gr = g.createLinearGradient(0, y - 10, 0, H); gr.addColorStop(0, col); gr.addColorStop(1, mix(col, P.bg, 0.5)); g.fillStyle = gr; g.fill(p);
+  g.strokeStyle = inkA(0.25); g.lineWidth = 0.8; g.beginPath(); for (let i = 0; i < (x1 - x0) / 9; i++) { const x = range(r, x0, x1), yy = y + range(r, 4, 120); g.moveTo(x, yy); g.lineTo(x + 3, yy - 5); } g.stroke();
+}
+
+// ============================================================== miniatures: a place in a box S wide
+function miniVillage(g, x, y, S, r) {
+  g.fillStyle = mix(P.mal, P.bg, 0.45); for (let i = 0; i < 4; i++) { const fx = x - S * 0.75 + i * S * 0.12; g.fillRect(fx, y - S * 0.18, S * 0.1, S * 0.2); }
+  const spots = [[-0.25, -0.22], [0.05, -0.3], [0.3, -0.2], [-0.05, -0.06], [0.24, 0.0]];
+  drawWillow(g, x - S * 0.42, y - S * 0.05, S * 0.32); drawTree(g, x + S * 0.45, y - S * 0.15, S * 0.25);
+  for (const [dx, dy] of spots) drawHouse(g, x + dx * S, y + dy * S, S * 0.24, r() < 0.5 ? P.roofDark : mixHex(P.ochre, P.roofDark, 0.4));
+  drawTree(g, x + S * 0.12, y + S * 0.05, S * 0.18);
+}
+function walledBox(g, x, y, S, r, o) {
+  const D = S * o.depth, wh = S * o.wall, x0 = x - S / 2, x1 = x + S / 2, yb = y - D;
+  g.fillStyle = mix(P.ground, P.bg, 0.15); g.fillRect(x0, yb, S, D);
+  drawWall(g, x0, x1, yb, wh * 0.55);
+  if (o.backGate) drawHall(g, x, yb - wh * 0.55, S * 0.08, { plat: 0 });
+  g.fillStyle = mix(P.stone, P.bg, 0.2); g.fillRect(x - S * 0.018, yb, S * 0.036, D);
+  for (let j = 0; j < o.rows; j++) {
+    const yy = yb + ((j + 0.9) / (o.rows + 0.2)) * D, sc = 0.82 + (0.25 * j) / o.rows;
+    for (let i = 0; i < o.cols; i++) {
+      const xx = x0 + ((i + 0.5) / o.cols) * S; if (Math.abs(xx - x) < S * 0.06) continue;
+      if (o.skip && o.skip(xx, yy)) continue;
+      const rf = r() < 0.08 ? P.roofGreen : r() < 0.15 ? P.roofRed : P.roofDark;
+      drawHouse(g, xx + (r() - 0.5) * S * 0.02, yy, (S / o.cols) * 0.9 * sc, rf, true);
+    }
+  }
+  if (o.inner) o.inner(x0, yb, D);
+  g.strokeStyle = shade(P.stone, -0.3); g.lineWidth = Math.max(1, wh * 0.18); g.beginPath(); g.moveTo(x0, yb); g.lineTo(x0, y - wh); g.moveTo(x1, yb); g.lineTo(x1, y - wh); g.stroke();
+  if (o.moat) { g.fillStyle = P.water; g.fillRect(x0 - S * 0.03, y, S * 1.06, S * 0.03); }
+  drawWall(g, x0, x1, y, wh);
+  drawGateTower(g, x, y, S * o.gate, wh);
+  if (o.corners) for (const cx of [x0, x1]) { drawHall(g, cx, y - wh, S * 0.06, { plat: 0 }); drawHall(g, cx, yb - wh * 0.55, S * 0.045, { plat: 0 }); }
+}
+function miniTown(g, x, y, S, r) {
+  walledBox(g, x, y, S, r, { depth: 0.4, wall: 0.06, rows: 3, cols: 6, gate: 0.18,
+    inner: (x0, yb, D) => drawPagoda(g, x0 + S * 0.8, yb + D * 0.32, S * 0.11, 5) });
+  drawWillow(g, x - S * 0.62, y + S * 0.02, S * 0.2); drawTree(g, x + S * 0.6, y, S * 0.16);
+}
+function miniCity(g, x, y, S, r) {
+  walledBox(g, x, y, S, r, { depth: 0.46, wall: 0.065, rows: 6, cols: 11, gate: 0.12, moat: true, corners: true, backGate: true,
+    skip: (xx, yy) => Math.abs(xx - x) < S * 0.16 && yy < y - S * 0.46 + S * 0.2,
+    inner: (x0, yb, D) => {
+      drawHall(g, x, yb + D * 0.3, S * 0.17, { tiers: 2, roof: P.roofGold, gold: true, plat: 3 });
+      drawHall(g, x - S * 0.1, yb + D * 0.32, S * 0.07, { roof: P.roofGold, gold: true }); drawHall(g, x + S * 0.1, yb + D * 0.32, S * 0.07, { roof: P.roofGold, gold: true });
+      drawPagoda(g, x0 + S * 0.86, yb + D * 0.4, S * 0.06, 7);
+    } });
+}
+function sectPeaks(g, x, y, S, r, list, o = {}) {
+  const tops = [];
+  for (const k of list) {
+    const t = drawPeak(g, x + k.dx * S, y + (k.dy || 0) * S, k.w * S, k.h * S, hash(`pk${k.dx}${k.h}${o.seed || ''}`), { kind: k.kind || 'pillar', far: k.far || 0, mist: 0.95 });
+    tops.push(t);
+    if (k.halls) {
+      const hw = Math.min(t.w * 0.9, k.w * S * 0.55);
+      drawHall(g, t.x, t.y + hw * 0.02, hw, { roof: k.roof || P.roofGreen, gold: k.gold, tiers: k.tiers, plat: k.plat ?? 1 });
+      if (k.halls > 1) { drawHall(g, t.x - hw * 0.55, t.y + hw * 0.05, hw * 0.45, { roof: k.roof || P.roofGreen, plat: 0 }); drawHall(g, t.x + hw * 0.55, t.y + hw * 0.05, hw * 0.45, { roof: k.roof || P.roofGreen, plat: 0 }); }
+    }
+    if (k.pagoda) drawPagoda(g, t.x, t.y, t.w * 0.5, k.pagoda, P.roofGreen, { gold: true });
+    if (k.glow) glow(g, t.x, t.y - k.w * S * 0.3, k.w * S * 1.2, 0.22);
+  }
+  return tops;
+}
+function miniSmallSect(g, x, y, S, r) {
+  cloudBank(g, x, y - S * 0.05, S * 1.2, S * 0.2, r, 0.7);
+  sectPeaks(g, x, y, S, r, [
+    { dx: 0.28, w: 0.3, h: 0.55, halls: 1, far: 0.15 },
+    { dx: -0.08, w: 0.62, h: 0.78, kind: 'mount', halls: 2, gold: true, tiers: 2, roof: P.roofGreen },
+  ]);
+  drawPaifang(g, x - S * 0.36, y + S * 0.02, S * 0.16, S * 0.12);
+  cloudBank(g, x, y + S * 0.02, S * 1.3, S * 0.14, r, 0.9);
+}
+const GRAND_PEAKS = [
+  { dx: -0.36, w: 0.13, h: 0.78, far: 0.3, halls: 1 }, { dx: -0.12, w: 0.15, h: 1.02, far: 0.3, halls: 1, pagoda: 0 }, { dx: 0.2, w: 0.14, h: 0.95, far: 0.3, pagoda: 7 }, { dx: 0.44, w: 0.12, h: 0.7, far: 0.3, halls: 1 },
+  { dx: -0.46, w: 0.12, h: 0.5, halls: 1 }, { dx: -0.24, w: 0.15, h: 0.66, halls: 2 }, { dx: 0.03, w: 0.2, h: 0.84, halls: 2, gold: true, tiers: 2, roof: P.roofGold, plat: 2, glow: true }, { dx: 0.3, w: 0.15, h: 0.6, halls: 1 }, { dx: 0.5, w: 0.11, h: 0.44, halls: 1 },
+];
+function miniGrandSect(g, x, y, S, r) {
+  cloudBank(g, x, y - S * 0.25, S * 1.2, S * 0.3, r, 0.5);
+  const list = GRAND_PEAKS.map((k) => ({ ...k, roof: k.roof === undefined ? P.roofGreen : k.gold ? P.roofGold : k.roof, h: k.h * 0.82 }));
+  sectPeaks(g, x, y, S, r, list.slice(0, 4));
+  cloudBank(g, x, y - S * 0.12, S * 1.3, S * 0.25, r, 0.7);
+  sectPeaks(g, x, y, S, r, list.slice(4));
+  drawIsle(g, x - S * 0.5, y - S * 0.62, S * 0.12, 11, { hall: 0.5, trees: 2, fall: true });
+  drawIsle(g, x + S * 0.42, y - S * 0.78, S * 0.1, 12, { hall: 0.55, trees: 1 });
+  drawIsle(g, x + S * 0.62, y - S * 0.48, S * 0.07, 13, { trees: 2 });
+  for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2; drawSword(g, x + S * (0.03 + Math.cos(a) * 0.07), y - S * 0.86 + Math.sin(a) * S * 0.015, S * 0.035, Math.PI / 2); }
+  cloudBank(g, x, y + S * 0.01, S * 1.45, S * 0.16, r, 1);
+}
+const MINI = { village: miniVillage, town: miniTown, city: miniCity, smallSect: miniSmallSect, grandSect: miniGrandSect };
+
+// ============================================================== 1. miniatures on a squeezed map
+const view = { mode: 'mini', place: 'grand', p: 0.33, hover: null, camX: 0, layer: 0, chain: ['region'], anim: null };
+const sizeOf = (pl, p = view.p) => 55 * Math.pow(pl.li / 2, p);
+const extentOf = (pl, S) => ({ village: [S * 0.8, S * 0.5], town: [S * 0.7, S * 0.6], city: [S * 0.6, S * 0.62], smallSect: [S * 0.7, S * 0.9], grandSect: [S * 0.7, S * 0.95] })[pl.kind];
+let regionCache = null, regionKey = '';
+function buildRegion(p) {
+  const c = mk(W, H), g = c.getContext('2d'), r = mulberry32(hash('region'));
+  paper(g, W, H, 3);
+  const riverPts = river(g, [[1990, 600], [1760, 640], [1560, 720], [1420, 860], [1300, 990], [1080, 1040], [820, 990], [560, 1050], [380, 1110]], 22);
+  const near = (x, y) => PLACES.some((pl) => { const S = sizeOf(pl, p), [ex, ey] = extentOf(pl, S); return Math.abs(x - pl.x) < ex + 30 && y > pl.y - ey - 40 && y < pl.y + 50; }) || riverPts.some(([rx, ry]) => Math.hypot(rx - x, ry - y) < 34);
+  const icons = [];
+  for (let i = 0; i < 170; i++) {
+    const x = range(r, COL + 20, W + 40), y = range(r, 40, H + 20), north = clamp((620 - y) / 500);
+    const kind = r() < 0.25 + north * 0.5 ? 'mount' : 'hill', s = kind === 'mount' ? range(r, 40, 80) * (1 + north) : range(r, 30, 60);
+    if (near(x, y)) continue; icons.push({ x, y, s, kind, seed: hash(`ic${i}`), r: r() });
+  }
+  icons.sort((a, b) => a.y - b.y);
+  for (const ic of icons) {
+    if (ic.kind === 'hill' && ic.r < 0.45) { for (let k = 0; k < 5; k++) drawTree(g, ic.x + (k - 2) * ic.s * 0.18, ic.y + ((k * 7) % 3) * 4, ic.s * 0.3); continue; }
+    drawPeak(g, ic.x, ic.y, ic.s, ic.kind === 'mount' ? ic.s * 0.85 : ic.s * 0.38, ic.seed, { kind: 'mount', far: 0.25, mist: 0.55, mistH: 0.5 });
+  }
+  g.setLineDash([2, 6]); g.strokeStyle = night() ? 'rgba(233,210,160,0.45)' : 'rgba(60,40,20,0.55)'; g.lineWidth = 2;
+  const road = (pts) => { const pl = chaikin(pts, 3); g.beginPath(); pl.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.stroke(); };
+  road([[640, 890], [740, 820], [880, 720]]); road([[880, 720], [1000, 800], [1180, 935]]); road([[1180, 935], [1420, 900], [1680, 890]]); road([[1180, 820], [1140, 700], [1260, 600], [1320, 560]]);
+  g.setLineDash([]);
+  for (const pl of [...PLACES].sort((a, b) => a.y - b.y)) {
+    const S = sizeOf(pl, p);
+    g.fillStyle = 'rgba(0,0,0,0.22)'; g.beginPath(); g.ellipse(pl.x, pl.y + 4, S * 0.6, S * 0.07, 0, 0, 7); g.fill();
+    MINI[pl.kind](g, pl.x, pl.y, S, mulberry32(hash(pl.id)));
+  }
+  return c;
+}
+function region() {
+  const k = `${view.p}|${P.name}`; if (regionKey !== k) { regionCache = buildRegion(view.p); regionKey = k; }
+  return regionCache;
+}
+function regionLabels(g, t, interactive) {
+  for (const pl of PLACES) {
+    const S = sizeOf(pl), hot = view.hover === pl.id || (view.mode === 'mini' && view.place === pl.id);
+    if (pl.kind.endsWith('Sect')) glow(g, pl.x, pl.y - S * 0.55, S * 0.6, 0.05 + 0.03 * Math.sin(t * 1.3));
+    if (hot) { g.save(); g.strokeStyle = mix(P.goldHi, P.goldHi, 0, 0.7); g.lineWidth = 1.5; g.setLineDash([4, 5]); g.beginPath(); g.ellipse(pl.x, pl.y + 4, S * 0.66, S * 0.1 + 6, 0, 0, 7); g.stroke(); g.restore(); }
+    cartouche(g, pl.x, pl.y + 16, pl.en, pl.hz, `${fmt(pl.li)} li across · drawn ${Math.round(S)} px`, hot);
+  }
+}
+function regionHit(mx, my) {
+  let best = null;
+  for (const pl of PLACES) { const S = sizeOf(pl), [ex, ey] = extentOf(pl, S); if (Math.abs(mx - pl.x) < ex && my > pl.y - ey && my < pl.y + 48) { if (!best || sizeOf(best) > S) best = pl; } }
+  return best;
+}
+function regionDrift(g, t) {
+  const r = mulberry32(5);
+  for (let i = 0; i < 9; i++) { const y = range(r, 60, 1000), w = range(r, 260, 520), sp = range(r, 6, 14); const x = ((range(r, 0, 2400) + t * sp) % 2400) - 300; cloudBank(g, x, y, w, w * 0.18, mulberry32(i), 0.28); }
+}
+
+// ============================================================== 2. the scroll
+const SY0 = 92, SY1 = 948, GY = 830;
+const GAPS = { s: 280, m: 560, l: 800, xl: 1050 };
+const SCROLLS = {
+  village: ['title', 'village', 'colophon'],
+  town: ['title', 'fields', 'gap:s', 'townGate', 'street', 'gap:s', 'templeHill', 'colophon'],
+  city: ['title', 'ferry', 'suburb', 'gap:s', 'cityGate', 'market', 'drum', 'gap:s', 'palace', 'templeHill', 'gap:s', 'farGate', 'colophon'],
+  small: ['title', 'sectFoot', 'gap:m', 'outerStair', 'gap:m', 'smallMain', 'sidePeak', 'colophon'],
+  grand: ['title', 'sectFoot', 'gap:m', 'outerStair', 'gap:l', 'mainPeak', 'gap:m', 'swordPeak', 'pillPeak', 'gap:l', 'scripture', 'isles', 'gap:l', 'beasts', 'gap:xl', 'ancestor', 'colophon'],
+};
+// Each cluster draws itself between x=0 and its width, on the ground line GY.
+const CL = {
+  title: { w: 520, draw(g, w, r, pl) {
+    g.save(); g.fillStyle = P.brocade; g.fillRect(w / 2 - 46, 170, 92, 560); g.strokeStyle = P.gold; g.lineWidth = 1.5; g.strokeRect(w / 2 - 40, 176, 80, 548);
+    g.font = "48px 'Ma Shan Zheng'"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#e9c46a'; [...pl.hz].forEach((c, i) => g.fillText(c, w / 2, 240 + i * 62));
+    g.font = "italic 600 24px 'Cormorant Garamond'"; g.fillStyle = night() ? '#e9e5da' : '#2b2620'; g.fillText(pl.en, w / 2, 780);
+    g.font = '500 13px Inter'; g.fillStyle = night() ? '#9aa3b2' : '#5a4f40'; g.fillText(`${fmt(pl.li)} li across`, w / 2, 808);
+    g.fillStyle = '#b8352a'; g.fillRect(w / 2 + 52, 640, 30, 30); g.font = "18px 'Ma Shan Zheng'"; g.fillStyle = '#f4e2c8'; g.fillText('印', w / 2 + 67, 656); g.restore();
+  } },
+  colophon: { w: 560, draw(g, w, r, pl) {
+    g.save(); g.font = "22px 'Ma Shan Zheng'"; g.fillStyle = night() ? 'rgba(233,210,160,0.5)' : 'rgba(43,38,32,0.6)'; g.textAlign = 'center';
+    const txt = (pl.hz + '图卷记云山万里仙踪不可尽述后之览者亦将有感于斯文').split('');
+    for (let c = 0; c < 6; c++) for (let i = 0; i < 16; i++) g.fillText(txt[(c * 16 + i) % txt.length], w * 0.75 - c * 44, 220 + i * 30);
+    for (const [x, y] of [[w * 0.3, 300], [w * 0.36, 690], [w * 0.8, 760]]) { g.fillStyle = '#b8352a'; g.fillRect(x, y, 28, 28); }
+    g.restore();
+  } },
+  village: { w: 1500, draw(g, w, r) {
+    drawPeak(g, w * 0.3, GY - 40, 700, 300, 31, { kind: 'mount', far: 0.55 }); drawPeak(g, w * 0.75, GY - 30, 800, 380, 32, { kind: 'mount', far: 0.45 });
+    mistBand(g, 0, w, GY - 70, 140, 0.8); ground(g, 0, w, GY - 30, r);
+    river(g, [[w * 0.05, GY + 90], [w * 0.4, GY + 60], [w * 0.7, GY + 100], [w, GY + 70]], 26);
+    for (let i = 0; i < 6; i++) { g.fillStyle = mix(P.mal, P.ground, 0.4); g.fillRect(w * 0.06 + i * 70, GY + 120, 60, 18); }
+    for (const [x, s] of [[0.22, 130], [0.33, 110], [0.46, 140], [0.58, 120], [0.68, 105]]) drawHouse(g, w * x, GY + (s - 100), s, s > 125 ? P.roofDark : mixHex(P.ochre, P.roofDark, 0.5));
+    drawWillow(g, w * 0.12, GY + 40, 220); drawWillow(g, w * 0.82, GY + 60, 200); drawTree(g, w * 0.4, GY + 10, 150); drawPine(g, w * 0.9, GY + 50, 220);
+    crowd(g, w * 0.3, w * 0.7, GY + 40, GY + 60, 5, 22, r);
+    g.strokeStyle = P.stone; g.lineWidth = 6; g.beginPath(); g.arc(w * 0.52, GY + 92, 40, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
+  } },
+  fields: { w: 1000, draw(g, w, r) {
+    drawPeak(g, w * 0.5, GY - 40, 900, 320, 41, { kind: 'mount', far: 0.55 }); mistBand(g, 0, w, GY - 60, 140, 0.8); ground(g, 0, w, GY - 30, r);
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 8; i++) { g.fillStyle = mix(P.mal, P.ground, 0.25 + 0.1 * ((i + j) % 3)); g.fillRect(i * 125 + j * 12, GY + j * 22, 115, 18); }
+    drawPerson(g, w * 0.4, GY + 70, 24, P.people[2]); drawTree(g, w * 0.8, GY + 20, 130); drawWillow(g, w * 0.1, GY + 30, 180);
+  } },
+  townGate: { w: 1100, draw(g, w, r) {
+    drawPeak(g, w * 0.5, GY - 60, 1000, 360, 51, { kind: 'mount', far: 0.55 }); mistBand(g, 0, w, GY - 80, 140, 0.8); ground(g, 0, w, GY - 30, r);
+    for (let i = 0; i < 9; i++) drawHouse(g, 60 + i * 120, GY - 110, 90, P.roofDark);
+    drawWall(g, 0, w, GY + 20, 110); drawGateTower(g, w * 0.5, GY + 20, 260, 110); crowd(g, w * 0.3, w * 0.7, GY + 40, GY + 80, 10, 22, r);
+  } },
+  street: { w: 1500, draw(g, w, r) {
+    ground(g, 0, w, GY - 160, r, mixHex(P.ground, P.bg, 0.2));
+    for (let i = 0; i < 12; i++) drawHouse(g, 70 + i * 125, GY - 110, 110, i % 4 === 2 ? P.roofGreen : P.roofDark);
+    g.fillStyle = mix(P.stone, P.bg, 0.3); g.fillRect(0, GY - 100, w, 90);
+    const signs = ['酒', '茶', '药', '布', '当', '面', '书', '铁'];
+    for (let i = 0; i < 9; i++) { const x = 90 + i * 165; drawHouse(g, x, GY + 70, 160, i % 3 === 0 ? P.roofRed : P.roofDark); g.fillStyle = '#e9dcbc'; g.fillRect(x + 50, GY - 20, 18, 52); g.font = "16px 'Ma Shan Zheng'"; g.fillStyle = '#2b2620'; g.textAlign = 'center'; g.fillText(signs[i % 8], x + 59, GY + 10); }
+    for (let i = 0; i < 6; i++) { const x = 140 + i * 230; g.fillStyle = [P.azure, P.roofRed, P.mal][i % 3]; g.fillRect(x - 40, GY - 50, 80, 10); g.fillStyle = P.wall; g.fillRect(x - 32, GY - 40, 64, 22); }
+    crowd(g, 20, w - 20, GY - 70, GY - 12, 46, 26, r); lanterns(g, 40, w * 0.48, GY - 150, r); lanterns(g, w * 0.52, w - 40, GY - 150, r);
+  } },
+  templeHill: { w: 1100, draw(g, w, r) {
+    const t = drawPeak(g, w * 0.5, GY + 20, 800, 520, 61, { kind: 'mount' }); drawPagoda(g, t.x, t.y + 4, 120, 7, P.roofDark);
+    drawStair(g, [[w * 0.2, GY + 20], [w * 0.35, GY - 120], [w * 0.42, GY - 260], [t.x - 20, t.y + 10]], 8);
+    for (let i = 0; i < 5; i++) drawPine(g, w * (0.25 + i * 0.12), GY - 60 - i * 40 + (i % 2) * 70, 120);
+    cloudBank(g, w * 0.5, GY - 20, w, 120, r, 0.9); ground(g, 0, w, GY + 30, r);
+  } },
+  ferry: { w: 1700, draw(g, w, r) {
+    drawPeak(g, w * 0.3, GY - 160, 900, 260, 71, { kind: 'mount', far: 0.6 }); drawPeak(g, w * 0.8, GY - 150, 900, 300, 72, { kind: 'mount', far: 0.6 });
+    ground(g, 0, w, GY - 190, r); for (let i = 0; i < 10; i++) drawHouse(g, 80 + i * 160, GY - 175, 100, P.roofDark);
+    g.fillStyle = P.water; g.fillRect(0, GY - 150, w, 220); g.strokeStyle = mix(P.water, '#ffffff', 0.3, 0.5); g.lineWidth = 1; g.beginPath(); for (let i = 0; i < 90; i++) { const x = r() * w, y = GY - 140 + r() * 200; g.moveTo(x, y); g.lineTo(x + 26, y); } g.stroke();
+    g.strokeStyle = shade(P.stone, -0.1); g.lineWidth = 16; g.beginPath(); g.moveTo(w * 0.42, GY + 70); g.quadraticCurveTo(w * 0.55, GY - 210, w * 0.68, GY + 70); g.stroke();
+    crowd(g, w * 0.46, w * 0.64, GY - 70, GY - 60, 9, 18, r);
+    for (const [x, y, s, sail] of [[0.15, GY - 40, 70, true], [0.3, GY + 20, 90, false], [0.8, GY - 50, 80, true], [0.9, GY + 30, 60, false]]) boat(g, w * x, y, s, sail);
+    ground(g, 0, w, GY + 70, r);
+  } },
+  suburb: { w: 1200, draw(g, w, r) {
+    drawPeak(g, w * 0.5, GY - 50, 1100, 300, 81, { kind: 'mount', far: 0.6 }); mistBand(g, 0, w, GY - 70, 140, 0.8); ground(g, 0, w, GY - 40, r);
+    for (let i = 0; i < 7; i++) drawHouse(g, 90 + i * 160 + (i % 2) * 30, GY + (i % 2) * 40, 120, P.roofDark);
+    for (let i = 0; i < 5; i++) drawTree(g, 40 + i * 260, GY + 60, 150); crowd(g, 20, w - 20, GY + 70, GY + 110, 14, 24, r);
+  } },
+  cityGate: { w: 1500, draw(g, w, r) {
+    for (let i = 0; i < 14; i++) drawHouse(g, 40 + i * 110, GY - 190, 90, i % 5 === 0 ? P.roofGreen : P.roofDark);
+    drawPagoda(g, w * 0.82, GY - 180, 110, 9);
+    drawWall(g, 0, w, GY + 10, 190); drawGateTower(g, w * 0.5, GY + 10, 380, 190);
+    for (const x of [0.12, 0.88]) drawHall(g, w * x, GY - 180, 150, { plat: 0 });
+    drawBanner(g, w * 0.36, GY - 180, 90); drawBanner(g, w * 0.64, GY - 180, 90);
+    g.fillStyle = P.water; g.fillRect(0, GY + 20, w, 40); g.fillStyle = shade(P.stone, -0.05); g.fillRect(w * 0.44, GY + 16, w * 0.12, 48);
+    ground(g, 0, w, GY + 60, r); crowd(g, w * 0.38, w * 0.62, GY + 70, GY + 110, 24, 24, r);
+  } },
+  market: { w: 1800, draw(g, w, r) { CL.street.draw(g, 1500, r); for (let i = 0; i < 3; i++) drawHouse(g, 1560 + i * 90, GY + 70, 120); crowd(g, 1500, w, GY - 60, GY - 12, 10, 26, r); } },
+  drum: { w: 1000, draw(g, w, r) {
+    ground(g, 0, w, GY - 60, r, mixHex(P.ground, P.bg, 0.2));
+    for (const [x, roof] of [[0.28, P.roofDark], [0.72, P.roofGreen]]) { g.fillStyle = shade(P.stone, -0.08); g.fillRect(w * x - 130, GY - 220, 260, 240); drawWall(g, w * x - 130, w * x + 130, GY + 20, 240); drawGateTower(g, w * x, GY + 20, 240, 240); }
+    crowd(g, 40, w - 40, GY + 30, GY + 90, 16, 24, r);
+  } },
+  palace: { w: 1700, draw(g, w, r) {
+    drawPeak(g, w * 0.5, GY - 120, 1400, 360, 91, { kind: 'mount', far: 0.55 }); mistBand(g, 0, w, GY - 120, 160, 0.8);
+    g.fillStyle = mix(P.stone, P.bg, 0.25); g.fillRect(0, GY - 130, w, 220);
+    drawHall(g, w * 0.5, GY - 70, 560, { tiers: 2, roof: P.roofGold, gold: true, plat: 3 });
+    drawHall(g, w * 0.18, GY - 40, 260, { roof: P.roofGold, gold: true }); drawHall(g, w * 0.82, GY - 40, 260, { roof: P.roofGold, gold: true });
+    drawWall(g, 0, w, GY + 90, 70); drawGateTower(g, w * 0.5, GY + 90, 260, 70);
+    for (let i = 0; i < 12; i++) drawPerson(g, w * (0.33 + i * 0.03), GY - 10, 22, P.red);
+  } },
+  farGate: { w: 900, draw(g, w, r) { drawWall(g, 0, w * 0.6, GY + 10, 150); drawGateTower(g, w * 0.3, GY + 10, 300, 150); ground(g, 0, w, GY + 40, r); drawWillow(g, w * 0.8, GY + 60, 220); crowd(g, w * 0.6, w * 0.9, GY + 60, GY + 90, 4, 24, r); } },
+  sectFoot: { w: 1600, draw(g, w, r) {
+    drawPeak(g, w * 0.78, GY + 20, 900, 720, 101, { kind: 'mount' }); cloudBank(g, w * 0.78, GY - 300, 900, 150, r, 0.7);
+    ground(g, 0, w * 0.7, GY + 10, r);
+    for (let i = 0; i < 5; i++) drawHouse(g, 80 + i * 130, GY + 30 + (i % 2) * 30, 110, P.roofDark);
+    drawPaifang(g, w * 0.58, GY + 60, 340, 260);
+    drawStair(g, [[w * 0.6, GY + 60], [w * 0.66, GY - 100], [w * 0.72, GY - 240], [w * 0.69, GY - 380], [w * 0.75, GY - 520]], 10);
+    crowd(g, w * 0.45, w * 0.62, GY + 70, GY + 100, 8, 26, r); drawPine(g, w * 0.48, GY + 70, 240); drawPine(g, w * 0.68, GY + 70, 200);
+    for (let i = 0; i < 3; i++) drawPerson(g, w * (0.64 + i * 0.02), GY - 90 - i * 110, 20, P.people[1]);
+  } },
+  outerStair: { w: 1500, draw(g, w, r) {
+    const t = drawPeak(g, w * 0.5, GY + 40, 1200, 640, 111, { kind: 'mount' });
+    drawStair(g, [[w * 0.1, GY + 30], [w * 0.28, GY - 80], [w * 0.22, GY - 200], [w * 0.38, GY - 320], [w * 0.33, GY - 440], [t.x - 40, t.y + 10]], 9);
+    drawHall(g, t.x, t.y + 6, 200, { roof: P.roofGreen, tiers: 2, gold: true }); drawHall(g, t.x - 190, t.y + 70, 130, { roof: P.roofGreen }); drawHall(g, t.x + 190, t.y + 80, 120, { roof: P.roofGreen });
+    for (const [x, y] of [[0.3, -260], [0.7, -300], [0.65, -160]]) drawHall(g, w * x, GY + y, 90, { roof: P.roofGreen, plat: 0 });
+    for (let i = 0; i < 8; i++) drawPine(g, w * (0.15 + i * 0.1), GY - 80 - ((i * 37) % 200), 110);
+    crowd(g, t.x - 80, t.x + 80, t.y + 18, t.y + 28, 10, 14, r); cloudBank(g, w * 0.5, GY + 10, w * 1.1, 160, r, 1);
+  } },
+  mainPeak: { w: 1900, draw(g, w, r) {
+    const fl = drawPeak(g, w * 0.2, GY + 30, 420, 560, 121, { far: 0.25 }), fr = drawPeak(g, w * 0.82, GY + 30, 400, 600, 122, { far: 0.25 });
+    cloudBank(g, w * 0.5, GY - 260, w, 200, r, 0.6);
+    const t = drawPeak(g, w * 0.5, GY + 60, 540, 490, 123);
+    glow(g, t.x, t.y - 120, 520, 0.28);
+    drawHall(g, t.x, t.y + 6, 270, { roof: P.roofGold, gold: true, tiers: 2, plat: 3 });
+    drawHall(g, t.x - 250, t.y + 30, 150, { roof: P.roofGold, gold: true }); drawHall(g, t.x + 250, t.y + 30, 150, { roof: P.roofGold, gold: true });
+    drawBanner(g, t.x - 170, t.y + 10, 120, P.azure); drawBanner(g, t.x + 170, t.y + 10, 120, P.azure);
+    drawHall(g, fl.x, fl.y + 4, 140, { roof: P.roofGreen }); drawHall(g, fr.x, fr.y + 4, 140, { roof: P.roofGreen });
+    g.strokeStyle = P.gold; g.lineWidth = 2; g.beginPath(); g.moveTo(fl.x + 60, fl.y - 10); g.quadraticCurveTo((fl.x + t.x) / 2, Math.max(fl.y, t.y) + 60, t.x - 300, t.y + 20); g.moveTo(fr.x - 60, fr.y - 10); g.quadraticCurveTo((fr.x + t.x) / 2, Math.max(fr.y, t.y) + 60, t.x + 300, t.y + 20); g.stroke();
+    crowd(g, t.x - 140, t.x + 140, t.y + 14, t.y + 26, 18, 16, r);
+    cloudBank(g, w * 0.5, GY - 20, w * 1.1, 220, r, 1);
+  } },
+  swordPeak: { w: 1500, draw(g, w, r) {
+    const a = drawPeak(g, w * 0.3, GY + 40, 380, 600, 131), b = drawPeak(g, w * 0.72, GY + 40, 340, 520, 132);
+    g.strokeStyle = shade(P.stone, -0.3); g.lineWidth = 2; g.beginPath(); g.moveTo(a.x + 100, a.y + 30); g.quadraticCurveTo((a.x + b.x) / 2, a.y + 120, b.x - 90, b.y + 30); g.stroke();
+    drawHall(g, a.x, a.y + 4, 220, { roof: P.roofGreen, gold: true }); drawHall(g, b.x, b.y + 4, 180, { roof: P.roofGreen });
+    for (let i = 0; i < 9; i++) { const ang = (i / 9) * Math.PI * 2; drawSword(g, a.x + Math.cos(ang) * 190, a.y - 150 + Math.sin(ang) * 36, 60, Math.PI / 2); }
+    glow(g, a.x, a.y - 170, 300, 0.2);
+    plaque(g, a.x + 260, a.y - 180, '洗剑峰', 'Sword-Washing Peak', 0.9);
+    cloudBank(g, w * 0.5, GY - 10, w * 1.1, 200, r, 1);
+  } },
+  pillPeak: { w: 1300, draw(g, w, r) {
+    const t = drawPeak(g, w * 0.5, GY + 40, 900, 560, 141, { kind: 'mount' });
+    for (let i = 0; i < 5; i++) { g.fillStyle = mix(P.mal, P.ochre, 0.3); g.fillRect(t.x - 300 + i * 20, t.y + 120 + i * 50, 600 - i * 40, 14); }
+    drawHall(g, t.x, t.y + 6, 200, { roof: P.roofGreen });
+    g.fillStyle = shade(P.gold, -0.35); g.beginPath(); g.ellipse(t.x + 150, t.y - 10, 40, 26, 0, 0, 7); g.fill(); g.fillRect(t.x + 130, t.y + 10, 8, 14); g.fillRect(t.x + 162, t.y + 10, 8, 14);
+    glow(g, t.x + 150, t.y - 20, 90, 0.4, '#ff8a3a'); smoke(g, t.x + 150, t.y - 40, 140, r);
+    plaque(g, t.x - 260, t.y - 200, '丹鼎峰', 'Pill Cauldron Peak', 0.9);
+    cloudBank(g, w * 0.5, GY - 10, w * 1.1, 200, r, 1);
+  } },
+  scripture: { w: 1500, draw(g, w, r) {
+    drawPeak(g, w * 0.22, GY + 40, 260, 420, 151, { far: 0.2 }); drawPeak(g, w * 0.8, GY + 40, 280, 460, 152, { far: 0.2 });
+    const t = drawPeak(g, w * 0.5, GY + 40, 360, 560, 153);
+    drawPagoda(g, t.x, t.y + 4, 220, 9, P.roofGreen, { gold: true }); glow(g, t.x, t.y - 300, 300, 0.18);
+    plaque(g, t.x + 230, t.y - 260, '藏经阁', 'the Scripture Pavilion', 0.9);
+    cloudBank(g, w * 0.5, GY - 10, w * 1.1, 200, r, 1);
+  } },
+  isles: { w: 1700, draw(g, w, r) {
+    drawIsle(g, w * 0.22, GY - 420, 320, 161, { hall: 0.55, fall: true, tiers: 2 });
+    drawIsle(g, w * 0.55, GY - 560, 420, 162, { hall: 0.5, roof: P.roofGold, fall: true });
+    drawIsle(g, w * 0.84, GY - 330, 260, 163, { hall: 0.5 });
+    drawIsle(g, w * 0.4, GY - 220, 140, 164, { trees: 3 });
+    for (let i = 0; i < 4; i++) drawCrane(g, w * (0.3 + i * 0.12), GY - 640 + (i % 2) * 40, 14);
+    cloudBank(g, w * 0.5, GY - 40, w * 1.1, 260, r, 1);
+  } },
+  beasts: { w: 1500, draw(g, w, r) {
+    drawPeak(g, w * 0.2, GY + 40, 700, 560, 171, { kind: 'mount' }); drawPeak(g, w * 0.82, GY + 40, 700, 620, 172, { kind: 'mount' });
+    const fg = g.createLinearGradient(0, GY - 460, 0, GY); fg.addColorStop(0, mistA(0.9)); fg.addColorStop(1, mistA(0.2)); g.fillStyle = fg; g.fillRect(w * 0.62, GY - 460, 22, 460);
+    for (let i = 0; i < 7; i++) drawCrane(g, w * (0.35 + (i % 4) * 0.08), GY - 380 + i * 30, 16);
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.beginPath(); g.ellipse(w * 0.25, GY - 120, 40, 50, 0, 0, 7); g.fill();
+    plaque(g, w * 0.5, GY - 600, '万兽谷', 'Myriad Beast Valley', 0.9);
+    cloudBank(g, w * 0.5, GY - 10, w * 1.1, 200, r, 1);
+  } },
+  ancestor: { w: 1600, draw(g, w, r) {
+    const st = mulberry32(3); g.fillStyle = night() ? 'rgba(255,240,210,0.7)' : 'rgba(43,38,32,0.25)'; for (let i = 0; i < 60; i++) g.fillRect(st() * w, SY0 + st() * 300, 1.5, 1.5);
+    const t = drawPeak(g, w * 0.5, GY - 80, 300, 680, 181, { mist: 0.4 });
+    drawHall(g, t.x, t.y + 4, 90, { roof: P.roofDark, plat: 0 }); drawPine(g, t.x + 70, t.y + 6, 80);
+    glow(g, t.x, t.y - 30, 240, 0.25);
+    plaque(g, t.x - 220, t.y - 40, '祖师峰', "the Ancestor's Peak", 0.9);
+    for (let k = 0; k < 3; k++) cloudBank(g, w * 0.5, GY - 160 + k * 90, w * 1.2, 160, r, 1);
+  } },
+  smallMain: { w: 1300, draw(g, w, r) {
+    const t = drawPeak(g, w * 0.5, GY + 40, 900, 620, 191, { kind: 'mount' });
+    drawHall(g, t.x, t.y + 6, 240, { roof: P.roofGreen, tiers: 2, gold: true }); drawHall(g, t.x - 200, t.y + 60, 120, { roof: P.roofGreen }); drawHall(g, t.x + 200, t.y + 70, 120, { roof: P.roofGreen });
+    for (let i = 0; i < 6; i++) drawPine(g, w * (0.2 + i * 0.12), GY - 120 - ((i * 53) % 220), 120);
+    cloudBank(g, w * 0.5, GY, w * 1.1, 200, r, 1);
+  } },
+  sidePeak: { w: 1000, draw(g, w, r) { const t = drawPeak(g, w * 0.5, GY + 40, 320, 460, 201); drawHall(g, t.x, t.y + 4, 150, { roof: P.roofGreen }); cloudBank(g, w * 0.5, GY, w * 1.1, 200, r, 1); } },
+};
+let scrollPlan = null;
+function planScroll(id) {
+  let x = 0; const items = [];
+  for (const s of SCROLLS[id]) {
+    if (s.startsWith('gap:')) { const w = GAPS[s.slice(4)]; items.push({ gap: true, x, w }); x += w; continue; }
+    items.push({ id: s, x, w: CL[s].w }); x += CL[s].w;
+  }
+  const r = mulberry32(hash(`far${id}`)), far = []; for (let fx = -400; fx < x * 0.35 + 2400; fx += range(r, 140, 260)) far.push({ x: fx, w: range(r, 220, 480), h: range(r, 160, 400), seed: hash(`f${fx}`) });
+  const mid = []; for (let fx = -400; fx < x * 0.6 + 2400; fx += range(r, 260, 460)) mid.push({ x: fx, w: range(r, 160, 300), h: range(r, 200, 460), seed: hash(`m${fx}`), kind: r() < 0.6 ? 'pillar' : 'mount' });
+  const wisps = []; for (const it of items) { const n = it.gap ? Math.round(it.w / 70) : Math.round(it.w / 300); for (let i = 0; i < n; i++) wisps.push({ x: it.x + r() * it.w, y: it.gap ? range(r, 200, 900) : range(r, 620, 900), w: it.gap ? range(r, 300, 700) : range(r, 300, 600), sp: range(r, 4, 14), a: it.gap ? range(r, 0.5, 0.85) : range(r, 0.15, 0.3) }); }
+  return { id, items, L: x, far, mid, wisps };
+}
+const clusterCache = new Map(); const PAD = 260;
+function clusterCanvas(pl, it) {
+  const key = `${pl.id}|${it.id}|${it.x}|${P.name}`; if (clusterCache.has(key)) { const c = clusterCache.get(key); clusterCache.delete(key); clusterCache.set(key, c); return c; }
+  const c = mk(it.w + PAD * 2, H), g = c.getContext('2d'); g.translate(PAD, 0);
+  CL[it.id].draw(g, it.w, mulberry32(hash(key)), pl);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-in';
+  const m = g.createLinearGradient(0, 0, c.width, 0); const f = PAD / c.width, f2 = (PAD + 120) / c.width;
+  m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(f * 0.5, 'rgba(0,0,0,0.6)'); m.addColorStop(f2, '#000'); m.addColorStop(1 - f2, '#000'); m.addColorStop(1 - f * 0.5, 'rgba(0,0,0,0.6)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = m; g.fillRect(0, 0, c.width, H);
+  clusterCache.set(key, c); while (clusterCache.size > 10) clusterCache.delete(clusterCache.keys().next().value);
+  return c;
+}
+let silk = null, silkKey = '';
+function drawScroll(g, t) {
+  const pl = byId[view.place]; if (!scrollPlan || scrollPlan.id !== pl.id) scrollPlan = planScroll(pl.id);
+  const S = scrollPlan, vw = W - COL; view.camX = clamp(view.camX, -COL * 0.6, Math.max(0, S.L - vw));
+  if (silkKey !== P.name) { silk = mk(W, H); paper(silk.getContext('2d'), W, H, 9); silkKey = P.name; }
+  g.drawImage(silk, 0, 0);
+  const sx = (x, par) => COL + x - view.camX * par;
+  for (const f of S.far) { const x = sx(f.x, 0.35); if (x < -f.w || x > W + f.w) continue; drawPeak(g, x, 700, f.w, f.h, f.seed, { kind: 'mount', far: 0.78, mist: 0.7, mistH: 0.5 }); }
+  mistBand(g, 0, W, 690, 200, 0.55);
+  for (const f of S.mid) { const x = sx(f.x, 0.6); if (x < -f.w || x > W + f.w) continue; drawPeak(g, x, 800, f.w, f.h, f.seed, { kind: f.kind, far: 0.6, mist: 0.75, mistH: 0.5 }); }
+  mistBand(g, 0, W, 810, 200, 0.5);
+  for (const it of S.items) { if (it.gap) continue; const x = sx(it.x, 1); if (x + it.w + PAD < 0 || x - PAD > W) continue; g.drawImage(clusterCanvas(pl, it), Math.round(x - PAD), 0); }
+  for (const wp of S.wisps) { const x = sx(wp.x + Math.sin(t * 0.05 + wp.x) * 40 + t * wp.sp * 0.3 % 200, 1.1); if (x < -wp.w || x > W + wp.w) continue; cloudBank(g, x, wp.y, wp.w, wp.w * 0.22, mulberry32(Math.round(wp.x)), wp.a); }
+  // the mounting: brocade above and below, and the ribbon that shows the whole scroll
+  for (const [y0, y1] of [[0, SY0], [SY1, H]]) {
+    g.fillStyle = P.brocade; g.fillRect(0, y0, W, y1 - y0);
+    g.strokeStyle = 'rgba(217,180,106,0.25)'; g.lineWidth = 1; g.beginPath(); for (let x = (-view.camX * 0.98) % 36; x < W; x += 36) { g.moveTo(x, y0 + 8); g.lineTo(x + 18, y1 - 8); g.moveTo(x + 18, y0 + 8); g.lineTo(x, y1 - 8); } g.stroke();
+    g.fillStyle = P.gold; g.fillRect(0, y0 === 0 ? y1 - 4 : y0, W, 3);
+  }
+  const rx0 = COL + 30, rx1 = W - 40, ry = 1004, k = (rx1 - rx0) / S.L;
+  g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(rx0, ry - 10, rx1 - rx0, 20);
+  for (const it of S.items) { g.fillStyle = it.gap ? 'rgba(178,196,226,0.25)' : 'rgba(217,180,106,0.6)'; g.fillRect(rx0 + it.x * k + 1, ry - 7, Math.max(1, it.w * k - 2), 14); }
+  g.strokeStyle = '#fff1c9'; g.lineWidth = 1.5; g.strokeRect(rx0 + view.camX * k, ry - 13, vw * k, 26);
+  g.font = '500 12.5px Inter'; g.fillStyle = '#c9c4b8'; g.textAlign = 'left';
+  g.fillText(`${pl.en}  ·  ${fmt(pl.li)} li across  ·  this scroll is ${(S.L / vw).toFixed(1)} screens long`, rx0, ry + 34);
+  g.textAlign = 'right'; g.fillStyle = '#8d949d'; g.fillText('drag or scroll to unroll · click the strip to jump', rx1, ry + 34);
+}
+
+// ============================================================== 3. the descent
+const LAYERS = {
+  region: { en: 'the region', hz: '州', span: 'the Jade Gate prefecture, ~3,000 li' },
+  village1: { en: 'the village', hz: '村', span: '2 li', place: 'village' },
+  town1: { en: 'the town', hz: '镇', span: '10 li', place: 'town' },
+  city1: { en: 'the city', hz: '城', span: '120 li', place: 'city' },
+  city2: { en: 'the West Market ward', hz: '坊', span: '8 li' },
+  street: { en: 'a street', hz: '街', span: 'half a li' },
+  small1: { en: 'the sect', hz: '宗', span: '40 li', place: 'small' },
+  small2: { en: 'the main peak', hz: '峰', span: '6 li' },
+  grand1: { en: 'the sect', hz: '宗', span: '1,000 li', place: 'grand' },
+  grand2: { en: 'the main peak', hz: '峰', span: '30 li' },
+  grand3: { en: 'the Hall of Heaven’s Sword', hz: '殿', span: '1 li' },
+};
+const layerCache = new Map();
+function sceneFromCluster(g, id, scale, ox, r) { g.save(); g.translate(ox, -GY * (scale - 1) + 60 * (scale - 1)); g.scale(scale, scale); CL[id].draw(g, CL[id].w, r, byId[view.place]); g.restore(); }
+function buildLayer(id) {
+  const c = mk(W, H), g = c.getContext('2d'), r = mulberry32(hash(id)); paper(g, W, H, hash(id) % 99);
+  const hots = []; const cx = COL + (W - COL) / 2;
+  const sky = (top, bot) => { const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, top); gr.addColorStop(1, bot); g.fillStyle = gr; g.fillRect(0, 0, W, H); };
+  if (id === 'region') { g.drawImage(region(), 0, 0); for (const pl of PLACES) hots.push({ x: pl.x, y: pl.y - extentOf(pl, sizeOf(pl))[1] * 0.45, r: Math.max(40, sizeOf(pl) * 0.4), to: pl.layers[0], label: pl.en, place: pl.id }); }
+  else if (id === 'village1') { sceneFromCluster(g, 'village', 1.15, cx - 860, r); }
+  else if (id === 'town1' || id === 'city1' || id === 'small1' || id === 'grand1') {
+    const pl = byId[LAYERS[id].place], S = { town1: 900, city1: 1200, small1: 760, grand1: 1080 }[id], y = { town1: 900, city1: 990, small1: 960, grand1: 1010 }[id];
+    if (id === 'grand1' || id === 'small1') { sky(mix(P.bg2, P.bg, 0.3), P.bg); for (let k = 0; k < 4; k++) cloudBank(g, cx, 760 + k * 60, 1600, 200, r, 0.6); }
+    else { ground(g, 0, W, 300, r); river(g, [[COL, 1040], [900, 1000], [1400, 1060], [W, 1020]], 40); }
+    MINI[pl.kind](g, cx, y, S, mulberry32(hash(pl.id)));
+    const hs = { town1: [[cx - 120, 720, 'the market street', 'street']], city1: [[cx - 330, 840, 'the West Market ward', 'city2'], [cx, 700, 'the Yamen', null]],
+      small1: [[cx - 60, 450, 'the main peak', 'small2']], grand1: [[cx + 30, 330, 'the main peak', 'grand2'], [cx - 260, 470, 'Sword-Washing Peak', null], [cx + 220, 300, 'Scripture Peak', null]] }[id];
+    for (const [x, yy, label, to] of hs) hots.push({ x, y: yy, r: 60, label, to });
+  } else if (id === 'city2') {
+    ground(g, 0, W, 120, r, mixHex(P.ground, P.bg, 0.1));
+    for (let j = 0; j < 9; j++) {
+      const yy = 220 + j * 100 + j * j * 4, sc = 0.45 + j * 0.13, hw = 120 * sc;
+      if (j === 5) { g.fillStyle = mix(P.stone, P.bg, 0.3); g.fillRect(0, yy - 52 * sc, W, 46 * sc); crowd(g, COL, W, yy - 50 * sc, yy - 10 * sc, 40, 26 * sc, r); continue; }
+      for (let x = COL - 60 + (j % 2) * hw * 0.5; x < W + hw; x += hw * 1.05) { if (Math.abs(x - 1180) < 70 * sc) continue; drawHouse(g, x, yy, hw * 0.95, r() < 0.12 ? P.roofGreen : r() < 0.08 ? P.roofRed : P.roofDark); if (r() < 0.12) drawTree(g, x + hw * 0.5, yy + 4, hw * 0.8); }
+    }
+    g.fillStyle = mix(P.stone, P.bg, 0.25); g.beginPath(); g.moveTo(1170, 120); g.lineTo(1190, 120); g.lineTo(1260, H); g.lineTo(1100, H); g.fill();
+    hots.push({ x: 1360, y: 735, r: 60, label: 'the street of lanterns', to: 'street' });
+  } else if (id === 'street') { sceneFromCluster(g, 'street', 1.3, COL - 80, r); }
+  else if (id === 'small2') { sceneFromCluster(g, 'smallMain', 1.2, COL + 60, r); }
+  else if (id === 'grand2') { sceneFromCluster(g, 'mainPeak', 1.1, COL - 120, r); hots.push({ x: COL - 120 + 950 * 1.1, y: 190, r: 70, label: 'the Hall of Heaven’s Sword', to: 'grand3' }); }
+  else if (id === 'grand3') {
+    sky(mix(P.bg2, P.bg, 0.2), P.bg); for (let k = 0; k < 3; k++) cloudBank(g, cx, 330 + k * 40, 1600, 160, r, 0.6);
+    g.fillStyle = mix(P.stone, P.bg, 0.15); g.beginPath(); g.moveTo(COL, H); g.lineTo(cx - 520, 560); g.lineTo(cx + 520, 560); g.lineTo(W, H); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,0.15)'; g.lineWidth = 1; g.beginPath(); for (let i = -10; i <= 10; i++) { g.moveTo(cx + i * 52, 560); g.lineTo(cx + i * 150, H); } for (let k = 0; k < 10; k++) { const yy = 560 + Math.pow(k / 10, 1.6) * 520; g.moveTo(0, yy); g.lineTo(W, yy); } g.stroke();
+    drawHall(g, cx, 570, 540, { tiers: 2, roof: P.roofGold, gold: true, plat: 3 });
+    glow(g, cx, 300, 600, 0.18);
+    for (let j = 0; j < 7; j++) { const yy = 640 + j * 55 + j * j * 3, sc = 0.7 + j * 0.15; for (let i = -6; i <= 6; i++) if (Math.abs(i) > 0) drawPerson(g, cx + i * (36 + j * 9), yy, 22 * sc, P.people[1]); }
+    for (const dx of [-420, 420]) { g.fillStyle = shade(P.gold, -0.35); g.beginPath(); g.ellipse(cx + dx, 860, 50, 34, 0, 0, 7); g.fill(); smoke(g, cx + dx, 830, 90, r); drawBanner(g, cx + dx * 1.35, 900, 260, P.azure); }
+  }
+  return { c, hots };
+}
+function layer(id) { const k = `${id}|${P.name}|${view.p}`; if (!layerCache.has(k)) layerCache.set(k, buildLayer(id)); return layerCache.get(k); }
+const curLayer = () => view.chain[view.chain.length - 1];
+function descend(h) {
+  if (!h.to) return; if (h.place) view.place = h.place;
+  layer(h.to); view.anim = { t0: performance.now(), x: h.x, y: h.y, from: curLayer(), dir: 1 }; view.chain.push(h.to); ui();
+}
+function rise() { if (view.chain.length < 2 || view.anim) return; const from = curLayer(); view.chain.pop(); view.anim = { t0: performance.now(), x: COL + (W - COL) / 2, y: H / 2, from, dir: -1 }; ui(); }
+function cloudVeil(g, a, t, up) { if (a <= 0) return; g.save(); g.fillStyle = mistA(a * 0.85); g.fillRect(0, 0, W, H); const r = mulberry32(77); for (let i = 0; i < 26; i++) { const x = range(r, 0, W), y = (range(r, -200, H + 200) - up * range(r, 300, 900)) , w = range(r, 500, 1100); cloudBank(g, x, y, w, w * 0.4, mulberry32(i), a); } g.restore(); }
+function drawDescent(g, t, now) {
+  const A = view.anim;
+  if (A) {
+    const e = clamp((now - A.t0) / 1100);
+    if (e >= 1) view.anim = null;
+    const a1 = clamp(e / 0.5), a2 = clamp((e - 0.5) / 0.5);
+    if (e < 0.5) {
+      const L = A.dir > 0 ? layer(A.from) : layer(A.from), s = A.dir > 0 ? 1 + ease(a1) * 2.2 : 1 - ease(a1) * 0.45;
+      g.save(); g.translate(A.x, A.y); g.scale(s, s); g.translate(-A.x, -A.y); g.drawImage(L.c, 0, 0); g.restore(); cloudVeil(g, ease(a1), t, a1 * A.dir);
+    } else {
+      const L = layer(curLayer()), s = A.dir > 0 ? 0.8 + ease(a2) * 0.2 : 1.6 - ease(a2) * 0.6, cx = COL + (W - COL) / 2;
+      g.save(); g.translate(cx, H / 2); g.scale(s, s); g.translate(-cx, -H / 2); g.drawImage(L.c, 0, 0); g.restore(); cloudVeil(g, 1 - ease(a2), t, (1 + a2) * A.dir);
+    }
+  } else {
+    const L = layer(curLayer()); g.drawImage(L.c, 0, 0);
+    if (curLayer() === 'region') regionLabels(g, t);
+    for (const h of L.hots) {
+      if (curLayer() === 'region') continue;
+      const hot = view.hover === h; const pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
+      g.save(); g.strokeStyle = h.to ? mix(P.goldHi, P.goldHi, 0, 0.6 + 0.4 * pulse) : 'rgba(150,160,175,0.5)'; g.lineWidth = hot ? 2.5 : 1.5; g.setLineDash(h.to ? [] : [3, 5]);
+      g.beginPath(); g.arc(h.x, h.y, h.r * (hot ? 1.08 : 1) + pulse * 4, 0, 7); g.stroke(); g.restore();
+      if (h.to) glow(g, h.x, h.y, h.r * 1.6, 0.1 + 0.08 * pulse);
+      cartouche(g, h.x, h.y + h.r + 12, h.label, h.to ? '降' : '', h.to ? 'click to descend' : 'not in this mock', hot);
+    }
+  }
+  // the depth gauge: one notch per layer of this place, the deeper ones dim until reached
+  const pl = byId[view.place], chainAll = ['region', ...(curLayer() === 'region' ? [] : pl.layers)];
+  const gx = W - 70, gy0 = 150, gy1 = 900, n = Math.max(2, chainAll.length);
+  g.save(); g.strokeStyle = 'rgba(217,180,106,0.4)'; g.lineWidth = 2; g.beginPath(); g.moveTo(gx, gy0); g.lineTo(gx, gy0 + ((n - 1) / 3) * (gy1 - gy0)); g.stroke();
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  chainAll.forEach((id, i) => {
+    const y = gy0 + (i / 3) * (gy1 - gy0), on = view.chain.includes(id) && view.chain.indexOf(id) === i, cur = curLayer() === id && view.chain.length - 1 === i;
+    g.fillStyle = cur ? '#fff1c9' : on ? '#d9b46a' : 'rgba(120,128,140,0.8)'; g.beginPath(); g.arc(gx, y, cur ? 9 : 6, 0, 7); g.fill();
+    g.fillStyle = 'rgba(4,5,7,0.75)'; g.fillRect(gx - 250, y - 22, 228, 44);
+    g.font = "18px 'Ma Shan Zheng'"; g.fillStyle = '#d9b46a'; g.fillText(LAYERS[id].hz, gx - 22, y - 5);
+    g.font = "600 16px 'Cormorant Garamond'"; g.fillStyle = cur ? '#fff1c9' : '#c9c4b8'; g.fillText(LAYERS[id].en, gx - 46, y - 6);
+    g.font = '500 11px Inter'; g.fillStyle = '#8d949d'; g.fillText(LAYERS[id].span, gx - 46, y + 12);
+  });
+  if (curLayer() !== 'region' && chainAll.length - 1 === view.chain.length - 1) { g.font = 'italic 500 15px Cormorant Garamond'; g.fillStyle = '#8d949d'; g.fillText('the bottom: nothing deeper here', gx - 22, gy0 + (chainAll.length - 1) / 3 * (gy1 - gy0) + 44); }
+  g.restore();
+}
+
+// ============================================================== the frame and the column
+const cv = document.getElementById('cv'), X = cv.getContext('2d');
+const MODES = [
+  { id: 'mini', hz: '模', name: 'Miniatures', title: 'Miniatures on a squeezed map',
+    desc: '<p>The land is squeezed and every place stands on it as an <b>oversized model</b>, the way Total War, Bannerlord and Civilization do it.</p><p>A model\'s width grows as <b>true size to the power p</b>, not in step with it: the sect is 500× the village in li but only ~8× as wide at p = 0.33. What it gets instead is <b>more things</b>: nine peaks, isles and swords against a village\'s five roofs.</p>' },
+  { id: 'scroll', hz: '卷', name: 'Scroll', title: 'Each place a handscroll',
+    desc: '<p>A place opens as a <b>handscroll seen from the side</b>, panned left to right, like the Qingming scroll and blue-green landscape painting. Halls stand tall instead of being roofs from above.</p><p>Empty land is never drawn: <b>mist fills the gaps</b> between the clusters that matter. Size shows as <b>scroll length</b> and how much cloud you pass: the village fits about one screen, the sword sect runs thirteen.</p>' },
+  { id: 'descent', hz: '降', name: 'Descent', title: 'Falling through layers',
+    desc: '<p>Each place is a stack of <b>composed layers</b>, and you fall into the next one through cloud, like Google Earth or Spore\'s zoom. In the world, it is your divine sense reaching down.</p><p>Size shows as <b>how deep it goes</b>: a village is one layer, a town two, a city or a great sect three. Every layer is drawn at a readable size, so nothing ever has to be tiny.</p>' },
+];
+function card() {
+  const pl = byId[view.place], S = sizeOf(pl);
+  const on = view.mode === 'mini' ? `drawn <b>${Math.round(S)} px</b> wide (${(S / sizeOf(byId.village)).toFixed(1)}× the village)` : view.mode === 'scroll' ? `a scroll <b>${(planScroll(pl.id).L / (W - COL)).toFixed(1)} screens</b> long` : `<b>${pl.layers.length}</b> layer${pl.layers.length > 1 ? 's' : ''} deep`;
+  return `<div class="nm">${pl.en}<span class="hz">${pl.hz}</span></div><div class="size"><b>${fmt(pl.li)} li</b> across (${fmt(pl.li / 2)} km) · ${on}</div>
+    <div class="tt">${SPEEDS.map((s) => `<span>${s.name}</span><b class="${s.q ? 'q' : ''}">${timeFor(pl.li, s)}</b>`).join('')}</div>`;
+}
+function ui() {
+  document.getElementById('tabs').innerHTML = MODES.map((m) => `<button class="tab ${view.mode === m.id ? 'on' : ''}" data-m="${m.id}"><span class="hz">${m.hz}</span>${m.name}</button>`).join('');
+  const M = MODES.find((m) => m.id === view.mode);
+  document.getElementById('title').textContent = M.title; document.getElementById('desc').innerHTML = M.desc;
+  let ctl = '<div class="lab">Place</div><div class="row">' + PLACES.map((pl) => `<button class="k ${view.place === pl.id ? 'on' : ''}" data-p="${pl.id}">${pl.en.replace(' Sect', '').replace('Cloud-Piercing Sword', 'Sword Sect')}<span class="hz">${pl.hz.slice(-1)}</span></button>`).join('') + '</div>';
+  if (view.mode === 'mini') ctl += `<div class="lab">How much bigger places draw bigger</div><div class="row"><input type="range" id="p" min="0" max="0.6" step="0.01" value="${view.p}"/><span id="pval">p = ${view.p.toFixed(2)}</span></div><div class="ticks"><span>all one size</span><span>⅓</span><span>harsh</span></div>`;
+  if (view.mode === 'descent') ctl += `<div class="row" id="rise"><button class="k" id="risebtn" ${view.chain.length < 2 ? 'disabled' : ''}>↑ Rise a layer</button><span style="color:#8d949d">${view.chain.map((id) => LAYERS[id].hz).join(' › ')}</span></div>`;
+  document.getElementById('ctl').innerHTML = ctl;
+  document.getElementById('pals').innerHTML = Object.entries(PALS).map(([k, v]) => `<button class="k ${P === v ? 'on' : ''}" data-pal="${k}">${v.name}<span class="hz">${v.hz}</span></button>`).join('');
+  document.getElementById('card').innerHTML = card();
+  document.getElementById('hint').textContent = { mini: 'Hover or click a place. Drag p to see the compression: at 0 every place is the same size, toward 0.6 the sect swallows the map. True scale would be p = 1.', scroll: 'Drag, scroll the wheel or use ← → to unroll. The strip at the bottom is the whole scroll: gold is land, blue is mist.', descent: 'Click a place to fall into it, then a gold ring to fall further. Right-click, Esc or the button rises a layer.' }[view.mode];
+  const pr = document.getElementById('p'); if (pr) pr.oninput = () => { view.p = +pr.value; document.getElementById('pval').textContent = `p = ${view.p.toFixed(2)}`; document.getElementById('card').innerHTML = card(); layerCache.clear(); };
+  const rb = document.getElementById('risebtn'); if (rb) rb.onclick = rise;
+}
+document.getElementById('col').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.m) { view.mode = b.dataset.m; if (view.mode === 'descent') { view.chain = ['region']; view.anim = null; } view.camX = 0; }
+  if (b.dataset.p) { view.place = b.dataset.p; view.camX = 0; if (view.mode === 'descent') { view.chain = ['region']; descend({ x: byId[b.dataset.p].x, y: byId[b.dataset.p].y - 60, to: byId[b.dataset.p].layers[0], place: b.dataset.p }); } }
+  if (b.dataset.pal) { P = PALS[b.dataset.pal]; makeCloudSprite(); clusterCache.clear(); layerCache.clear(); }
+  ui();
+});
+const mouse = (e) => { const b = cv.getBoundingClientRect(); return [((e.clientX - b.left) / b.width) * W, ((e.clientY - b.top) / b.height) * H]; };
+let drag = null;
+cv.addEventListener('pointerdown', (e) => { const [mx, my] = mouse(e); if (view.mode === 'scroll') { if (my > SY1) { const S = scrollPlan, rx0 = COL + 30, rx1 = W - 40; view.camX = ((mx - rx0) / (rx1 - rx0)) * S.L - (W - COL) / 2; return; } drag = { x: mx, cam: view.camX }; cv.classList.add('drag'); } });
+window.addEventListener('pointerup', () => { drag = null; cv.classList.remove('drag'); });
+cv.addEventListener('pointermove', (e) => {
+  const [mx, my] = mouse(e);
+  if (drag) { view.camX = drag.cam - (mx - drag.x); return; }
+  let hov = null;
+  if (view.mode === 'mini') hov = regionHit(mx, my)?.id || null;
+  if (view.mode === 'descent' && !view.anim) { if (curLayer() === 'region') { const pl = regionHit(mx, my); hov = pl ? pl.id : null; } else hov = layer(curLayer()).hots.find((h) => Math.hypot(h.x - mx, h.y - my) < h.r) || null; }
+  view.hover = hov; cv.classList.toggle('hot', !!hov);
+});
+cv.addEventListener('click', (e) => {
+  const [mx, my] = mouse(e);
+  if (view.mode === 'mini') { const pl = regionHit(mx, my); if (pl) { view.place = pl.id; ui(); } }
+  if (view.mode === 'descent' && !view.anim) {
+    if (curLayer() === 'region') { const pl = regionHit(mx, my); if (pl) descend({ x: pl.x, y: pl.y - extentOf(pl, sizeOf(pl))[1] * 0.4, to: pl.layers[0], place: pl.id }); }
+    else { const h = layer(curLayer()).hots.find((q) => Math.hypot(q.x - mx, q.y - my) < q.r); if (h) descend(h); }
+  }
+});
+cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (view.mode === 'descent') rise(); });
+cv.addEventListener('wheel', (e) => { if (view.mode === 'scroll') { view.camX += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * 1.5; e.preventDefault(); } }, { passive: false });
+window.addEventListener('keydown', (e) => { if (view.mode === 'scroll' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) view.camX += e.key === 'ArrowRight' ? 400 : -400; if (e.key === 'Escape' && view.mode === 'descent') rise(); });
+const fit = () => { const s = Math.min(innerWidth / W, innerHeight / H); document.getElementById('stage').style.transform = `scale(${s})`; };
+addEventListener('resize', fit); fit();
+
+function frame(now) {
+  const t = now / 1000;
+  if (view.mode === 'mini') { X.drawImage(region(), 0, 0); regionDrift(X, t); regionLabels(X, t, true); }
+  else if (view.mode === 'scroll') drawScroll(X, t);
+  else drawDescent(X, t, now);
+  requestAnimationFrame(frame);
+}
+const q = new URLSearchParams(location.search);
+if (q.get('pal')) P = PALS[q.get('pal')] || P;
+if (q.get('mode')) view.mode = q.get('mode');
+if (q.get('place')) view.place = q.get('place');
+if (q.get('p')) view.p = +q.get('p');
+if (q.get('x')) view.camX = +q.get('x');
+// For captures: study.go('grand1') puts the descent at that layer without the fall.
+window.study = {
+  view, go(id) { const pl = PLACES.find((p) => p.layers.includes(id)); view.mode = 'descent'; view.place = pl.id; view.chain = ['region', ...pl.layers.slice(0, pl.layers.indexOf(id) + 1)]; view.anim = null; ui(); },
+  unroll(px, sec) { const x0 = view.camX, t0 = performance.now(); const step = (n) => { const e = clamp((n - t0) / (sec * 1000)); view.camX = x0 + px * ease(e); if (e < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); },
+  descendTo(id) { const L = layer(curLayer()); const h = L.hots.find((x) => x.to === id); if (h) descend(h); },
+};
+await Promise.race([Promise.all([document.fonts.load("22px 'Ma Shan Zheng'"), document.fonts.load("600 17px 'Cormorant Garamond'"), document.fonts.load("italic 500 15px 'Cormorant Garamond'")]), new Promise((r) => setTimeout(r, 4000))]);
+makeCloudSprite();
+if (q.get('layer')) window.study.go(q.get('layer'));
+ui();
+requestAnimationFrame((n) => { frame(n); window.studyReady = true; });
+</script>
+</body>
+</html>
