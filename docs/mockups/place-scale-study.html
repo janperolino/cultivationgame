@@ -43,6 +43,13 @@
   .tt b.q { color: #7fc7d9; }
   .hint { color: #59606b; margin-top: 12px; font-size: 12px; }
   #rise { margin-top: 8px; }
+#atlasPick {width:100%;padding:9px;background:#111721;color:#ffedbf;border:1px solid #91754c;border-radius:4px;font-size:15px}
+.atlasText,.atlasSeed{color:#c9bea7;margin:7px 0;font-size:13px}
+.atlasSeed span{margin-right:auto;text-transform:capitalize}
+.atlasLog {background:#14211ff0;color:#c3dbd1;padding:11px;border-left:2px solid #8bbba0;margin-top:8px}
+.atlasLog b{color:#ffe2a2} .atlasLog .row,.atlasLog details{margin:6px 0}
+.wardList {max-height:295px;overflow:auto;scrollbar-width:thin}
+button.k:disabled {opacity:.55;cursor:default}
 </style>
 </head>
 <body>
@@ -61,6 +68,8 @@
   </div>
 </div>
 <script type="module">
+import { atlas } from './place-atlas.js';
+import { profiles, sites, family, biome, urban, register, plan } from './place-plans.js';
 // Three ways to show a place's size without drawing it at true size (Jan, after round three: "I still
 // want the sense of scale, and the differences between scales of different places, but its also ugly
 // to not compress it stylistically").
@@ -1195,9 +1204,9 @@ function drawTerrace(g, t, now) {
 // and pan, the way Google Earth flies), with near cloud streaking past.
 const PN = { village: [5, 6], town: [7, 9], city: [10, 16], small: [8, 12], grand: [10, 16] }; // bands, the farthest depth
 const PWALL = { town: 4, city: 7 }; // the band of the town wall; beyond it farmland, then mountains
-const zsOf = (pid) => { const [n, zmax] = PN[pid]; return Array.from({ length: n }, (_, i) => Math.pow(zmax, i / (n - 1))); };
+const zsOf = (pid) => { const [n, zmax] = PN[pid]; return Array.from({ length: n }, (_, i) => Math.pow(zmax, i / (n - 1)) + (PWALL[pid] ? .19 : 0)); };
 const PHY = 430, PYB = 1150, PCW = 1024, PBELOW = 240;
-const panoL = (pl) => Math.round(1900 * Math.pow(pl.li / 2, 0.4));
+const panoL = pl => Math.round((urban(pl.id)?4070:family(pl.id)==='village'?2650:family(pl.id)==='town'?2850:1900)*Math.pow(pl.li/2, .4));
 // Districts: name, hanzi, where along (0..1), band, what stands there, standing needed, hidden.
 const PD = {
   village: [['the well', '井', 0.22, 1, 'well'], ["the headman's house", '宅', 0.52, 1, 'manor'], ['the earth shrine', '土地祠', 0.84, 2, 'shrine', 0, true]],
@@ -1238,28 +1247,136 @@ const SUBS = {
 };
 const plw = (t) => PLW[t] || CL[t].w * 0.9;
 const V = { chain: ['region'], camX: 0, camZ: 0, hcam: 1, hb: 1, travel: null, anim: null, focus: null, sub: null, hover: null, hits: [], found: new Set(), toast: null, last: 0, drag: null, mx: -999, my: -999, spd: 0 };
+register(byId,PN,PWALL);
+let worldSeed = 1;
+const journal = new Map();
+function logFor(pid) {
+  const key = 'place-study/v1/'+pid+'/'+worldSeed;
+  if (!journal.has(key)) {
+    let saved;
+    try { saved=JSON.parse(sessionStorage.getItem(key)); } catch {}
+    journal.set(key,saved || {key, loot:{}, open:{}, found:{}});
+  }
+  return journal.get(key);
+}
+function saveLog(log) {
+  try {sessionStorage.setItem(log.key,JSON.stringify(log));} catch {}
+}
+function unseen(d) {
+  const log=logFor(d.pid);
+  if(d.reveal!=null) return !log.loot[d.reveal];
+  return d.hidden && !log.found[d.i];
+}
+function blocked(d) {
+  return d.need>T.standing || (d.ward!=null && !logFor(d.pid).open[d.i]);
+}
+function inspectDistrict() {
+  const d=V.focus;
+  if (!d || blocked(d) || V.travel || unseen(d)) return;
+  const log=logFor(d.pid);
+  if(log.loot[d.i]) return;
+  log.loot[d.i]=d.item;
+  saveLog(log); ui();
+}
+function unseal(i) {
+  const p=pano(view.place), d=p.ds[i], log=logFor(p.pid);
+  if(!d || d.ward==null || unseen(d) || !log.loot[d.ward] || V.travel) return;
+  log.open[i]=true; saveLog(log); ui(); pGo(d);
+}
+function districts(pid,L) {
+  const base=family(pid), rng=mulberry32(hash(pid+'|'+worldSeed));
+  const offers=['Spirit stone','Travel notes','Local map','Medicinal roots','Jade slip','Incense','Copper coins'];
+  return plan(pid,PD[base],rng).map((o,i)=>{
+    const {name:en,hz,type,need=0,hidden=false}=o;
+    const f=worldSeed===1 || type==='gate' || sites[pid] ? o.f : clamp(o.f+range(rng,-.018,.018),.02,.98);
+    const d={...o,pid,i,en,hz,x:f*L,band:type==='gate'?0:o.band,type,need,hidden,key:pid+'|'+worldSeed+'|'+i};
+    d.item=o.item || offers[Math.floor(rng()*offers.length)];
+    const menu=o.shops?.map((s,j)=>[s,hz,(j+.5)/o.shops.length-.5,175,o.count ? en+' · '+o.count+' shops and stalls' : en]);
+    d.subs=(sites[pid] ? [[en,hz,0,420,'Search this site to recover its relic.']] :
+      menu || SUBS[type] || [[en,hz,0,PTOP[type],'']]).map(([en,hz,fx,top,what])=>({en,hz,fx,top,what}));
+    return d;
+  });
+}
+function atlasControls() {
+  const pid=view.place, p=pano(pid), d=V.focus, log=logFor(pid), a=atlas[pid], site=sites[pid];
+  const group=(title,ids)=>'<optgroup label="'+title+'">'+ids.map(id=>'<option value="'+id+'" '+(id===pid?'selected':'')+'>'+byId[id].en+' · '+fmt(byId[id].li)+' li</option>').join('')+'</optgroup>';
+  let html=`<div class="lab">Explore a place</div><select id="atlasPick">
+    ${group('Settlements',['village','town','harbor','city','bend','eye','garden','ridge'])}
+    ${group('Sects',['small','reins','grand','clear'])}
+    ${group('Ruins, tombs and secret realms',Object.keys(sites))}
+    </select><div class="row atlasSeed"><span>${biome(pid)} · seed ${worldSeed}</span>
+    <button class="k" data-seed="-1" ${worldSeed===1?'disabled':''}>‹</button><button class="k" data-seed="1">Next seed ›</button>
+    <button class="k" data-home="1">View</button></div>`;
+  if(a) html+='<div class="atlasText">'+a.summary+'</div>';
+  if(a?.doors.length) html+='<div class="atlasText">'+a.doors.reduce((n,o)=>n+o.count,0)+' shops and stalls · '+a.doors.length+' markets and firms</div>';
+  if(V.chain.at(-1)!=='pano') return html;
+  const items=Object.values(log.loot);
+  if(site || d || items.length) {
+    html+='<div class="atlasLog">';
+    if(d) {
+      html+='<b>'+d.en+'</b> '+(d.count?d.count+' shops and stalls':'')+'<div class="row">';
+      html+='<button class="k on" data-find="1" '+(log.loot[d.i]||blocked(d)?'disabled':'')+'>'+(log.loot[d.i]?'Found '+log.loot[d.i]:'Explore here')+'</button><button class="k" data-out="1">Step out</button></div>';
+      const next=p.ds.filter(o=>o.reveal===d.i && !unseen(o));
+      if(next.length) html+='<div>Revealed '+next.map(o=>o.en).join(', ')+'</div>';
+    } else if(site) html+='Enter a site and explore to find a route deeper in.';
+    for(const o of p.ds) if(o.ward!=null && !unseen(o) && blocked(o)) {
+      html+='<div>'+o.seal+' · requires '+p.ds[o.ward].item+'</div><button class="k on" data-break="'+o.i+'" '+(!log.loot[o.ward]?'disabled':'')+'>Break seal and enter</button>';
+    }
+    if(items.length) html+='<details><summary>Satchel · '+items.length+(items.length===1?' find':' finds')+'</summary>'+items.join(' · ')+'</details>';
+    html+='</div>';
+  }
+  if(!site) html+='<div class="lab">Standing</div><div class="row">'+STAND.map(([en],i)=>'<button class="k '+(T.standing===i?'on':'')+'" data-st="'+i+'">'+en+'</button>').join('')+'</div>';
+  const seen=p.ds.filter(o=>!unseen(o));
+  html+='<div class="lab">'+seen.length+' / '+p.ds.length+' places known</div><div class="wardList">';
+  for(const [label,lo,hi] of [['Near',0,1],['Middle',2,3],['Deep',4,99]]) {
+    const row=p.ds.filter(o=>o.band>=lo && o.band<=hi).sort((a,b)=>a.x-b.x);
+    if(!row.length) continue;
+    html+='<div class="atlasText">'+label+'</div><div class="row">'+row.map(o=>{
+      if(unseen(o)) return '<button class="k" disabled title="'+(o.reveal==null?'Search the skyline':'Explore '+p.ds[o.reveal].en)+'">?</button>';
+      return '<button class="k '+(d?.i===o.i?'on':'')+'" data-d="'+o.i+'" title="'+(o.ward!=null?o.seal:WHY(byId[pid],o.need))+'">'+(blocked(o)?'🔒 ':log.loot[o.i]?'✓ ':'')+o.en.replace(/^the /,'')+(o.count?' · '+o.count:'')+'</button>';
+    }).join('')+'</div>';
+  }
+  return html+'</div>';
+}
+
 const panoCache = new Map();
 function pano(pid) {
   if (panoCache.has(pid)) return panoCache.get(pid);
-  const pl = byId[pid], L = panoL(pl), zs = zsOf(pid), n = zs.length, wallB = PWALL[pid] ?? -1, sect = pl.kind.endsWith('Sect'), r = mulberry32(hash(`pano${pid}`));
-  const ds = PD[pid].map(([en, hz, f, band, type, need = 0, hidden = false], i) => ({ i, en, hz, x: f * L, band, type, need, hidden, key: `${pid}|${i}`, subs: (SUBS[type] || [[en, hz, 0, PTOP[type], '']]).map(([sen, shz, fx, top, what]) => ({ en: sen, hz: shz, fx, top, what })) }));
+  const pl = byId[pid], L = panoL(pl), zs = zsOf(pid), n = zs.length, wallB = PWALL[pid] ?? -1, sect = pl.kind.endsWith('Sect'), r = mulberry32(hash(`pano${pid}${worldSeed===1?"":worldSeed}`));
+  const ds = districts(pid,L);
   const roof = () => (r() < 0.07 ? P.roofGreen : r() < 0.12 ? P.roofRed : r() < 0.3 ? mixHex(P.roofDark, P.ochre, 0.25) : P.roofDark);
+  const paths=routes(pid,L);
   const bands = zs.map((z, b) => {
     const els = [], last = b === n - 1;
+    if(sites[pid]) return {z,b,els};
     for (const d of ds) if (d.band === b) els.push({ t: d.type, x: d.x, y: 0, w: plw(d.type), d });
+    if (wallB > 0 && b === 0) return { z, b, els };
     const occ = ds.filter((d) => d.band === b).map((d) => [d.x - plw(d.type) / 2 - 40, d.x + plw(d.type) / 2 + 40]);
     // keep the ground in front of a district low, so it shows when the camera stands before it
     const clr = ds.filter((d) => d.band > b).map((d) => { const h = (plw(d.type) / 2) * (z / zs[d.band]) + 160; return [d.x - h, d.x + h]; });
-    let x = -1400;
-    while (x < L + 1400) {
+    const inside = wallB > 0 && b <= wallB;
+    const edge = urban(pid) && inside ? cityEdge(z,zs[0]) + 85 : 80;
+    let x = inside ? edge : -1400;
+    while (x < L + (inside ? -edge : 1400)) {
       const o = occ.find(([a, c]) => x > a && x < c); if (o) { x = o[1]; continue; }
       const low = clr.some(([a, c]) => x > a && x < c);
       if (last) { const w = range(r, 1800, 3200); els.push({ t: 'hill', x, y: 0, w, h: range(r, 700, 1300) * (sect ? 1.4 : 1), seed: hash(`m${b}${x}`), k: sect && r() < 0.5 ? 'pillar' : 'mount', far: 0.15 }); x += w * 0.5; continue; }
       if (sect) {
+        if (biome(pid)==='steppe') {
+          const w=range(r,320,620);
+          els.push({t:r()<.45?'field':'house', x,y:10,w,roof:P.roofRed,roofy:true});
+          x+=w*1.05;continue;
+        }
         if (b === 0) { const w = range(r, 900, 1500); els.push({ t: 'cliff', x, y: range(r, 60, 140), w, h: range(r, 260, 420) * (low ? 0.6 : 1), seed: hash(`cl${b}${x}`) }); els.push({ t: 'cloud', x: x + w * 0.4, y: -80, w: 1400 }); x += w * 0.7; continue; }
-        if (low) { els.push({ t: 'cloud', x, y: -30, w: 900 }); x += 420; continue; }
+        if (low) {
+          // Smaller compounds in the valleys leave the named peak visible.
+          if(b>0 && b<5 && r()<.75) {
+            els.push({t:'peak', x,y:50,w:370,h:range(r,140,290),k:'mount',seed:hash('court'+x+b),hall:range(r,124,182)});
+          }
+          els.push({ t: 'cloud', x, y: -30, w: 900 }); x += 420; continue;
+        }
         const w = range(r, 240, 460) * (1 + b * 0.08), tall = (b === 1 ? range(r, 380, 760) : range(r, 600, 1200)) * (1 + b * 0.07);
-        els.push({ t: 'peak', x, y: range(r, -10, 30), w, h: tall, k: r() < 0.75 ? 'pillar' : 'mount', seed: hash(`pk${b}${x}`), hall: r() < 0.35 ? range(r, 110, 180) : 0 });
+        els.push({ t: 'peak', x, y: range(r, -10, 30), w, h: tall, k: r() < 0.75 ? 'pillar' : 'mount', seed: hash(`pk${b}${x}`), hall: r() < (family(pid)==='grand' ? .88 : .68) ? range(r, 130, 220) : 0 });
         if (r() < 0.2) els.push({ t: 'cranes', x: x + w, y: -tall * 0.8, w: 40 });
         els.push({ t: 'cloud', x: x + w * 0.6, y: -20, w: 1100 }); x += w * range(r, 1, 1.6); continue;
       }
@@ -1281,11 +1398,43 @@ function pano(pid) {
       if (!low && q < 0.22) { els.push({ t: 'tree', k: r() < 0.6 ? 0 : 1, x, y: range(r, 0, 20), w: range(r, 200, 280) }); x += 150; continue; }
       const w = range(r, 200, 300); els.push({ t: 'house', x, y: range(r, -20, 20), w, roof: roof(), roofy: r() < 0.6 }); x += w * 0.9;
     }
-    if (b === wallB) { els.push({ t: 'wall', x0: -1400, x1: L + 1400, y: 20, h: 200 }); for (let wx = 0; wx <= L; wx += 2400) els.push({ t: 'tower', x: wx, y: 20 - 200, w: 360 }); }
+    if (inside) {
+      for (let j = els.length - 1; j >= 0; j--) {
+        const e = els[j];
+        if (!e.d && inLane(paths,e.x,z,e.w*.42)) els.splice(j,1);
+      }
+    }
     els.sort((a, c) => a.y - c.y);
     return { z, b, els };
   });
-  const p = { pid, L, ds, bands, sect, key: pid }; panoCache.set(pid, p); return p;
+  const p = { pid, L, ds, bands, sect, key: pid };
+  p.rows = sect ? bands.slice().reverse() : streetPlan(p);
+  if(urban(pid)) p.rows=p.rows.filter(row=>row.z<=bands[wallB].z);
+  p.depth = p.rows.length + (urban(pid) ? 27 : 0);
+  panoCache.set(pid, p); return p;
+}
+// Keep each compound deterministic across chunk boundaries.
+function hillCourt(g,top,e,r) {
+  const span=Math.max(top.w*.97,e.hall*1.22), x=top.x, y=top.y;
+  const gold=r()<.19, roof=gold?P.roofGold:r()<.5?P.roofGreen:P.roofRed;
+  g.save();
+  drawWall(g,x-span/2,x+span/2,y+12,19);
+  const main=span*range(r,.54,.78);
+  drawHall(g,x,y-7,main,{tiers:r()<.55?2:1,plat:1,roof,gold});
+  for(const side of [-1,1]) {
+    const sx=x+side*span*.38;
+    if(r()<.18) drawPagoda(g,sx,y-7,span*.16,5,P.roofDark);
+    else drawHouse(g,sx,y-6,span*.28,P.roofDark);
+    drawBanner(g,x+side*span*.25,y,span*.24);
+  }
+  if(r()<.72) {
+    const side=r()<.5?-1:1, sy=y+e.h*range(r,.27,.58);
+    const sx=x+side*e.w*.21;
+    drawWall(g,sx-span*.38,sx+span*.38,sy,24);
+    for(let j=-1;j<=1;j++) drawHouse(g,sx+j*span*.23,sy-23,span*.24,j?P.roofDark:roof);
+    drawPine(g,sx+side*span*.28,sy-21,span*.36);
+  }
+  g.restore();
 }
 function drawPEl(g, e, r, pl) {
   const { x, y, w } = e;
@@ -1300,10 +1449,10 @@ function drawPEl(g, e, r, pl) {
     case 'field': for (let j = 0; j < 4; j++) { g.fillStyle = mix(P.mal, P.ground, 0.2 + 0.12 * j); g.fillRect(x - w / 2 + j * 14, y - 70 + j * 30, w - 10, 24); } return;
     case 'hill': drawPeak(g, x, y, w, e.h, e.seed, { kind: e.k || 'mount', far: e.far ?? 0.2, mist: 0.7 }); return;
     case 'cliff': drawPeak(g, x, y, w, e.h, e.seed, { kind: 'mount', mist: 0.5 }); return;
-    case 'peak': { const t = drawPeak(g, x, y, w, e.h, e.seed, { kind: e.k, mist: 0.9 }); if (e.hall) drawHall(g, t.x, t.y + 3, Math.min(t.w * 0.95, e.hall), { roof: P.roofGreen }); return; }
+    case 'peak': { const t = drawPeak(g, x, y, w, e.h, e.seed, { kind: e.k, mist: 0.9 }); if(e.hall) hillCourt(g,t,e,r); return; }
     case 'cloud': cloudBank(g, x, y, w, 240, r, 0.95); return;
     case 'cranes': for (let i = 0; i < 3; i++) drawCrane(g, x + i * 60, y + (i % 2) * 20, 16); return;
-    case 'gate': drawWall(g, x - w / 2, x + w / 2, y, 210); drawGateTower(g, x, y, 380, 210); drawBanner(g, x - w * 0.32, y - 210, 110); drawBanner(g, x + w * 0.32, y - 210, 110); crowd(g, x - 120, x + 120, y - 4, y + 10, 8, 30, r); return;
+    case 'gate': drawWall(g, Math.max(100, x - w / 2), Math.min(panoL(pl)-100, x + w / 2), y, 210); drawGateTower(g, x, y, 380, 210); drawBanner(g, x - w * 0.32, y - 210, 110); drawBanner(g, x + w * 0.32, y - 210, 110); crowd(g, x - 120, x + 120, y - 4, y + 10, 8, 30, r); return;
     case 'ferry': {
       for (const hx of [x - w * 0.42, x + w * 0.42]) drawHouse(g, hx, y - 30, 220, P.roofDark);
       g.fillStyle = P.water; g.fillRect(x - w * 0.3, y - 60, w * 0.6, 80); g.strokeStyle = mix(P.water, '#ffffff', 0.3, 0.5); g.lineWidth = 1.5; g.beginPath(); for (let i = 0; i < 24; i++) { const xx = x - w * 0.3 + r() * w * 0.6, yy = y - 50 + r() * 60; g.moveTo(xx, yy); g.lineTo(xx + 30, yy); } g.stroke();
@@ -1346,7 +1495,7 @@ function drawPEl(g, e, r, pl) {
 // below, so zooming into a far band stays sharp. Missing tiles are drawn a few a frame, the coarser level
 // standing in meanwhile. A tile's haze is a silhouette drawn over it, so it depends on how far the band is now.
 const pchunks = new Map(); let pBudget = 0;
-const pBH = (Pn) => (Pn.sect ? 1500 : 1050);
+const pBH = (Pn) => (Pn.sect ? 2150 : 1050);
 const pkey = (Pn, B, lvl, c) => `${Pn.pid}|${B.b}|${lvl}|${c}|${P.name}`;
 function pchunk(Pn, B, lvl, c) {
   const key = pkey(Pn, B, lvl, c); let e = pchunks.get(key); if (e) { pchunks.delete(key); pchunks.set(key, e); return e; }
@@ -1354,15 +1503,15 @@ function pchunk(Pn, B, lvl, c) {
   const cvs = mk(PCW, (BH + PBELOW) * s), g = cvs.getContext('2d'), pl = byId[Pn.pid];
   g.setTransform(s, 0, 0, s, -x0 * s, BH * s);
   for (const el of B.els) { const half = el.t === 'wall' ? 1e9 : (el.w || 300) * 0.75 + 400; if (el.x !== undefined && (el.x + half < x0 || el.x - half > x1)) continue; drawPEl(g, el, mulberry32(hash(`${Pn.pid}${B.b}${el.x}`)), pl); }
-  e = { c: cvs }; pchunks.set(key, e); while (pchunks.size > 64) pchunks.delete(pchunks.keys().next().value);
+  e = { c: cvs }; pchunks.set(key, e); while (pchunks.size > 112) pchunks.delete(pchunks.keys().next().value);
   return e;
 }
 const hazeCol = () => (night() ? mixHex(P.bg, '#9fb3d4', 0.36) : `rgb(${P.mist})`);
 function drawBand(g, Pn, B) {
   const zp = B.z - V.camZ; if (zp < 0.4) return;
-  const a = clamp((zp - 0.4) / 0.35); if (a <= 0.01) return;
-  const ds = 1 / zp, BH = pBH(Pn), base = PHY + (PYB - PHY) * V.hcam * ds, hz = clamp((1 - ds) * 0.78, 0, 0.72);
-  const want = clamp(Math.ceil(Math.log2(ds * B.z * 0.92)), 0, Math.max(0, Math.floor(Math.log2(1.4 * B.z))));
+  const a = B.infill ? clamp((zp-.58)*3) : clamp((zp - .4) / .24); if (a <= 0.01) return;
+  const ds = 1 / zp, BH = pBH(Pn), base = groundY(B.z), hz = clamp((1 - ds) * 0.78, 0, 0.72);
+  const want = B.infill ? 0 : clamp(Math.ceil(Math.log2(ds * B.z * 0.92)), 0, Math.max(0, Math.floor(Math.log2(1.4 * B.z))));
   const span = (lvl) => { const cw = (PCW * B.z) / Math.pow(2, lvl), wx0 = V.camX + (COL - 300 - TCX) * zp, wx1 = V.camX + (W + 100 - TCX) * zp; return [cw, Math.floor(wx0 / cw), Math.floor(wx1 / cw)]; };
   let lvl = want;
   for (; lvl > 0; lvl--) { const [, c0, c1] = span(lvl); let miss = 0; for (let c = c0; c <= c1; c++) if (!pchunks.has(pkey(Pn, B, lvl, c))) miss++; if (miss === 0) break; if (lvl === want && miss <= pBudget) { pBudget -= miss; break; } }
@@ -1385,40 +1534,623 @@ function panoBack(Pn) {
 function pToast(text, bad) { V.toast = { text, bad, t0: performance.now() }; }
 const easeIO = (e) => (e < 0.5 ? 4 * e * e * e : 1 - Math.pow(-2 * e + 2, 3) / 2);
 // Where a point of the strip is on screen, at a band, a world x and a height above the band's ground.
-function pPt(Pn, band, wx, up) { const zp = Pn.bands[band].z - V.camZ, ds = 1 / zp; return { x: TCX + (wx - V.camX) * ds, y: PHY + (PYB - PHY) * V.hcam * ds - up * ds, zp }; }
+function pPt(Pn,band,wx,up) {
+  const z=Pn.bands[band].z, [x,y]=groundPoint(wx,z,up);
+  return {x,y,zp:z-V.camZ};
+}
 const subX = (d, s) => d.x + s.fx * plw(d.type);
 // How close to stand to a district: tall ones from further back, so all of it fits.
-const focusZ = (d, Pn) => Pn.bands[d.band].z - Math.max(plw(d.type) / 1250, PTOP[d.type] / 450, 0.7);
+const focusZ = (d, Pn) => Pn.bands[d.band].z - (sites[Pn.pid] ? .91 : Math.max(plw(d.type) / 1250, PTOP[d.type] / (Pn.sect ? 450 : 670), 0.78));
+function arrivalHeight(d,sub) {
+  const p = pano(view.place);
+  if (sites[p.pid] && d) return .52*(p.bands[d.band].z-focusZ(d,p)-(sub ? .35 : 0));
+  if (!d || p.sect) return d ? .82 : overviewHeight(p.pid);
+  const distance=p.bands[d.band].z-focusZ(d,p)-(sub ? .22 : 0);
+  return distance*.41 + grade(p.pid)*(distance-1.19)/(PYB-PHY);
+}
 function flyTo(x1, z1, focus, sub, caption) {
   const x0 = V.camX, z0 = V.camZ, dx = Math.abs(x1 - x0), bump = dx < 200 ? 0 : clamp(Math.log2(1 + dx / 1500) * 0.5, 0.15, 1.6);
-  V.travel = { x0, z0, x1, z1, bump, h0: V.hb, h1: focus ? 0.82 : 1, t0: performance.now(), dur: 650 + 700 * Math.log2(1 + dx / 1200) + 300 * Math.abs(z1 - z0), focus, sub, caption };
+  V.travel = { depart: V.focus, same: !!focus && focus===V.focus, x0, z0, x1, z1, bump: focus && focus===V.focus ? 0 : bump, h0: V.hcam, h1: arrivalHeight(focus,sub), t0: performance.now(), dur: 1150 + 700 * Math.log2(1 + dx / 1200) + 300 * Math.abs(z1 - z0), focus, sub, caption };
   V.focus = null; V.sub = null; ui();
 }
 function pGo(d) {
-  if (V.anim || V.chain[V.chain.length - 1] !== 'pano') return;
+  if (!d || unseen(d) || V.anim || V.travel || V.chain[V.chain.length - 1] !== 'pano') return;
   const Pn = pano(view.place), pl = byId[view.place], dx = Math.abs(d.x - V.camX), li = (dx / Pn.L) * pl.li;
   const cap = dx > 500 ? `crossing ${fmt(li)} li of ${Pn.sect ? 'peaks and cloud' : 'rooftops'} to ${d.en}` : '';
+  if(d.ward!=null && blocked(d)) { pToast(d.seal+' · use the seal control in the sidebar',true); return; }
   if (d.need > T.standing) { flyTo(d.x, Math.min(0, Pn.bands[d.band].z - 3.2), null, null, cap); V.travel.sealed = d; return; }
   flyTo(d.x, focusZ(d, Pn), d, null, cap);
 }
-function pSub(d, s) { flyTo(subX(d, s), focusZ(d, pano(view.place)) + 0.35, d, s, ''); }
+function pSub(d,s) {
+  const p=pano(view.place), z=focusZ(d,p)+(p.sect ? .35 : .22);
+  V.streetReturn = V.sub ? V.streetReturn : V.camX;
+  flyTo(clamp(streetX(p,d,s),...streetLimits(p,d,z)),z,d,s,'');
+}
 function pBack() {
   if (V.anim || V.travel) return;
   const top = V.chain[V.chain.length - 1]; if (top === 'region') return;
-  if (V.sub) return flyTo(V.focus.x, focusZ(V.focus, pano(view.place)), V.focus, null, '');
-  if (V.focus) return flyTo(V.camX, 0, null, null, '');
+  if (V.sub) return flyTo(V.streetReturn ?? V.focus.x, focusZ(V.focus, pano(view.place)), V.focus, null, '');
+  if (V.focus) return flyTo(V.focus.x, 0, null, null, '');
   pTrans(() => V.chain.pop(), TCX, H / 2, -1);
 }
 function pTrans(fn, x, y, dir) { const snap = mk(W, H); snap.getContext('2d').drawImage(cv, 0, 0); fn(); V.anim = { t0: performance.now(), x, y, dir, snap }; V.hover = null; ui(); }
-function pEnter(pid, x, y) { pTrans(() => { view.place = pid; V.chain = ['region', 'pano']; V.camX = pano(pid).ds[0].x; V.camZ = 0; V.hcam = V.hb = 1; V.travel = null; V.focus = null; V.sub = null; }, x, y, 1); }
+function pEnter(pid, x, y) { pTrans(() => { view.place = pid; V.chain = ['region', 'pano']; V.camX = pano(pid).ds[0].x; V.camZ = 0; V.hcam = V.hb = overviewHeight(pid); V.travel = null; V.focus = null; V.sub = null; }, x, y, 1); }
 function signboard(g, x, y, en, hz, sub, hot, small) {
   if (!small) return cartouche(g, x, y, en, hz, sub, hot);
   g.save(); g.font = "600 15px 'Cormorant Garamond'"; const w = g.measureText(en).width + 30; g.fillStyle = hot ? 'rgba(30,24,12,0.94)' : 'rgba(7,8,11,0.82)'; g.fillRect(x - w / 2, y, w, 22);
   g.strokeStyle = hot ? P.goldHi : 'rgba(217,180,106,0.55)'; g.strokeRect(x - w / 2 + 0.5, y + 0.5, w - 1, 21); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#efe9dc'; g.fillText(en, x, y + 11.5);
   if (sub) { g.font = '500 11.5px Inter'; g.fillStyle = '#c9c4b8'; g.fillText(sub, x, y + 33); } g.restore(); return w;
 }
+// The roadbed and the skyline share a vanishing point. Depth is measured in
+// camera units, lateral distances and heights in brush coordinates.
+function groundPoint(x, z, up = 0) {
+  const k = 1 / Math.max(0.08, z - V.camZ);
+  return [TCX + (x - V.camX) * k, groundY(z,up)];
+}
+function paving(g, color, ...points) {
+  g.fillStyle = color;
+  g.beginPath();
+  for (const p of points) g.lineTo(...p);
+  g.closePath(); g.fill();
+}
+function streetPlan(p) {
+  const paths=routes(p.pid,p.L);
+  const rows = [], end = PWALL[p.pid] ?? 2;
+  for (let i = 0; i < end; i++) {
+    const cuts = urban(p.pid) ? (i < 2 ? 1 : 3) : family(p.pid)==='town' ? 1 : 0;
+    for (let j = 1; j <= cuts; j++) {
+      const z = lerp(p.bands[i].z, p.bands[i+1].z, j / (cuts + 1));
+      const r = mulberry32(hash('ward'+z+worldSeed+ p.pid)), els = [];
+      const inset=urban(p.pid) ? cityEdge(z,p.bands[0].z)+110 : 0;
+      for (let x = inset; x < p.L-inset; x += range(r, 135, 200)) {
+        if(inLane(paths,x,z,70) || p.ds.some(d=>z<p.bands[d.band].z && Math.abs(x-d.x)<250)) continue;
+        if(r()<.055) { x+=range(r,110,460); continue; }
+        const w = range(r, 145, 220);
+        els.push({ x,w,y:32*Math.sin(x/390+z*5)+range(r,-23,21),t:r()<.14?'tree':'house', k: 0,
+          roof: r() < .16 ? P.roofGreen : P.roofDark, roofy: r() < .4 });
+      }
+      rows.push({ z, b: 'ward'+i+'-'+j, els, infill: true });
+    }
+  }
+  return [...p.bands, ...rows].sort((a,b) => b.z-a.z);
+}
+// A few old routes bend around the wards. None is repeated at each district.
+function routes(pid,L) {
+  if (urban(pid)) return [
+    [L*.04,1,3.3,275,1.4], [L*.284,1.35,5.6,-430,1.25],
+    [L*.51,2.05,6.9,620,.86], [L*.79,1.28,4.1,390,1.8],
+    [L*.97,1,2.6,-208,1.7]
+  ];
+  return family(pid)==='town' ? [[L*.07,1,3,260,1.3]] : [];
+}
+function laneX([x,begin,,swing,f],z) {
+  const t=(z-begin)*f;
+  return x+swing*(.53*t+.48*Math.sin(t*1.6));
+}
+function inLane(paths,x,z,radius) {
+  return paths.some(path=>z>=path[1] && z<=path[2] && Math.abs(x-laneX(path,z))<radius+126);
+}
+function avenues(g,p) {
+  const stone=mixHex(P.ground,P.wall,.49);
+  for (const path of routes(p.pid,p.L)) {
+    const start=Math.max(path[1],V.camZ+.2);
+    for(let a=start;a<path[2];a+=.045) {
+      const b=Math.min(a+.046,path[2]), x=laneX(path,a), y=laneX(path,b);
+      for(const w of [117,103]) paving(g,w===117?P.rock:stone,
+        groundPoint(x-w,a),groundPoint(x+w,a),groundPoint(y+w,b),groundPoint(y-w,b));
+    }
+  }
+}
+// Short, meandering stretches of occupied street. Block lengths, setbacks
+// and the position of the next bend are independent for every neighbourhood.
+function crossStreet(g,p,B) {
+  if(B.infill || B.b<1 || B.b>=PWALL[p.pid] || B.z-V.camZ<.45) return;
+  const r=mulberry32(hash('lane'+B.b)), k=1/(B.z-V.camZ);
+  g.save();
+  for(let x=0;x<p.L;) {
+    const len=range(r,540,2300), phase=r()*6.28;
+    const pos=u=>B.z-.085+.045*Math.sin(phase+u/360);
+    if(Math.abs(x+len/2-V.camX)<len/2+920/k) {
+      for(let u=0;u<len;u+=85) {
+        const a=pos(u),b=pos(u+85);
+        paving(g,mixHex(P.ground,P.stone,.72),groundPoint(x+u,a),groundPoint(x+u+86,b),groundPoint(x+u+86,b+.098),groundPoint(x+u,a+.098));
+        const [px,py]=groundPoint(x+u,a+.042);
+        drawPerson(g,px,py,31*k,P.people[Math.floor(u/85)%P.people.length]);
+      }
+    }
+    x+=len+range(r,145,770);
+  }
+  g.restore();
+}
+// Round the two ends into the front curtain. Render each return in depth
+// order with the streets, so the far rampart stays behind the houses.
+function cityEdge(z,front) { return 100-900*Math.sqrt(Math.max(0,z-front)); }
+function wallEdge(p,z) {
+  const front=p.bands[0].z, far=p.bands[PWALL[p.pid]].z;
+  if(urban(p.pid)) return cityEdge(z,front);
+  const t=2*clamp((z-front)/(far-front))-1;
+  return 100-550*Math.sqrt(Math.max(0,1-t*t));
+}
+function rampart(g,p,B,next) {
+  const far = p.bands[PWALL[p.pid]].z, front = p.bands[0].z;
+  if (B.z > far || B.z-V.camZ < .12) return;
+  const inset = z => wallEdge(p,z);
+  g.save();
+  if (B.z === front || (B.z === far && !urban(p.pid))) {
+    const k = 1/(B.z-V.camZ), [x,y] = groundPoint(0,B.z);
+    const back = B.z === far;
+    const gate = p.ds.some(d => d.type === 'gate' && Math.abs(d.x - V.camX) < 380);
+    g.globalAlpha *= back ? .94 : clamp((B.z-V.camZ-.34)*2.6) * (gate ? 1 : clamp((V.hcam/overviewHeight(p.pid)-.55)*3));
+    g.save(); g.translate(x,y); g.scale(k,k);
+    const h = back ? 255 : 132;
+    drawWall(g,100,p.L-100,0,h);
+    for(let tx=100;tx<=p.L-100;tx+=1450) {
+      if (!back && p.ds.some(d=>d.type==='gate' && Math.abs(tx-d.x)<540)) continue;
+      drawHall(g,tx,-h,back?365:195,{tiers:2,plat:0});
+    }
+    g.restore();
+  }
+  const end = Math.max(front,next,V.camZ+.12);
+  for (const side of [0,1]) {
+    const at = (z,h,offset=0) => groundPoint(side ? p.L-inset(z)+offset : inset(z)-offset,z,h);
+    if (B.z===end) continue;
+    for (let j=0;j<16;j++) {
+      const a=lerp(B.z,end,j/16), b=lerp(B.z,end,(j+1)/16);
+      const ha=lerp(132,255,(a-front)/(far-front)), hb=lerp(132,255,(b-front)/(far-front));
+      // Project both edges of the rampart rather than a paper-thin
+      // face that disappears when we are looking along its length.
+      const wa=56*clamp((a-front)*5), wb=56*clamp((b-front)*5);
+      paving(g,shade(P.stone,-.24),at(a,0,wa),at(b,0,wb),at(b,hb,wb),at(a,ha,wa));
+      paving(g,shade(P.stone,-.15),at(a,0),at(b,0),at(b,hb),at(a,ha));
+      paving(g,shade(P.stone,.14),at(a,ha),at(b,hb),at(b,hb,wb),at(a,ha,wa));
+      paving(g,shade(P.stone,.25),at(a,ha-14),at(b,hb-14),at(b,hb),at(a,ha));
+      if (j%2) paving(g,P.stone,at(a,ha),at(b,hb),at(b,hb+18),at(a,ha+18));
+    }
+  }
+  g.restore();
+}
+// A district has its own horizontal extent. The visible window, including
+// both edges, must fit within it. Keep small places centred when they fit.
+function streetWidth(p,d) {
+  if(sites[p.pid]) return 1000;
+  if(d.count && PWALL[p.pid]) return Math.round(2200+510*Math.sqrt(d.count));
+  if (!PWALL[p.pid]) return plw(d.type);
+  const busy = ['street','market','ghost'].includes(d.type);
+  return (urban(p.pid) ? 1 : .68) * (busy ? 4800 : 3400);
+}
+function streetLimits(p,d,z) {
+  const width = streetWidth(p,d), visible = (W-COL)*(p.bands[d.band].z-z);
+  const half = Math.max(0,(width-visible)/2);
+  return [d.x-half,d.x+half];
+}
+function panStreet(x) {
+  if (V.travel || V.anim || V.sub || V.chain.at(-1)!=='pano') return;
+  const p = pano(view.place);
+  V.camX = clamp(x,...(V.focus ? streetLimits(p,V.focus,V.camZ) : [0,p.L]));
+}
+function streetX(p,d,s) {
+  if (PWALL[p.pid] && ['market','street','ghost'].includes(d.type)) {
+    return d.x + ((d.subs.indexOf(s)+.5)/d.subs.length-.5)*streetWidth(p,d);
+  }
+  return subX(d,s);
+}
+
+// At the horizon the city continues in successively smaller neighbourhoods.
+// Bake them once, then move the three planes at different rates.
+const distantWards = new Map();
+function metropolis(g,p) {
+  for (let n=0;n<3;n++) {
+    const key = P.name+n+biome(p.pid)+worldSeed;
+    if (!distantWards.has(key)) {
+      const c=mk(3600,380), ctx=c.getContext('2d'), r=mulberry32(hash(key));
+      for(let j=0;j<9;j++) {
+        const size=10+n*13+j*1.3, base=100+j*(4+n*2);
+        ctx.fillStyle=mixHex(P.ground,P.stone,.38);
+        ctx.fillRect(0,base,3600,380-base);
+        for(let x=-60;x<3660;x+=size*range(r,.62,1.03)) {
+          const y=base+20*Math.sin(x/254+n)+12*Math.sin(x/95+j*.13)+range(r,-8,8);
+          const w=size*range(r,.8,1.4);
+          if(r()<.024) drawPagoda(ctx,x,y,w*.65,5,P.roofDark);
+          else if(r()<.11) drawHall(ctx,x,y,w*1.55,{tiers:2,plat:0,roof:P.roofGreen});
+          else drawHouse(ctx,x,y,w,r()<.12?P.roofRed:P.roofDark,r()<.5);
+        }
+      }
+      // Break up the roofline with temple grounds and stands of pine.
+      for (let x=60; x<3600; x+=range(r,175,485)) {
+        const y=range(r,114,155), w=range(r,26,57)*(1+n*.5);
+        for(let i=0;i<11;i++) drawPine(ctx,x+range(r,-w*1.5,w*1.5),y,range(r,.32,.80)*w);
+        drawHall(ctx,x,y,w,{tiers:2,roof:r()<.4?P.roofGold:P.roofDark,plat:1});
+        if(r()<.65) drawPagoda(ctx,x+w*.67,y,w*.32,7,P.roofDark);
+      }
+      ctx.globalCompositeOperation='source-atop';
+      ctx.fillStyle=hazeCol(); ctx.globalAlpha=.87-n*.19; ctx.fillRect(0,0,c.width,c.height);
+      distantWards.set(key,c);
+    }
+    // The painted wards have fixed depths beyond the furthest destination.
+    const z=[72,36,18][n], k=z/(z-V.camZ);
+    const x=TCX-(V.camX-p.L/2)/(z-V.camZ);
+    const y=groundY(z)-(205-n*44)*k;
+    g.drawImage(distantWards.get(key),x-1800*k,y,3600*k,380*k);
+  }
+}
+
+// Continue the roofscape past the last selectable row. These repeating
+// stretches sit behind the authored blocks and share their vanishing point.
+const roofStrips=new Map();
+function roofStrip(i,level) {
+  const key=P.name+'|'+i+'|'+level;
+  if(roofStrips.has(key)) return roofStrips.get(key);
+  if(level>0) {
+    const base=roofStrip(i,level-1), tile=mk(base.width/2,Math.ceil(base.height/2));
+    const g=tile.getContext('2d');
+    g.drawImage(base,0,0,tile.width,tile.height);
+    g.globalCompositeOperation='source-atop';
+    g.fillStyle=hazeCol();g.globalAlpha=.24;g.fillRect(0,0,tile.width,tile.height);
+    roofStrips.set(key,tile);
+    return tile;
+  }
+  const c=mk(2048,340), ctx=c.getContext('2d'), r=mulberry32(hash(key));
+  ctx.fillStyle=mixHex(P.ground,P.stone,.26);
+  ctx.fillRect(0,246,c.width,94);
+  for(let x=0;x<2048;) {
+    const w=range(r,142,253), y=range(r,225,269);
+    for(const dx of [0,-2048,2048]) {
+      const roof=[P.roofDark,P.roofGreen,P.roofDark,P.roofRed][i%4];
+      drawHouse(ctx,x+dx,y,w,x%3<1?roof:P.roofDark,true);
+    }
+    x+=w*.76;
+  }
+  roofStrips.set(key,c);
+  return c;
+}
+function innerRoofs(g,p) {
+  const rear=p.bands[PWALL[p.pid]].z;
+  const end=urban(p.pid)?15:rear+.9;
+  // These rows are only exposed as we leave the front of the city.
+  // Fade them into the painted skyline instead of drawing a hard seam.
+  const exposed=clamp(V.camZ/1.4);
+  if(!exposed) return;
+  g.save();
+  for(let i=Math.floor(Math.min(end,V.camZ+7)/.21);i>=1;i--) {
+    const z=i*.21, d=z-V.camZ;
+    if(d<.29) break;
+    const y=groundY(z), k=1/d;
+    if(y-210*k>H) continue;
+    const level=clamp(Math.log2(d*1.75),0,4), lo=Math.floor(level);
+    const c=roofStrip(i%8,lo), w=2048*k;
+    const origin=TCX+(hash(p.pid+i+':'+worldSeed)%2048-V.camX)*k;
+    const opacity=exposed*clamp((d-.29)/.32)*clamp((7-d)/4);
+    for(let x=origin+Math.floor((COL-100-origin)/w)*w;x<W;x+=w) {
+      g.globalAlpha=opacity;
+      g.drawImage(c,x,y-245*k,w+.6,340*k);
+      if(level>lo) {
+        g.globalAlpha=opacity*(level-lo);
+        g.drawImage(roofStrip(i%8,lo+1),x,y-245*k,w+.6,340*k);
+      }
+    }
+  }
+  g.restore();
+}
+
+function promenade(g,p,d,t,alpha) {
+  const z=p.bands[d.band].z-V.camZ;
+  if(z<=.25 || alpha<=0) return;
+  const [x,y]=groundPoint(d.x,p.bands[d.band].z), width=streetWidth(p,d);
+  const shops=['market','street','ghost'].includes(d.type), formal=['temple','palace','academy'].includes(d.type);
+  const rural=p.pid==='village', quay=d.type==='ferry';
+  g.save(); g.globalAlpha=alpha; g.translate(x,y); g.scale(1/z,1/z);
+  const road=mixHex(P.stone,P.ground,.42);
+  g.fillStyle=road; g.fillRect(-width, -24,2*width,1200);
+  for(let j=0;j<10;j++) {
+    const step=85+5*j, h=13+j*2, yy=j*(12+j);
+    g.fillStyle=inkA(.19); g.fillRect(-width,yy,width*2,1);
+    for(let i=-Math.ceil(width/step);i<width/step;i++) g.fillRect(i*step+(j%2)*step/2,yy,1,h);
+  }
+  for(const h of [0,176]) {
+    g.fillStyle=P.rock; g.fillRect(-width,h,width*2,8);
+    g.fillStyle=P.wall; g.fillRect(-width,h,width*2,2);
+  }
+  // Stagger shop heights, leaving the centre of civic districts for the landmark.
+  const count=Math.ceil(width/245), lot=width/count;
+  const boundary=i=>i*lot-width/2+(i===0 || i===count ? 0 : 48*Math.sin(i*2.34+d.i));
+  for(let i=0;i<count;i++) {
+    const xx=(boundary(i)+boundary(i+1))/2, pitch=boundary(i+1)-boundary(i), r=mulberry32(hash(d.key+'lot'+i));
+    if(Math.abs(xx+ d.x-V.camX)>z*880+400) continue;
+    if(!shops && Math.abs(xx)<plw(d.type)/2+95) continue;
+    if(formal || quay || rural) {
+      (quay ? drawWillow : drawPine)(g,xx,-6,range(r,185,335));
+      if(formal) drawBanner(g,xx+73,0,138);
+      continue;
+    }
+    const landmark=shops && d.subs.some(s=>Math.abs(streetX(p,d,s)-d.x-xx)<pitch*.55);
+    if(!landmark && r()<.32) {
+      drawWall(g,xx-pitch/2,xx+pitch/2,0,42);
+      if(r()<.6) drawWillow(g,xx,3,range(r,158,244));
+      else {drawHouse(g,xx,-42,pitch*.75,P.roofDark);drawTree(g,xx+pitch*.28,0,118);}
+      continue;
+    }
+    g.save();
+    g.translate(0,range(r,-12,12));
+    const roof=[P.roofDark,P.roofRed,P.roofGreen,P.roofDark][Math.floor(r()*4)];
+    const h=landmark ? range(r,174,234) : range(r,110,184);
+    g.fillStyle=P.wall; g.fillRect(xx-pitch/2,-h,pitch,h);
+    for(let j=0;j<5;j++) {
+      const a=xx-pitch/2+j*pitch/5;
+      g.fillStyle=P.red; g.fillRect(a,-h,7,h);
+      g.fillStyle=night()?(r()<.65?'#e7a461':'#91614a'):P.rock; g.fillRect(a+9,-h+26,pitch/5-13,h-48);
+      g.fillStyle=P.ink; g.fillRect(a+pitch/10,-h+26,3,h-48);
+      g.fillRect(a+8,-h+52,pitch/5-12,4);
+    }
+    drawRoof(g,xx,-h+8,pitch*1.13,74,roof,pitch*.62);
+    drawRoof(g,xx,-84,pitch*1.04,30,roof,pitch*.81);
+    if(shops && (landmark || r()<Math.min(.87,.46+(d.count||0)*.005))) {
+      g.fillStyle=P.ink; g.fillRect(xx-78,-80,5,90);g.fillRect(xx+73,-80,5,90);
+      g.fillStyle=roof;g.fillRect(xx-86,-77,172,16);
+      g.fillStyle=P.ochre;g.fillRect(xx-78,-26,156,38);
+      for(let k=-5;k<=5;k++) {
+        g.fillStyle=[P.red,P.goldHi,P.malLight][(k+5)%3];
+        g.fillRect(xx+k*13,-36,11,10);
+      }
+    }
+    if(d.type==='street' || i%2===0) lanterns(g,xx-pitch/2,xx+pitch/2,-127,r);
+    g.restore();
+  }
+  if(d.type==='gate') { drawWall(g,-width/2,width/2,0,190); drawGateTower(g,0,0,410,190); }
+  else if(!shops) drawPEl(g,{x:0,y:0,w:plw(d.type),t:d.type,d},mulberry32(hash(d.key)),byId[p.pid]);
+  if(shops) for(const s of d.subs) {
+    const sx=streetX(p,d,s)-d.x;
+    g.fillStyle=P.red; g.fillRect(sx-26,-168,52,82);
+    g.strokeStyle=P.gold;g.lineWidth=2;g.strokeRect(sx-23,-165,46,76);
+    g.fillStyle=P.goldHi;g.font="32px 'Ma Shan Zheng'";g.textAlign='center';g.fillText(s.hz,sx,-115);
+  }
+  // Traffic follows the street. Slow walkers and vendors occupy the far curb.
+  const r=mulberry32(hash(d.key+'crowd'));
+  for(let i=0;i<width/(rural?230:formal?88:d.count?Math.max(18,49-3.6*Math.sqrt(d.count)):shops?28:54);i++) {
+    const yy=range(r,15,152), speed=i%3 ? (i%2?1:-1)*range(r,9,27) : 0;
+    const px=((r()*width+speed*t)%width+width)%width-width/2;
+    const col=P.people[Math.floor(r()*P.people.length)];
+    if(Math.abs(px+d.x-V.camX)>z*820) continue;
+    g.fillStyle=inkA(.3);g.beginPath();g.ellipse(px,yy,17,3,0,0,7);g.fill();
+    drawPerson(g,px,yy,39+yy*.12,col);
+  }
+  // A faster foreground plane frames the scroll at the near curb.
+  g.translate((d.x-V.camX)*.23,0);
+  for(let xx=-width;xx<width;xx+=485+108*Math.cos(xx)) {
+    if(Math.abs(xx+(d.x-V.camX)*1.23)>z*900) continue;
+    if(rural || formal) {drawPine(g,xx,242,218);continue;}
+    g.fillStyle=P.ink;g.fillRect(xx-5,0,10,244);g.fillRect(xx-37,0,74,7);
+    for(const side of [-24,24]) {
+      const lx=xx+side; glow(g,lx,43,72,.39);
+      g.fillStyle=d.type==='ghost'?P.azure:'#bd462a';g.beginPath();g.ellipse(lx,43,18,27,0,0,7);g.fill();
+      g.fillStyle=P.goldHi;g.fillRect(lx-9,15,18,4);g.fillRect(lx-9,68,18,4);g.fillRect(lx-1,72,3,16);
+    }
+  }
+  g.restore();
+}
+// A constant grade in world space. The camera climbs with the ground;
+// the horizon stays fixed while nearby buildings grow in perspective.
+function grade(pid) {
+  if (!urban(pid)) return 0;
+  return biome(pid)==='karst' ? 208 : biome(pid)==='highland' ? 156 : 72;
+}
+function groundY(z, up=0) {
+  const slope=grade(view.place);
+  return PHY-slope+((PYB-PHY)*V.hcam+slope*1.19-up)/Math.max(.08,z-V.camZ);
+}
+function overviewHeight(pid) {
+  const b=biome(pid);
+  return b==='coast' ? .69 : b==='river' ? .74 : 1;
+}
+function landscape(g,p) {
+  const b=biome(p.pid);
+  g.save();
+  if(b==='karst'||b==='highland') {
+    // The far rim is fixed in the same world as the side terraces.
+    const depth=30-V.camZ;
+    for(let i=-5;i<=5;i++) {
+      const x=TCX+(p.L*.5+i*8500-V.camX)/depth;
+      if(x<COL-450 || x>W+450) continue;
+      const h=152+hash(p.pid+i)%114;
+      drawPeak(g,x,groundY(30)+115,13500/depth,h*30/depth,110+i,{kind:b==='karst'?'pillar':'mount',mist:.5});
+    }
+    mistBand(g,0,W,245,120,.4);
+  }
+  if(b==='steppe') {
+    for(let i=0;i<5;i++) {
+      g.fillStyle=mixHex(P.mal,P.ochre,i*.19);
+      g.beginPath();g.ellipse(670+480*(i%3),640+i*74,1220,270,0,0,7);g.fill();
+    }
+  }
+  if(b==='snow'||b==='aether') {
+    const r=mulberry32(342);
+    g.fillStyle=b==='snow'?'#deebff':'#a6f8ff';
+    for(let i=0;i<460;i++) {
+      const x=(r()*W+W-(V.camX*.017)%W)%W;
+      g.fillRect(x,r()*H,2,2);
+    }
+  }
+  g.restore();
+}
+// The pier and boats share the front curtain's depth. Water starts below
+// the foot of the masonry and leaves the frame as we fly over the quay.
+function quay(g,p,b) {
+  const z=p.bands[0].z, d=z-V.camZ;
+  if(d<=.2) return;
+  const y=groundY(z), k=1/d, water=y+82*k;
+  if(y>H) return;
+  const r=mulberry32(hash(p.pid+'quay'+worldSeed));
+  g.save();
+  const sea=g.createLinearGradient(0,water,0,water+225*k);
+  sea.addColorStop(0,mixHex(P.water,P.ink,.43)); sea.addColorStop(1,P.water);
+  g.fillStyle=sea; g.fillRect(0,water-1,W,Math.max(0,H-water+1));
+  g.fillStyle=mistA(.33);
+  for(let i=0;i<200;i++) {
+    const x=(r()*W-V.camX*k%W+W)%W;
+    g.fillRect(x,water+r()*250*k,(8+42*r())*k,1.3);
+  }
+  g.translate(TCX-V.camX*k,y);g.scale(k,k);
+  const from=V.camX-1050*d, to=V.camX+1050*d;
+  g.fillStyle=P.rock; g.fillRect(from,0,to-from,82);
+  g.fillStyle=P.stone;g.fillRect(from,0,to-from,26);
+  g.fillStyle=P.wall;g.fillRect(from,23,to-from,3);
+  g.fillStyle=inkA(.36);
+  for(let j=0;j<3;j++) {
+    g.fillRect(from,27+j*18,to-from,2);
+    for(let x=Math.floor(from/70)*70+(j%2)*35;x<to;x+=70) g.fillRect(x,27+j*18,2,18);
+  }
+  for(let i=Math.floor(from/445);i<=Math.ceil(to/445);i++) {
+    const x=i*445;
+    if(i%3===0) {
+      for(let j=0;j<8;j++) {
+        g.fillStyle=shade(P.ochre,-.08*(j%2));g.fillRect(x-34,24+16*j,68,15);
+      }
+      g.fillStyle=P.ink;g.fillRect(x-39,16,7,143);g.fillRect(x+32,16,7,143);
+    } else boat(g,x,139+22*Math.sin(i*5),b==='coast'?91:65,b==='coast' && i%2===0);
+  }
+  g.restore();
+}
+function shoreline(g,p) {
+  const b=biome(p.pid);
+  if(!['river','coast','karst','valley'].includes(b)) return;
+  if(b==='river'||b==='coast') {
+    quay(g,p,b);
+    return;
+  }
+  const r=mulberry32(hash(p.pid+'shore'+worldSeed));
+  g.save();
+  if (b==='karst') {
+    // Each crossing spans two specific outcrops. Scroll past a pair and
+    // the bridge leaves the viewport with both of its abutments.
+    const z=p.bands[0].z, d=z-V.camZ;
+    if(d>.42) {
+      g.globalAlpha*=clamp((d-.42)/.5);
+      const step=p.L/6, gates=p.ds.filter(d=>d.type==='gate');
+      for(let i=0;i<6;i++) {
+        const center=i===0?gates[0].x:i===5?gates.at(-1).x:(i+.5)*step;
+        if(Math.abs(center-V.camX)>d*990+1110) continue;
+        const [x,y]=groundPoint(center,z);
+        g.save(); g.translate(x,y);g.scale(1/d,1/d);
+        const half=i===0 || i===5 ? 800 : 810+hash(p.pid+i)%150;
+        for(const side of [-1,1]) {
+          const px=side*half;
+          drawPeak(g,px,175,460,815,32+i*2+side,{kind:'pillar',mist:.24});
+          for(let j=0;j<5;j++) drawHall(g,px-side*(72+j*19),-526+j*126,158,{plat:1});
+        }
+        g.strokeStyle=P.stone;g.lineWidth=16;
+        const span=half-105;
+        g.beginPath();g.moveTo(-span,-280);g.quadraticCurveTo(0,85,span,-280);g.stroke();
+        g.lineWidth=3;
+        for(let j=0;j<=34;j++){const u=j/34;g.strokeRect((2*u-1)*span,-321+730*u*(1-u),2,41);}
+        g.restore();
+      }
+    }
+  } else if (urban(p.pid) && !V.focus) {
+    for(let i=0;i<18;i++) drawTree(g,((i*151-V.camX*.85+60000)%2000),1110,range(r,172,330),'#ac767d');
+  }
+  g.restore();
+}
+const siteFrame = mk(W,H);
+let lastSiteFrame;
+function drawSite(g,p,t) {
+  const log=logFor(p.pid);
+  const key=[log.key,V.camX,V.camZ,V.hcam,V.focus?.i,V.travel?.focus?.i,P.name,Object.keys(log.loot).length,Object.keys(log.open).length].join('|');
+  if(key!==lastSiteFrame) {
+    paintSite(siteFrame.getContext('2d'),p);
+    lastSiteFrame=key;
+  }
+  g.drawImage(siteFrame,0,0);
+  const r=mulberry32(hash(log.key));
+  g.save();g.fillStyle='#fff0c9';
+  for(let i=0;i<120;i++) {
+    const x=r()*W,y=(r()*H+H-(t*18)%H)%H;
+    g.globalAlpha=.45+.35*Math.sin(t+i); g.fillRect(x,y,2,2);
+  }
+  g.restore();
+}
+function paintSite(g,p) {
+  const b=biome(p.pid), crypt=b==='crypt', magic=b==='aether', ash=b==='ash';
+  const glowColor=magic?'#98e9ff':ash?'#ff9141':crypt?'#9bf6de':'#f3d48a';
+  g.save();
+  const sky=g.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,crypt?'#060914':magic?'#14112f':ash?'#311520':'#10232c');
+  sky.addColorStop(1,crypt?'#163936':magic?'#37527c':ash?'#834532':'#456057');
+  g.fillStyle=sky; g.fillRect(0,0,W,H);
+  landscape(g,p);
+  const r=mulberry32(hash(p.pid+worldSeed));
+  for(let i=0;i<90;i++) {
+    const x=((i*251-V.camX*.035+120000)%3000)-500;
+    const y=range(r,380,715), h=range(r,145,365);
+    if(crypt) {g.fillStyle='#0c2025';g.fillRect(x,0,range(r,45,96),y);g.fillStyle='#51625c';g.fillRect(x,y*.4,86,10);}
+    else if(magic && i%4!==0) continue;
+    else if(magic) {g.save();g.translate(x,y);g.scale(1,-1);drawPeak(g,0,0,180,h*.43,i,{kind:'mount'});g.restore();drawPine(g,x,y,80);}
+    else if(i%4===0) drawPeak(g,x,y,440,h,i,{kind:'pillar',mist:.75});
+    else drawPine(g,x,y,h,ash?'#3d2324':'#112e30');
+  }
+  mistBand(g,0,W,490,220,.32);
+  for(let i=p.bands.length-1;i>=0;i--) {
+    const B=p.bands[i], z=B.z-V.camZ;
+    if(z<.45) continue;
+    const y=PHY+720*V.hcam/z;
+    const close=V.focus || V.travel?.focus;
+    if(close && i<close.band) continue;
+    g.save(); g.globalAlpha=clamp(1.3-z*.105,.25,1);
+    g.fillStyle=crypt?'#0c191e':magic?'#222441':ash?'#361f1e':'#182a29';
+    if(!magic || i===0) g.fillRect(0,y,W,H);
+    for(let k=Math.floor((V.camX-950*z)/310);k<=(V.camX+950*z)/310;k++){
+      const x=TCX+(310*k-V.camX)/z;
+      if(p.ds.some(d=>d.band===i && Math.abs(d.x-310*k)<520)) continue;
+      const h=100+hash(p.pid+'-'+k+'-'+i)%255;
+      if(b==='forest') drawPine(g,x,y,h/z,'#112927');
+      else if(magic && k%3===0) {
+        g.save();g.translate(x,y);g.scale(1/z,-1/z);drawPeak(g,0,0,190,h*.48,k+i,{kind:'mount'});g.restore();
+        glow(g,x,y,105/z,.4,glowColor);drawTree(g,x,y,h*.58/z,'#564d81');
+      } else if(magic) continue;
+      else {g.fillStyle=ash?'#4d302e':'#1a3033';g.fillRect(x,y-h/z,65/z,h/z);g.fillStyle=P.ochre;g.fillRect(x-10/z,y-h/z,85/z,14/z);}
+    }
+    for(const d of p.ds) if(d.band===i && !unseen(d)){
+      const x=TCX+(d.x-V.camX)/z;
+      if(x<COL-600/z || x>W+600/z) continue;
+      g.save();g.translate(x,y);g.scale(1/z,1/z);
+      drawWall(g,-465,465,52,64);
+      for(let j=0;j<8;j++){g.fillStyle=shade(P.rock,j%2?-.08:.04);g.fillRect(-130-11*j,-40+j*11,260+22*j,12);}
+      const final=d.i===p.ds.length-1;
+      if (d.pid==='starfall' && d.i===3) {
+        g.fillStyle='#081927';g.beginPath();g.ellipse(0,-40,320,74,0,0,7);g.fill();
+        glow(g,0,-45,310,.82,'#6bcef0');
+      }
+      if (d.i===2 && !crypt) for(let j=0;j<22;j++) {
+        g.fillStyle=shade(P.stone,-.18);g.fillRect(120+j*15,-j*14,44,15);
+      }
+      for(const side of [-1,1]) for(let j=0;j<3;j++) {
+        const px=side*(196+90*j), h=crypt||final?310:85+hash(d.key+j+side)%220;
+        g.fillStyle=shade(P.stone,-.36);g.fillRect(px-25,-h,50,h);
+        g.fillStyle=P.ochre;g.fillRect(px-34,-h,68,18);g.fillRect(px-34,-32,68,18);
+        if(j===1)glow(g,px,-h,74,.55,glowColor);
+      }
+      if(final || crypt || d.i%3===1) drawRoof(g,0,-287,800,137,ash?P.roofRed:P.roofGreen,440);
+      if(crypt && final) {drawWall(g,-145,145,-35,90);drawRoof(g,0,-125,328,35,P.roofGold,282);}
+      glow(g,0,-147,230,.42,glowColor);
+      if (!final && !magic && !crypt) {
+        for(let k=0;k<7;k++)drawPine(g,-330+k*38,10,range(r,80,170));
+        for(let k=0;k<24;k++){g.fillStyle=shade(P.rock,range(r,-.2,.2));g.fillRect(range(r,-398,380),range(r,-10,12),range(r,8,40),range(r,5,23));}
+      }
+      g.translate(0,-159);g.rotate(d.i*.32);
+      g.strokeStyle=blocked(d)?'#f77756':glowColor;g.lineWidth=3;
+      for(const radius of [80,105,112]){g.beginPath();g.arc(0,0,radius,0,7);g.stroke();}
+      for(let s=0;s<8;s++){g.rotate(Math.PI/4);g.strokeRect(-7,88,14,11);g.strokeRect(-55,-55,110,110);}
+      g.restore();
+    }
+    g.restore();
+  }
+
+  g.restore();
+}
+
+const streetFrame=mk(W,H);
 function drawPanoScene(g, t, now) {
   const Pn = pano(view.place), pl = byId[view.place], tr = V.travel, F = V.focus;
+  if(sites[Pn.pid]) drawSite(g,Pn,t);
+  else {
   if (silkKey !== P.name) { silk = mk(W, H); paper(silk.getContext('2d'), W, H, 9); silkKey = P.name; }
   g.drawImage(silk, 0, 0);
   if (night()) { glow(g, 1560, 150, 260, 0.12, '#dfe8ff'); g.fillStyle = '#e8ecf4'; g.beginPath(); g.arc(1560, 150, 34, 0, 7); g.fill(); }
@@ -1427,23 +2159,87 @@ function drawPanoScene(g, t, now) {
   if (Pn.sect) { gp.addColorStop(0, mistA(0.35)); gp.addColorStop(1, mix(P.bg2, P.bg2, 0, 0.95)); } else { gp.addColorStop(0, mix(P.roofDark, P.bg, 0.55)); gp.addColorStop(1, mix(P.roofDark, P.bg, 0.2)); }
   g.fillStyle = gp; g.fillRect(0, PHY + 40, W, H);
   pBudget = 3;
-  for (let i = Pn.bands.length - 1; i >= 0; i--) {
-    const B = Pn.bands[i]; drawBand(g, Pn, B);
-    const zp = B.z - V.camZ; if (i > 0 && zp > 0.6) mistBand(g, 0, W, PHY + ((PYB - PHY) * V.hcam) / zp + 10, 60 / Math.sqrt(zp) + 24, Pn.sect ? 0.4 : 0.18);
+  const city=urban(Pn.pid);
+  landscape(g,Pn);
+  if(city) metropolis(g,Pn);
+  if(PWALL[Pn.pid]) innerRoofs(g,Pn);
+  if (PWALL[Pn.pid]) {
+    g.save();
+    // Fields and windbreaks outside the enclosure.
+    const r=mulberry32(932);
+    for(const side of [-1,1]) {
+      const edge=side<0?0:Pn.L;
+      for(let j=24;j>=0;j--) {
+        const z=1+j*.38;
+        const bank=depth=>edge-side*(wallEdge(Pn,depth)+65);
+        const x=bank(z)+side*range(r,80,760);
+        const h=range(r,100,240);
+        if(z-V.camZ<.25) continue;
+        const a=bank(z),b=edge+side*18000;
+        paving(g,mixHex(P.ground,P.mal,.12+(j%3)*.08),groundPoint(a,z),groundPoint(b,z),groundPoint(b,z+.395),groundPoint(bank(z+.395),z+.395));
+        drawTree(g,...groundPoint(x,z),h/(z-V.camZ));
+      }
+    }
+    g.restore();
+  }
+  const street=F || tr?.focus || tr?.depart;
+  const local=!Pn.sect && street;
+  const progress=tr ? clamp((now-tr.t0)/tr.dur) : 1;
+  const arrival=tr?.focus ? progress : 1-progress;
+  const alpha=!local ? 0 : F || tr?.same ? 1 : easeIO(clamp((arrival-.54)/.46));
+  if(!Pn.sect) avenues(g,Pn);
+  // Composite the street as one opaque scene. Fading individual windows,
+  // roofs and walls separately lets the skyline show through them.
+  const blend=alpha>0 && alpha<1;
+  const streetCtx=blend ? streetFrame.getContext('2d') : g;
+  let copied=false;
+  for (const [i,B] of Pn.rows.entries()) {
+    const next = Pn.rows[i+1]?.z ?? -Infinity;
+    if(city && B.z>Pn.bands[PWALL.city].z) continue;
+    if(local && B.z<=Pn.bands[street.band].z) {
+      if(alpha===1) break;
+      if(blend && !copied) {
+        streetCtx.drawImage(g.canvas,0,0);
+        copied=true;
+      }
+    }
+    g.save();
+    if (PWALL[Pn.pid] && B.b===0) rampart(g,Pn,B,next);
+    drawBand(g,Pn,B);
+    const zp = B.z - V.camZ;
+    if (!B.infill && B.b > 0 && zp > .6) mistBand(g, 0, W, groundY(B.z) + 10, 60 / Math.sqrt(zp) + 24, Pn.sect ? .4 : .065);
+    if (PWALL[Pn.pid]) {
+      crossStreet(g,Pn,B);
+      if(B.b!==0) rampart(g,Pn,B,next);
+    }
+    g.restore();
+  }
+  if (alpha<1) shoreline(g,Pn);
+  if (local && alpha>0) promenade(streetCtx,Pn,street,t,1);
+  if(blend) {
+    g.save();g.globalAlpha=alpha;g.drawImage(streetFrame,0,0);g.restore();
+  }
   }
   // near cloud streaking past while the camera crosses
-  if (V.spd > 0.02) { const r = mulberry32(31); for (let i = 0; i < 5; i++) { const span = W + 1600, x = ((((range(r, 0, span) - V.camX * 1.8) % span) + span) % span) - 800 + COL * 0.5; cloudBank(g, x, range(r, 560, 1000), range(r, 900, 1500), 300, mulberry32(i + 50), clamp(V.spd) * 0.55); } }
-  for (const d of Pn.ds) if (d.hidden && !V.found.has(d.key) && Math.abs(d.x - V.camX) < 500) { V.found.add(d.key); pToast(`Found ${d.en}`); ui(); }
+  if (V.spd > 0.02 && !tr?.same) { const r = mulberry32(31); for (let i = 0; i < 5; i++) { const span = W + 1600, x = ((((range(r, 0, span) - V.camX * 1.8) % span) + span) % span) - 800 + COL * 0.5; cloudBank(g, x, range(r, 560, 1000), range(r, 900, 1500), 300, mulberry32(i + 50), clamp(V.spd) * (Pn.sect ? .55 : .22)); } }
+  for (const d of Pn.ds) if (!F && !tr?.same && d.hidden && unseen(d) && Math.abs(d.x - V.camX) < 500) { const log=logFor(d.pid); log.found[d.i]=true; saveLog(log); pToast(`Found ${d.en}`); ui(); }
   V.hits = [];
   const fadeM = tr ? 0.35 : 1;
+  const labels=[];
   // the district markers: a signboard on a stem pointing at the district
   for (const d of Pn.ds) {
-    if (d.hidden && !V.found.has(d.key)) continue; if (F === d && !tr) continue;
-    const p = pPt(Pn, d.band, d.x, PTOP[d.type]); if (p.zp < 0.9 || p.x < COL - 60 || p.x > W + 60) continue;
-    const hot = V.hover && V.hover.d === d && !V.hover.s, lock = d.need > T.standing, small = !!F, lx = clamp(p.x, COL + 40 + d.en.length * 4.5 + 30, W - d.en.length * 4.5 - 50), py = clamp(p.y - (small ? 60 : 86), 96, 760);
+    if (unseen(d)) continue; if (F || tr?.same) continue;
+    const p = pPt(Pn, d.band, d.x, sites[Pn.pid]?420:PTOP[d.type]); if (p.zp < 0.9 || p.x < COL - 60 || p.x > W + 60) continue;
+    const hot = V.hover && V.hover.d === d && !V.hover.s, lock = blocked(d), small = !!F, lx = clamp(p.x, COL + 40 + d.en.length * 4.5 + 30, W - d.en.length * 4.5 - 50), baseY = clamp(p.y - (small ? 60 : 86), 96, 760);
+    let py=baseY;
+    const half=d.en.length*4.5+44;
+    if((lx<COL+295 || lx>W-295) && py<275) py=285;
+    while(py>85 && labels.some(a=>Math.abs(lx-a.x)<half+a.half && Math.abs(py-a.y)<39)) py-=40;
+    if(py<85 || (py<270 && (lx<COL+295 || lx>W-295)))continue;
+    labels.push({x:lx,y:py,half});
     g.save(); g.globalAlpha = fadeM * (F ? 0.55 : 1); g.strokeStyle = lock ? 'rgba(192,103,92,0.7)' : mix(P.goldHi, P.goldHi, 0, hot ? 0.95 : 0.6); g.lineWidth = hot ? 2 : 1.2;
     g.beginPath(); g.moveTo(lx, py + 26); g.lineTo(p.x, p.y - 6); g.stroke(); g.fillStyle = lock ? '#c0675c' : P.goldHi; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - 6, p.y - 10); g.lineTo(p.x + 6, p.y - 10); g.fill();
-    signboard(g, lx, py, d.en, d.hz, hot && !tr ? (lock ? WHY(pl, d.need) : 'click to go there') : '', hot, small);
+    signboard(g, lx, py, d.en, d.hz, hot && !tr ? (lock ? d.ward!=null?d.seal:WHY(pl, d.need) : 'click to go there') : '', hot, small);
     if (lock) seal(g, lx - (d.en.length * (small ? 3.6 : 4.4) + 36), py + 12, 20);
     g.restore();
     if (!tr) V.hits.push({ x0: lx - d.en.length * 4.5 - 30, x1: lx + d.en.length * 4.5 + 30, y0: py - 4, y1: py + 30, d }, { x0: p.x - 40, x1: p.x + 40, y0: py + 30, y1: p.y + 30, d });
@@ -1451,7 +2247,7 @@ function drawPanoScene(g, t, now) {
   // inside a district: what stands there
   if (F && !tr) {
     F.subs.forEach((s) => {
-      const p = pPt(Pn, F.band, subX(F, s), s.top), hot = V.hover && V.hover.s === s, on = V.sub === s, py = clamp(p.y - 70, 110, 900);
+      const p = pPt(Pn, F.band, streetX(Pn,F,s), ['market','street','ghost'].includes(F.type) ? 178 : s.top), hot = V.hover && V.hover.s === s, on = V.sub === s, py = clamp(p.y - 70, 110, 900);
       g.save(); g.strokeStyle = mix(P.goldHi, P.goldHi, 0, hot || on ? 1 : 0.7); g.lineWidth = hot || on ? 2 : 1.3; g.beginPath(); g.moveTo(p.x, py + 22); g.lineTo(p.x, p.y - 4); g.stroke();
       glow(g, p.x, p.y, 26, 0.35 + (hot ? 0.3 : 0)); g.fillStyle = P.goldHi; g.beginPath(); g.arc(p.x, p.y, 4, 0, 7); g.fill(); g.restore();
       const w = signboard(g, p.x, py, s.en, s.hz, hot && !on ? 'click to look closer' : '', hot || on, true);
@@ -1459,7 +2255,7 @@ function drawPanoScene(g, t, now) {
     });
     g.save(); cartouche(g, TCX, 26, F.en, F.hz, `${F.subs.length === 1 ? 'one place here' : `${F.subs.length} places here`} · Esc or right-click to step back out`, false); g.restore();
     if (V.sub) {
-      const s = V.sub, p = pPt(Pn, F.band, subX(F, s), s.top), bw = 360, bx = clamp(p.x + 40, COL + 20, W - bw - 20), by = clamp(p.y - 40, 120, 800);
+      const s = V.sub, p = pPt(Pn, F.band, streetX(Pn,F,s), s.top), bw = 360, bx = clamp(p.x + 40, COL + 20, W - bw - 20), by = clamp(p.y - 40, 120, 800);
       g.save(); g.fillStyle = 'rgba(7,8,11,0.92)'; g.fillRect(bx, by, bw, 104); g.strokeStyle = P.goldHi; g.strokeRect(bx + 0.5, by + 0.5, bw - 1, 103);
       g.font = "600 21px 'Cormorant Garamond'"; g.fillStyle = '#fff1c9'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(s.en, bx + 16, by + 12);
       g.font = "18px 'Ma Shan Zheng'"; g.fillStyle = '#d9b46a'; g.fillText(s.hz, bx + bw - 40, by + 14);
@@ -1468,23 +2264,39 @@ function drawPanoScene(g, t, now) {
   }
   // the districts off either edge, with how far they are
   const left = [], right = [];
-  for (const d of Pn.ds) { if (d.hidden && !V.found.has(d.key)) continue; const p = pPt(Pn, d.band, d.x, 0); if (p.x < COL - 60) left.push(d); else if (p.x > W + 60) right.push(d); }
+  if(!F) for (const d of Pn.ds) { if (unseen(d)) continue; const p = pPt(Pn, d.band, d.x, 0); if (p.x < COL - 60) left.push(d); else if (p.x > W + 60) right.push(d); }
   left.sort((a, c) => c.x - a.x); right.sort((a, c) => a.x - c.x);
   g.save(); g.font = '500 13px Inter'; g.textBaseline = 'middle';
   for (const [list, side] of [[left, -1], [right, 1]]) list.slice(0, 4).forEach((d, i) => {
     const y = 120 + i * 40, li = (Math.abs(d.x - V.camX) / Pn.L) * pl.li, txt = side < 0 ? `‹  ${d.en} · ${fmt(li)} li` : `${d.en} · ${fmt(li)} li  ›`, w = g.measureText(txt).width + 24;
     const x0 = side < 0 ? COL + 30 : W - 30 - w, hot = V.hover && V.hover.d === d && !V.hover.s;
     g.globalAlpha = tr ? 0.4 : 1; g.fillStyle = hot ? 'rgba(30,24,12,0.92)' : 'rgba(7,8,11,0.7)'; g.fillRect(x0, y - 15, w, 30); g.strokeStyle = hot ? P.goldHi : 'rgba(217,180,106,0.4)'; g.strokeRect(x0 + 0.5, y - 14.5, w - 1, 29);
-    g.fillStyle = d.need > T.standing ? '#c0675c' : '#e9e5da'; g.textAlign = 'left'; g.fillText(txt, x0 + 12, y + 1);
+    g.fillStyle = blocked(d) ? '#c0675c' : '#e9e5da'; g.textAlign = 'left'; g.fillText(txt, x0 + 12, y + 1);
     if (!tr) V.hits.push({ x0, x1: x0 + w, y0: y - 15, y1: y + 15, d });
   });
   g.restore();
+  if (F) {
+    const width=streetWidth(Pn,F), start=F.x-width/2, rx0=COL+40, ry=1040, span=W-40-rx0;
+    const k=span/width, visible=Math.min(width,(W-COL)*(Pn.bands[F.band].z-V.camZ));
+    g.save(); g.fillStyle='rgba(5,8,14,.86)';g.fillRect(rx0-12,ry-49,span+24,69);
+    g.fillStyle=P.goldHi;g.font='500 16px Inter';g.textAlign='left';
+    g.fillText(F.en+'   ·   '+(V.sub?'Esc to return to the street':visible<width?'Drag or scroll along the district':'Entire district in view'),rx0,ry-23);
+    g.fillStyle=P.stone;g.fillRect(rx0,ry-2,span,4);
+    for(const s of F.subs) {
+      const x=rx0+(streetX(Pn,F,s)-start)*k;
+      g.fillStyle=P.goldHi;g.fillRect(x-3,ry-9,6,18);
+    }
+    g.strokeStyle='#fff1c9';g.lineWidth=2;g.strokeRect(rx0+(V.camX-start-visible/2)*k,ry-12,visible*k,24);
+    g.restore();
+    V.hits.push({x0:rx0,x1:rx0+span,y0:ry-18,y1:ry+18,local:true,start,k});
+    return;
+  }
   // the whole place as a strip: where the districts are and how much of it you see
   const rx0 = COL + 40, rx1 = W - 40, ry = 1040, k = (rx1 - rx0) / Pn.L, zr = (F ? Pn.bands[F.band].z : 1) - V.camZ, vw = (W - COL) * Math.max(0.2, zr);
   g.save(); g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(rx0, ry - 9, rx1 - rx0, 18);
-  for (const d of Pn.ds) { if (d.hidden && !V.found.has(d.key)) continue; g.fillStyle = d.need > T.standing ? '#c0675c' : '#d9b46a'; g.fillRect(rx0 + d.x * k - 2, ry - 7, 4, 14); }
+  for (const d of Pn.ds) { if (unseen(d)) continue; g.fillStyle = blocked(d) ? '#c0675c' : '#d9b46a'; g.fillRect(rx0 + d.x * k - 2, ry - 7, 4, 14); }
   g.strokeStyle = '#fff1c9'; g.lineWidth = 1.5; g.strokeRect(rx0 + (V.camX - vw / 2) * k, ry - 12, Math.max(6, vw * k), 24);
-  g.font = '500 12.5px Inter'; g.fillStyle = '#c9c4b8'; g.textAlign = 'left'; g.fillText(`${pl.en} · ${fmt(pl.li)} li · ${Pn.bands.length} layers deep · ${(Pn.L / (W - COL)).toFixed(1)} screens across`, rx0, ry - 22);
+  g.font = '500 12.5px Inter'; g.fillStyle = '#c9c4b8'; g.textAlign = 'left'; g.fillText(`${pl.en} · ${fmt(pl.li)} li · ${Pn.depth} layers deep · ${(Pn.L / (W - COL)).toFixed(1)} screens across`, rx0, ry - 22);
   g.restore(); V.hits.push({ x0: rx0, x1: rx1, y0: ry - 14, y1: ry + 14, ribbon: true, rx0, k });
   if (tr && tr.caption) { g.save(); g.font = "italic 600 24px 'Cormorant Garamond'"; g.textAlign = 'center'; g.fillStyle = '#fff1c9'; g.shadowColor = '#000'; g.shadowBlur = 10; g.globalAlpha = clamp(Math.sin(Math.PI * clamp((now - tr.t0) / tr.dur)) * 2); g.fillText(tr.caption, TCX, 60); g.restore(); }
   if (V.toast && now - V.toast.t0 < 2800) {
@@ -1503,6 +2315,7 @@ function pHit(mx, my) {
 function pClick(mx, my) {
   if (V.anim || V.travel) return; const h = pHit(mx, my); if (!h) return;
   if (h.place) return pEnter(h.place.id, h.place.x, h.place.y - extentOf(h.place, sizeOf(h.place))[1] * 0.4);
+  if (h.local) return panStreet(h.start+(mx-h.x0)/h.k);
   if (h.ribbon) return flyTo(clamp((mx - h.rx0) / h.k, 0, pano(view.place).L), 0, null, null, '');
   if (h.s) return pSub(h.d, h.s);
   if (h.d) pGo(h.d);
@@ -1516,8 +2329,14 @@ function drawPanoMode(g, t, now) {
   const dt = Math.min(0.05, (now - (V.last || now)) / 1000); V.last = now;
   const tr = V.travel, px = V.camX;
   if (tr) {
-    const e = clamp((now - tr.t0) / tr.dur), pe = easeIO(clamp((e - 0.12) / 0.76));
-    V.camX = lerp(tr.x0, tr.x1, pe); V.camZ = lerp(tr.z0, tr.z1, easeIO(e)) - tr.bump * Math.sin(Math.PI * e); V.hcam = lerp(tr.h0, tr.h1, easeIO(e)) + 0.12 * Math.sin(Math.PI * e);
+    const e = clamp((now - tr.t0) / tr.dur), pe = easeIO(clamp(e / .78));
+
+    V.camX = lerp(tr.x0, tr.x1, pe);
+    const approach = tr.focus && tr.bump ? easeIO(clamp((e-.4)/.6)) : easeIO(e);
+    V.camZ = lerp(tr.z0, tr.z1, approach) - tr.bump * Math.sin(Math.PI * e);
+    // A straight descent and its reverse use the same path. Only a
+    // lateral flight needs extra height to clear the roofs.
+    V.hcam = lerp(tr.h0, tr.h1, approach) + .12 * Math.min(1,tr.bump) * Math.sin(Math.PI * e);
     if (e >= 1) { V.travel = null; V.hcam = V.hb = tr.h1; V.camZ = tr.z1; V.focus = tr.focus; V.sub = tr.sub; if (tr.sealed) pToast(`${tr.sealed.en}: the way in is sealed, ${WHY(byId[view.place], tr.sealed.need)}`, true); ui(); }
   }
   V.spd = lerp(V.spd, dt > 0 ? Math.abs(V.camX - px) / dt / 9000 : 0, 0.2);
@@ -1532,8 +2351,8 @@ function drawPanoMode(g, t, now) {
 // ============================================================== the frame and the column
 const cv = document.getElementById('cv'), X = cv.getContext('2d');
 const MODES = [
-  { id: 'pano', hz: '景', name: 'Panorama', title: 'One long layered strip',
-    desc: '<p>A place is a <b>skyline seen from a low camera</b>: bands of roofs, or of peaks, packed close and overlapping, the near ones filling the bottom of the screen and the far wall on the horizon.</p><p>Each district hangs a <b>marker</b>. Click one and the camera <b>flies across the place</b>: it pulls back over the roofs, crosses, and <b>pushes into the strip</b> until the district fills the view, the rest of the city still standing behind it, and what stands there gets markers of its own. Size is <b>how long the crossing takes</b> and how many layers deep the skyline goes: a hamlet is a glance, the capital several seconds of rooftops. Some districts only show once you pass near them.</p>' },
+  { id: 'pano', hz: '景', name: 'Panorama', title: 'Across the skyline',
+    desc: '<p>Follow the rooftops from one gate to the next. A few old roads wind inland between the wards. In the capital, the last roofs disappear into the haze.</p><p>Choose a <b>district</b> to descend. Drag sideways or scroll to follow its street, then click a sign to visit. The gold ticks below mark places along this stretch. Press <b>Esc</b> to step back out.</p>' },
   { id: 'terrace', hz: '层', name: 'Terraces', title: 'Rows going back into the distance',
     desc: '<p>Scroll and descent together. A place opens as <b>rows of scroll going back into the distance</b>, seen from a little above: the row you stand on big at the bottom, the rows behind it higher, smaller and hazier, showing over it.</p><p>Bigger places have <b>more rows and a bigger land behind them</b>: a village is one row; the capital four, with three more fading out to the horizon. Rows you have not walked are <b>ink in the mist</b>; sealed ones need standing. Hidden things <b>glint</b> on the row you stand on when your cursor comes near.</p>' },
   { id: 'mini', hz: '模', name: 'Miniatures', title: 'Miniatures on a squeezed map',
@@ -1546,8 +2365,8 @@ const MODES = [
 function card() {
   const pl = byId[view.place], S = sizeOf(pl);
   if (view.mode === 'pano') {
-    const Pn = pano(view.place), hid = Pn.ds.filter((d) => d.hidden), f = hid.filter((d) => V.found.has(d.key)).length;
-    return `<div class="nm">${pl.en}<span class="hz">${pl.hz}</span></div><div class="size"><b>${fmt(pl.li)} li</b> across · <b>${(Pn.L / (W - COL)).toFixed(1)} screens</b> of skyline, <b>${Pn.bands.length}</b> layers deep · ${Pn.ds.length - hid.length} districts${hid.length ? `, found <b>${f} of ${hid.length}</b> hidden` : ''}</div>
+    const Pn = pano(view.place), hid = Pn.ds.filter(d=>d.hidden || d.reveal!=null), f = hid.filter(d=>!unseen(d)).length;
+    return `<div class="nm">${pl.en}<span class="hz">${pl.hz}</span></div><div class="size"><b>${fmt(pl.li)} li</b> across · <b>${(Pn.L / (W - COL)).toFixed(1)} screens</b> of skyline, <b>${Pn.depth}</b> layers deep · ${Pn.ds.length-hid.length+f} known ${Pn.ds.length-hid.length+f===1?"place":"places"}${hid.length ? `, found <b>${f} of ${hid.length}</b> hidden` : ''}</div>
     <div class="tt">${SPEEDS.map((s) => `<span>${s.name}</span><b class="${s.q ? 'q' : ''}">${timeFor(pl.li, s)}</b>`).join('')}</div>`;
   }
   if (view.mode === 'terrace') {
@@ -1565,12 +2384,9 @@ function ui() {
   document.getElementById('title').textContent = M.title; document.getElementById('desc').innerHTML = M.desc;
   let ctl = '<div class="lab">Place</div><div class="row">' + PLACES.map((pl) => `<button class="k ${view.place === pl.id ? 'on' : ''}" data-p="${pl.id}">${pl.en.replace(' Sect', '').replace('Cloud-Piercing Sword', 'Sword Sect')}<span class="hz">${pl.hz.slice(-1)}</span></button>`).join('') + '</div>';
   if (view.mode === 'mini') ctl += `<div class="lab">How much bigger places draw bigger</div><div class="row"><input type="range" id="p" min="0" max="0.6" step="0.01" value="${view.p}"/><span id="pval">p = ${view.p.toFixed(2)}</span></div><div class="ticks"><span>all one size</span><span>⅓</span><span>harsh</span></div>`;
-  if (view.mode === 'pano') {
-    ctl += '<div class="lab">Your standing here</div><div class="row">' + STAND.map(([en, hz], i) => `<button class="k ${T.standing === i ? 'on' : ''}" data-st="${i}">${en}<span class="hz">${hz}</span></button>`).join('') + '</div>';
-    if (V.chain.length >= 2) {
-      const Pn = pano(view.place);
-      ctl += '<div class="lab">Districts, left to right</div><div class="row">' + Pn.ds.map((d) => (d.hidden && !V.found.has(d.key) ? '<button class="k" disabled style="opacity:.45">? ? ?</button>' : `<button class="k ${V.focus === d ? 'on' : ''}" data-d="${d.i}" ${d.need > T.standing ? 'style="color:#c0675c"' : ''}>${d.en.replace(/^the /, '')}<span class="hz">${d.need > T.standing ? '禁' : d.hz.slice(-1)}</span></button>`)).join('') + '</div>';
-    }
+  if(view.mode==='pano') {
+    ctl=atlasControls();
+    document.getElementById('desc').textContent='Choose a place, then a marker. Scroll sideways and explore to uncover hidden routes.';
   }
   if (view.mode === 'terrace') {
     ctl += '<div class="lab">How the rows go back</div><div class="row">' + LAYOUTS.map((l) => `<button class="k ${T.layout === l.id ? 'on' : ''}" data-lay="${l.id}">${l.en}<span class="hz">${l.hz}</span></button>`).join('') + '</div>';
@@ -1582,20 +2398,36 @@ function ui() {
   document.getElementById('ctl').innerHTML = ctl;
   document.getElementById('pals').innerHTML = Object.entries(PALS).map(([k, v]) => `<button class="k ${P === v ? 'on' : ''}" data-pal="${k}">${v.name}<span class="hz">${v.hz}</span></button>`).join('');
   document.getElementById('card').innerHTML = card();
-  document.getElementById('hint').textContent = { pano: 'Click a place on the map, then a marker to fly to that district and zoom into it; then a marker inside it to look closer. The list on the left flies you to another district. Drag pans; the strip at the bottom is the whole place. Esc or right-click rises.', terrace: 'Click a place on the map to go down into it. Then click a row behind to walk to it, a district on your row to go in, and ⌄ or right-click to step back. Drag pans along the row.', mini: 'Hover or click a place. Drag p to see the compression: at 0 every place is the same size, toward 0.6 the sect swallows the map. True scale would be p = 1.', scroll: 'Drag, scroll the wheel or use ← → to unroll. The strip at the bottom is the whole scroll: gold is land, blue is mist.', descent: 'Click a place to fall into it, then a gold ring to fall further. Right-click, Esc or the button rises a layer.' }[view.mode];
+  document.getElementById('hint').textContent = { pano: 'Click a place on the map, then a marker to fly to that district and zoom into it; then a marker inside it to look closer. The list on the left flies you to another district. Drag or scroll sideways. The bottom strip follows the current district. Esc or right-click rises.', terrace: 'Click a place on the map to go down into it. Then click a row behind to walk to it, a district on your row to go in, and ⌄ or right-click to step back. Drag pans along the row.', mini: 'Hover or click a place. Drag p to see the compression: at 0 every place is the same size, toward 0.6 the sect swallows the map. True scale would be p = 1.', scroll: 'Drag, scroll the wheel or use ← → to unroll. The strip at the bottom is the whole scroll: gold is land, blue is mist.', descent: 'Click a place to fall into it, then a gold ring to fall further. Right-click, Esc or the button rises a layer.' }[view.mode];
   const pr = document.getElementById('p'); if (pr) pr.oninput = () => { view.p = +pr.value; document.getElementById('pval').textContent = `p = ${view.p.toFixed(2)}`; document.getElementById('card').innerHTML = card(); layerCache.clear(); };
   const rb = document.getElementById('risebtn'); if (rb) rb.onclick = rise;
 }
+document.getElementById('col').addEventListener('change',e=>{
+  if(e.target.id==='atlasPick') pEnter(e.target.value,TCX,H/2);
+});
 document.getElementById('col').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.m) { view.mode = b.dataset.m; if (view.mode === 'descent') { view.chain = ['region']; view.anim = null; } if (view.mode === 'terrace') { T.chain = ['region']; T.anim = null; } if (view.mode === 'pano') { V.chain = ['region']; V.anim = null; V.travel = null; } view.camX = 0; }
+  if(b.dataset.seed || b.dataset.home) {
+    if(b.dataset.seed) worldSeed=Math.max(1,worldSeed+Number(b.dataset.seed));
+    pchunks.clear();panoCache.clear();distantWards.clear();pback.clear();
+    pEnter(view.place,TCX,H/2);return;
+  }
+  if(b.dataset.find){inspectDistrict();return;}
+  if(b.dataset.out){pBack();return;}
+  if(b.dataset.break!==undefined){unseal(+b.dataset.break);return;}
+  if (b.dataset.m) { if(!PLACES.includes(byId[view.place])) view.place=family(view.place); view.mode = b.dataset.m; if (view.mode === 'descent') { view.chain = ['region']; view.anim = null; } if (view.mode === 'terrace') { T.chain = ['region']; T.anim = null; } if (view.mode === 'pano') { V.chain = ['region']; V.anim = null; V.travel = null; } view.camX = 0; }
   if (b.dataset.d !== undefined && view.mode === 'pano') { pGo(pano(view.place).ds[+b.dataset.d]); return; }
   if (b.dataset.p && view.mode === 'pano') { pEnter(b.dataset.p, TCX, H / 2); return; }
   if (b.dataset.lay) { T.layout = b.dataset.lay; T.tz = 0; T.camZ = -0.4; T.camX = T.tcamX = 0; if (T.chain.length > 2) T.chain = ['region', 'stack']; }
-  if (b.dataset.st) { T.standing = +b.dataset.st; if (T.chain.length >= 2) { let i = T.tz; while (i > 0 && !reachable(i)) i--; T.tz = i; } }
+  if (b.dataset.st) { if(view.mode==='pano' && V.travel)return; T.standing = +b.dataset.st; if(view.mode==='pano' && V.focus && blocked(V.focus)){study.pano({d:V.focus.i});return;} if (T.chain.length >= 2) { let i = T.tz; while (i > 0 && !reachable(i)) i--; T.tz = i; } }
   if (b.dataset.p && view.mode === 'terrace') { tEnter(b.dataset.p, TCX, H / 2); return; }
   if (b.dataset.p) { view.place = b.dataset.p; view.camX = 0; if (view.mode === 'descent') { view.chain = ['region']; descend({ x: byId[b.dataset.p].x, y: byId[b.dataset.p].y - 60, to: byId[b.dataset.p].layers[0], place: b.dataset.p }); } }
-  if (b.dataset.pal) { P = PALS[b.dataset.pal]; makeCloudSprite(); clusterCache.clear(); layerCache.clear(); tcache.clear(); bdCache.clear(); pchunks.clear(); pback.clear(); panoCache.clear(); }
+  if (b.dataset.pal) { if(view.mode==='pano' && V.travel)return; P = PALS[b.dataset.pal]; makeCloudSprite(); clusterCache.clear(); layerCache.clear(); tcache.clear(); bdCache.clear(); pchunks.clear(); pback.clear(); panoCache.clear();
+    if(view.mode==='pano' && V.focus) {
+      const index=V.focus.subs.indexOf(V.sub);
+      V.focus=pano(view.place).ds[V.focus.i]; V.sub=V.focus.subs[index]||null;
+    }
+  }
   ui();
 });
 const mouse = (e) => { const b = cv.getBoundingClientRect(); return [((e.clientX - b.left) / b.width) * W, ((e.clientY - b.top) / b.height) * H]; };
@@ -1607,7 +2439,7 @@ cv.addEventListener('pointermove', (e) => {
   if (drag) { view.camX = drag.cam - (mx - drag.x); return; }
   if (view.mode === 'pano') {
     V.mx = mx; V.my = my;
-    if (V.drag) { if (Math.abs(mx - V.drag.x) > 6) V.drag.moved = true; if (V.drag.moved) { { const Pn = pano(view.place); V.camX = clamp(V.drag.cam - (mx - V.drag.x) * Math.max(0.3, (V.focus ? Pn.bands[V.focus.band].z : 1) - V.camZ), 0, Pn.L); } cv.classList.add('drag'); return; } }
+    if (V.drag) { if (Math.abs(mx - V.drag.x) > 6) V.drag.moved = true; if (V.drag.moved) { { const Pn = pano(view.place); panStreet(V.drag.cam - (mx - V.drag.x) * Math.max(.3,(V.focus ? Pn.bands[V.focus.band].z : 1)-V.camZ)); } cv.classList.add('drag'); return; } }
     V.hover = V.anim ? null : pHit(mx, my); view.hover = V.hover && V.hover.place ? V.hover.place.id : null; cv.classList.toggle('hot', !!V.hover); return;
   }
   if (view.mode === 'terrace') {
@@ -1631,8 +2463,12 @@ cv.addEventListener('click', (e) => {
   }
 });
 cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (view.mode === 'descent') rise(); if (view.mode === 'terrace') tBack(); if (view.mode === 'pano') pBack(); });
-cv.addEventListener('wheel', (e) => { if (view.mode === 'scroll') { view.camX += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * 1.5; e.preventDefault(); } }, { passive: false });
-window.addEventListener('keydown', (e) => { if (view.mode === 'scroll' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) view.camX += e.key === 'ArrowRight' ? 400 : -400; if (e.key === 'Escape' && view.mode === 'descent') rise(); if (e.key === 'Escape' && view.mode === 'terrace') tBack(); if (e.key === 'Escape' && view.mode === 'pano') pBack(); });
+cv.addEventListener('wheel', (e) => {
+  if(view.mode==='pano'){e.preventDefault();panStreet(V.camX+(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY)*1.6);}
+  if (view.mode === 'scroll') { view.camX += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * 1.5; e.preventDefault(); } }, { passive: false });
+window.addEventListener('keydown', (e) => {
+  if(view.mode==='pano' && ['ArrowLeft','ArrowRight'].includes(e.key)) {e.preventDefault();panStreet(V.camX+(e.key==='ArrowLeft'?-330:330));}
+  if (view.mode === 'scroll' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) view.camX += e.key === 'ArrowRight' ? 400 : -400; if (e.key === 'Escape' && view.mode === 'descent') rise(); if (e.key === 'Escape' && view.mode === 'terrace') tBack(); if (e.key === 'Escape' && view.mode === 'pano') pBack(); });
 const fit = () => { const s = Math.min(innerWidth / W, innerHeight / H); document.getElementById('stage').style.transform = `scale(${s})`; };
 addEventListener('resize', fit); fit();
 
@@ -1648,7 +2484,8 @@ function frame(now) {
 const q = new URLSearchParams(location.search);
 if (q.get('pal')) P = PALS[q.get('pal')] || P;
 if (q.get('mode')) view.mode = q.get('mode');
-if (q.get('place')) view.place = q.get('place');
+if(profiles[q.get('place')]) view.place=view.mode==='pano'?q.get('place'):family(q.get('place'));
+worldSeed=Math.max(1,Math.floor(Number(q.get('seed'))||1));
 if (q.get('p')) view.p = +q.get('p');
 if (q.get('x')) view.camX = +q.get('x');
 // For captures: study.go('grand1') puts the descent at that layer without the fall.
@@ -1671,7 +2508,7 @@ window.study = {
 window.T = T; window.V = V;
 // Panorama: study.pano({ place, x }) stands the camera there; study.goD(n) crosses to district n and goes in.
 Object.assign(window.study, {
-  pano(o = {}) { view.mode = 'pano'; if (o.place) view.place = o.place; if (o.stand !== undefined) T.standing = o.stand; V.chain = ['region', 'pano']; V.anim = null; V.travel = null; V.hcam = 1; V.camZ = 0; V.focus = null; V.sub = null; const Pn = pano(view.place); V.camX = o.x !== undefined ? o.x : o.d !== undefined ? Pn.ds[o.d].x : Pn.ds[0].x; V.hb = 1; if (o.focus && o.d !== undefined) { V.focus = Pn.ds[o.d]; V.camZ = focusZ(V.focus, Pn); V.hcam = V.hb = 0.82; } ui(); },
+  pano(o = {}) { view.mode = 'pano'; if (o.place) view.place = o.place; if (o.stand !== undefined) T.standing = o.stand; V.chain = ['region', 'pano']; V.anim = null; V.travel = null; V.hcam = 1; V.camZ = 0; V.focus = null; V.sub = null; const Pn = pano(view.place); if(o.d!==undefined && (!Pn.ds[o.d] || unseen(Pn.ds[o.d]))) o.d=0; V.camX = o.x !== undefined ? o.x : o.d !== undefined ? Pn.ds[o.d].x : Pn.ds[0].x; V.hcam = V.hb = overviewHeight(Pn.pid); if (o.focus && o.d !== undefined && !blocked(Pn.ds[o.d])) { V.focus = Pn.ds[o.d]; V.camZ = focusZ(V.focus, Pn); V.hcam = V.hb = arrivalHeight(V.focus,null); } ui(); },
   psub(n) { if (V.focus) pSub(V.focus, V.focus.subs[n]); },
   goD(n) { pGo(pano(view.place).ds[n]); }, pclick(x, y) { pClick(x, y); }, pback() { pBack(); },
 });
@@ -1681,7 +2518,7 @@ if (q.get('layer')) window.study.go(q.get('layer'));
 if (q.get('lay')) T.layout = q.get('lay');
 if (q.get('stand')) T.standing = +q.get('stand');
 if (view.mode === 'terrace' && q.get('row') !== null) window.study.terrace({ row: +q.get('row') });
-if (view.mode === 'pano' && q.get('d') !== null) window.study.pano({ d: +q.get('d'), focus: q.get('focus') !== null });
+if (view.mode === 'pano' && (q.has('d') || q.has('place'))) window.study.pano({ d: +q.get('d'), focus: q.get('focus') !== null });
 ui();
 requestAnimationFrame((n) => { frame(n); window.studyReady = true; });
 </script>
