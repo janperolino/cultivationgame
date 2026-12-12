@@ -1187,71 +1187,103 @@ function drawTerrace(g, t, now) {
 
 // ============================================================== 5. the panorama: one long layered strip
 // Jan, after the terraces: keep the scroll, it carries the scale, but make the strip look big. A place is
-// a skyline seen from a low camera: 3 to 7 bands of roofs (or peaks) packed close and overlapping, the
-// near roofs filling the bottom of the screen, the far wall on the horizon. Each district hangs a marker;
-// clicking one makes the camera cross the place to it, near roofs rushing past and far ones drifting,
-// rising a little to look over them, and then it drops in. A capital takes seconds to cross.
-const PZ = { village: [1, 1.6, 2.6], town: [1, 1.45, 2.1, 3.1], city: [1, 1.45, 2.1, 3, 4.3, 6.2], small: [1, 1.5, 2.3, 3.4, 5], grand: [1, 1.45, 2.1, 3, 4.3, 6.2, 8.8] };
+// a skyline seen from a low camera: about ten bands of roofs (or peaks), packed close and overlapping, the
+// near roofs filling the bottom of the screen, then the far wall, farmland and mountains to the horizon.
+// Round two: choosing a district zooms the camera into the strip itself (the near bands slide away below,
+// the district's band grows, the rest of the city stays behind it) and the things inside it get markers.
+// Crossing is a fly-to: pull back to see more of the place, pan, push in (van Wijk and Nuij's smooth zoom
+// and pan, the way Google Earth flies), with near cloud streaking past.
+const PN = { village: [5, 6], town: [7, 9], city: [10, 16], small: [8, 12], grand: [10, 16] }; // bands, the farthest depth
+const PWALL = { town: 4, city: 7 }; // the band of the town wall; beyond it farmland, then mountains
+const zsOf = (pid) => { const [n, zmax] = PN[pid]; return Array.from({ length: n }, (_, i) => Math.pow(zmax, i / (n - 1))); };
 const PHY = 430, PYB = 1150, PCW = 1024, PBELOW = 240;
 const panoL = (pl) => Math.round(1900 * Math.pow(pl.li / 2, 0.4));
-// Districts: name, hanzi, where along (0..1), band, what stands there, the scene it opens, standing needed, hidden.
+// Districts: name, hanzi, where along (0..1), band, what stands there, standing needed, hidden.
 const PD = {
-  village: [['the well', '井', 0.22, 1, 'well', 'd:village'], ["the headman's house", '宅', 0.52, 1, 'manor', 'd:village'], ['the earth shrine', '土地祠', 0.84, 1, 'shrine', 'd:village', 0, true]],
-  town: [['the town gate', '镇门', 0.07, 1, 'gate', 'd:townGate'], ['the market street', '街市', 0.34, 1, 'market', 'street'], ['the willow ferry', '柳渡', 0.6, 1, 'ferry', 'd:ferry'], ['Temple Hill', '寺山', 0.86, 2, 'temple', 'd:templeHill']],
-  city: [['the south gate', '南门', 0.04, 1, 'gate', 'd:cityGate'], ['the ferry', '渡口', 0.13, 1, 'ferry', 'd:ferry'], ['the West Market', '西市', 0.25, 1, 'market', 'city2'], ['the street of lanterns', '灯街', 0.36, 1, 'street', 'street'],
-    ['the drum towers', '鼓楼', 0.47, 3, 'drum', 'd:drum'], ['the Jade Buddha Temple', '玉佛寺', 0.57, 2, 'temple', 'd:templeHill'], ['the ghost market', '鬼市', 0.64, 1, 'ghost', 'street', 0, true],
-    ["the prefect's palace", '府衙', 0.72, 4, 'palace', 'd:palace', 2], ['the Hanlin Academy', '书院', 0.82, 2, 'academy', 'd:palace', 1], ['the East Market', '东市', 0.9, 1, 'market', 'city2'], ['the north gate', '北门', 0.97, 1, 'gate', 'd:farGate']],
-  small: [['the mountain gate', '山门', 0.08, 1, 'sectFoot', 'd:sectFoot'], ['the outer court', '外院', 0.34, 2, 'outerStair', 'd:outerStair', 1], ['a sealed cave', '洞府', 0.5, 1, 'cave', 'd:beasts', 0, true], ['the side peak', '侧峰', 0.66, 2, 'sidePeak', 'd:sidePeak', 1], ['the main peak', '主峰', 0.88, 3, 'smallMain', 'small2', 2]],
-  grand: [['the mountain gate', '山门', 0.03, 1, 'sectFoot', 'd:sectFoot'], ['the outer court', '外院', 0.12, 1, 'outerStair', 'd:outerStair'], ['Sword-Washing Peak', '洗剑峰', 0.24, 2, 'swordPeak', 'd:swordPeak', 1],
-    ['Pill Cauldron Peak', '丹鼎峰', 0.36, 2, 'pillPeak', 'd:pillPeak', 1], ['the Scripture Pavilion', '藏经阁', 0.48, 3, 'scripture', 'd:scripture', 1], ['the main peak', '主峰', 0.6, 3, 'mainPeak', 'grand2', 2],
-    ['the floating isles', '浮岛', 0.72, 4, 'isles', 'd:isles', 2], ['Myriad Beast Valley', '万兽谷', 0.83, 2, 'beasts', 'd:beasts', 1], ['the sword tomb', '剑冢', 0.9, 3, 'tomb', 'd:ancestor', 0, true], ["the Ancestor's Peak", '祖师峰', 0.97, 5, 'ancestor', 'd:ancestor', 3]],
+  village: [['the well', '井', 0.22, 1, 'well'], ["the headman's house", '宅', 0.52, 1, 'manor'], ['the earth shrine', '土地祠', 0.84, 2, 'shrine', 0, true]],
+  town: [['the town gate', '镇门', 0.07, 1, 'gate'], ['the market street', '街市', 0.34, 1, 'market'], ['the willow ferry', '柳渡', 0.6, 1, 'ferry'], ['Temple Hill', '寺山', 0.86, 2, 'temple']],
+  city: [['the south gate', '南门', 0.04, 1, 'gate'], ['the ferry', '渡口', 0.13, 1, 'ferry'], ['the West Market', '西市', 0.25, 1, 'market'], ['the street of lanterns', '灯街', 0.36, 1, 'street'],
+    ['the drum towers', '鼓楼', 0.47, 4, 'drum'], ['the Jade Buddha Temple', '玉佛寺', 0.57, 2, 'temple'], ['the ghost market', '鬼市', 0.64, 1, 'ghost', 0, true],
+    ["the prefect's palace", '府衙', 0.72, 5, 'palace', 2], ['the Hanlin Academy', '书院', 0.82, 3, 'academy', 1], ['the East Market', '东市', 0.9, 1, 'market'], ['the north gate', '北门', 0.97, 1, 'gate']],
+  small: [['the mountain gate', '山门', 0.08, 1, 'sectFoot'], ['the outer court', '外院', 0.34, 2, 'outerStair', 1], ['a sealed cave', '洞府', 0.5, 1, 'cave', 0, true], ['the side peak', '侧峰', 0.66, 3, 'sidePeak', 1], ['the main peak', '主峰', 0.88, 4, 'smallMain', 2]],
+  grand: [['the mountain gate', '山门', 0.03, 1, 'sectFoot'], ['the outer court', '外院', 0.12, 1, 'outerStair'], ['Sword-Washing Peak', '洗剑峰', 0.24, 2, 'swordPeak', 1],
+    ['Pill Cauldron Peak', '丹鼎峰', 0.36, 2, 'pillPeak', 1], ['the Scripture Pavilion', '藏经阁', 0.48, 3, 'scripture', 1], ['the main peak', '主峰', 0.6, 4, 'mainPeak', 2],
+    ['the floating isles', '浮岛', 0.72, 5, 'isles', 2], ['Myriad Beast Valley', '万兽谷', 0.83, 2, 'beasts', 1], ['the sword tomb', '剑冢', 0.9, 3, 'tomb', 0, true], ["the Ancestor's Peak", '祖师峰', 0.97, 6, 'ancestor', 3]],
 };
 const PLW = { gate: 1000, ferry: 1300, market: 1300, street: 900, drum: 900, temple: 1000, ghost: 700, palace: 1700, academy: 900, well: 320, manor: 640, shrine: 340, cave: 600, tomb: 800 };
-const PTOP = { gate: 420, ferry: 240, market: 300, street: 330, drum: 500, temple: 760, ghost: 260, palace: 900, academy: 470, well: 170, manor: 330, shrine: 280, cave: 360, tomb: 280,
+const PTOP = { gate: 420, ferry: 240, market: 300, street: 330, drum: 440, temple: 650, ghost: 260, palace: 900, academy: 470, well: 170, manor: 330, shrine: 280, cave: 360, tomb: 280,
   sectFoot: 700, outerStair: 660, swordPeak: 680, pillPeak: 620, scripture: 780, mainPeak: 760, isles: 650, beasts: 620, ancestor: 800, sidePeak: 520, smallMain: 660 };
+// What stands inside each district: name, hanzi, where across it (-0.5..0.5 of its width), how high its marker sits, what it is.
+const SUBS = {
+  market: [['the herb stall', '药', -0.4, 140, 'Spirit herbs by the bundle, some of them real'], ['the talisman seller', '符', -0.08, 140, 'Paper charms, cheap, and a few that are not'], ['the Green Tile Teahouse', '茶', 0, 230, 'Rumours, and someone asking after you'], ['the pawnshop', '当', 0.4, 140, 'Buys anything, sells what others could not keep']],
+  ghost: [['a stall with no keeper', '摊', -0.25, 140, 'Leave coin, take what you need'], ['the lantern seller', '灯', 0.2, 190, 'Blue lanterns, paid for in years']],
+  street: [['the wine house', '酒', -0.4, 170, 'Rice wine and dice'], ['the tea house', '茶', -0.2, 170, 'A storyteller at night'], ['the apothecary', '药', 0, 170, 'Mortal medicine, honest prices'], ['the cloth shop', '布', 0.2, 170, 'Silk from the south'], ['the pawnshop', '当', 0.4, 170, 'Closed when the moon is full']],
+  gate: [['the gatehouse', '门', 0, 420, 'Papers are checked here; coin helps']],
+  ferry: [['the landing', '渡', -0.2, 110, 'A boat downriver, two coppers'], ['the arched bridge', '桥', 0, 270, 'Beggars, and a fortune teller who is never wrong']],
+  drum: [['the drum tower', '鼓', -0.25, 400, 'Beats the night watches'], ['the bell tower', '钟', 0.25, 400, 'Rings at dawn; elders say the bell is a sealed beast']],
+  temple: [['the main hall', '殿', -0.15, 310, 'Incense for the Jade Buddha'], ['the pagoda', '塔', 0.3, 650, 'Relics on the top floor, a monk who will not come down']],
+  palace: [["the prefect's hall", '堂', 0, 900, 'The prefect sees petitioners on the first of the month'], ['the east wing', '东', -0.3, 380, 'The archive of deeds'], ['the west wing', '西', 0.3, 380, 'The armoury']],
+  academy: [['the lecture hall', '堂', 0, 420, 'Classics, and the imperial exam'], ['the library tower', '阁', 0.36, 420, 'Books no one is meant to read']],
+  well: [['the well', '井', 0, 170, 'The water is cold even in summer']], manor: [["the headman's hall", '宅', 0, 330, 'He settles disputes and hires hands']], shrine: [['the earth shrine', '祠', 0, 280, 'Someone leaves fresh fruit every morning']],
+  cave: [['the cave mouth', '洞', -0.07, 200, 'A seal half broken; cold air from inside']], tomb: [['the sword tomb', '冢', 0, 280, 'Ten thousand swords, each with a name']],
+  sectFoot: [['the servants’ village', '村', -0.25, 140, 'Outer servants and their families'], ['the mountain gate arch', '坊', 0.08, 230, 'Where the trial begins'], ['the long stair', '阶', 0.25, 560, 'Nine thousand steps']],
+  outerStair: [['the outer hall', '院', 0, 700, 'Outer disciples, tasks and rations'], ['the west hall', '西', -0.13, 600, 'The task board'], ['the east hall', '东', 0.13, 600, 'The contribution exchange']],
+  swordPeak: [['the sword pavilion', '阁', -0.2, 720, 'The sword master teaches at dawn'], ['the sword ring', '剑', -0.2, 900, 'Nine swords circling, never touched'], ['the lesser pavilion', '亭', 0.22, 600, 'Quiet, for meditation']],
+  pillPeak: [['the alchemy hall', '丹', 0, 640, 'Pills to order, a month’s wait'], ['the great cauldron', '鼎', 0.12, 660, 'Its fire has not gone out in three hundred years']],
+  scripture: [['the Scripture Pavilion', '经', 0, 1000, 'Nine floors; each needs more merit']],
+  mainPeak: [['the Hall of Heaven’s Sword', '殿', 0, 780, 'The sect master’s seat'], ['the west hall', '西', -0.13, 560, 'Inner disciples’ quarters'], ['the east hall', '东', 0.13, 560, 'The elders’ council']],
+  isles: [['the high isle', '岛', 0.05, 820, 'A core disciple’s cave dwelling'], ['the west isle', '屿', -0.28, 650, 'The spirit garden']],
+  beasts: [['the beast valley', '谷', 0, 620, 'Contract a spirit beast, if one will have you']],
+  ancestor: [["the Ancestor's hut", '庐', 0, 820, 'Someone still lives here']], sidePeak: [['the side hall', '殿', 0, 520, 'A quiet elder takes no disciples']], smallMain: [['the main hall', '殿', 0, 680, 'The sect master’s seat']],
+};
 const plw = (t) => PLW[t] || CL[t].w * 0.9;
-const V = { chain: ['region'], camX: 0, hcam: 1, travel: null, anim: null, after: null, hover: null, hits: [], found: new Set(), toast: null, last: 0, drag: null, mx: -999, my: -999 };
+const V = { chain: ['region'], camX: 0, camZ: 0, hcam: 1, hb: 1, travel: null, anim: null, focus: null, sub: null, hover: null, hits: [], found: new Set(), toast: null, last: 0, drag: null, mx: -999, my: -999, spd: 0 };
 const panoCache = new Map();
 function pano(pid) {
   if (panoCache.has(pid)) return panoCache.get(pid);
-  const pl = byId[pid], L = panoL(pl), zs = PZ[pid], sect = pl.kind.endsWith('Sect'), r = mulberry32(hash(`pano${pid}`));
-  const ds = PD[pid].map(([en, hz, f, band, type, scene, need = 0, hidden = false], i) => ({ i, en, hz, x: f * L, band, type, scene, need, hidden, key: `${pid}|${i}` }));
+  const pl = byId[pid], L = panoL(pl), zs = zsOf(pid), n = zs.length, wallB = PWALL[pid] ?? -1, sect = pl.kind.endsWith('Sect'), r = mulberry32(hash(`pano${pid}`));
+  const ds = PD[pid].map(([en, hz, f, band, type, need = 0, hidden = false], i) => ({ i, en, hz, x: f * L, band, type, need, hidden, key: `${pid}|${i}`, subs: (SUBS[type] || [[en, hz, 0, PTOP[type], '']]).map(([sen, shz, fx, top, what]) => ({ en: sen, hz: shz, fx, top, what })) }));
   const roof = () => (r() < 0.07 ? P.roofGreen : r() < 0.12 ? P.roofRed : r() < 0.3 ? mixHex(P.roofDark, P.ochre, 0.25) : P.roofDark);
   const bands = zs.map((z, b) => {
-    const els = [], last = b === zs.length - 1;
+    const els = [], last = b === n - 1;
     for (const d of ds) if (d.band === b) els.push({ t: d.type, x: d.x, y: 0, w: plw(d.type), d });
     const occ = ds.filter((d) => d.band === b).map((d) => [d.x - plw(d.type) / 2 - 40, d.x + plw(d.type) / 2 + 40]);
     // keep the ground in front of a district low, so it shows when the camera stands before it
     const clr = ds.filter((d) => d.band > b).map((d) => { const h = (plw(d.type) / 2) * (z / zs[d.band]) + 160; return [d.x - h, d.x + h]; });
-    let x = -900;
-    while (x < L + 900) {
+    let x = -1400;
+    while (x < L + 1400) {
       const o = occ.find(([a, c]) => x > a && x < c); if (o) { x = o[1]; continue; }
       const low = clr.some(([a, c]) => x > a && x < c);
+      if (last) { const w = range(r, 1800, 3200); els.push({ t: 'hill', x, y: 0, w, h: range(r, 700, 1300) * (sect ? 1.4 : 1), seed: hash(`m${b}${x}`), k: sect && r() < 0.5 ? 'pillar' : 'mount', far: 0.15 }); x += w * 0.5; continue; }
       if (sect) {
         if (b === 0) { const w = range(r, 900, 1500); els.push({ t: 'cliff', x, y: range(r, 60, 140), w, h: range(r, 260, 420) * (low ? 0.6 : 1), seed: hash(`cl${b}${x}`) }); els.push({ t: 'cloud', x: x + w * 0.4, y: -80, w: 1400 }); x += w * 0.7; continue; }
         if (low) { els.push({ t: 'cloud', x, y: -30, w: 900 }); x += 420; continue; }
-        const w = range(r, 240, 460), tall = b === 1 ? range(r, 380, 760) : range(r, 600, 1200);
+        const w = range(r, 240, 460) * (1 + b * 0.08), tall = (b === 1 ? range(r, 380, 760) : range(r, 600, 1200)) * (1 + b * 0.07);
         els.push({ t: 'peak', x, y: range(r, -10, 30), w, h: tall, k: r() < 0.75 ? 'pillar' : 'mount', seed: hash(`pk${b}${x}`), hall: r() < 0.35 ? range(r, 110, 180) : 0 });
-        if (r() < 0.25) els.push({ t: 'cranes', x: x + w, y: -tall * 0.8, w: 40 });
-        els.push({ t: 'cloud', x: x + w * 0.6, y: -20, w: 1100 }); x += w * range(r, 1.1, 1.9); continue;
+        if (r() < 0.2) els.push({ t: 'cranes', x: x + w, y: -tall * 0.8, w: 40 });
+        els.push({ t: 'cloud', x: x + w * 0.6, y: -20, w: 1100 }); x += w * range(r, 1, 1.6); continue;
       }
       if (pl.kind === 'village') {
         if (b === 0) { const w = range(r, 500, 800); els.push({ t: 'field', x, y: range(r, 0, 40), w }); if (r() < 0.5) els.push({ t: 'tree', k: 1, x: x + w * 0.4, y: 50, w: range(r, 240, 340) }); x += w; continue; }
-        if (last) { const w = range(r, 900, 1600); els.push({ t: 'hill', x, y: 0, w, h: range(r, 260, 480), seed: hash(`h${x}`) }); x += w * 0.6; continue; }
-        if (r() < 0.45) { els.push({ t: 'tree', k: r() < 0.5 ? 0 : 1, x, y: range(r, -10, 20), w: range(r, 180, 260) }); x += range(r, 160, 300); continue; }
+        if (b >= n - 2) { const w = range(r, 900, 1600); els.push({ t: 'hill', x, y: 0, w, h: range(r, 260, 480), seed: hash(`h${b}${x}`), k: 'mount', far: 0.1 }); x += w * 0.55; continue; }
+        if (r() < (b === 2 ? 0.7 : 0.45)) { els.push({ t: 'tree', k: r() < 0.5 ? 0 : 1, x, y: range(r, -10, 20), w: range(r, 180, 260) }); x += range(r, 140, 260); continue; }
         const w = range(r, 200, 260); els.push({ t: 'house', x, y: range(r, -10, 20), w, roof: roof(), roofy: false }); x += w * range(r, 1.2, 2.2); continue;
       }
+      if (b > wallB) { // outside the walls: farmland and low hills
+        const w = range(r, 900, 1500); els.push({ t: 'hill', x, y: 0, w, h: range(r, 200, 420), seed: hash(`f${b}${x}`), k: 'mount', far: 0.05 }); if (r() < 0.6) els.push({ t: 'field', x: x + w * 0.3, y: 10, w: 600 }); x += w * 0.6; continue;
+      }
       if (b === 0) { const w = range(r, 320, 460); if (r() < 0.08 && !low) { els.push({ t: 'tree', k: 1, x, y: 40, w: 340 }); x += 220; continue; } els.push({ t: 'house', x, y: range(r, -10, 40), w, roof: roof(), roofy: true }); x += w * 0.84; continue; }
-      if (last) { els.push({ t: 'house', x, y: -40, w: range(r, 200, 280), roof: roof(), roofy: true }); x += 190; continue; }
+      if (b === wallB) { els.push({ t: 'house', x, y: -40, w: range(r, 200, 280), roof: roof(), roofy: true }); x += 190; continue; }
       const q = r();
-      if (!low && b <= 2 && q < 0.05) { els.push({ t: 'lane', x, y: 10, w: 520 }); x += 560; continue; }
+      if (!low && b <= 3 && q < 0.05) { els.push({ t: 'lane', x, y: 10, w: 520 }); x += 560; continue; }
       if (!low && q < 0.13) { const w = range(r, 260, 320); els.push({ t: 'hall2', x, y: range(r, -20, 0), w, roof: roof() }); x += w * 1.05; continue; }
-      if (!low && q < 0.2) { els.push({ t: 'tree', k: r() < 0.6 ? 0 : 1, x, y: range(r, 0, 20), w: range(r, 200, 280) }); x += 150; continue; }
+      if (!low && q < 0.16 && b >= 3) { els.push({ t: 'pagoda', x, y: 0, w: range(r, 120, 170) }); x += 200; continue; }
+      if (!low && q < 0.22) { els.push({ t: 'tree', k: r() < 0.6 ? 0 : 1, x, y: range(r, 0, 20), w: range(r, 200, 280) }); x += 150; continue; }
       const w = range(r, 200, 300); els.push({ t: 'house', x, y: range(r, -20, 20), w, roof: roof(), roofy: r() < 0.6 }); x += w * 0.9;
     }
-    if (last && !sect && pl.kind !== 'village') { els.push({ t: 'wall', x0: -900, x1: L + 900, y: 20, h: 200 }); for (let wx = 0; wx <= L; wx += 2400) els.push({ t: 'tower', x: wx, y: 20 - 200, w: 360 }); }
+    if (b === wallB) { els.push({ t: 'wall', x0: -1400, x1: L + 1400, y: 20, h: 200 }); for (let wx = 0; wx <= L; wx += 2400) els.push({ t: 'tower', x: wx, y: 20 - 200, w: 360 }); }
     els.sort((a, c) => a.y - c.y);
-    return { z, b, els, hz: clamp((1 - 1 / z) * 0.75) };
+    return { z, b, els };
   });
   const p = { pid, L, ds, bands, sect, key: pid }; panoCache.set(pid, p); return p;
 }
@@ -1260,12 +1292,13 @@ function drawPEl(g, e, r, pl) {
   switch (e.t) {
     case 'house': drawHouse(g, x, y, w, e.roof, e.roofy); return;
     case 'hall2': drawHall(g, x, y, w, { plat: 0, roof: e.roof }); return;
+    case 'pagoda': drawPagoda(g, x, y, w, 7, P.roofDark); return;
     case 'tree': (e.k === 0 ? drawTree : e.k === 1 ? drawWillow : drawPine)(g, x, y, w); return;
     case 'lane': lanterns(g, x - w / 2, x + w / 2, y - w * 0.42, r); crowd(g, x - w / 2 + 30, x + w / 2 - 30, y - 16, y + 4, 10, 34, r); return;
     case 'wall': drawWall(g, e.x0, e.x1, y, e.h); return;
     case 'tower': drawHall(g, x, y, w, { tiers: 2, plat: 0 }); return;
     case 'field': for (let j = 0; j < 4; j++) { g.fillStyle = mix(P.mal, P.ground, 0.2 + 0.12 * j); g.fillRect(x - w / 2 + j * 14, y - 70 + j * 30, w - 10, 24); } return;
-    case 'hill': drawPeak(g, x, y, w, e.h, e.seed, { kind: 'mount', far: 0.2, mist: 0.6 }); return;
+    case 'hill': drawPeak(g, x, y, w, e.h, e.seed, { kind: e.k || 'mount', far: e.far ?? 0.2, mist: 0.7 }); return;
     case 'cliff': drawPeak(g, x, y, w, e.h, e.seed, { kind: 'mount', mist: 0.5 }); return;
     case 'peak': { const t = drawPeak(g, x, y, w, e.h, e.seed, { kind: e.k, mist: 0.9 }); if (e.hall) drawHall(g, t.x, t.y + 3, Math.min(t.w * 0.95, e.hall), { roof: P.roofGreen }); return; }
     case 'cloud': cloudBank(g, x, y, w, 240, r, 0.95); return;
@@ -1290,7 +1323,7 @@ function drawPEl(g, e, r, pl) {
       for (let i = 0; i < 5; i++) { const hx = x - w * 0.4 + i * w * 0.2; drawHouse(g, hx, y - 10, 200, i % 2 ? P.roofRed : P.roofDark); g.fillStyle = '#e9dcbc'; g.fillRect(hx + 50, y - 120, 22, 60); g.font = "20px 'Ma Shan Zheng'"; g.fillStyle = '#2b2620'; g.textAlign = 'center'; g.fillText(signs[i], hx + 61, y - 82); }
       lanterns(g, x - w / 2, x, y - 230, r); lanterns(g, x, x + w / 2, y - 230, r); crowd(g, x - w / 2, x + w / 2, y - 6, y + 14, 20, 32, r); return;
     }
-    case 'drum': for (const [k, rf] of [[-0.25, P.roofDark], [0.25, P.roofGreen]]) { const tx = x + k * w; g.fillStyle = shade(P.stone, -0.08); g.fillRect(tx - 120, y - 240, 240, 240); drawWall(g, tx - 130, tx + 130, y, 240); drawGateTower(g, tx, y, 230, 240); } return;
+    case 'drum': for (const [k] of [[-0.25], [0.25]]) { const tx = x + k * w; g.fillStyle = shade(P.stone, -0.08); g.fillRect(tx - 120, y - 240, 240, 240); drawWall(g, tx - 130, tx + 130, y, 240); drawGateTower(g, tx, y, 230, 240); } return;
     case 'temple': {
       drawWall(g, x - w / 2, x + w / 2, y, 80); drawHall(g, x - w * 0.15, y - 80, 360, { roof: P.roofGold, gold: true, plat: 2 }); drawPagoda(g, x + w * 0.3, y - 80, 190, 9, P.roofDark);
       smoke(g, x - w * 0.15, y - 230, 80, r); drawPine(g, x - w * 0.42, y - 60, 220); drawPine(g, x + w * 0.05, y - 40, 180); return;
@@ -1309,109 +1342,154 @@ function drawPEl(g, e, r, pl) {
     default: if (CL[e.t]) { g.save(); g.translate(x - w / 2, y - GY); CL[e.t].draw(g, w, r, pl); g.restore(); }
   }
 }
-const pchunks = new Map();
-function pchunk(Pn, B, c) {
-  const key = `${Pn.pid}|${B.b}|${c}|${P.name}`; let cv2 = pchunks.get(key); if (cv2) { pchunks.delete(key); pchunks.set(key, cv2); return cv2; }
-  const z = B.z, BH = Pn.sect ? 1500 : 1050, x0 = c * PCW * z, x1 = x0 + PCW * z;
-  cv2 = mk(PCW, (BH + PBELOW) / z); const g = cv2.getContext('2d'), pl = byId[Pn.pid];
-  g.setTransform(1 / z, 0, 0, 1 / z, -x0 / z, BH / z);
-  for (const e of B.els) { const half = (e.t === 'wall' ? 1e9 : (e.w || 300) * 0.75 + 400); if (e.x !== undefined && (e.x + half < x0 || e.x - half > x1)) continue; drawPEl(g, e, mulberry32(hash(`${key}${e.x}`) ^ 0), pl); }
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  if (B.hz > 0.01) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = night() ? mix(mixHex(P.bg, '#9fb3d4', 0.36), '#000000', 0, B.hz) : mistA(B.hz); g.fillRect(0, 0, cv2.width, cv2.height); }
-  pchunks.set(key, cv2); while (pchunks.size > 44) pchunks.delete(pchunks.keys().next().value);
-  return cv2;
+// Chunks: each band is cut into tiles drawn once at a detail level; a level is twice the detail of the one
+// below, so zooming into a far band stays sharp. Missing tiles are drawn a few a frame, the coarser level
+// standing in meanwhile. A tile's haze is a silhouette drawn over it, so it depends on how far the band is now.
+const pchunks = new Map(); let pBudget = 0;
+const pBH = (Pn) => (Pn.sect ? 1500 : 1050);
+const pkey = (Pn, B, lvl, c) => `${Pn.pid}|${B.b}|${lvl}|${c}|${P.name}`;
+function pchunk(Pn, B, lvl, c) {
+  const key = pkey(Pn, B, lvl, c); let e = pchunks.get(key); if (e) { pchunks.delete(key); pchunks.set(key, e); return e; }
+  const z = B.z, s = Math.pow(2, lvl) / z, BH = pBH(Pn), cw = (PCW * z) / Math.pow(2, lvl), x0 = c * cw, x1 = x0 + cw;
+  const cvs = mk(PCW, (BH + PBELOW) * s), g = cvs.getContext('2d'), pl = byId[Pn.pid];
+  g.setTransform(s, 0, 0, s, -x0 * s, BH * s);
+  for (const el of B.els) { const half = el.t === 'wall' ? 1e9 : (el.w || 300) * 0.75 + 400; if (el.x !== undefined && (el.x + half < x0 || el.x - half > x1)) continue; drawPEl(g, el, mulberry32(hash(`${Pn.pid}${B.b}${el.x}`)), pl); }
+  e = { c: cvs }; pchunks.set(key, e); while (pchunks.size > 64) pchunks.delete(pchunks.keys().next().value);
+  return e;
 }
-const pBase = (z) => PHY + ((PYB - PHY) * V.hcam) / z;
-const psx = (wx, z) => TCX + (wx - V.camX) / z;
+const hazeCol = () => (night() ? mixHex(P.bg, '#9fb3d4', 0.36) : `rgb(${P.mist})`);
+function drawBand(g, Pn, B) {
+  const zp = B.z - V.camZ; if (zp < 0.4) return;
+  const a = clamp((zp - 0.4) / 0.35); if (a <= 0.01) return;
+  const ds = 1 / zp, BH = pBH(Pn), base = PHY + (PYB - PHY) * V.hcam * ds, hz = clamp((1 - ds) * 0.78, 0, 0.72);
+  const want = clamp(Math.ceil(Math.log2(ds * B.z * 0.92)), 0, Math.max(0, Math.floor(Math.log2(1.4 * B.z))));
+  const span = (lvl) => { const cw = (PCW * B.z) / Math.pow(2, lvl), wx0 = V.camX + (COL - 300 - TCX) * zp, wx1 = V.camX + (W + 100 - TCX) * zp; return [cw, Math.floor(wx0 / cw), Math.floor(wx1 / cw)]; };
+  let lvl = want;
+  for (; lvl > 0; lvl--) { const [, c0, c1] = span(lvl); let miss = 0; for (let c = c0; c <= c1; c++) if (!pchunks.has(pkey(Pn, B, lvl, c))) miss++; if (miss === 0) break; if (lvl === want && miss <= pBudget) { pBudget -= miss; break; } }
+  const [cw, c0, c1] = span(lvl), k = ds / (Math.pow(2, lvl) / B.z);
+  for (let c = c0; c <= c1; c++) {
+    const e = pchunk(Pn, B, lvl, c), x = Math.floor(TCX + (c * cw - V.camX) * ds), y = base - BH * ds, w = Math.ceil(e.c.width * k) + 1, h = e.c.height * k;
+    g.globalAlpha = a; g.drawImage(e.c, x, y, w, h);
+    if (hz > 0.02) { g.globalAlpha = a * hz; g.drawImage(sil(e, 'haze'), x, y, w, h); }
+  }
+  g.globalAlpha = 1;
+}
 const pback = new Map();
 function panoBack(Pn) {
   const key = `${Pn.pid}|${P.name}`; if (pback.has(key)) return pback.get(key);
-  const c = mk(3600, PHY + 120), g = c.getContext('2d'), r = mulberry32(hash(key)), big = Math.log10(byId[Pn.pid].li) / 3;
-  for (let i = 0; i < 12 + big * 14; i++) drawPeak(g, range(r, 0, 3600), PHY + 50, range(r, 260, 620), range(r, 90, 200) * (Pn.sect ? 1.5 : 1), hash(`pb${i}${key}`), { kind: Pn.sect && r() < 0.6 ? 'pillar' : 'mount', far: 0.78, mist: 0.9, mistH: 0.6 });
+  const c = mk(3600, PHY + 120), g = c.getContext('2d'), r = mulberry32(hash(key));
+  for (let i = 0; i < 22; i++) drawPeak(g, range(r, 0, 3600), PHY + 50, range(r, 300, 700), range(r, 120, 240) * (Pn.sect ? 1.4 : 1), hash(`pb${i}${key}`), { kind: Pn.sect && r() < 0.6 ? 'pillar' : 'mount', far: 0.8, mist: 0.9, mistH: 0.6 });
   g.globalCompositeOperation = 'source-atop'; g.fillStyle = mistA(0.3); g.fillRect(0, 0, 3600, c.height);
   pback.set(key, c); return c;
 }
 function pToast(text, bad) { V.toast = { text, bad, t0: performance.now() }; }
-function dScreen(Pn, d) { const z = Pn.bands[d.band].z, x = psx(d.x, z), ay = pBase(z) - PTOP[d.type] / z; return { x, ay, py: clamp(ay - 86, 96, 700), lx: clamp(x, COL + 40 + d.en.length * 4.5 + 30, W - d.en.length * 4.5 - 50) }; }
 const easeIO = (e) => (e < 0.5 ? 4 * e * e * e : 1 - Math.pow(-2 * e + 2, 3) / 2);
-function pTravel(d, dive) {
-  const Pn = pano(view.place), dx = Math.abs(d.x - V.camX);
-  if (dx < 120) { V.camX = d.x; return pArrive(d, dive); }
-  V.travel = { x0: V.camX, x1: d.x, t0: performance.now(), dur: 700 + 950 * Math.log2(1 + dx / 1400), d, dive, li: (dx / Pn.L) * byId[view.place].li };
+// Where a point of the strip is on screen, at a band, a world x and a height above the band's ground.
+function pPt(Pn, band, wx, up) { const zp = Pn.bands[band].z - V.camZ, ds = 1 / zp; return { x: TCX + (wx - V.camX) * ds, y: PHY + (PYB - PHY) * V.hcam * ds - up * ds, zp }; }
+const subX = (d, s) => d.x + s.fx * plw(d.type);
+// How close to stand to a district: tall ones from further back, so all of it fits.
+const focusZ = (d, Pn) => Pn.bands[d.band].z - Math.max(plw(d.type) / 1250, PTOP[d.type] / 450, 0.7);
+function flyTo(x1, z1, focus, sub, caption) {
+  const x0 = V.camX, z0 = V.camZ, dx = Math.abs(x1 - x0), bump = dx < 200 ? 0 : clamp(Math.log2(1 + dx / 1500) * 0.5, 0.15, 1.6);
+  V.travel = { x0, z0, x1, z1, bump, h0: V.hb, h1: focus ? 0.82 : 1, t0: performance.now(), dur: 650 + 700 * Math.log2(1 + dx / 1200) + 300 * Math.abs(z1 - z0), focus, sub, caption };
+  V.focus = null; V.sub = null; ui();
 }
-function pArrive(d, dive) {
-  if (!d || !dive) return;
-  if (d.need > T.standing) { pToast(`${d.en}: the way in is sealed, ${WHY(byId[view.place], d.need)}`, true); return; }
-  const s = dScreen(pano(view.place), d); pTrans(() => V.chain.push(d.scene), s.x, s.ay + 40, 1); V.at = d;
-}
-function pTrans(fn, x, y, dir) { const snap = mk(W, H); snap.getContext('2d').drawImage(cv, 0, 0); fn(); V.anim = { t0: performance.now(), x, y, dir, snap }; V.hover = null; ui(); }
 function pGo(d) {
-  if (V.anim || V.travel) return;
-  const top = V.chain[V.chain.length - 1];
-  if (top === 'pano') return pTravel(d, true);
-  if (top !== 'region') { V.after = d; pTrans(() => { V.chain = ['region', 'pano']; }, TCX, H / 2, -1); }
+  if (V.anim || V.chain[V.chain.length - 1] !== 'pano') return;
+  const Pn = pano(view.place), pl = byId[view.place], dx = Math.abs(d.x - V.camX), li = (dx / Pn.L) * pl.li;
+  const cap = dx > 500 ? `crossing ${fmt(li)} li of ${Pn.sect ? 'peaks and cloud' : 'rooftops'} to ${d.en}` : '';
+  if (d.need > T.standing) { flyTo(d.x, Math.min(0, Pn.bands[d.band].z - 3.2), null, null, cap); V.travel.sealed = d; return; }
+  flyTo(d.x, focusZ(d, Pn), d, null, cap);
 }
+function pSub(d, s) { flyTo(subX(d, s), focusZ(d, pano(view.place)) + 0.35, d, s, ''); }
 function pBack() {
-  if (V.anim) return; if (V.travel) { V.travel = null; V.hcam = 1; return; }
+  if (V.anim || V.travel) return;
   const top = V.chain[V.chain.length - 1]; if (top === 'region') return;
+  if (V.sub) return flyTo(V.focus.x, focusZ(V.focus, pano(view.place)), V.focus, null, '');
+  if (V.focus) return flyTo(V.camX, 0, null, null, '');
   pTrans(() => V.chain.pop(), TCX, H / 2, -1);
 }
-function pEnter(pid, x, y) { pTrans(() => { view.place = pid; V.chain = ['region', 'pano']; V.camX = pano(pid).ds[0].x; V.hcam = 1; V.travel = null; }, x, y, 1); }
+function pTrans(fn, x, y, dir) { const snap = mk(W, H); snap.getContext('2d').drawImage(cv, 0, 0); fn(); V.anim = { t0: performance.now(), x, y, dir, snap }; V.hover = null; ui(); }
+function pEnter(pid, x, y) { pTrans(() => { view.place = pid; V.chain = ['region', 'pano']; V.camX = pano(pid).ds[0].x; V.camZ = 0; V.hcam = V.hb = 1; V.travel = null; V.focus = null; V.sub = null; }, x, y, 1); }
+function signboard(g, x, y, en, hz, sub, hot, small) {
+  if (!small) return cartouche(g, x, y, en, hz, sub, hot);
+  g.save(); g.font = "600 15px 'Cormorant Garamond'"; const w = g.measureText(en).width + 30; g.fillStyle = hot ? 'rgba(30,24,12,0.94)' : 'rgba(7,8,11,0.82)'; g.fillRect(x - w / 2, y, w, 22);
+  g.strokeStyle = hot ? P.goldHi : 'rgba(217,180,106,0.55)'; g.strokeRect(x - w / 2 + 0.5, y + 0.5, w - 1, 21); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#efe9dc'; g.fillText(en, x, y + 11.5);
+  if (sub) { g.font = '500 11.5px Inter'; g.fillStyle = '#c9c4b8'; g.fillText(sub, x, y + 33); } g.restore(); return w;
+}
 function drawPanoScene(g, t, now) {
-  const Pn = pano(view.place), pl = byId[view.place];
+  const Pn = pano(view.place), pl = byId[view.place], tr = V.travel, F = V.focus;
   if (silkKey !== P.name) { silk = mk(W, H); paper(silk.getContext('2d'), W, H, 9); silkKey = P.name; }
   g.drawImage(silk, 0, 0);
   if (night()) { glow(g, 1560, 150, 260, 0.12, '#dfe8ff'); g.fillStyle = '#e8ecf4'; g.beginPath(); g.arc(1560, 150, 34, 0, 7); g.fill(); }
-  const bk = panoBack(Pn); g.drawImage(bk, Math.round(TCX - 1800 - ((V.camX / 60) % 600)), 0);
+  const bk = panoBack(Pn); g.drawImage(bk, Math.round(TCX - 1800 - ((V.camX / 80) % 600)), 0);
   const gp = g.createLinearGradient(0, PHY, 0, H);
   if (Pn.sect) { gp.addColorStop(0, mistA(0.35)); gp.addColorStop(1, mix(P.bg2, P.bg2, 0, 0.95)); } else { gp.addColorStop(0, mix(P.roofDark, P.bg, 0.55)); gp.addColorStop(1, mix(P.roofDark, P.bg, 0.2)); }
-  g.fillStyle = gp; g.fillRect(0, PHY + 30, W, H);
+  g.fillStyle = gp; g.fillRect(0, PHY + 40, W, H);
+  pBudget = 3;
   for (let i = Pn.bands.length - 1; i >= 0; i--) {
-    const B = Pn.bands[i], z = B.z, BH = Pn.sect ? 1500 : 1050, base = pBase(z), wx0 = V.camX + (COL - 300 - TCX) * z, wx1 = V.camX + (W + 100 - TCX) * z;
-    for (let c = Math.floor(wx0 / (PCW * z)); c <= Math.floor(wx1 / (PCW * z)); c++) g.drawImage(pchunk(Pn, B, c), Math.round(psx(c * PCW * z, z)), Math.round(base - BH / z));
-    if (i > 0) mistBand(g, 0, W, base + 10, 90 / Math.sqrt(z) + 30, Pn.sect ? 0.45 : 0.22);
+    const B = Pn.bands[i]; drawBand(g, Pn, B);
+    const zp = B.z - V.camZ; if (i > 0 && zp > 0.6) mistBand(g, 0, W, PHY + ((PYB - PHY) * V.hcam) / zp + 10, 60 / Math.sqrt(zp) + 24, Pn.sect ? 0.4 : 0.18);
   }
-  // hidden places show up when the camera stands near them
-  for (const d of Pn.ds) if (d.hidden && !V.found.has(d.key) && Math.abs(d.x - V.camX) < 420) { V.found.add(d.key); pToast(`Found ${d.en}`); ui(); }
+  // near cloud streaking past while the camera crosses
+  if (V.spd > 0.02) { const r = mulberry32(31); for (let i = 0; i < 5; i++) { const span = W + 1600, x = ((((range(r, 0, span) - V.camX * 1.8) % span) + span) % span) - 800 + COL * 0.5; cloudBank(g, x, range(r, 560, 1000), range(r, 900, 1500), 300, mulberry32(i + 50), clamp(V.spd) * 0.55); } }
+  for (const d of Pn.ds) if (d.hidden && !V.found.has(d.key) && Math.abs(d.x - V.camX) < 500) { V.found.add(d.key); pToast(`Found ${d.en}`); ui(); }
   V.hits = [];
-  // the markers: a signboard on a stem, pointing at the district
-  const tr = V.travel;
+  const fadeM = tr ? 0.35 : 1;
+  // the district markers: a signboard on a stem pointing at the district
   for (const d of Pn.ds) {
-    if (d.hidden && !V.found.has(d.key)) continue;
-    const s = dScreen(Pn, d); if (s.x < COL - 60 || s.x > W + 60) continue;
-    const hot = V.hover && V.hover.d === d, lock = d.need > T.standing, a = tr ? 0.5 : 1;
-    g.save(); g.globalAlpha = a; g.strokeStyle = lock ? 'rgba(192,103,92,0.7)' : mix(P.goldHi, P.goldHi, 0, hot ? 0.95 : 0.6); g.lineWidth = hot ? 2 : 1.2;
-    g.beginPath(); g.moveTo(s.lx, s.py + 27); g.lineTo(s.x, s.ay - 6); g.stroke();
-    g.fillStyle = lock ? '#c0675c' : P.goldHi; g.beginPath(); g.moveTo(s.x, s.ay); g.lineTo(s.x - 6, s.ay - 10); g.lineTo(s.x + 6, s.ay - 10); g.fill();
-    cartouche(g, s.lx, s.py, d.en, d.hz, hot && !tr ? (lock ? WHY(pl, d.need) : 'click to go there') : '', hot);
-    if (lock) seal(g, s.lx - (d.en.length * 4.4 + 40), s.py + 13, 22);
+    if (d.hidden && !V.found.has(d.key)) continue; if (F === d && !tr) continue;
+    const p = pPt(Pn, d.band, d.x, PTOP[d.type]); if (p.zp < 0.9 || p.x < COL - 60 || p.x > W + 60) continue;
+    const hot = V.hover && V.hover.d === d && !V.hover.s, lock = d.need > T.standing, small = !!F, lx = clamp(p.x, COL + 40 + d.en.length * 4.5 + 30, W - d.en.length * 4.5 - 50), py = clamp(p.y - (small ? 60 : 86), 96, 760);
+    g.save(); g.globalAlpha = fadeM * (F ? 0.55 : 1); g.strokeStyle = lock ? 'rgba(192,103,92,0.7)' : mix(P.goldHi, P.goldHi, 0, hot ? 0.95 : 0.6); g.lineWidth = hot ? 2 : 1.2;
+    g.beginPath(); g.moveTo(lx, py + 26); g.lineTo(p.x, p.y - 6); g.stroke(); g.fillStyle = lock ? '#c0675c' : P.goldHi; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - 6, p.y - 10); g.lineTo(p.x + 6, p.y - 10); g.fill();
+    signboard(g, lx, py, d.en, d.hz, hot && !tr ? (lock ? WHY(pl, d.need) : 'click to go there') : '', hot, small);
+    if (lock) seal(g, lx - (d.en.length * (small ? 3.6 : 4.4) + 36), py + 12, 20);
     g.restore();
-    if (!tr) V.hits.push({ x0: s.lx - d.en.length * 4.5 - 30, x1: s.lx + d.en.length * 4.5 + 30, y0: s.py - 4, y1: s.py + 30, d }, { x0: s.x - 40, x1: s.x + 40, y0: s.py + 30, y1: s.ay + 30, d });
+    if (!tr) V.hits.push({ x0: lx - d.en.length * 4.5 - 30, x1: lx + d.en.length * 4.5 + 30, y0: py - 4, y1: py + 30, d }, { x0: p.x - 40, x1: p.x + 40, y0: py + 30, y1: p.y + 30, d });
+  }
+  // inside a district: what stands there
+  if (F && !tr) {
+    F.subs.forEach((s) => {
+      const p = pPt(Pn, F.band, subX(F, s), s.top), hot = V.hover && V.hover.s === s, on = V.sub === s, py = clamp(p.y - 70, 110, 900);
+      g.save(); g.strokeStyle = mix(P.goldHi, P.goldHi, 0, hot || on ? 1 : 0.7); g.lineWidth = hot || on ? 2 : 1.3; g.beginPath(); g.moveTo(p.x, py + 22); g.lineTo(p.x, p.y - 4); g.stroke();
+      glow(g, p.x, p.y, 26, 0.35 + (hot ? 0.3 : 0)); g.fillStyle = P.goldHi; g.beginPath(); g.arc(p.x, p.y, 4, 0, 7); g.fill(); g.restore();
+      const w = signboard(g, p.x, py, s.en, s.hz, hot && !on ? 'click to look closer' : '', hot || on, true);
+      V.hits.push({ x0: p.x - w / 2, x1: p.x + w / 2, y0: py - 4, y1: p.y + 10, d: F, s });
+    });
+    g.save(); cartouche(g, TCX, 26, F.en, F.hz, `${F.subs.length === 1 ? 'one place here' : `${F.subs.length} places here`} · Esc or right-click to step back out`, false); g.restore();
+    if (V.sub) {
+      const s = V.sub, p = pPt(Pn, F.band, subX(F, s), s.top), bw = 360, bx = clamp(p.x + 40, COL + 20, W - bw - 20), by = clamp(p.y - 40, 120, 800);
+      g.save(); g.fillStyle = 'rgba(7,8,11,0.92)'; g.fillRect(bx, by, bw, 104); g.strokeStyle = P.goldHi; g.strokeRect(bx + 0.5, by + 0.5, bw - 1, 103);
+      g.font = "600 21px 'Cormorant Garamond'"; g.fillStyle = '#fff1c9'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(s.en, bx + 16, by + 12);
+      g.font = "18px 'Ma Shan Zheng'"; g.fillStyle = '#d9b46a'; g.fillText(s.hz, bx + bw - 40, by + 14);
+      g.font = '500 13px Inter'; g.fillStyle = '#c9c4b8'; g.fillText(s.what, bx + 16, by + 46); g.fillStyle = '#59606b'; g.fillText('its own screen would open here', bx + 16, by + 74); g.restore();
+    }
   }
   // the districts off either edge, with how far they are
   const left = [], right = [];
-  for (const d of Pn.ds) { if (d.hidden && !V.found.has(d.key)) continue; const s = dScreen(Pn, d); if (s.x < COL - 60) left.push(d); else if (s.x > W + 60) right.push(d); }
+  for (const d of Pn.ds) { if (d.hidden && !V.found.has(d.key)) continue; const p = pPt(Pn, d.band, d.x, 0); if (p.x < COL - 60) left.push(d); else if (p.x > W + 60) right.push(d); }
   left.sort((a, c) => c.x - a.x); right.sort((a, c) => a.x - c.x);
   g.save(); g.font = '500 13px Inter'; g.textBaseline = 'middle';
   for (const [list, side] of [[left, -1], [right, 1]]) list.slice(0, 4).forEach((d, i) => {
     const y = 120 + i * 40, li = (Math.abs(d.x - V.camX) / Pn.L) * pl.li, txt = side < 0 ? `‹  ${d.en} · ${fmt(li)} li` : `${d.en} · ${fmt(li)} li  ›`, w = g.measureText(txt).width + 24;
-    const x0 = side < 0 ? COL + 30 : W - 30 - w, hot = V.hover && V.hover.d === d;
-    g.fillStyle = hot ? 'rgba(30,24,12,0.92)' : 'rgba(7,8,11,0.7)'; g.fillRect(x0, y - 15, w, 30); g.strokeStyle = hot ? P.goldHi : 'rgba(217,180,106,0.4)'; g.strokeRect(x0 + 0.5, y - 14.5, w - 1, 29);
+    const x0 = side < 0 ? COL + 30 : W - 30 - w, hot = V.hover && V.hover.d === d && !V.hover.s;
+    g.globalAlpha = tr ? 0.4 : 1; g.fillStyle = hot ? 'rgba(30,24,12,0.92)' : 'rgba(7,8,11,0.7)'; g.fillRect(x0, y - 15, w, 30); g.strokeStyle = hot ? P.goldHi : 'rgba(217,180,106,0.4)'; g.strokeRect(x0 + 0.5, y - 14.5, w - 1, 29);
     g.fillStyle = d.need > T.standing ? '#c0675c' : '#e9e5da'; g.textAlign = 'left'; g.fillText(txt, x0 + 12, y + 1);
     if (!tr) V.hits.push({ x0, x1: x0 + w, y0: y - 15, y1: y + 15, d });
   });
   g.restore();
-  // the whole place as a strip: where the districts are and where you look
-  const rx0 = COL + 40, rx1 = W - 40, ry = 1040, k = (rx1 - rx0) / Pn.L, vw = (W - COL) * Pn.bands[0].z;
+  // the whole place as a strip: where the districts are and how much of it you see
+  const rx0 = COL + 40, rx1 = W - 40, ry = 1040, k = (rx1 - rx0) / Pn.L, zr = (F ? Pn.bands[F.band].z : 1) - V.camZ, vw = (W - COL) * Math.max(0.2, zr);
   g.save(); g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(rx0, ry - 9, rx1 - rx0, 18);
   for (const d of Pn.ds) { if (d.hidden && !V.found.has(d.key)) continue; g.fillStyle = d.need > T.standing ? '#c0675c' : '#d9b46a'; g.fillRect(rx0 + d.x * k - 2, ry - 7, 4, 14); }
-  g.strokeStyle = '#fff1c9'; g.lineWidth = 1.5; g.strokeRect(rx0 + (V.camX - vw / 2 + (TCX - COL) * 0) * k, ry - 12, Math.max(6, vw * k), 24);
+  g.strokeStyle = '#fff1c9'; g.lineWidth = 1.5; g.strokeRect(rx0 + (V.camX - vw / 2) * k, ry - 12, Math.max(6, vw * k), 24);
   g.font = '500 12.5px Inter'; g.fillStyle = '#c9c4b8'; g.textAlign = 'left'; g.fillText(`${pl.en} · ${fmt(pl.li)} li · ${Pn.bands.length} layers deep · ${(Pn.L / (W - COL)).toFixed(1)} screens across`, rx0, ry - 22);
   g.restore(); V.hits.push({ x0: rx0, x1: rx1, y0: ry - 14, y1: ry + 14, ribbon: true, rx0, k });
-  if (tr) { g.save(); g.font = "italic 600 24px 'Cormorant Garamond'"; g.textAlign = 'center'; g.fillStyle = '#fff1c9'; g.shadowColor = '#000'; g.shadowBlur = 10; g.fillText(`crossing ${fmt(tr.li)} li of ${Pn.sect ? 'peaks and cloud' : 'rooftops'} to ${tr.d.en}`, TCX, 60); g.restore(); }
+  if (tr && tr.caption) { g.save(); g.font = "italic 600 24px 'Cormorant Garamond'"; g.textAlign = 'center'; g.fillStyle = '#fff1c9'; g.shadowColor = '#000'; g.shadowBlur = 10; g.globalAlpha = clamp(Math.sin(Math.PI * clamp((now - tr.t0) / tr.dur)) * 2); g.fillText(tr.caption, TCX, 60); g.restore(); }
   if (V.toast && now - V.toast.t0 < 2800) {
     const a = clamp(Math.min((now - V.toast.t0) / 200, (2800 - (now - V.toast.t0)) / 400));
-    g.save(); g.globalAlpha = a; g.font = "600 22px 'Cormorant Garamond'"; const w = g.measureText(V.toast.text).width + 60, y = tr ? 84 : 30;
+    g.save(); g.globalAlpha = a; g.font = "600 22px 'Cormorant Garamond'"; const w = g.measureText(V.toast.text).width + 60, y = tr || F ? 84 : 30;
     g.fillStyle = 'rgba(7,8,11,0.9)'; g.fillRect(TCX - w / 2, y, w, 46); g.strokeStyle = V.toast.bad ? '#c0675c' : P.goldHi; g.strokeRect(TCX - w / 2 + 0.5, y + 0.5, w - 1, 45);
     g.fillStyle = V.toast.bad ? '#f0c0b8' : '#fff1c9'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(V.toast.text, TCX, y + 24); g.restore();
   }
@@ -1419,38 +1497,33 @@ function drawPanoScene(g, t, now) {
 function pHit(mx, my) {
   const top = V.chain[V.chain.length - 1];
   if (top === 'region') { const pl = regionHit(mx, my); return pl ? { place: pl } : null; }
-  if (top !== 'pano') { const h = layer(top).hots.find((q) => Math.hypot(q.x - mx, q.y - my) < q.r); return h ? { hot: h } : null; }
-  for (const h of V.hits) if (mx > h.x0 && mx < h.x1 && my > h.y0 && my < h.y1) return h;
+  for (let i = V.hits.length - 1; i >= 0; i--) { const h = V.hits[i]; if (mx > h.x0 && mx < h.x1 && my > h.y0 && my < h.y1) return h; }
   return null;
 }
 function pClick(mx, my) {
-  if (V.anim) return; const h = pHit(mx, my); if (!h) return;
+  if (V.anim || V.travel) return; const h = pHit(mx, my); if (!h) return;
   if (h.place) return pEnter(h.place.id, h.place.x, h.place.y - extentOf(h.place, sizeOf(h.place))[1] * 0.4);
-  if (h.hot) { if (h.hot.to) pTrans(() => V.chain.push(h.hot.to), h.hot.x, h.hot.y, 1); return; }
-  if (h.ribbon) { if (!V.travel) V.travel = { x0: V.camX, x1: clamp((mx - h.rx0) / h.k, 0, pano(view.place).L), t0: performance.now(), dur: 1400, d: null, dive: false, li: 0 }; return; }
-  if (h.d) pTravel(h.d, true);
+  if (h.ribbon) return flyTo(clamp((mx - h.rx0) / h.k, 0, pano(view.place).L), 0, null, null, '');
+  if (h.s) return pSub(h.d, h.s);
+  if (h.d) pGo(h.d);
 }
 function pLive(g, t, now) {
   const top = V.chain[V.chain.length - 1];
   if (top === 'region') { g.drawImage(region(), 0, 0); regionDrift(g, t); regionLabels(g, t); cartouche(g, TCX, 30, 'Click a place to go down into it', '降', '', false); return; }
-  if (top === 'pano') return drawPanoScene(g, t, now);
-  const L = layer(top); g.drawImage(L.c, 0, 0);
-  for (const h of L.hots) {
-    const hot = V.hover && V.hover.hot === h, pulse = 0.5 + 0.5 * Math.sin(t * 2.4);
-    g.save(); g.strokeStyle = h.to ? mix(P.goldHi, P.goldHi, 0, 0.6 + 0.4 * pulse) : 'rgba(150,160,175,0.5)'; g.lineWidth = hot ? 2.5 : 1.5; g.setLineDash(h.to ? [] : [3, 5]);
-    g.beginPath(); g.arc(h.x, h.y, h.r * (hot ? 1.08 : 1) + pulse * 4, 0, 7); g.stroke(); g.restore();
-    cartouche(g, h.x, h.y + h.r + 12, h.label, h.to ? '降' : '', h.to ? 'click to go deeper' : 'not in this mock', hot);
-  }
-  const d = V.at, nm = d && V.chain.length === 3 ? [d.en, d.hz] : top.startsWith('d:') ? DN[top.slice(2)] || [top.slice(2), ''] : [LAYERS[top].en, LAYERS[top].hz];
-  cartouche(g, TCX, 26, nm[0], nm[1], 'pick another district on the left, or right-click to rise', false);
+  return drawPanoScene(g, t, now);
 }
 function drawPanoMode(g, t, now) {
   const dt = Math.min(0.05, (now - (V.last || now)) / 1000); V.last = now;
-  const tr = V.travel;
-  if (tr) { const e = clamp((now - tr.t0) / tr.dur); V.camX = lerp(tr.x0, tr.x1, easeIO(e)); V.hcam = 1 + 0.32 * Math.sin(Math.PI * e); if (e >= 1) { V.travel = null; V.hcam = 1; pArrive(tr.d, tr.dive); } }
+  const tr = V.travel, px = V.camX;
+  if (tr) {
+    const e = clamp((now - tr.t0) / tr.dur), pe = easeIO(clamp((e - 0.12) / 0.76));
+    V.camX = lerp(tr.x0, tr.x1, pe); V.camZ = lerp(tr.z0, tr.z1, easeIO(e)) - tr.bump * Math.sin(Math.PI * e); V.hcam = lerp(tr.h0, tr.h1, easeIO(e)) + 0.12 * Math.sin(Math.PI * e);
+    if (e >= 1) { V.travel = null; V.hcam = V.hb = tr.h1; V.camZ = tr.z1; V.focus = tr.focus; V.sub = tr.sub; if (tr.sealed) pToast(`${tr.sealed.en}: the way in is sealed, ${WHY(byId[view.place], tr.sealed.need)}`, true); ui(); }
+  }
+  V.spd = lerp(V.spd, dt > 0 ? Math.abs(V.camX - px) / dt / 9000 : 0, 0.2);
   const A = V.anim;
   if (!A) return pLive(g, t, now);
-  const e = clamp((now - A.t0) / 1100); if (e >= 1) { V.anim = null; if (V.after) { const d = V.after; V.after = null; pTravel(d, true); } }
+  const e = clamp((now - A.t0) / 1100); if (e >= 1) V.anim = null;
   g.fillStyle = P.bg; g.fillRect(0, 0, W, H);
   if (e < 0.5) { const a = ease(e / 0.5), s = A.dir > 0 ? 1 + a * 2.2 : 1 - a * 0.45; g.save(); g.translate(A.x, A.y); g.scale(s, s); g.translate(-A.x, -A.y); g.drawImage(A.snap, 0, 0); g.restore(); cloudVeil(g, a, t, (e / 0.5) * A.dir); }
   else { const a = ease((e - 0.5) / 0.5), s = A.dir > 0 ? 0.8 + a * 0.2 : 1.6 - a * 0.6; g.save(); g.translate(TCX, H / 2); g.scale(s, s); g.translate(-TCX, -H / 2); pLive(g, t, now); g.restore(); cloudVeil(g, 1 - a, t, (1 + a) * A.dir); }
@@ -1460,7 +1533,7 @@ function drawPanoMode(g, t, now) {
 const cv = document.getElementById('cv'), X = cv.getContext('2d');
 const MODES = [
   { id: 'pano', hz: '景', name: 'Panorama', title: 'One long layered strip',
-    desc: '<p>A place is a <b>skyline seen from a low camera</b>: bands of roofs, or of peaks, packed close and overlapping, the near ones filling the bottom of the screen and the far wall on the horizon.</p><p>Each district hangs a <b>marker</b>. Click one and the camera <b>crosses the place</b> to it, the near roofs rushing past and the far ones drifting, and drops in. Size is <b>how long the crossing takes</b> and how many layers deep the skyline goes: a hamlet is a glance, the capital several seconds of rooftops. Some districts only show once you pass near them.</p>' },
+    desc: '<p>A place is a <b>skyline seen from a low camera</b>: bands of roofs, or of peaks, packed close and overlapping, the near ones filling the bottom of the screen and the far wall on the horizon.</p><p>Each district hangs a <b>marker</b>. Click one and the camera <b>flies across the place</b>: it pulls back over the roofs, crosses, and <b>pushes into the strip</b> until the district fills the view, the rest of the city still standing behind it, and what stands there gets markers of its own. Size is <b>how long the crossing takes</b> and how many layers deep the skyline goes: a hamlet is a glance, the capital several seconds of rooftops. Some districts only show once you pass near them.</p>' },
   { id: 'terrace', hz: '层', name: 'Terraces', title: 'Rows going back into the distance',
     desc: '<p>Scroll and descent together. A place opens as <b>rows of scroll going back into the distance</b>, seen from a little above: the row you stand on big at the bottom, the rows behind it higher, smaller and hazier, showing over it.</p><p>Bigger places have <b>more rows and a bigger land behind them</b>: a village is one row; the capital four, with three more fading out to the horizon. Rows you have not walked are <b>ink in the mist</b>; sealed ones need standing. Hidden things <b>glint</b> on the row you stand on when your cursor comes near.</p>' },
   { id: 'mini', hz: '模', name: 'Miniatures', title: 'Miniatures on a squeezed map',
@@ -1496,7 +1569,7 @@ function ui() {
     ctl += '<div class="lab">Your standing here</div><div class="row">' + STAND.map(([en, hz], i) => `<button class="k ${T.standing === i ? 'on' : ''}" data-st="${i}">${en}<span class="hz">${hz}</span></button>`).join('') + '</div>';
     if (V.chain.length >= 2) {
       const Pn = pano(view.place);
-      ctl += '<div class="lab">Districts, left to right</div><div class="row">' + Pn.ds.map((d) => (d.hidden && !V.found.has(d.key) ? '<button class="k" disabled style="opacity:.45">? ? ?</button>' : `<button class="k ${V.at === d && V.chain.length > 2 ? 'on' : ''}" data-d="${d.i}" ${d.need > T.standing ? 'style="color:#c0675c"' : ''}>${d.en.replace(/^the /, '')}<span class="hz">${d.need > T.standing ? '禁' : d.hz.slice(-1)}</span></button>`)).join('') + '</div>';
+      ctl += '<div class="lab">Districts, left to right</div><div class="row">' + Pn.ds.map((d) => (d.hidden && !V.found.has(d.key) ? '<button class="k" disabled style="opacity:.45">? ? ?</button>' : `<button class="k ${V.focus === d ? 'on' : ''}" data-d="${d.i}" ${d.need > T.standing ? 'style="color:#c0675c"' : ''}>${d.en.replace(/^the /, '')}<span class="hz">${d.need > T.standing ? '禁' : d.hz.slice(-1)}</span></button>`)).join('') + '</div>';
     }
   }
   if (view.mode === 'terrace') {
@@ -1509,7 +1582,7 @@ function ui() {
   document.getElementById('ctl').innerHTML = ctl;
   document.getElementById('pals').innerHTML = Object.entries(PALS).map(([k, v]) => `<button class="k ${P === v ? 'on' : ''}" data-pal="${k}">${v.name}<span class="hz">${v.hz}</span></button>`).join('');
   document.getElementById('card').innerHTML = card();
-  document.getElementById('hint').textContent = { pano: 'Click a place on the map, then a marker to cross the place to that district and go in. Inside one, the list on the left takes you across to another. Drag pans; the strip at the bottom is the whole place. Esc or right-click rises.', terrace: 'Click a place on the map to go down into it. Then click a row behind to walk to it, a district on your row to go in, and ⌄ or right-click to step back. Drag pans along the row.', mini: 'Hover or click a place. Drag p to see the compression: at 0 every place is the same size, toward 0.6 the sect swallows the map. True scale would be p = 1.', scroll: 'Drag, scroll the wheel or use ← → to unroll. The strip at the bottom is the whole scroll: gold is land, blue is mist.', descent: 'Click a place to fall into it, then a gold ring to fall further. Right-click, Esc or the button rises a layer.' }[view.mode];
+  document.getElementById('hint').textContent = { pano: 'Click a place on the map, then a marker to fly to that district and zoom into it; then a marker inside it to look closer. The list on the left flies you to another district. Drag pans; the strip at the bottom is the whole place. Esc or right-click rises.', terrace: 'Click a place on the map to go down into it. Then click a row behind to walk to it, a district on your row to go in, and ⌄ or right-click to step back. Drag pans along the row.', mini: 'Hover or click a place. Drag p to see the compression: at 0 every place is the same size, toward 0.6 the sect swallows the map. True scale would be p = 1.', scroll: 'Drag, scroll the wheel or use ← → to unroll. The strip at the bottom is the whole scroll: gold is land, blue is mist.', descent: 'Click a place to fall into it, then a gold ring to fall further. Right-click, Esc or the button rises a layer.' }[view.mode];
   const pr = document.getElementById('p'); if (pr) pr.oninput = () => { view.p = +pr.value; document.getElementById('pval').textContent = `p = ${view.p.toFixed(2)}`; document.getElementById('card').innerHTML = card(); layerCache.clear(); };
   const rb = document.getElementById('risebtn'); if (rb) rb.onclick = rise;
 }
@@ -1534,7 +1607,7 @@ cv.addEventListener('pointermove', (e) => {
   if (drag) { view.camX = drag.cam - (mx - drag.x); return; }
   if (view.mode === 'pano') {
     V.mx = mx; V.my = my;
-    if (V.drag) { if (Math.abs(mx - V.drag.x) > 6) V.drag.moved = true; if (V.drag.moved) { V.camX = clamp(V.drag.cam - (mx - V.drag.x), 0, pano(view.place).L); cv.classList.add('drag'); return; } }
+    if (V.drag) { if (Math.abs(mx - V.drag.x) > 6) V.drag.moved = true; if (V.drag.moved) { { const Pn = pano(view.place); V.camX = clamp(V.drag.cam - (mx - V.drag.x) * Math.max(0.3, (V.focus ? Pn.bands[V.focus.band].z : 1) - V.camZ), 0, Pn.L); } cv.classList.add('drag'); return; } }
     V.hover = V.anim ? null : pHit(mx, my); view.hover = V.hover && V.hover.place ? V.hover.place.id : null; cv.classList.toggle('hot', !!V.hover); return;
   }
   if (view.mode === 'terrace') {
@@ -1598,7 +1671,8 @@ window.study = {
 window.T = T; window.V = V;
 // Panorama: study.pano({ place, x }) stands the camera there; study.goD(n) crosses to district n and goes in.
 Object.assign(window.study, {
-  pano(o = {}) { view.mode = 'pano'; if (o.place) view.place = o.place; if (o.stand !== undefined) T.standing = o.stand; V.chain = ['region', 'pano']; V.anim = null; V.travel = null; V.hcam = 1; const Pn = pano(view.place); V.camX = o.x !== undefined ? o.x : o.d !== undefined ? Pn.ds[o.d].x : Pn.ds[0].x; ui(); },
+  pano(o = {}) { view.mode = 'pano'; if (o.place) view.place = o.place; if (o.stand !== undefined) T.standing = o.stand; V.chain = ['region', 'pano']; V.anim = null; V.travel = null; V.hcam = 1; V.camZ = 0; V.focus = null; V.sub = null; const Pn = pano(view.place); V.camX = o.x !== undefined ? o.x : o.d !== undefined ? Pn.ds[o.d].x : Pn.ds[0].x; V.hb = 1; if (o.focus && o.d !== undefined) { V.focus = Pn.ds[o.d]; V.camZ = focusZ(V.focus, Pn); V.hcam = V.hb = 0.82; } ui(); },
+  psub(n) { if (V.focus) pSub(V.focus, V.focus.subs[n]); },
   goD(n) { pGo(pano(view.place).ds[n]); }, pclick(x, y) { pClick(x, y); }, pback() { pBack(); },
 });
 await Promise.race([Promise.all([document.fonts.load("22px 'Ma Shan Zheng'"), document.fonts.load("600 17px 'Cormorant Garamond'"), document.fonts.load("italic 500 15px 'Cormorant Garamond'")]), new Promise((r) => setTimeout(r, 4000))]);
@@ -1607,7 +1681,7 @@ if (q.get('layer')) window.study.go(q.get('layer'));
 if (q.get('lay')) T.layout = q.get('lay');
 if (q.get('stand')) T.standing = +q.get('stand');
 if (view.mode === 'terrace' && q.get('row') !== null) window.study.terrace({ row: +q.get('row') });
-if (view.mode === 'pano' && q.get('d') !== null) window.study.pano({ d: +q.get('d') });
+if (view.mode === 'pano' && q.get('d') !== null) window.study.pano({ d: +q.get('d'), focus: q.get('focus') !== null });
 ui();
 requestAnimationFrame((n) => { frame(n); window.studyReady = true; });
 </script>
