@@ -1502,7 +1502,7 @@ function pchunk(Pn, B, lvl, c) {
   const z = B.z, s = Math.pow(2, lvl) / z, BH = pBH(Pn), cw = (PCW * z) / Math.pow(2, lvl), x0 = c * cw, x1 = x0 + cw;
   const cvs = mk(PCW, (BH + PBELOW) * s), g = cvs.getContext('2d'), pl = byId[Pn.pid];
   g.setTransform(s, 0, 0, s, -x0 * s, BH * s);
-  for (const el of B.els) { const half = el.t === 'wall' ? 1e9 : (el.w || 300) * 0.75 + 400; if (el.x !== undefined && (el.x + half < x0 || el.x - half > x1)) continue; drawPEl(g, el, mulberry32(hash(`${Pn.pid}${B.b}${el.x}`)), pl); }
+  for (const el of B.els) { const half = el.t === 'wall' ? 1e9 : (el.w || 300) * 0.75 + 400; if (el.x !== undefined && (el.x + half < x0 || el.x - half > x1)) continue; if (el.x !== undefined && !el.d && cleared(Pn, el.x, B.z, (el.w || 200) * 0.45)) continue; drawPEl(g, el, mulberry32(hash(`${Pn.pid}${B.b}${el.x}`)), pl); }
   e = { c: cvs }; pchunks.set(key, e); while (pchunks.size > 112) pchunks.delete(pchunks.keys().next().value);
   return e;
 }
@@ -1511,7 +1511,7 @@ function drawBand(g, Pn, B) {
   const zp = B.z - V.camZ; if (zp < 0.12) return;
   const a = 1; // near rows slide off the bottom of the screen rather than fade, so the ground never shows through
   const ds = 1 / zp, BH = pBH(Pn), base = groundY(B.z), hz = clamp((1 - ds) * 0.78, 0, 0.72);
-  const want = B.infill ? 0 : clamp(Math.ceil(Math.log2(ds * B.z * 0.92)), 0, Math.max(0, Math.floor(Math.log2(1.4 * B.z))));
+  const want = B.infill ? 0 : clamp(Math.ceil(Math.log2(ds * B.z * 0.92)), 0, Math.max(0, Math.floor(Math.log2(2.5 * B.z))));
   const span = (lvl) => { const cw = (PCW * B.z) / Math.pow(2, lvl), wx0 = V.camX + (COL - 300 - TCX) * zp, wx1 = V.camX + (W + 100 - TCX) * zp; return [cw, Math.floor(wx0 / cw), Math.floor(wx1 / cw)]; };
   let lvl = want;
   for (; lvl > 0; lvl--) { const [, c0, c1] = span(lvl); let miss = 0; for (let c = c0; c <= c1; c++) if (!pchunks.has(pkey(Pn, B, lvl, c))) miss++; if (miss === 0) break; if (lvl === want && miss <= pBudget) { pBudget -= miss; break; } }
@@ -1711,6 +1711,27 @@ function rampart(g,p,B,next) {
 }
 // A district has its own horizontal extent. The visible window, including
 // both edges, must fit within it. Keep small places centred when they fit.
+// Each district owns the open ground in front of it, its forecourt: the wedge the camera sees
+// when it stands back to look at the district, wide at the district and narrowing to where the
+// camera stands. Nothing is built there, so the last stretch of a flight crosses open ground (as a
+// multiplane push-in keeps its path clear) and the rows to either side slide off the bottom of the
+// screen on their own; nothing has to fade or sink.
+const clearCache=new Map();
+function clearings(p) {
+  const key=p.pid+'|'+worldSeed;
+  if(!clearCache.has(key)) clearCache.set(key,(p.sect||sites[p.pid]) ? [] : p.ds.map(d=>{
+    return {d,x:d.x,z0:focusZ(d,p)-.12,z1:p.bands[d.band].z-.04};
+  }));
+  return clearCache.get(key);
+}
+const wedge=(c,z)=>((W-COL)/2+60)*(z-c.z0)+120;
+const cleared=(p,x,z,pad=0)=>clearings(p).some(c=>z>c.z0 && z<c.z1 && Math.abs(x-c.x)<wedge(c,z)+pad);
+function forecourt(g,p,d) {
+  const c=clearings(p).find(c=>c.d===d); if(!c) return;
+  const z0=Math.max(c.z0,V.camZ+.12); if(z0>=c.z1) return;
+  const zs=Array.from({length:9},(_,i)=>lerp(c.z1,z0,i/8));
+  paving(g,mixHex(P.stone,P.ground,.42),...zs.map(z=>groundPoint(c.x-wedge(c,z),z)),...zs.reverse().map(z=>groundPoint(c.x+wedge(c,z),z)));
+}
 function streetWidth(p,d) {
   if(sites[p.pid]) return 1000;
   if(d.count && PWALL[p.pid]) return Math.round(2200+510*Math.sqrt(d.count));
@@ -1818,6 +1839,9 @@ function innerRoofs(g,p) {
     const c=roofStrip(i%8,lo), w=2048*k;
     const origin=TCX+(hash(p.pid+i+':'+worldSeed)%2048-V.camX)*k;
     const opacity=exposed*clamp((7-d)/4);
+    const open=clearings(p).filter(c=>z>c.z0 && z<c.z1).map(c=>[TCX+(c.x-wedge(c,z)-V.camX)*k,TCX+(c.x+wedge(c,z)-V.camX)*k]).filter(([a,b])=>b>COL-100 && a<W).sort((a,b)=>a[0]-b[0]);
+    g.save();
+    if(open.length) { g.beginPath(); let from=COL-100; for(const [a,b] of open) { if(a>from) g.rect(from,0,a-from,H); from=Math.max(from,b); } if(from<W) g.rect(from,0,W-from,H); g.clip(); }
     for(let x=origin+Math.floor((COL-100-origin)/w)*w;x<W;x+=w) {
       g.globalAlpha=opacity;
       g.drawImage(c,x,y-245*k,w+.6,340*k);
@@ -1826,6 +1850,7 @@ function innerRoofs(g,p) {
         g.drawImage(roofStrip(i%8,lo+1),x,y-245*k,w+.6,340*k);
       }
     }
+    g.restore();
   }
   g.restore();
 }
@@ -2182,24 +2207,17 @@ function drawPanoScene(g, t, now) {
   }
   // The district you fly to is drawn as its own street from the moment you
   // choose it, at its depth in the skyline, so the thing you zoom into is the
-  // thing you arrive at. The rows in front of it sink below the screen as you
-  // arrive and rise again as you leave; nothing fades, so the ground stays solid.
-  const progress=tr ? clamp((now-tr.t0)/tr.dur) : 1;
+  // thing you arrive at. Its forecourt is open ground, so nothing stands
+  // between the camera and the street at the end of the flight.
   const going=tr?.focus || null, leaving=tr?.depart && tr.depart!==tr.focus ? tr.depart : null;
   const streets=Pn.sect ? [] : [F,going,leaving].filter((d,i,a)=>d && a.indexOf(d)===i);
-  // By depth, not time: the front rows give way only in the last stretch, once
-  // the street's own roadbed already reaches the bottom of the screen.
-  // ...and only while the view stays within the street's own width, so its roadbed is always under them.
-  const inside=d=>{ const half=(W-COL)/2*Math.max(.2,Pn.bands[d.band].z-V.camZ), room=streetWidth(Pn,d)/2-half; return clamp(1-(Math.abs(V.camX-d.x)-room)/half); };
-  const weight=d=>{ if(!tr || tr.same) return 1; const bz=Pn.bands[d.band].z, end=bz-(d===going?tr.z1:tr.z0); return easeIO(clamp((end+1.2-(bz-V.camZ))/1.2))*inside(d); };
+
   if(!Pn.sect) avenues(g,Pn);
   for (const [i,B] of Pn.rows.entries()) {
     const next = Pn.rows[i+1]?.z ?? -Infinity;
     if(city && B.z>Pn.bands[PWALL.city].z) continue;
-    const sink=Math.max(0,...streets.filter(d=>B.z<Pn.bands[d.band].z).map(weight));
-    if(sink>=.999) continue;
     g.save();
-    if(sink>0) g.translate(0,sink*(H+200));
+
     if (PWALL[Pn.pid] && B.b===0) rampart(g,Pn,B,next);
     drawBand(g,Pn,B);
     const zp = B.z - V.camZ;
@@ -2208,7 +2226,7 @@ function drawPanoScene(g, t, now) {
       crossStreet(g,Pn,B);
       if(B.b!==0) rampart(g,Pn,B,next);
     }
-    if(!B.infill) for(const d of streets) if(d.band===B.b) promenade(g,Pn,d,t,1);
+    if(!B.infill && !Pn.sect) for(const d of Pn.ds) if(d.band===B.b) { forecourt(g,Pn,d); if(streets.includes(d)) promenade(g,Pn,d,t,1); }
     g.restore();
   }
   if (!F) shoreline(g,Pn);
