@@ -1502,7 +1502,7 @@ function pchunk(Pn, B, lvl, c) {
   const z = B.z, s = Math.pow(2, lvl) / z, BH = pBH(Pn), cw = (PCW * z) / Math.pow(2, lvl), x0 = c * cw, x1 = x0 + cw;
   const cvs = mk(PCW, (BH + PBELOW) * s), g = cvs.getContext('2d'), pl = byId[Pn.pid];
   g.setTransform(s, 0, 0, s, -x0 * s, BH * s);
-  for (const el of B.els) { const half = el.t === 'wall' ? 1e9 : (el.w || 300) * 0.75 + 400; if (el.x !== undefined && (el.x + half < x0 || el.x - half > x1)) continue; if (el.x !== undefined && !el.d && cleared(Pn, el.x, B.z, (el.w || 200) * 0.45)) continue; drawPEl(g, el, mulberry32(hash(`${Pn.pid}${B.b}${el.x}`)), pl); }
+  for (const el of B.els) { const half = el.t === 'wall' ? 1e9 : (el.w || 300) * 0.75 + 400; if (el.x !== undefined && (el.x + half < x0 || el.x - half > x1)) continue; if (el.x !== undefined && !el.d && cleared(Pn, el.x, B.z, (el.w || 200) * 0.45, elTall(el))) continue; drawPEl(g, el, mulberry32(hash(`${Pn.pid}${B.b}${el.x}`)), pl); }
   e = { c: cvs }; pchunks.set(key, e); while (pchunks.size > 112) pchunks.delete(pchunks.keys().next().value);
   return e;
 }
@@ -1511,7 +1511,7 @@ function drawBand(g, Pn, B) {
   const zp = B.z - V.camZ; if (zp < 0.12) return;
   const a = 1; // near rows slide off the bottom of the screen rather than fade, so the ground never shows through
   const ds = 1 / zp, BH = pBH(Pn), base = groundY(B.z), hz = clamp((1 - ds) * 0.78, 0, 0.72);
-  const want = B.infill ? 0 : clamp(Math.ceil(Math.log2(ds * B.z * 0.92)), 0, Math.max(0, Math.floor(Math.log2(2.5 * B.z))));
+  const want = B.infill && ds * B.z < 2 ? 0 : clamp(Math.ceil(Math.log2(ds * B.z * 0.92)), 0, Math.max(0, Math.floor(Math.log2(2.5 * B.z))));
   const span = (lvl) => { const cw = (PCW * B.z) / Math.pow(2, lvl), wx0 = V.camX + (COL - 300 - TCX) * zp, wx1 = V.camX + (W + 100 - TCX) * zp; return [cw, Math.floor(wx0 / cw), Math.floor(wx1 / cw)]; };
   let lvl = want;
   for (; lvl > 0; lvl--) { const [, c0, c1] = span(lvl); let miss = 0; for (let c = c0; c <= c1; c++) if (!pchunks.has(pkey(Pn, B, lvl, c))) miss++; if (miss === 0) break; if (lvl === want && miss <= pBudget) { pBudget -= miss; break; } }
@@ -1711,26 +1711,64 @@ function rampart(g,p,B,next) {
 }
 // A district has its own horizontal extent. The visible window, including
 // both edges, must fit within it. Keep small places centred when they fit.
-// Each district owns the open ground in front of it, its forecourt: the wedge the camera sees
-// when it stands back to look at the district, wide at the district and narrowing to where the
-// camera stands. Nothing is built there, so the last stretch of a flight crosses open ground (as a
-// multiplane push-in keeps its path clear) and the rows to either side slide off the bottom of the
-// screen on their own; nothing has to fade or sink.
+// Each district keeps a sightline, the way a real city protects the view of a landmark: seen from
+// where the camera stands to look at it (zc, at height C), nothing in front may rise above the near
+// curb of its street. So a house stays wherever its roof ends up below that line, which is most of
+// the way from the camera to the street, and only the street itself is open ground, paved. Taller
+// things (pagodas, trees) give way from further back. Nothing fades, sinks or is cleared as you
+// fly: the rows in front slide down as the camera comes in, and their roofs line the bottom of the view.
+const STREET_DEPTH=190, LOW=170; // how far the street reaches in front of a district, and an ordinary roof's height
 const clearCache=new Map();
 function clearings(p) {
   const key=p.pid+'|'+worldSeed;
   if(!clearCache.has(key)) clearCache.set(key,(p.sect||sites[p.pid]) ? [] : p.ds.map(d=>{
-    return {d,x:d.x,z0:focusZ(d,p)-.12,z1:p.bands[d.band].z-.04};
+    const zc=focusZ(d,p), dist=p.bands[d.band].z-zc;
+    const C=(PYB-PHY)*(dist*.41+grade(p.pid)*(dist-1.19)/(PYB-PHY))+grade(p.pid)*1.19; // the eye above the ground on arrival (arrivalHeight)
+    return {d,x:d.x,zc,dist,C,z1:p.bands[d.band].z-.04,pan:Math.max(0,(streetWidth(p,d)-(W-COL)*dist)/2)};
   }));
   return clearCache.get(key);
 }
-const wedge=(c,z)=>((W-COL)/2+60)*(z-c.z0)+120;
-const cleared=(p,x,z,pad=0)=>clearings(p).some(c=>z>c.z0 && z<c.z1 && Math.abs(x-c.x)<wedge(c,z)+pad);
-function forecourt(g,p,d) {
-  const c=clearings(p).find(c=>c.d===d); if(!c) return;
-  const z0=Math.max(c.z0,V.camZ+.12); if(z0>=c.z1) return;
+// Where the open ground starts for something h tall, and how wide it is at a depth: the view from
+// the standing point, wherever along the street the camera has been dragged.
+const openFrom=(c,h=LOW)=>c.zc+Math.max(-.12,c.dist*(c.C-Math.max(h,LOW))/(c.C+STREET_DEPTH));
+const wedge=(c,z)=>c.pan+((W-COL)/2+60)*(z-c.zc+.12)+120;
+const cleared=(p,x,z,pad=0,h=LOW)=>clearings(p).some(c=>z<c.z1 && z>openFrom(c,h) && Math.abs(x-c.x)<wedge(c,z)+pad);
+// How tall a row's element stands, near enough for the sightline.
+const elTall=el=>el.t==='house' ? el.w*(el.roofy?.6:.68)-(el.y||0) : el.t==='hall2' ? el.w*.6 : el.t==='pagoda' ? el.w*2.4 : el.t==='tree' ? el.w*1.1 : el.t==='lane' ? el.w*.5 : 300;
+function forecourtEdge(p,c) {
+  const z0=Math.max(openFrom(c),V.camZ+.12); if(z0>=c.z1) return null;
   const zs=Array.from({length:9},(_,i)=>lerp(c.z1,z0,i/8));
-  paving(g,mixHex(P.stone,P.ground,.42),...zs.map(z=>groundPoint(c.x-wedge(c,z),z)),...zs.reverse().map(z=>groundPoint(c.x+wedge(c,z),z)));
+  return {z0,points:[...zs.map(z=>groundPoint(c.x-wedge(c,z),z)),...zs.reverse().map(z=>groundPoint(c.x+wedge(c,z),z))]};
+}
+function forecourt(g,p,c) {
+  const e=forecourtEdge(p,c); if(!e) return;
+  const [,top]=groundPoint(c.x,c.z1), [,bottom]=groundPoint(c.x,e.z0);
+  if(top>H || bottom<PHY-200) return;
+  paving(g,mixHex(P.stone,P.ground,.42),...e.points);
+  // Courses of paving and a lighter way up the middle, so the open ground reads as ground at any distance.
+  g.save();
+  const way=z=>88+26*(c.z1-z);
+  paving(g,mixHex(P.stone,P.ground,.3),groundPoint(c.x-way(c.z1),c.z1),groundPoint(c.x+way(c.z1),c.z1),groundPoint(c.x+way(e.z0),e.z0),groundPoint(c.x-way(e.z0),e.z0));
+  g.strokeStyle=inkA(.16); g.lineWidth=1; g.beginPath();
+  for(let z=c.z1-.03;z>e.z0;z-=.055) {
+    const [a,y]=groundPoint(c.x-wedge(c,z),z), [b]=groundPoint(c.x+wedge(c,z),z);
+    if(y>H+4) break;
+    g.moveTo(Math.max(a,COL-100),Math.round(y)+.5); g.lineTo(Math.min(b,W),Math.round(y)+.5);
+  }
+  g.stroke(); g.restore();
+}
+// People on the open ground, until the district is chosen and its own street, with its own crowd,
+// takes over. Drawn after the district's row, which they stand in front of.
+function forecourtCrowd(g,p,c) {
+  const e=forecourtEdge(p,c); if(!e) return;
+  const r=mulberry32(hash(c.d.key+'square')), back=c.z1-c.dist*STREET_DEPTH/(c.C+STREET_DEPTH), n=Math.min(46,Math.round(wedge(c,c.z1)/55));
+  for(let i=0;i<n;i++) {
+    const z=lerp(c.z1-.02,back,r()*r()), x=c.x+(2*r()-1)*(wedge(c,z)-40), col=P.people[Math.floor(r()*P.people.length)], k=1/(z-V.camZ);
+    if(z<=e.z0 || k<.2) continue;
+    const [px,py]=groundPoint(x,z);
+    if(px<COL-40 || px>W+40 || py>H+60) continue;
+    drawPerson(g,px,py,34*k,col);
+  }
 }
 function streetWidth(p,d) {
   if(sites[p.pid]) return 1000;
@@ -1810,9 +1848,11 @@ function roofStrip(i,level) {
     roofStrips.set(key,tile);
     return tile;
   }
-  const c=mk(2048,340), ctx=c.getContext('2d'), r=mulberry32(hash(key));
+  // Level -1 is the same strip drawn twice as large, for a row the camera stands right behind.
+  const scale=level<0?2:1, c=mk(2048*scale,340*scale), ctx=c.getContext('2d'), r=mulberry32(hash(P.name+'|'+i+'|0'));
+  ctx.scale(scale,scale);
   ctx.fillStyle=mixHex(P.ground,P.stone,.26);
-  ctx.fillRect(0,246,c.width,94);
+  ctx.fillRect(0,246,2048,94);
   for(let x=0;x<2048;) {
     const w=range(r,142,253), y=range(r,225,269);
     for(const dx of [0,-2048,2048]) {
@@ -1830,17 +1870,28 @@ function innerRoofs(g,p) {
   // Always there, from the front row back, so the ground between the authored rows is never bare.
   const exposed=1, first=Math.ceil(p.bands[0].z/.21);
   g.save();
-  for(let i=Math.floor(Math.min(end,V.camZ+7)/.21);i>=first;i--) {
-    const z=i*.21, d=z-V.camZ;
+  // Besides the even rows, every district has the houses on the near side of its street: one row
+  // right where its open ground starts, so their roofs are what stands in front of it on arrival.
+  const far=Math.min(end,V.camZ+7), rows=[];
+  for(let i=Math.floor(far/.21);i>=first;i--) rows.push({z:i*.21,i});
+  for(const c of clearings(p)) { const z=openFrom(c)-.01; if(z<far && z>p.bands[0].z) rows.push({z,i:c.d.i+3,own:c}); }
+  rows.sort((a,b)=>b.z-a.z);
+  // The open ground is laid in depth order with the roofs: over the rows behind it, under the ones in front.
+  const courts=[...clearings(p)].sort((a,b)=>b.z1-a.z1); let laid=0;
+  const lay=z=>{ while(laid<courts.length && courts[laid].z1>z) forecourt(g,p,courts[laid++]); };
+  for(const {z,i,own} of rows) {
+    lay(z);
+    const d=z-V.camZ;
     if(d<.12) break;
     const y=groundY(z), k=1/d;
     if(y-210*k>H) continue;
-    const level=clamp(Math.log2(d*1.75),0,4), lo=Math.floor(level);
+    const level=clamp(Math.log2(d*1.75),-1,4), lo=Math.floor(level);
     const c=roofStrip(i%8,lo), w=2048*k;
-    const origin=TCX+(hash(p.pid+i+':'+worldSeed)%2048-V.camX)*k;
+    const origin=TCX+(hash(p.pid+(own?'near':'')+i+':'+worldSeed)%2048-V.camX)*k;
     const opacity=exposed*clamp((7-d)/4);
-    const open=clearings(p).filter(c=>z>c.z0 && z<c.z1).map(c=>[TCX+(c.x-wedge(c,z)-V.camX)*k,TCX+(c.x+wedge(c,z)-V.camX)*k]).filter(([a,b])=>b>COL-100 && a<W).sort((a,b)=>a[0]-b[0]);
+    const open=clearings(p).filter(c=>z>openFrom(c) && z<c.z1).map(c=>[TCX+(c.x-wedge(c,z)-V.camX)*k,TCX+(c.x+wedge(c,z)-V.camX)*k]).filter(([a,b])=>b>COL-100 && a<W).sort((a,b)=>a[0]-b[0]);
     g.save();
+    if(own) { const a=TCX+(own.x-wedge(own,z)-V.camX)*k, b=TCX+(own.x+wedge(own,z)-V.camX)*k; if(b<COL-100 || a>W) { g.restore(); continue; } g.beginPath(); g.rect(a,0,b-a,H); g.clip(); }
     if(open.length) { g.beginPath(); let from=COL-100; for(const [a,b] of open) { if(a>from) g.rect(from,0,a-from,H); from=Math.max(from,b); } if(from<W) g.rect(from,0,W-from,H); g.clip(); }
     for(let x=origin+Math.floor((COL-100-origin)/w)*w;x<W;x+=w) {
       g.globalAlpha=opacity;
@@ -1852,6 +1903,7 @@ function innerRoofs(g,p) {
     }
     g.restore();
   }
+  lay(-Infinity);
   g.restore();
 }
 
@@ -1861,9 +1913,18 @@ function promenade(g,p,d,t,alpha) {
   const [x,y]=groundPoint(d.x,p.bands[d.band].z), width=streetWidth(p,d);
   const shops=['market','street','ghost'].includes(d.type), formal=['temple','palace','academy'].includes(d.type);
   const rural=p.pid==='village', quay=d.type==='ferry';
-  g.save(); g.globalAlpha=alpha; g.translate(x,y); g.scale(1/z,1/z);
+  g.save(); g.globalAlpha=alpha;
+  // The street lies on its own open ground and nowhere else: seen from far off, the roofs in front
+  // of that ground hide the rest of it, so the roadbed is never painted over them.
+  const c=clearings(p).find(c=>c.d===d), e=c && forecourtEdge(p,c);
+  if(c) {
+    g.beginPath(); g.rect(0,0,W,groundPoint(d.x,c.z1)[1]+1);
+    if(e) { g.moveTo(...e.points[0]); for(const q of e.points) g.lineTo(...q); g.closePath(); }
+    g.clip();
+  }
+  g.translate(x,y); g.scale(1/z,1/z);
   const road=mixHex(P.stone,P.ground,.42);
-  g.fillStyle=road; g.fillRect(-width, -24,2*width,1200);
+  g.fillStyle=road; g.fillRect(-width, -24,2*width,STREET_DEPTH+24);
   for(let j=0;j<10;j++) {
     const step=85+5*j, h=13+j*2, yy=j*(12+j);
     g.fillStyle=inkA(.19); g.fillRect(-width,yy,width*2,1);
@@ -2226,7 +2287,7 @@ function drawPanoScene(g, t, now) {
       crossStreet(g,Pn,B);
       if(B.b!==0) rampart(g,Pn,B,next);
     }
-    if(!B.infill && !Pn.sect) for(const d of Pn.ds) if(d.band===B.b) { forecourt(g,Pn,d); if(streets.includes(d)) promenade(g,Pn,d,t,1); }
+    if(!B.infill && !Pn.sect) for(const d of Pn.ds) if(d.band===B.b) { const c=clearings(Pn).find(c=>c.d===d); if(!PWALL[Pn.pid]) forecourt(g,Pn,c); if(streets.includes(d)) promenade(g,Pn,d,t,1); else forecourtCrowd(g,Pn,c); }
     g.restore();
   }
   if (!F) shoreline(g,Pn);

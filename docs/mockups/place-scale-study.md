@@ -25,6 +25,12 @@ Starfall uses the 150-li ruin, Blackpine Forest, ruined halls, stairs, crater an
 
 The seed determines generated streets, features and rewards around authored anchors. Travel and navigation use world coordinates. Session storage records searches and broken seals by place, seed and district index. Use Next seed for a fresh run, or return to the previous seed to resume. If indices change meaning, bump the storage version in logFor. Progress survives reloading the same tab when browser storage is available.
 
+## What stands in front of a district
+
+Each district keeps a sightline. Seen from where the camera stands to look at it, nothing in front may rise above the near curb of its street. So the only open ground is the street itself, paved and with people on it, and the houses nearer than that stay: their roofs line the bottom of the view on arrival. Nothing is cleared, faded or sunk during a flight. The rule is in clearings, openFrom and cleared in the HTML: STREET_DEPTH is how far the street reaches in front of a district, LOW is an ordinary roof's height, and taller things (pagodas, trees) give way from further back.
+
+The open ground is drawn in depth order with the roof rows (innerRoofs), and a chosen district's street is clipped to it, so a roadbed is never painted over the roofs in front.
+
 
 ## Browser smoke test
 
