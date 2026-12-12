@@ -1248,6 +1248,9 @@ const SUBS = {
 const plw = (t) => PLW[t] || CL[t].w * 0.9;
 const V = { chain: ['region'], camX: 0, camZ: 0, hcam: 1, hb: 1, travel: null, anim: null, focus: null, sub: null, hover: null, hits: [], found: new Set(), toast: null, last: 0, drag: null, mx: -999, my: -999, spd: 0 };
 register(byId,PN,PWALL);
+// ?bare draws the scene alone, no sidebar, markers or strip: the room study stands this street behind its mats.
+const BARE = new URLSearchParams(location.search).has('bare');
+if (BARE) document.getElementById('col').style.display = 'none';
 let worldSeed = 1;
 const journal = new Map();
 function logFor(pid) {
@@ -2296,6 +2299,7 @@ function drawPanoScene(g, t, now) {
   if (V.spd > 0.02 && !tr?.same) { const r = mulberry32(31); for (let i = 0; i < 5; i++) { const span = W + 1600, x = ((((range(r, 0, span) - V.camX * 1.8) % span) + span) % span) - 800 + COL * 0.5; cloudBank(g, x, range(r, 560, 1000), range(r, 900, 1500), 300, mulberry32(i + 50), clamp(V.spd) * (Pn.sect ? .55 : .22)); } }
   for (const d of Pn.ds) if (!F && !tr?.same && d.hidden && unseen(d) && Math.abs(d.x - V.camX) < 500) { const log=logFor(d.pid); log.found[d.i]=true; saveLog(log); pToast(`Found ${d.en}`); ui(); }
   V.hits = [];
+  if (BARE) return;
   const fadeM = tr ? 0.35 : 1;
   const labels=[];
   // the district markers: a signboard on a stem pointing at the district
