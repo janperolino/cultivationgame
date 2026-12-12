@@ -103,7 +103,6 @@
   .p .plate .rl { width: 22px; height: 22px; display: grid; place-items: center; font-family: var(--font-brush); font-size: 16px; color: #f0dcae; background: color-mix(in srgb, var(--seal) 70%, #000); border-radius: 2px; }
   .p.face .plate { color: #b9b2a2; font-style: italic; }
   .p .plate .f { display: none; } .p:hover .plate .f, .p.on .plate .f { display: inline; } .p:hover .plate .s, .p.on .plate .s { display: none; }
-  .p:hover { z-index: 200 !important; }
   .p.cast .plate { color: #fff1c9; border-color: var(--line); }
   .p.keeper .plate { color: var(--accent); border-color: var(--line); }
   .p:hover .rim, .p.on .rim { stroke: var(--accent); stroke-width: 3; }
@@ -449,7 +448,7 @@ function buildStreet() {
     if (!isStall(k)) continue;
     const r = mulberry32(hash('stall' + k)), t = TRADES[Math.floor(r() * TRADES.length)], idx = rm.stalls.length;
     rm.stalls.push(stock(t[0], 'stallstock' + k));
-    rm.fixed.push({ id: 'st' + k, role: 'face', box: [430, 350], glyph: t[1], short: t[2] + ' stall', read: 'a stallholder under an awning · mortal', realm: 'mortal', x: stallX(k), y: 612, z: 1, stall: idx, say: ['Under the awning, out of the sun. What do you need?', 'Fresh in this morning.'], acts: sell });
+    rm.fixed.push({ id: 'st' + k, role: 'face', box: [430, 350], glyph: t[1], short: t[2] + ' stall', read: 'a stallholder under an awning · mortal', realm: 'mortal', x: stallX(k), y: 612 + 11 * U, z: 1, stall: idx, say: ['Under the awning, out of the sun. What do you need?', 'Fresh in this morning.'], acts: sell });
   }
   for (let x = -3600, j = 0; x <= 5500; x += 520, j++) rm.spots.push([x + (j % 2 ? 120 : 0), j % 2 ? 1160 : 1080]);
   FRONT.market = [[70, mats.map(([x, c]) => `<polygon points="${x},680 ${x + 280},680 ${x + 320},780 ${x - 40},780" fill="${c}" stroke="rgb(0 0 0 / .4)"/>`).join('') + `<polygon points="${rm.yours},680 ${rm.yours + 280},680 ${rm.yours + 320},780 ${rm.yours - 40},780" fill="rgb(0 0 0 / .25)" stroke="#d6ab4c" stroke-dasharray="10 8" stroke-width="2" opacity=".8"/>`]];

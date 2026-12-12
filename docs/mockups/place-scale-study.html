@@ -1250,7 +1250,7 @@ const plw = (t) => PLW[t] || CL[t].w * 0.9;
 const V = { chain: ['region'], camX: 0, camZ: 0, hcam: 1, hb: 1, travel: null, anim: null, focus: null, sub: null, hover: null, hits: [], found: new Set(), toast: null, last: 0, drag: null, mx: -999, my: -999, spd: 0 };
 register(byId,PN,PWALL);
 // ?bare draws the scene alone, no sidebar, markers or strip: the room study stands this street behind its mats.
-const BARE = new URLSearchParams(location.search).has('bare');
+const BARE = new URLSearchParams(location.search).has('bare'), STALL_FOOT = 11; // how far in front of the shop row's step a stall stands
 if (BARE) document.getElementById('col').style.display = 'none';
 let worldSeed = 1;
 const journal = new Map();
@@ -1997,6 +1997,8 @@ function promenade(g,p,d,t,alpha) {
     const sx=k*118+16*Math.sin(k*1.7);
     if(((k%6)+6)%6>1 || Math.abs(sx+d.x-V.camX)>z*900) continue; // stalls stand in pairs; the four places between are open ground for mats
     const q=mulberry32(hash(d.key+'stall'+k)), w=range(q,78,98), cloth=[P.roofRed,P.azure,P.mal,P.ochre][Math.floor(q()*4)];
+    g.save(); g.translate(0,STALL_FOOT);
+    g.fillStyle=inkA(.3); g.beginPath(); g.ellipse(sx,2,w/2+10,4,0,0,7); g.fill();
     drawPerson(g,sx+range(q,-14,14),-12,42,P.ink);
     g.fillStyle=P.ink; g.fillRect(sx-w/2,-64,3,66); g.fillRect(sx+w/2-3,-64,3,66);
     g.fillStyle=cloth; g.beginPath(); g.moveTo(sx-w/2-9,-56); g.lineTo(sx+w/2+9,-56); g.lineTo(sx+w/2+2,-72); g.lineTo(sx-w/2-2,-72); g.fill();
@@ -2005,11 +2007,12 @@ function promenade(g,p,d,t,alpha) {
     g.fillStyle=shade(P.ochre,-.5); g.fillRect(sx-w/2+5,-19,w-10,21);
     for(let j=0;j<6;j++) { g.fillStyle=[P.red,P.goldHi,P.malLight,P.azure][Math.floor(q()*4)]; const gx=sx-w/2+8+j*(w-16)/6; if(q()<.5) g.fillRect(gx,-31,8,7); else { g.beginPath(); g.arc(gx+4,-28,4,0,7); g.fill(); } }
     if(q()<.6) { const lx=sx+(q()<.5?-1:1)*(w/2-8); g.fillStyle='#bd462a'; g.beginPath(); g.ellipse(lx,-46,5,7,0,0,7); g.fill(); glow(g,lx,-46,22,.35); }
+    g.restore();
   }
   // Traffic follows the street. Slow walkers and vendors occupy the far curb.
   const r=mulberry32(hash(d.key+'crowd'));
   for(let i=0;i<width/(rural?230:formal?88:d.count?Math.max(18,49-3.6*Math.sqrt(d.count)):shops?28:54);i++) {
-    const yy=BARE?range(r,4,16):range(r,15,152), speed=i%3 ? (i%2?1:-1)*range(r,9,27) : 0;
+    const yy=BARE?range(r,STALL_FOOT+6,STALL_FOOT+18):range(r,15,152), speed=i%3 ? (i%2?1:-1)*range(r,9,27) : 0;
     const px=((r()*width+speed*t)%width+width)%width-width/2;
     const col=P.people[Math.floor(r()*P.people.length)];
     if(Math.abs(px+d.x-V.camX)>z*820 || (BARE && i%3)) continue;
