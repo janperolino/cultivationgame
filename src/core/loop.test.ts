@@ -3,9 +3,13 @@ import {
   advance,
   catchUp,
   catchUpInSlices,
-  OFFLINE_CAP_MS,
+  daysPerRealMs,
   offlineMs,
-  yearsPerRealHour,
+  paceDaysPerMs,
+  realmYearsPerHour,
+  setDayLength,
+  setSpeed,
+  speedsOpen,
   type DayStep,
 } from './loop.ts';
 import { cultivate } from './life.ts';
@@ -13,59 +17,75 @@ import { ageYears, DAYS_PER_YEAR, lifespanEdgeDay, newLife, START_AGE } from './
 
 const HOUR = 3_600_000;
 
-describe('calendar speed', () => {
-  it('runs each realm lifespan in about 120 real hours', () => {
+describe('the live clock', () => {
+  it('runs a map day in 30 real seconds at normal speed, a year in three hours', () => {
+    const r = advance(newLife({ name: 'A' }), 30_000);
+    expect(r.days).toBeCloseTo(1, 6);
+    const year = advance(newLife({ name: 'A' }), 3 * HOUR);
+    expect(year.days).toBeCloseTo(DAYS_PER_YEAR, 6);
+    expect(ageYears(year.state.player, year.state.calendar.day)).toBeCloseTo(START_AGE + 1, 6);
+    expect(year.usedMs).toBe(3 * HOUR);
+    expect(year.atEdge).toBe(false);
+  });
+
+  it('takes the day length and the speed from the life', () => {
+    const s = setDayLength(newLife({ name: 'A' }), 15_000);
+    expect(advance(s, 30_000).days).toBeCloseTo(2, 6);
+    expect(advance(setSpeed(s, 4), 30_000).days).toBeCloseTo(8, 6);
+  });
+
+  it('keeps the seat at a year an hour whatever the map does', () => {
+    const s = setSpeed(newLife({ name: 'A' }), 4);
+    expect(advance(s, HOUR, { pace: 'seat' }).days).toBeCloseTo(DAYS_PER_YEAR, 6);
+    expect(daysPerRealMs(s, 'seat')).toBeCloseTo(DAYS_PER_YEAR / HOUR, 12);
+  });
+
+  it('opens 1×, 2× and 4× from the start and the rest with the realms', () => {
     const s = newLife({ name: 'A' });
-    expect(yearsPerRealHour(s)).toBe(1);
-    const at = (realm: typeof s.player.qi.realm) =>
-      yearsPerRealHour({ ...s, player: { ...s.player, qi: { ...s.player.qi, realm } } });
-    expect(at('foundation-establishment')).toBeCloseTo(1.67, 2);
-    expect(at('core-formation')).toBeCloseTo(4.17, 2);
-    expect(at('nascent-soul')).toBeCloseTo(8.33, 2);
+    expect(speedsOpen(s)).toEqual([1, 2, 4]);
+    expect(setSpeed(s, 8)).toBe(s);
+    const at = (realm: typeof s.player.qi.realm) => ({
+      ...s,
+      player: { ...s.player, qi: { ...s.player.qi, realm } },
+    });
+    expect(speedsOpen(at('foundation-establishment'))).toEqual([1, 2, 4, 8]);
+    expect(speedsOpen(at('core-formation'))).toEqual([1, 2, 4, 8, 16]);
   });
 
-  it('turns one real hour into one in-game year at Qi Condensation', () => {
-    const r = advance(newLife({ name: 'A' }), HOUR);
-    expect(r.days).toBeCloseTo(DAYS_PER_YEAR, 6);
-    expect(ageYears(r.state.player, r.state.calendar.day)).toBeCloseTo(START_AGE + 1, 6);
-    expect(r.usedMs).toBe(HOUR);
-    expect(r.atEdge).toBe(false);
+  it('keeps the decks on the old calendar, about 120 real hours a lifespan', () => {
+    expect(realmYearsPerHour('qi-condensation')).toBe(1);
+    expect(realmYearsPerHour('foundation-establishment')).toBeCloseTo(1.67, 2);
+    expect(paceDaysPerMs(newLife({ name: 'A' }))).toBeCloseTo(DAYS_PER_YEAR / HOUR, 12);
   });
 
-  it('steps at most a day at a time and reads the speed each step', () => {
+  it('steps at most a day at a time', () => {
     const sizes: number[] = [];
-    // A breakthrough into Foundation after the first step speeds the clock up from then on.
-    const step: DayStep = (s, days) => {
-      sizes.push(days);
-      return {
-        ...s,
-        player: { ...s.player, qi: { ...s.player.qi, realm: 'foundation-establishment' } },
-      };
-    };
-    const r = advance(newLife({ name: 'A' }), HOUR, { step });
+    const step: DayStep = (s, days) => (sizes.push(days), s);
+    const r = advance(setSpeed(newLife({ name: 'A' }), 4), HOUR, { step });
     expect(Math.max(...sizes)).toBeLessThanOrEqual(1);
-    expect(r.days).toBeGreaterThan(DAYS_PER_YEAR * 1.6);
+    expect(r.days).toBeCloseTo(480, 6);
   });
 });
 
-describe('offline catch-up', () => {
-  it('counts time away, capped at 12 hours and never negative', () => {
+describe('unattended time (the sims and the dev tools)', () => {
+  it('counts time away, never negative, with no cap unless one is given', () => {
     expect(offlineMs(0, 5 * HOUR)).toBe(5 * HOUR);
-    expect(offlineMs(0, 20 * HOUR)).toBe(OFFLINE_CAP_MS);
+    expect(offlineMs(0, 20 * HOUR)).toBe(20 * HOUR);
+    expect(offlineMs(0, 20 * HOUR, 12 * HOUR)).toBe(12 * HOUR);
     expect(offlineMs(10 * HOUR, 0)).toBe(0);
   });
 
-  it('applies capped offline time as offline days', () => {
+  it('runs unattended time as offline days on the old calendar', () => {
     const offlineFlags = new Set<boolean>();
     const step: DayStep = (s, _d, ctx) => (offlineFlags.add(ctx.offline), s);
-    const r = catchUp(newLife({ name: 'A' }), 1000, 1000 + 30 * HOUR, { step });
-    expect(r.awayMs).toBe(30 * HOUR);
+    const r = catchUp(newLife({ name: 'A' }), 1000, 1000 + 12 * HOUR, { step });
+    expect(r.awayMs).toBe(12 * HOUR);
     expect(r.countedMs).toBe(12 * HOUR);
     expect(r.days).toBeCloseTo(12 * DAYS_PER_YEAR, 6);
     expect([...offlineFlags]).toEqual([true]);
   });
 
-  it('stops time at the lifespan edge instead of killing you offline', () => {
+  it('stops time at the lifespan edge instead of killing you', () => {
     const s = newLife({ name: 'A' });
     const edge = lifespanEdgeDay(s.player);
     const nearEnd = { ...s, calendar: { day: edge - 90 } }; // three months left

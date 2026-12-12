@@ -44,9 +44,9 @@ const creation = (over: Partial<Creation> = {}): Creation => ({
   ...over,
 });
 
-/** Some real minutes of play, the cards left waiting. */
+/** Some real minutes of play at the seat's pace, a year an hour, the cards left waiting. */
 const run = (s: GameState, minutes: number): GameState =>
-  advance(s, minutes * 60_000, { step: (x, d, ctx) => playDay(x, d, ctx) }).state;
+  advance(s, minutes * 60_000, { step: (x, d, ctx) => playDay(x, d, ctx), pace: 'seat' }).state;
 
 const hours = (s: GameState, kind: HourKind) => s.player.wheel.filter((k) => k === kind).length;
 const waiting = (s: GameState) => firstsWaiting(s).map((w) => w.hint);

@@ -67,7 +67,7 @@ const mapFor = (s: GameState): RegionMap => mapOf(s)!;
 
 /** Runs real time through the day loop. */
 const run = (s: GameState, days: number): GameState => {
-  const msPerDay = 10_000; // a day is ten real seconds at Qi Condensation
+  const msPerDay = 30_000; // a map day is thirty real seconds at normal speed
   return advance(s, days * msPerDay, { step: cultivate }).state;
 };
 

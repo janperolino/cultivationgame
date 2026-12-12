@@ -1,48 +1,10 @@
-// P1.9: the clock-speed choice, fresh news of people, the glass reroll and the v9 save.
+// P1.9: fresh news of people, the glass reroll and the v9 save.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { advance, clockChoices, clockRealm, setClock, yearsPerRealHour } from './loop.ts';
 import { PEOPLE } from '../content/people.ts';
 import { applyPersonEffect, hasNews, newsDay, peopleCircles, seePerson } from './people.ts';
 import { loadSave } from './save/format.ts';
-import { addEvent, newLife, rerollGlass, type GameState } from './state.ts';
-
-const atRealm = (s: GameState, realm: GameState['player']['qi']['realm']): GameState => ({
-  ...s,
-  player: { ...s.player, qi: { ...s.player.qi, realm, stage: 1 } },
-});
-
-describe('the clock', () => {
-  it('follows the realm until a slower reached speed is chosen', () => {
-    const s = atRealm(newLife({ name: 'Clock', seed: 'clock' }), 'core-formation');
-    expect(clockChoices(s)).toEqual([
-      'qi-condensation',
-      'foundation-establishment',
-      'core-formation',
-    ]);
-    expect(yearsPerRealHour(s)).toBeCloseTo(500 / 120, 5);
-    const slow = setClock(s, 'qi-condensation');
-    expect(slow.clock).toBe('qi-condensation');
-    expect(clockRealm(slow)).toBe('qi-condensation');
-    expect(yearsPerRealHour(slow)).toBe(1);
-    // Choosing the life's own realm goes back to following it.
-    expect(setClock(slow, 'core-formation').clock).toBeNull();
-  });
-
-  it('never runs faster than the realm reached', () => {
-    const s = newLife({ name: 'Clock', seed: 'clock' });
-    expect(setClock(s, 'core-formation')).toBe(s);
-    expect(clockChoices(s)).toEqual(['qi-condensation']);
-  });
-
-  it('a slower clock passes fewer days in the same real time', () => {
-    const s = atRealm(newLife({ name: 'Clock', seed: 'clock' }), 'foundation-establishment');
-    const fast = advance(s, 3_600_000).days;
-    const slow = advance(setClock(s, 'qi-condensation'), 3_600_000).days;
-    expect(slow).toBeCloseTo(360, 5);
-    expect(fast).toBeGreaterThan(slow * 1.5);
-  });
-});
+import { addEvent, newLife, rerollGlass } from './state.ts';
 
 describe('news of people', () => {
   const cadet = () =>
@@ -83,13 +45,13 @@ describe('the glass', () => {
 });
 
 describe('save v9', () => {
-  it('migrates a v8 save: the clock follows the realm and nothing known is fresh', () => {
+  it('migrates a v8 save: the clock is the live one and nothing known is fresh', () => {
     const raw = JSON.parse(
       readFileSync(new URL('./save/fixtures/v8.json', import.meta.url), 'utf8'),
     );
     expect(raw.version).toBe(8);
     const s = loadSave(raw).state;
-    expect(s.clock).toBeNull();
+    expect(s.time).toEqual({ dayMs: 30_000, speed: 1, secluded: null });
     for (const id of Object.keys(s.player.people)) expect(hasNews(s, id)).toBe(false);
   });
 });

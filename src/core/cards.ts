@@ -29,6 +29,7 @@ import { copyId } from '../content/copies.ts';
 import { COMBAT_DAOS } from '../content/daos.ts';
 import { pathKey } from '../content/origins.ts';
 import { realm, realmIndex, realmScale } from '../content/realms.ts';
+import { SECLUSION_CARD_PACE } from '../content/time.ts';
 import { template as rosterTemplate } from '../content/roster.ts';
 import { firstTechnique } from '../content/techniques.ts';
 import { seasonOf, whoFor } from './chronicle.ts';
@@ -38,7 +39,7 @@ import { intentMoment, readyDaos, readyFor, stageName } from './intent.ts';
 import { cultivate, gainCopy, gainManual, gainMethod, gainRoutine, gainTechnique } from './life.ts';
 import { holdsManual } from './manuals.ts';
 import { copyCount } from './reading.ts';
-import { daysPerRealMs, type DayStep } from './loop.ts';
+import { daysPerRealMs, paceDaysPerMs, type DayStep } from './loop.ts';
 import { applyPersonEffect, knowsSlot, peopleIn, resolveWho } from './people.ts';
 import { canPay, pay, receive, spend, stonesOf, withStones, worthOf } from './purse.ts';
 import { hashSeed, Rng } from './rng.ts';
@@ -555,9 +556,11 @@ export function resolveByDefault(s: GameState, uid: number): GameState {
 // ---------------------------------------------------------------- drawing
 
 /** A paced deck's chance on one world day, from its real minutes per card and the realm's clock. */
-export function paceChance(s: GameState, minutes: number): number {
-  const msPerDay = 1 / daysPerRealMs(s);
-  return 1 - Math.exp(-msPerDay / (minutes * 60_000));
+export function paceChance(s: GameState, minutes: number, pace = 1): number {
+  // The old per-realm calendar, so a game year holds the cards it did whatever the map's speed;
+  // `pace` scales it (seclusion's quarter).
+  const msPerDay = 1 / paceDaysPerMs(s);
+  return 1 - Math.exp((-msPerDay * pace) / (minutes * 60_000));
 }
 
 /**
@@ -570,6 +573,7 @@ function rollCandidates(
   day: number,
   rng: Rng,
   decks?: readonly string[],
+  deckPace = 1,
 ): { story: Card[]; paced: Card[] } {
   const lived = daysLived(s.player, day);
   const paceRolls = new Map<string, boolean>();
@@ -589,7 +593,7 @@ function rollCandidates(
     if (pace && !k.fixed) {
       let passed = paceRolls.get(paceDeck);
       if (passed === undefined) {
-        passed = rng.next() < paceChance(s, pace.minutes);
+        passed = rng.next() < paceChance(s, pace.minutes, deckPace);
         paceRolls.set(paceDeck, passed);
       }
       if (passed) paced.push(k);
@@ -657,7 +661,7 @@ function drawDay(s: GameState, day: number, opts: DrawOptions): GameState {
     if (day - from >= days) next = resolveByDefault(next, p.uid);
   }
   const { value: drawn, state } = withStream(next, 'world', (rng) => {
-    const { story, paced } = rollCandidates(next, day, rng, opts.decks);
+    const { story, paced } = rollCandidates(next, day, rng, opts.decks, opts.pace);
     if (story.length) return pickByWeight(story, rng);
     // The craft deck's share of the paced draws is your wheel's Craft hours, at most half (K12).
     const craft = paced.filter((k) => k.deck === CRAFT_DECK);
@@ -686,7 +690,11 @@ function drawDay(s: GameState, day: number, opts: DrawOptions): GameState {
     },
   };
   // Offline, at most three wait for you; the rest resolve by default for the coming-back story.
-  if (opts.offline && next.cards.pending.length > OFFLINE_QUEUE)
+  if (
+    opts.offline &&
+    next.cards.pending.length > OFFLINE_QUEUE &&
+    !(opts.keepUrgent && drawn.urgent)
+  )
     next = resolveByDefault(next, entry.uid);
   return next;
 }
@@ -696,6 +704,10 @@ export interface DrawOptions {
   offline?: boolean;
   /** Only these decks draw; every deck when absent. A trip will leave seclusion's out. */
   decks?: readonly string[];
+  /** The paced decks' pace: 1 as written, seclusion's quarter while it runs. */
+  pace?: number;
+  /** In seclusion an urgent card past the queue's cap still waits: it ends the seclusion. */
+  keepUrgent?: boolean;
 }
 
 /** Runs the decks for every whole world day since they were last checked. */
@@ -712,7 +724,12 @@ export function drawCards(s: GameState, opts: DrawOptions = {}): GameState {
 
 /** The game's day step: the player cultivates, then the decks run. */
 export const playDay: DayStep = (s, days, ctx) =>
-  drawCards(cultivate(s, days, ctx), { offline: ctx.offline });
+  drawCards(
+    cultivate(s, days, ctx),
+    // In seclusion the paced decks come a quarter as often, and what can wait queues as it would
+    // for time away, for the seclusion's card.
+    ctx.secluded ? { offline: true, pace: SECLUSION_CARD_PACE } : { offline: ctx.offline },
+  );
 
 // ---------------------------------------------------------------- reading
 
